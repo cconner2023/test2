@@ -23,12 +23,26 @@ const FALLBACK_PALETTE: Palette = {
   themewhite3: [255, 251, 251],
 }
 
+function parseRgb(raw: string): [number, number, number] | null {
+  const v = raw.trim()
+  const hex = v.match(/^#([0-9a-f]{3,8})$/i)
+  if (hex) {
+    let h = hex[1]
+    if (h.length === 3 || h.length === 4) h = h.split('').map((c) => c + c).join('')
+    if (h.length !== 6 && h.length !== 8) return null
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+  }
+  const fn = v.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i)
+  if (fn) return [Number(fn[1]), Number(fn[2]), Number(fn[3])]
+  return null
+}
+
 function readPalette(el: Element): Palette {
   const cs = getComputedStyle(el)
   const out = { ...FALLBACK_PALETTE }
   for (const token of PALETTE_TOKENS) {
-    const nums = cs.getPropertyValue(`--color-${token}`).match(/[\d.]+/g)
-    if (nums && nums.length >= 3) out[token] = [Number(nums[0]), Number(nums[1]), Number(nums[2])]
+    const rgb = parseRgb(cs.getPropertyValue(`--color-${token}`))
+    if (rgb) out[token] = rgb
   }
   return out
 }
