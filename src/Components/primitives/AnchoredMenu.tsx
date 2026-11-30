@@ -2,14 +2,12 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSpring, useTransition, animated } from '@react-spring/web'
 import type { ReactNode, RefObject } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { Scrim } from '@/Components/primitives/Scrim'
-import { PopoverHeader } from '@/Components/PreviewOverlay'
 import { useOverlay } from '@/Hooks/useOverlay'
 import { MenuItemButton, contextMenuItemVariant, type ContextMenuItem, type MenuCardRow, type SearchLevelSpec } from '@/Components/primitives/ContextMenu'
-export type { SearchLevelSpec, MenuCardRow } from '@/Components/primitives/ContextMenu'
 
 interface AnchoredMenuProps {
   isOpen: boolean
@@ -51,6 +49,41 @@ interface AnchoredMenuProps {
    *  whole surface is a "browse & pick from a filtered list" (e.g. the note-editor
    *  text-template picker). When set, `items` is ignored for the root. */
   rootSearch?: SearchLevelSpec
+  centered?: boolean
+}
+
+export function PopoverHeader({ title, titleNode, onClose, onBack, headerLeft, headerActions, hideClose }: { title: string; titleNode?: ReactNode; onClose: () => void; onBack?: () => void; headerLeft?: ReactNode; headerActions?: ReactNode; hideClose?: boolean }) {
+  return (
+    <div className="flex items-center justify-between px-4 pt-3.5 pb-3">
+      <div className="flex items-center gap-1 min-w-0">
+        {onBack && (
+          <button
+            onClick={onBack}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-tertiary hover:text-tertiary active:scale-95 transition-all -ml-1"
+            aria-label="Back"
+          >
+            <ChevronLeft size={16} />
+          </button>
+        )}
+        {headerLeft}
+        {titleNode
+          ? <div className="min-w-0 flex-1">{titleNode}</div>
+          : <span className="text-sm font-medium text-primary truncate">{title}</span>}
+      </div>
+      <div className="flex items-center gap-1 shrink-0">
+        {headerActions}
+        {!hideClose && (
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-tertiary hover:text-tertiary active:scale-95 transition-all"
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+    </div>
+  )
 }
 
 const MENU_H = 52    // ActionPill height (36px button + padding)
@@ -77,12 +110,18 @@ type Level =
   | { kind: 'menu'; key: string; title?: string; items: ContextMenuItem[]; reactRow: boolean; sectionHeader: boolean }
   | { kind: 'search'; key: string; spec: SearchLevelSpec }
 
-/** A single row in the vertical list-card. Mirrors ActionSheet's option rows
- *  (the calendar add-FAB menu): icon-left, `text-[10pt] font-medium`, divider
- *  between rows. Exported for hover cards that list the same actions. */
+function appCentreRect(): DOMRect {
+  const shell = document.getElementById('app-drawer-root')?.getBoundingClientRect()
+  const x = shell ? shell.left + shell.width / 2 : window.innerWidth / 2
+  const y = shell ? shell.top + shell.height / 2 : window.innerHeight / 2
+  return new DOMRect(x, y, 0, 0)
+}
+
 export function MenuListRow({ item, onSelect }: { item: ContextMenuItem; onSelect: (item: ContextMenuItem) => void }) {
   const variant = contextMenuItemVariant(item)
   const isDisabled = variant === 'disabled'
+  const isDanger = variant === 'danger'
+  const toneCx = isDisabled ? 'text-tertiary' : isDanger ? 'text-themeredred' : 'text-primary'
   const Icon = item.icon
   const rowCx = `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors ${
     item.selected ? 'bg-themeblue3/8' : ''
@@ -92,9 +131,9 @@ export function MenuListRow({ item, onSelect }: { item: ContextMenuItem; onSelec
       {item.node ? (
         <span className="shrink-0 flex items-center justify-center w-4 h-4">{item.node}</span>
       ) : (
-        Icon && <Icon size={16} className={`shrink-0 ${isDisabled ? 'text-tertiary' : 'text-primary'}`} />
+        Icon && <Icon size={16} className={`shrink-0 ${toneCx}`} />
       )}
-      <span className={`text-[10pt] truncate flex-1 ${item.selected ? 'font-semibold' : 'font-medium'} ${isDisabled ? 'text-tertiary' : 'text-primary'}`}>
+      <span className={`text-[10pt] truncate flex-1 ${item.selected ? 'font-semibold' : 'font-medium'} ${toneCx}`}>
         {item.label}
       </span>
     </>
@@ -158,10 +197,8 @@ function MenuCardListRow({ row, onSelect }: { row: MenuCardRow; onSelect: (row: 
  * live page like PaneCard (2026-11-19). The card RISES into place off the anchor;
  * its shadow carries the elevation. A transparent catcher still dismisses on an
  * outside press and swallows that press so it can't hit the row beneath.
- *
- * `LiftedRowMenu` is a back-compat alias for callers that pass a clone.
  */
-export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch }: AnchoredMenuProps) {
+export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, centered = false }: AnchoredMenuProps) {
   // Stays mounted through the exit so the menu (and scrim / lifted clone) animate
   // OUT the same way they came in, rather than blinking away on close.
   const { mounted, open: visible } = useOverlay(isOpen)
@@ -199,10 +236,6 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   // Reset the filter whenever drill depth changes (enter/leave a search level).
   useEffect(() => { setQuery('') }, [stack.length])
 
-  // ── Drill-down morph (list layout) — mirrors ActionSheet's add-FAB drilldown ──
-  // Descending into a submenu (Quantity / Logistics on the property item menu)
-  // cross-slides the new level in from the right and springs the card height so it
-  // grows/shrinks in place instead of hard-swapping its rows. Reset when closed.
   const [contentH, setContentH] = useState<number>()
   const roRef = useRef<ResizeObserver | null>(null)
   const sizerRef = useCallback((node: HTMLDivElement | null) => {
@@ -266,7 +299,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
     }
   }, [isOpen, anchorRef])
 
-  const anchorRect = anchorRef ? liveRect : (anchorRectProp ?? heldRect)
+  const anchorRect = centered ? appCentreRect() : anchorRef ? liveRect : (anchorRectProp ?? heldRect)
   if (!mounted || !anchorRect) return null
 
   const vw = window.innerWidth
@@ -308,7 +341,9 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   let lift = 0
   let menuTop: number
   let openUp = false
-  if (hasClone) {
+  if (centered) {
+    menuTop = Math.max(SAFE, anchorRect.top - stableH / 2)
+  } else if (hasClone) {
     // Peek: pop the row up by a baseline so it visibly detaches; lift further if
     // needed for the menu to clear the bottom edge. Never let the row top cross
     // the safe area, and never lift more than the room above allows. Size the lift
@@ -333,7 +368,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
     menuTop = Math.max(SAFE, Math.min(menuTop, vh - stableH - SAFE))
   }
 
-  const rawLeft = align === 'right' ? anchorRect.right - menuW : anchorRect.left
+  const rawLeft = centered ? anchorRect.left - menuW / 2 : align === 'right' ? anchorRect.right - menuW : anchorRect.left
   const menuLeft = Math.max(SAFE, Math.min(rawLeft, vw - menuW - SAFE))
   const cloneOrigin = bare ? (align === 'right' ? 'right bottom' : 'left bottom') : 'center bottom'
   const vAlign = openUp ? 'bottom' : 'top'
@@ -579,6 +614,3 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
     document.body,
   )
 }
-
-/** Back-compat alias — callers that pass a `row` clone (the iOS peek). */
-export const LiftedRowMenu = AnchoredMenu

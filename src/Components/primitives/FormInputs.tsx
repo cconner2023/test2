@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useContext, type ReactNode } from 'react'
 import { Eye, EyeOff, ChevronDown, Check, ChevronLeft, ChevronRight, Keyboard } from 'lucide-react'
-import { PreviewOverlay } from '@/Components/PreviewOverlay'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
@@ -76,8 +77,6 @@ export const TextInput = ({
   inputClassName,
   ariaLabel,
   autoFocus,
-  multiline = false,
-  rows = 3,
 }: {
   label?: string
   value: string
@@ -349,8 +348,6 @@ export const PickerInput = ({
   /** Render a filter box above the rows — for long lists (LIN / location pickers). */
   searchable?: boolean
 }) => {
-  // Inside an OverlayStack, drill down (morph the card) instead of stacking our own
-  // overlay; outside one, fall back to the nested PreviewOverlay below.
   const stackNav = useContext(StackNavContext)
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
@@ -400,15 +397,14 @@ export const PickerInput = ({
       </div>
 
       {!stackNav && (
-        <PreviewOverlay
+        <PaneSurface
           isOpen={visible}
           onClose={close}
-          anchorRect={null}
-          maxWidth={280}
-          title={placeholder}
+          width={280}
+          title={placeholder ?? label ?? ''}
         >
           {list((opt) => { onChange(getOptionValue(opt)); close() })}
-        </PreviewOverlay>
+        </PaneSurface>
       )}
     </div>
   )
@@ -524,7 +520,7 @@ export function DatePickerCalendar({
         <div className="grid grid-cols-3 gap-2">
           {MONTHS.map((m, i) => {
             const isCurrent = viewYear === today.getFullYear() && i === today.getMonth()
-            const isActive = i === viewMonth && viewYear === initial.getFullYear()
+            const isActive = i === viewMonth
             return (
               <button
                 key={m}
@@ -711,14 +707,7 @@ function FocusOnMount({ target }: { target: React.RefObject<HTMLInputElement | n
 
 /** Header action on the calendar screen — morphs into typed entry. */
 const ManualDateButton = ({ onClick }: { onClick: () => void }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="w-8 h-8 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
-    aria-label="Type date"
-  >
-    <Keyboard size={16} />
-  </button>
+  <PillButton icon={Keyboard} onClick={onClick} label="Type date" />
 )
 
 export const DatePickerInput = ({
@@ -753,8 +742,6 @@ export const DatePickerInput = ({
     ),
   })
 
-  // Standalone (no enclosing stack): drive our own two-screen stack inside the
-  // PreviewOverlay so calendar → typed entry still morphs the card in place.
   const local = useStack({
     isOpen: visible,
     initial: { key: 'calendar' },
@@ -802,100 +789,22 @@ export const DatePickerInput = ({
         </button>
 
         {!stackNav && (
-          <PreviewOverlay
+          <PaneSurface
             isOpen={visible}
             onClose={close}
-            anchorRect={null}
-            title={local.title}
+            width={340}
+            title={local.title ?? title}
             onBack={local.onBack}
-            headerActions={local.headerActions}
+            actions={local.headerActions}
           >
             {local.body()}
-          </PreviewOverlay>
+          </PaneSurface>
         )}
       </div>
     </div>
   )
 }
 
-
-/* ── Code Input (one input over outlined cells, auto-submit, configurable length) ── */
-
-/** A single native input (transparent, stretched over the row) drives a row of
- *  outlined digit cells, so typing, backspace, paste and autofill are all native.
- *  Same pattern as CodePinInput in DomainInputs. Submits once every cell is filled. */
-export function PinCodeInput({ onSubmit, error, disabled, label, placeholder, length = 4 }: {
-  onSubmit: (code: string) => void
-  error?: string
-  disabled?: boolean
-  label?: string
-  placeholder?: string
-  length?: number
-}) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [code, setCode] = useState('')
-  const [focused, setFocused] = useState(false)
-  const [shaking, setShaking] = useState(false)
-  const submitted = useRef(false)
-
-  // Shake + clear on error after submission
-  useEffect(() => {
-    if (!submitted.current || !error) return
-    submitted.current = false
-    setShaking(true)
-    setTimeout(() => {
-      setShaking(false)
-      setCode('')
-      inputRef.current?.focus()
-    }, 400)
-  }, [error])
-
-  const handleChange = (raw: string) => {
-    if (disabled) return
-    const next = raw.replace(/[^0-9]/g, '').slice(0, length)
-    setCode(next)
-    if (next.length === length) {
-      submitted.current = true
-      onSubmit(next)
-    }
-  }
-
-  return (
-    <label className="block border-b border-primary/6 last:border-b-0 cursor-text">
-      <div className="px-4 py-3">
-        {label && <p className={`mb-1 text-[10pt] ${error && shaking ? 'text-themeredred' : 'text-tertiary'}`}>{error && shaking ? error : label}</p>}
-        <div className={`relative flex items-center gap-2 ${shaking ? 'animate-shake' : ''} ${disabled ? 'opacity-50' : ''}`}>
-          {Array.from({ length }, (_, i) => {
-            const c = code[i]
-            const active = focused && i === Math.min(code.length, length - 1)
-            return (
-              <span
-                key={i}
-                aria-hidden
-                className={`flex-1 min-w-0 h-8 flex items-center justify-center rounded-md border text-base md:text-sm font-mono text-primary transition-colors ${active ? 'border-themeblue3' : c ? 'border-primary/30' : 'border-primary/15'}`}
-              >
-                {c ?? ''}
-              </span>
-            )
-          })}
-          <input
-            ref={inputRef}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={code}
-            aria-label={label ?? placeholder}
-            onChange={(e) => handleChange(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            disabled={disabled}
-            className="absolute inset-0 w-full h-full opacity-0 text-base cursor-text"
-          />
-        </div>
-      </div>
-    </label>
-  )
-}
 
 /* ── Password Input ── */
 
@@ -1054,20 +963,15 @@ export const MultiPickerInput = ({
       </div>
 
       {!stackNav && (
-        <PreviewOverlay
+        <PaneSurface
           isOpen={visible}
           onClose={close}
-          anchorRect={null}
-          maxWidth={280}
-          title={placeholder}
-          rightFooter={
-            <FooterPill side="right">
-              <ActionButton icon={Check} label="Done" onClick={close} />
-            </FooterPill>
-          }
+          width={280}
+          title={placeholder ?? label ?? ''}
+          actions={<PillButton icon={Check} onClick={close} label="Done" accent="success" />}
         >
           <PickerRows options={options} isSelected={(v) => value.includes(v)} onSelect={toggleOption} ariaLabel={placeholder} multi />
-        </PreviewOverlay>
+        </PaneSurface>
       )}
     </div>
   )

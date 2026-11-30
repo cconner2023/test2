@@ -10,7 +10,7 @@ import {
 } from '../TrackingBoard/trackingModel'
 import { tintFor, buildTrackingMenuItems } from '../TrackingBoard/TrackingBoardPanel'
 import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -122,7 +122,7 @@ export function TrackingWidget() {
       <ActionPill shadow="sm" placement="overlay">
         <ActionButton icon={action.icon} label={action.label} onClick={action.onClick} />
       </ActionPill>
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!menu}
         anchorRect={menu?.rect ?? null}
         row={menu && (
@@ -138,7 +138,7 @@ export function TrackingWidget() {
         onClose={() => setMenu(null)}
         layout="list"
       />
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!ellipsisMenu}
         anchorRect={ellipsisMenu?.rect ?? null}
         items={ellipsisMenu ? menuItems(ellipsisMenu.entry) : []}

@@ -1,8 +1,5 @@
 import type { MouseEvent, TouchEvent, MutableRefObject } from 'react'
 
-/** A snapshot of the pressed row: its viewport rect plus a markup clone. Feeds
- *  the LiftedRowMenu twin-lift (the iOS "lift the row, drop the menu beneath it"
- *  peek shared by messaging rows, map-overlay rows, and the KB category grid). */
 export interface LiftSnapshot {
   rect: DOMRect
   html: string
@@ -22,14 +19,6 @@ export function liftSnapshot(el: HTMLElement): LiftSnapshot {
   }
 }
 
-/**
- * Right-click + long-press handlers that snapshot the pressed element (rect +
- * outerHTML) and fire `onLift(snapshot)` — the anchor + clone for a
- * LiftedRowMenu. Loop-safe (a plain factory, not a hook): pass a shared ref
- * bucket owned by the parent surface. Only one press is active at a time, so one
- * ref per surface is enough. Check `ref.current?.fired` in your onClick to
- * swallow the tap React fires after a long-press releases.
- */
 export function liftPressHandlers(
   onLift: ((snap: LiftSnapshot) => void) | undefined,
   ref: MutableRefObject<LiftPressState | null>,

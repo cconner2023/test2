@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, Settings, Plus, MoreHorizontal, X, Check } from 'lucide-react'
+import { Settings, Plus, MoreHorizontal, X, Check } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
+import { ComponentCard } from '@/Components/primitives/ComponentCard'
 import { PaneSurface, PaneCard } from '@/Components/primitives/PaneCard'
-import { MobileSearchBar } from '@/Components/primitives/MobileSearchBar'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { GlassBand } from '@/Components/primitives/GlassBand'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useEscBackout } from '../../Hooks/useEscBackout'
@@ -59,7 +59,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     // check-in origin, unexpired, newest-per-BRN, capped.
     const board = useMemo(() => boardEntries(events, net, viewerIds, now, originFilter), [events, net, viewerIds, now, originFilter])
     const [query, setQuery] = useState('')
-    const entries = useMemo(() => filterEntries(board, query), [board, query])
+    const entries = useMemo(() => (isMobile ? board : filterEntries(board, query)), [board, query, isMobile])
     // By id, so the open detail reflects moves made from its own menu.
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const selected = useMemo(() => board.find(e => e.id === selectedId) ?? null, [board, selectedId])
@@ -335,52 +335,36 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     if (isMobile) {
         return (
             <TrackingBoardScope value={scope}>
-            <div className="h-full relative bg-themewhite" {...swipeBack}>
-                <div className="h-full relative">
-                    {/* Glass header — floats over the list; content scrolls up behind it. */}
-                    <div className="absolute top-0 inset-x-0 z-10 px-3 pb-4 pt-[max(0.75rem,var(--sat,0px))] flex items-center gap-2">
-                        <GlassBand edge="top" className="inset-0" />
-                        <HeaderPill>
-                            <PillButton icon={ChevronLeft} onClick={handleClose} label="Back" />
-                        </HeaderPill>
-                        <h2 className="text-[13pt] font-semibold text-primary flex-1 truncate">Tracking Board</h2>
-                        <HeaderPill>
-                            <PillButton icon={Settings} onClick={openSettings} label="Settings" />
-                        </HeaderPill>
-                    </div>
-                    {/* Mobile search template (main search): the bar collapses with
-                        scroll, expands on focus, and its cancel X slides in beside it.
-                        The query filters the card list in place. */}
-                    {/* paddingTop clears the floating header: safe-area top + pb-4 + mobile
-                        HeaderPill (43px button + 2×2px pad + 2×1px border = 49px). */}
-                    <div className="h-full isolate">
-                        <MobileSearchBar
-                            value={query}
-                            onChange={setQuery}
-                            placeholder="Search..."
-                            className="overscroll-y-contain"
-                            style={{ paddingTop: 'calc(max(0.75rem, var(--sat, 0px)) + 1rem + 49px)', paddingBottom: 'calc(1rem + var(--sab,0px))' }}
-                        >
-                            <div className="px-3 pb-3">
-                                <TrackingCategoryBar entries={entries} value={category} onChange={setCategory} />
-                            </div>
-                            <TrackingCardList entries={cards} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
-                        </MobileSearchBar>
-                    </div>
-                    {/* Glass footer — feathered band so cards scroll under the home indicator. */}
-                    <div className="absolute bottom-0 inset-x-0 z-10 h-[calc(2rem+var(--sab,0px))] pointer-events-none">
-                        <GlassBand edge="bottom" className="inset-0" />
-                    </div>
-                    <div className="absolute bottom-4 right-4 z-20 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
-                        <AddFab label="Check in" onClick={openCheckIn} />
+            <ComponentCard
+                isVisible={isVisible}
+                onClose={handleClose}
+                title="Tracking Board"
+                actions={<PillButton icon={Settings} onClick={openSettings} label="Settings" />}
+            >
+            <div className="flex-1 min-h-0 relative isolate bg-themewhite" {...swipeBack}>
+                <div className="h-full isolate">
+                    <div
+                        className="h-full overflow-y-auto overscroll-y-contain"
+                        style={{ paddingTop: '0.25rem', paddingBottom: 'calc(5rem + var(--sab,0px))' }}
+                    >
+                        <div className="px-3 pb-3">
+                            <TrackingCategoryBar entries={entries} value={category} onChange={setCategory} />
+                        </div>
+                        <TrackingCardList entries={cards} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
                     </div>
                 </div>
-
+                <div className="absolute bottom-0 inset-x-0 z-10 h-[calc(2rem+var(--sab,0px))] pointer-events-none">
+                    <GlassBand edge="bottom" className="inset-0" />
+                </div>
+                <div className="absolute bottom-4 right-4 z-20 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
+                    <AddFab label="Check in" onClick={openCheckIn} />
+                </div>
                 {cardSheet}
                 {moreMenu}
                 {settingsSurface}
                 {checkInSurface}
             </div>
+            </ComponentCard>
             </TrackingBoardScope>
         )
     }

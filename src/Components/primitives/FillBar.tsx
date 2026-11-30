@@ -12,13 +12,13 @@ import type { ReactNode } from 'react'
 // a bare number or pill that has no bar.
 
 /** At/above this a readiness/coverage percentage reads as passing. */
-export const READINESS_THRESHOLD = 50
+const READINESS_THRESHOLD = 50
 
-export function readinessBarColor(pct: number, threshold = READINESS_THRESHOLD): string {
+function readinessBarColor(pct: number, threshold = READINESS_THRESHOLD): string {
   return pct >= threshold ? 'bg-themeblue3/50' : 'bg-themeredred'
 }
 
-export function readinessTextColor(pct: number, threshold = READINESS_THRESHOLD): string {
+function readinessTextColor(pct: number, threshold = READINESS_THRESHOLD): string {
   return pct >= threshold ? 'text-themeblue3' : 'text-themeredred'
 }
 

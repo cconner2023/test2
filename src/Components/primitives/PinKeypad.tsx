@@ -26,6 +26,7 @@ export const PinKeypad = ({
   const [shaking, setShaking] = useState(false)
   const [showError, setShowError] = useState(false)
   const justSubmitted = useRef(false)
+  const shakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Detect error after submission → shake and clear digits
   useEffect(() => {
@@ -33,11 +34,17 @@ export const PinKeypad = ({
     justSubmitted.current = false
     setShowError(true)
     setShaking(true)
-    setTimeout(() => {
+    if (shakeTimer.current) clearTimeout(shakeTimer.current)
+    shakeTimer.current = setTimeout(() => {
+      shakeTimer.current = null
       setShaking(false)
       setDigits('')
     }, 400)
-  })
+  }, [error, digits])
+
+  useEffect(() => () => {
+    if (shakeTimer.current) clearTimeout(shakeTimer.current)
+  }, [])
 
   // Reset when label changes (view transition in setup panel)
   const prevLabel = useRef(label)
@@ -125,6 +132,7 @@ export const PinKeypad = ({
           if (key === 'bio') {
             return (
               <button
+                type="button"
                 key={idx}
                 onClick={onBiometric}
                 disabled={disabled}
@@ -138,6 +146,7 @@ export const PinKeypad = ({
           if (key === 'back') {
             return (
               <button
+                type="button"
                 key={idx}
                 onClick={handleBackspace}
                 disabled={disabled}
@@ -150,6 +159,7 @@ export const PinKeypad = ({
           }
           return (
             <button
+              type="button"
               key={idx}
               onClick={() => handleDigitPress(key)}
               disabled={disabled}

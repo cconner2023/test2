@@ -1,15 +1,5 @@
 import { createContext, type ReactNode } from 'react'
 
-/**
- * stackNav — the shared contract between OverlayStack and any leaf that wants to
- * DRILL DOWN inside it instead of stacking its own overlay (the "pop-up" feel).
- *
- * This is a deliberately dependency-free leaf module: OverlayStack imports the
- * types + context from here, and so do leaves like the FormInputs pickers. Keeping
- * it standalone avoids the cycle FormInputs → OverlayStack → PreviewOverlay →
- * FormInputs (PreviewOverlay's inline-add row already imports FormInputs).
- */
-
 export interface StackNav {
   /** Push a deeper screen declared in the OverlayStack `screens` map. */
   push: (key: string, params?: unknown) => void
@@ -33,14 +23,10 @@ export interface StackNav {
 export interface StackScreen {
   /** Header title — a string or a fn of this screen's params. */
   title?: string | ((params: any) => string)
-  /** When set, the underlying PreviewOverlay pins its search box above the body
-   *  and the screen's `render` receives the live filter string (3rd arg). Screens
-   *  without it render into the plain (non-searchable) body and get filter ''. */
   searchPlaceholder?: string
   /** The body content. Receives the search filter (3rd arg) when the screen
    *  declares `searchPlaceholder`; otherwise ''. */
   render: (params: any, nav: StackNav, filter: string) => ReactNode
-  /** Footer left-pill slot (mirrors PreviewOverlay.footer). */
   footer?: ReactNode | ((params: any, nav: StackNav) => ReactNode)
   /** Footer right-pill slot — the success/confirm action (mirrors rightFooter). */
   rightFooter?: ReactNode | ((params: any, nav: StackNav) => ReactNode)
@@ -57,9 +43,4 @@ export interface StackScreen {
   previewMaxHeight?: string
 }
 
-/**
- * Live nav of the nearest enclosing OverlayStack, or null when not inside one.
- * Leaves read this to decide morph-in-place (nav present) vs their own nested
- * overlay fallback (null — standalone form, or inside a plain PreviewOverlay).
- */
 export const StackNavContext = createContext<StackNav | null>(null)

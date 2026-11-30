@@ -27,8 +27,8 @@ the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
   `variant="success"` is blue: it names the active-toggle state. A commit takes
   `variant="confirm"` (green, matches `PillButton accent="success"`).
 - `FooterPill` — one slot of an action footer. Left takes destructive and secondary
-  actions, danger first, capped at two; overflow goes to the header ellipsis via
-  `buildOverlayActionRail`. Right takes the single primary, or the dismiss X.
+  actions, danger first, capped at two; overflow goes to the header ellipsis
+  (`OverlayHeaderMenu`). Right takes the single primary, or the dismiss X.
   `ActionPill` and `HeaderPill` do not belong in a footer slot.
 - `ActionPill` — on-surface action cluster. `placement="overlay"` rides a card's top edge
   (`-translate-y-1/2`); `placement="inline"` sits in flow. Use for custom clusters
@@ -40,7 +40,6 @@ the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
 - `AddFab` — floating add button. Its tray is `SliderRail`'s track and its button is that
   rail's thumb, so a FAB parked beside an island reads as a one-stop rail. Pass `items`
   for an add menu: the FAB opens its own `AnchoredMenu` (list layout, rising above it).
-  Don't pair a FAB with an `ActionSheet`.
 
 **Selectors**
 - `SliderRail` — **the** discrete selector, horizontal or vertical. Glass track, a thumb
@@ -58,19 +57,20 @@ the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
 - `TextInput` — base text field. Use even inside custom layouts via `bare` mode; never a raw `<input>`.
 - `TextArea` — multi-line sibling of `TextInput` (same self-row, `rows`, optional `autoGrow`).
   Never a raw `<textarea>`; use `bare` + `inputClassName` for boxed/dense embeds.
-- `PasswordInput` · `PickerInput` (long lists → overlay) · `MultiPickerInput` · `DatePickerInput` / `DatePickerCalendar` · `PinCodeInput` · `TimeInput`
+- `PasswordInput` · `PickerInput` (long lists → overlay) · `MultiPickerInput` · `DatePickerInput` / `DatePickerCalendar` · `TimeInput`
 - Standalone: `SearchInput` · `MobileSearchBar` · `ExpandableInput` (multiline + text-expander/template
   machinery — note editors only; plain multi-line fields want `TextArea`) · `PinKeypad` · `SignaturePad`
 
 **Containers / overlays**
-- `Modal` · `Sheet` · `BaseDrawer` · `BaseOverlay` · `BottomIsland` (a `SliderRail` host — see Selectors)
-- Split-panel surface: `PaneSurface` · `PaneCard` · `PaneSlot`
-- Stack system: `OverlayStack` · `StackBody` · `LayeredStackBody` · `useStack`
-- Menus: `Menu` · `ContextMenu` · `OverlayActionMenu` · `OverlayHeaderMenu` · `LiftedRowMenu` · `ActionSheet`
+- `Sheet` · `BaseDrawer` · `BottomIsland` (a `SliderRail` host — see Selectors) · `ConfirmDialog`
+- Split-panel surface: `PaneSurface` · `PaneCard` · `PaneSlot` · `PaneStack` · pane host (`paneHost.tsx`)
+- Stack system: `PaneStack` · `OverlayStack` (`cardHost` morphs) · `StackBody` · `LayeredStackBody` · `useStack`
+- Z tokens (`BaseOverlay.tsx`): `Z` · `STACK_BUMP` · `OverlayStackContext`
+- Menus: `OverlayActionMenu` · `OverlayHeaderMenu` · `AnchoredMenu`
 
 **Layout / structure**
 - `Section` (exports `SectionCard` chrome + titled `Section`) · `ContentWrapper` · `GlassBand`
-- `SlideRevealPane` — the desktop rail/detail split. Never hand-roll a `w-0`/`w-[N]` width toggle.
+- `DesktopRail` — the desktop left rail of a rail/detail split; the detail floats as a `PaneCard` over the main pane.
 - `PaneHeader` — the header row for a `side="right"` detail pane: optional back, eyebrow/title/subtitle,
   `leading` slot, `actions` slot (pass a `HeaderPill`). A detail pane owns its own chrome — do NOT hoist a
   pane's title or back into the drawer header, which names the drawer, not the pane.
@@ -87,26 +87,22 @@ the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
 
 **To open / overlay a thing — pick ONE, don't invent a new one:**
 - `PaneSurface` / `PaneCard` (`PaneCard.tsx`) — the split-panel record / form / settings surface: lifted card over the main pane (desktop) / fit Sheet (mobile). Holds its content through the exit. **Default for a detail, create form or settings opened from a rail + main pane panel.** Use `PaneCard` alone when mobile needs a different surface (Admin's morphing sheet) or the panel is desktop-only (Calendar, Property, Map, Provider, TC3 detail cards). Never hand-roll the `absolute top-3 right-3 w-[360px]` box or wrap a detail in `SearchDropdownCard` (search results only). Placement / layering: `side`, `inset`, `zIndex`; `header={false}` + `selfScroll` when the body owns its chrome; `hidden` keeps a covered card mounted; `keepMounted` keeps a portal target alive. A non-card occupant of the same slot (a morph portal target) goes in `PaneSlot`.
-- `PreviewOverlay` *(feature file, not in this folder — `@/Components/PreviewOverlay`)* — the workhorse. Tap a master-list row → card opens to view/edit; four fixed chrome slots. **Default choice for "open a thing."**
-- `OverlayStack` — drill-down / morph: one card whose *body* morphs between screens (wizard, row→detail, an internal step/stage/mode state machine) when the parent is no longer needed visually. Built on PreviewOverlay.
-- `Modal` — a true centered dialog that is NOT a ConfirmDialog and NOT row-anchored.
+  A desktop `PaneCard` with no enclosing pane host hosts its own children: a nested `PaneSurface` / `PaneStack` takes over the card (outer card hides, closing the nested view brings it back), never a second card clipped inside it.
+- `PaneStack` (`PaneStack.tsx`) — anything with a search box, drill or mode toggle: a `screens` map whose body morphs between screens (wizard, row→detail, picker search, an internal step/stage/mode state machine). PaneCard on desktop (or publishes into an enclosing pane host card), StackSheet on mobile. `OverlayStack` with a `cardHost` morphs into a host card or sheet instead; without one it renders `PaneStack`.
 - `Sheet` — bottom sheet (`fit`/`snap` modes), mobile-first.
-- `ActionSheet` — adaptive: renders a `Sheet` on mobile, a `Menu` on desktop. Being retired
-  in favour of `AnchoredMenu`; don't add new callers.
-- `ConfirmDialog` — destructive / confirm.
+- `ConfirmDialog` — the one centered dialog: destructive / confirm / notify (centred card over the app on desktop, fit Sheet on mobile). `icon` overrides the variant glyph; `children` renders a custom body between subtitle and buttons (e.g. `SignaturePad`). A non-confirm form wants `Sheet` or `PaneCard`, not a dialog.
 - `BaseDrawer` — the App-mounted draggable domain drawers (Calendar/Property/Messages/…). Not for ad-hoc surfaces.
-- `BaseOverlay` — the z-index portal + stacking base everything builds on; rarely used directly.
+- `AnchoredMenu` — row / point-anchored action menu (see Menus). Not a form surface.
+- `Z` / `STACK_BUMP` / `OverlayStackContext` (`BaseOverlay.tsx`) — z tokens and the stacking ceiling Sheet / ConfirmDialog publish so nested surfaces clear their parent.
 
 **Menus — pick by trigger:**
-- `Menu` — positioned dropdown option list (general).
-- `ContextMenu` — right-click / long-press.
-- `LiftedRowMenu` — iOS "lift the row + drop a list menu beneath" clone popover.
+- `AnchoredMenu` — iOS "lift the row + drop a list menu beneath" clone popover; also right-click / long-press (pass a point rect when there is no row to lift).
 - `OverlayActionMenu` — card corner actions; self-collapses to an ellipsis when >2.
 - `OverlayHeaderMenu` — header-positioned (niche).
 
 **Drill-down vs interrupt** — the litmus is *"does the user still need to see the parent?"*
 Yes → **z-stack** (OverlayStackContext auto-stacks; use the `Z.*` tokens, never bare z literals) — confirm over a form, anchored picker, toast.
-No → **morph** with `OverlayStack` — a deeper level of the same surface. Hand-rolled step/view/stage state machines inside one overlay are drill-downs in disguise.
+No → **morph** with `PaneStack` (or `OverlayStack` with a `cardHost`) — a deeper level of the same surface. Hand-rolled step/view/stage state machines inside one overlay are drill-downs in disguise.
 
 ## Hard rules (from the UI/UX feedback corpus)
 

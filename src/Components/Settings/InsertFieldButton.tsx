@@ -1,6 +1,8 @@
+import { useRef, useState } from 'react';
 import { TextCursor, ChevronDown } from 'lucide-react';
 import { TextArea } from '@/Components/primitives/FormInputs';
-import { FooterMenuButton } from '@/Components/primitives/FooterMenuButton';
+import { FooterPill } from '@/Components/primitives/FooterPill';
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { HINT } from './TemplateBuilder';
 import type { FieldInfo } from '../../Utilities/templateParser';
@@ -51,16 +53,38 @@ export function FieldInsertButton({
     type: FieldType | null;
     onPick: (t: FieldType) => void;
 }) {
+    const btnRef = useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = useState(false);
     const items: ContextMenuItem[] = [
         { key: 'variable', label: 'Variable', icon: TextCursor, selected: type === 'variable', onAction: () => onPick('variable') },
         { key: 'dropdown', label: 'Dropdown', icon: ChevronDown, selected: type === 'dropdown', onAction: () => onPick('dropdown') },
     ];
     return (
-        <FooterMenuButton
-            label="Insert field"
-            items={items}
-            node={<span className="font-mono text-[10pt] font-semibold">[ ]</span>}
-        />
+        <FooterPill>
+            <button
+                ref={btnRef}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOpen(true)}
+                aria-label="Insert field"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                title="Insert field"
+                className="w-9 h-9 rounded-full flex items-center justify-center transition-all bg-themeblue2/8 text-primary active:scale-95"
+            >
+                <span className="font-mono text-[10pt] font-semibold">[ ]</span>
+            </button>
+            <AnchoredMenu
+                isOpen={open}
+                anchorRect={null}
+                anchorRef={btnRef}
+                items={items}
+                onClose={() => setOpen(false)}
+                layout="list"
+                align="left"
+                direction="up"
+            />
+        </FooterPill>
     );
 }
 

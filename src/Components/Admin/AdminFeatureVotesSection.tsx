@@ -8,7 +8,7 @@
  * Inbox section's Feedback group alongside other feedback items.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Lightbulb, Lock, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
 import { useAuthStore } from '../../stores/useAuthStore'
 import {
@@ -28,10 +28,10 @@ import {
 } from '../../lib/featureVotingService'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SkeletonRows, SkeletonSections } from '@/Components/primitives/Skeleton'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
@@ -54,14 +54,11 @@ export function AdminFeatureVotesSection() {
 
   // New-cycle popover state
   const [newCycleOpen, setNewCycleOpen] = useState(false)
-  const [newCycleAnchor, setNewCycleAnchor] = useState<DOMRect | null>(null)
   const [newCycleTitle, setNewCycleTitle] = useState('')
   const [newCycleOptions, setNewCycleOptions] = useState<string[]>([''])
 
-  // Add-option popover (anchored to the header add icon) + draft, keyed by cycle id
   const [optionDrafts, setOptionDrafts] = useState<Record<string, string>>({})
-  const [addOptionPopover, setAddOptionPopover] = useState<{ cycleId: string; anchor: DOMRect } | null>(null)
-  const addPillRef = useRef<HTMLDivElement>(null)
+  const [addOptionPopover, setAddOptionPopover] = useState<{ cycleId: string } | null>(null)
 
   const [confirmDeleteCycle, setConfirmDeleteCycle] = useState<string | null>(null)
   const [confirmCloseCycle, setConfirmCloseCycle] = useState<string | null>(null)
@@ -72,7 +69,6 @@ export function AdminFeatureVotesSection() {
   const [optionPopover, setOptionPopover] = useState<{
     cycleId: string
     candidate: FeatureVoteCandidate
-    anchor: DOMRect
   } | null>(null)
   const [optionEditMode, setOptionEditMode] = useState(false)
   const [optionEditTitle, setOptionEditTitle] = useState('')
@@ -130,10 +126,9 @@ export function AdminFeatureVotesSection() {
     [cycleData]
   )
 
-  const openNewCyclePopover = (anchor: HTMLElement) => {
+  const openNewCyclePopover = () => {
     setNewCycleTitle('')
     setNewCycleOptions([''])
-    setNewCycleAnchor(anchor.getBoundingClientRect())
     setNewCycleOpen(true)
   }
 
@@ -230,10 +225,8 @@ export function AdminFeatureVotesSection() {
   }
 
   const openAddOptionPopover = (cycleId: string) => {
-    const rect = addPillRef.current?.getBoundingClientRect()
-    if (!rect) return
     setOptionDrafts((prev) => ({ ...prev, [cycleId]: '' }))
-    setAddOptionPopover({ cycleId, anchor: rect })
+    setAddOptionPopover({ cycleId })
   }
 
   const handleAddOption = async (cycleId: string) => {
@@ -278,9 +271,8 @@ export function AdminFeatureVotesSection() {
   const openOptionPopover = (
     cycleId: string,
     candidate: FeatureVoteCandidate,
-    target: HTMLElement,
   ) => {
-    setOptionPopover({ cycleId, candidate, anchor: target.getBoundingClientRect() })
+    setOptionPopover({ cycleId, candidate })
     setOptionEditMode(false)
     setOptionEditTitle(candidate.title)
     if (!voters[cycleId]) loadVoters(cycleId)
@@ -377,7 +369,6 @@ export function AdminFeatureVotesSection() {
                       to a sibling of the overflow-hidden card so it isn't clipped) */}
                   <div className="relative">
                     <OverlayActionMenu
-                      ref={addPillRef}
                       items={[
                         ...(canAddOption ? [{
                           key: 'add',
@@ -401,7 +392,7 @@ export function AdminFeatureVotesSection() {
                             <button
                               key={c.id}
                               type="button"
-                              onClick={(e) => openOptionPopover(cycle.id, c, e.currentTarget)}
+                              onClick={() => openOptionPopover(cycle.id, c)}
                               className="relative w-full text-left px-4 py-3 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors"
                             >
                               <div
@@ -468,23 +459,15 @@ export function AdminFeatureVotesSection() {
       </div>
 
       {/* New cycle popover — cycle title + up to 3 option inputs */}
-      <PreviewOverlay
+      <PaneSurface
         isOpen={newCycleOpen}
         loading={busy}
         onClose={closeNewCyclePopover}
-        anchorRect={newCycleAnchor}
         title="New cycle"
-        maxWidth={340}
-        rightFooter={
-          <FooterPill side="right">
-            <ActionButton
-              icon={Check}
-              label="Open cycle"
-              onClick={handleCreateCycle}
-              variant={busy || !newCycleTitle.trim() || trimmedOptionCount === 0 ? 'disabled' : 'confirm'}
-            />
-          </FooterPill>
-        }
+        width={340}
+        actions={!busy && newCycleTitle.trim() && trimmedOptionCount > 0 ? (
+          <PillButton icon={Check} label="Open cycle" accent="success" onClick={handleCreateCycle} />
+        ) : undefined}
       >
         <div>
           <TextInput
@@ -528,28 +511,17 @@ export function AdminFeatureVotesSection() {
             )
           })}
         </div>
-      </PreviewOverlay>
+      </PaneSurface>
 
-      {/* Add-option popover — anchored to the header add icon */}
-      <PreviewOverlay
+      <PaneSurface
         isOpen={!!addOptionPopover}
         loading={busy}
         onClose={() => setAddOptionPopover(null)}
-        anchorRect={addOptionPopover?.anchor ?? null}
         title="Add option"
-        maxWidth={340}
-        rightFooter={
-          addOptionPopover ? (
-            <FooterPill side="right">
-              <ActionButton
-                icon={Check}
-                label="Add option"
-                onClick={() => handleAddOption(addOptionPopover.cycleId)}
-                variant={busy || !(optionDrafts[addOptionPopover.cycleId] ?? '').trim() ? 'disabled' : 'confirm'}
-              />
-            </FooterPill>
-          ) : undefined
-        }
+        width={340}
+        actions={addOptionPopover && !busy && (optionDrafts[addOptionPopover.cycleId] ?? '').trim() ? (
+          <PillButton icon={Check} label="Add option" accent="success" onClick={() => handleAddOption(addOptionPopover.cycleId)} />
+        ) : undefined}
       >
         {addOptionPopover && (
           <TextInput
@@ -561,58 +533,45 @@ export function AdminFeatureVotesSection() {
             maxLength={280}
           />
         )}
-      </PreviewOverlay>
+      </PaneSurface>
 
-      {/* Voters popover — anchored to the tapped option row */}
-      <PreviewOverlay
+      <PaneSurface
         isOpen={!!optionPopover}
         onClose={closeOptionPopover}
-        anchorRect={optionPopover?.anchor ?? null}
+        loading={busy}
         title={optionPopover?.candidate.title ?? ''}
-        maxWidth={340}
-        previewMaxHeight="50dvh"
-        footer={
-          optionPopover ? (
-            <FooterPill>
-              <ActionButton
-                icon={Trash2}
-                label="Delete option"
-                variant="danger"
-                onClick={() =>
-                  setConfirmDeleteOption({
-                    cycleId: optionPopover.cycleId,
-                    candidateId: optionPopover.candidate.id,
-                  })
-                }
-              />
-            </FooterPill>
-          ) : undefined
-        }
-        rightFooter={
-          optionPopover ? (
-            <FooterPill side="right">
-              <ActionButton
-                icon={optionEditMode ? Check : Pencil}
-                label={optionEditMode ? 'Save' : 'Edit option'}
-                variant={
-                  optionEditMode
-                    ? busy || !optionEditTitle.trim()
-                      ? 'disabled'
-                      : 'success'
-                    : 'default'
-                }
-                onClick={() => {
-                  if (optionEditMode) {
-                    handleSaveOptionTitle()
-                  } else {
-                    setOptionEditMode(true)
-                    setOptionEditTitle(optionPopover.candidate.title)
-                  }
-                }}
-              />
-            </FooterPill>
-          ) : undefined
-        }
+        width={340}
+        maxHeight={50}
+        rightContent={optionPopover ? (
+          <HeaderPill>
+            <PillButton
+              icon={Trash2}
+              label="Delete option"
+              variant="danger"
+              onClick={() =>
+                setConfirmDeleteOption({
+                  cycleId: optionPopover.cycleId,
+                  candidateId: optionPopover.candidate.id,
+                })
+              }
+            />
+          </HeaderPill>
+        ) : undefined}
+        actions={!optionPopover ? undefined
+          : optionEditMode ? (
+            !busy && optionEditTitle.trim() ? (
+              <PillButton icon={Check} label="Save" accent="success" onClick={handleSaveOptionTitle} />
+            ) : undefined
+          ) : (
+            <PillButton
+              icon={Pencil}
+              label="Edit option"
+              onClick={() => {
+                setOptionEditMode(true)
+                setOptionEditTitle(optionPopover.candidate.title)
+              }}
+            />
+          )}
       >
         {optionPopover && (
           optionEditMode ? (
@@ -657,7 +616,7 @@ export function AdminFeatureVotesSection() {
             </div>
           )
         )}
-      </PreviewOverlay>
+      </PaneSurface>
 
       <ConfirmDialog
         visible={!!confirmCloseCycle}

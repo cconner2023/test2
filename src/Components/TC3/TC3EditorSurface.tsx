@@ -1,8 +1,8 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, X, type LucideIcon } from 'lucide-react'
 import { useIsMobile } from '../../Hooks/useIsMobile'
-import { PreviewOverlay } from '../PreviewOverlay'
+import type { ContextMenuAction } from '@/Components/primitives/ContextMenu'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
@@ -11,25 +11,25 @@ import { PaneHeader } from '@/Components/primitives/PaneHeader'
 import { useTC3Detail } from './TC3DetailContext'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 
-// Reuse PreviewOverlay's prop surface so the TC3 forms remain drop-ins, plus a
-// structured `saveAction` so the surface owns the Save button markup (rendered
-// as a Check PillButton grouped with Close) rather than each form hand-rolling it.
-type Props = ComponentProps<typeof PreviewOverlay> & {
-  /** Primary save/done action — an icon PillButton grouped in the Close pill.
-   *  Its `onAction` is responsible for closing the surface (commit + dismiss). */
+type Props = {
+  isOpen: boolean
+  onClose: () => void
+  title?: string
+  preview?: ReactNode | ((filter: string, clearFilter: () => void) => ReactNode)
+  children?: ReactNode
+  actions?: ContextMenuAction[]
+  headerActions?: ReactNode
+  footer?: ReactNode
+  searchPlaceholder?: string
+  searchPrefix?: ReactNode
+  headerCard?: ReactNode
+  supplemental?: ReactNode
+  onAdd?: (value: string) => void
+  addPlaceholder?: string
+  addPrefix?: ReactNode
   saveAction?: { icon?: LucideIcon; label: string; onAction: () => void }
 }
 
-/**
- * The TC3 card sub-editor surface — same prop surface the forms already pass to
- * PreviewOverlay, but presented as the app's object-detail primitive rather than
- * a floating overlay:
- *   • Desktop — portaled into TC3Drawer's lifted detail card (`paneRef`, a
- *     headerless PaneCard floated over the main column — Calendar / Property /
- *     Map idiom): PaneHeader + own scroller. The roster rail stays open.
- *   • Mobile — a bottom Sheet (the same EventDetailPanel `inSheet` primitive).
- * No backdrop — the card column behind stays live.
- */
 export function TC3EditorSurface(props: Props) {
   const isMobile = useIsMobile()
   const detail = useTC3Detail()

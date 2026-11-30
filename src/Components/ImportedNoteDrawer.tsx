@@ -3,7 +3,8 @@ import { useClusterLabel } from '../Utilities/clusterLabel'
 import { User, ExternalLink, Save, Check } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { ActionSheet, type ActionSheetOption } from '@/Components/primitives/ActionSheet'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { NoteOutputSections, noteExportOptions } from './NoteOutputSections'
 import { useEditInProvider } from '../Hooks/useEditInProvider'
 import { useSavedNotesStore } from '../stores/useSavedNotesStore'
@@ -33,15 +34,6 @@ interface ImportedNoteDrawerProps {
   isMobile: boolean
 }
 
-/**
- * Base Import Note result for a decoded barcode: the same Note Preview /
- * Encoded Note sections and data matrices as WriteNote's Full Note, in a
- * PaneSurface (lifted PaneCard on desktop, fit Sheet on mobile).
- *
- * The export steps are drill-downs of the same surface, not stacked overlays:
- * note → Patient Identification → PDF preview, each with Back. The Finish
- * actions hang off the header Check as an ActionSheet.
- */
 export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }: ImportedNoteDrawerProps) {
   // Hold the last preview so content stays put through the close animation.
   const [shown, setShown] = useState<ImportPreview | null>(preview)
@@ -163,8 +155,8 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview])
 
-  const finishItems = ((): ActionSheetOption[] => {
-    const items: ActionSheetOption[] = []
+  const finishItems = ((): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = []
     if (saveKind) {
       const isUpdate = !!savedIdRef.current && savedNotes.some(n => n.id === savedIdRef.current)
       const label = isUpdate
@@ -257,13 +249,16 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
         </div>
       )}
       {screen !== 'note' && exportFlow.body}
-      <ActionSheet
-        visible={finishOpen && screen === 'note'}
-        title="Finish note"
-        options={finishItems}
-        onClose={() => setFinishOpen(false)}
+      <AnchoredMenu
+        isOpen={finishOpen && screen === 'note'}
         anchorRect={finishAnchor}
-        zIndex={1300}
+        centered={!finishAnchor}
+        header={finishAnchor ? undefined : 'Finish note'}
+        align="right"
+        direction={finishAnchor ? 'auto' : 'down'}
+        layout="list"
+        items={finishItems}
+        onClose={() => setFinishOpen(false)}
       />
     </PaneSurface>
   )

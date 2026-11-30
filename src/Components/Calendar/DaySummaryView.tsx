@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { ChevronLeft, ChevronRight, MapPin, ListChecks, CalendarOff } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MapPin, CalendarOff } from 'lucide-react'
 import type { CalendarEvent } from '../../Types/CalendarTypes'
 import { STATUS_META, toDateKey } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
@@ -24,7 +24,7 @@ function fmtTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 }
 
-/** Time-of-day bucket for grouping timed events into a readable huddle flow. */
+/** Time-of-day bucket for grouping timed events into a readable flow. */
 function bucketOf(iso: string): 0 | 1 | 2 {
   const h = new Date(iso).getHours()
   if (h < 12) return 0
@@ -34,9 +34,8 @@ function bucketOf(iso: string): 0 | 1 | 2 {
 const BUCKET_LABEL = ['Morning', 'Afternoon', 'Evening'] as const
 
 /**
- * Day Summary — the flat, chronological agenda read-out for a single day (the
- * "huddle" view). Unlike DayView's spatial timeline, every event is a full-width
- * row carrying time · title · location · assignees · task progress, so a
+ * Day Summary — the flat, chronological agenda read-out for a single day. Unlike DayView's spatial timeline, every event is a full-width
+ * row carrying time · title · location · assignees, so a
  * supervisor can read the day top-to-bottom without anything getting cramped or
  * hidden behind an overlap. Reached via the Day pill → Summary option.
  */
@@ -69,8 +68,6 @@ export function DaySummaryView({
   const renderRow = (event: CalendarEvent) => {
     const sm = STATUS_META[event.status]
     const assigned = resolveAssigned(event.assigned_to).map(a => a.name)
-    const subs = event.subtasks ?? []
-    const doneCount = subs.filter(s => !!s.done_at).length
     const timeText = event.all_day ? 'All day' : `${fmtTime(event.start_time)} – ${fmtTime(event.end_time)}`
 
     return (
@@ -104,12 +101,6 @@ export function DaySummaryView({
               <span className="min-w-0 max-w-full truncate">
                 {assigned.length > 0 ? assigned.join(', ') : 'Unassigned'}
               </span>
-              {subs.length > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <ListChecks size={11} className="shrink-0" />
-                  <span>{doneCount} of {subs.length} done</span>
-                </span>
-              )}
             </div>
         </div>
       </button>

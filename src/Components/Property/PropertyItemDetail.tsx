@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { AlertTriangle, MoreHorizontal, Eye, Pencil, Trash2 } from 'lucide-react'
 import { SectionCard } from '@/Components/primitives/Section'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type { LocalPropertyItem, LocalPropertyLocation, HolderInfo } from '../../Types/PropertyTypes'
 import { expiryStatus } from '../../Types/PropertyTypes'
@@ -339,7 +339,7 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
 
       {/* Component ellipsis menu (auth context) — View · Edit · Delete (de-authorize). */}
       {compMenu && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={compMenu.rect}
           onClose={() => setCompMenu(null)}

@@ -15,7 +15,7 @@
  *    (`message-attachments` bucket; AES key rides inside the E2E Signal message).
  *
  * NO-PHI INVARIANT (enforced at EXPORT): events drop assignees / property /
- * subtasks / mission data; property items drop the
+ * mission data; property items drop the
  * holder / owner / zone placement and the enrollment photo + fingerprint. Only
  * operational vocabulary leaves the device. Mirrors the `.ics` export rule (which
  * already strips assignments) and the no-PHI-on-the-map overlay invariant.
@@ -290,11 +290,12 @@ export interface IngestContext {
 /**
  * Remint a calendar bundle into a fresh CalendarEvent in the receiver's cluster.
  * NEW id, the receiver's clinic_id/created_by, empty assignees/property, no
- * originId. `templated` is coerced to `appointment` so the imported copy isn't
- * locked behind the supervisor-only edit gate.
+ * originId. Retired categories from older senders are coerced (`templated` →
+ * `appointment`, `huddle` → `other`).
  */
 export function bundleToEvent(bundle: CalendarEventBundle, ctx: IngestContext): CalendarEvent {
-  const category: EventCategory = bundle.event.category === 'templated' ? 'appointment' : bundle.event.category
+  const raw = bundle.event.category as string
+  const category: EventCategory = raw === 'templated' ? 'appointment' : raw === 'huddle' ? 'other' : bundle.event.category
   return {
     id: crypto.randomUUID(),
     clinic_id: ctx.clinicId,

@@ -554,7 +554,6 @@ export const VitalsForm = memo(function VitalsForm() {
         <TC3EditorSurface
           isOpen={!!editingId}
           onClose={handleClose}
-          anchorRect={null}
           title="Vital Signs"
           preview={<VitalSetPreviewContent id={editingSet.id} />}
           actions={[

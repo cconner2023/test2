@@ -4,7 +4,7 @@ import { ChevronRight, Pencil, Trash2, Map as MapIcon, FolderPlus, PackagePlus, 
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { Section, SectionCard } from '@/Components/primitives/Section'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import type { LocalPropertyLocation, LocalPropertyItem, HolderInfo } from '../../Types/PropertyTypes'
 import { expiryStatus } from '../../Types/PropertyTypes'
@@ -541,11 +541,10 @@ export const PropertyLocationList = forwardRef<PropertyLocationListHandle, Prope
             ...(onAddChildLocation ? [{ key: 'add-area', label: 'New Area', icon: FolderPlus, onAction: () => onAddChildLocation(loc.id) }] : []),
             ...(onAddItemAtLocation ? [{ key: 'add-item', label: 'New Item', icon: PackagePlus, onAction: () => onAddItemAtLocation(loc.id) }] : []),
             ...(onEditLocation ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => onEditLocation(loc) }] : []),
-            // The default cluster zone (BAS) is a standing concept — never deletable.
-            ...(onDeleteLocation && !loc.is_default_zone ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDeleteLocation(loc.id) }] : []),
+            ...(onDeleteLocation ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDeleteLocation(loc.id) }] : []),
           ]
           return (
-            <LiftedRowMenu
+            <AnchoredMenu
               isOpen
               layout="list"
               anchorRect={contextMenu.rect}

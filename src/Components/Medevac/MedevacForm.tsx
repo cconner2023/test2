@@ -1,10 +1,10 @@
-import { useEffect, useCallback, useState, useRef } from 'react'
+import { useEffect, useCallback, useState } from 'react'
 import { MapPin, Check, ChevronRight, ChevronLeft, RefreshCw, X, Plus } from 'lucide-react'
 import { latLngToMgrs } from '../../lib/mgrsFormat'
 import { SectionCard } from '@/Components/primitives/Section'
 import { TextInput, TextArea } from '@/Components/primitives/FormInputs'
-import { PreviewOverlay } from '../PreviewOverlay'
-import type { ContextMenuAction } from '../PreviewOverlay'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type {
   MedevacRequest,
@@ -158,7 +158,6 @@ function MedevacFormInner({
   showModeToggle: boolean
 }) {
   const [activeLine, setActiveLine] = useState<number | null>(null)
-  const anchorRef = useRef<DOMRect | null>(null)
 
   // L5 + L8 must always sum to L3 total
   const l3total = medevacPatientTotal(req)
@@ -180,8 +179,7 @@ function MedevacFormInner({
     if (Object.keys(patch).length > 0) onChange({ ...req, ...patch })
   }, [l3total]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleRowTap = useCallback((line: number, e: React.MouseEvent<HTMLButtonElement>) => {
-    anchorRef.current = e.currentTarget.getBoundingClientRect()
+  const handleRowTap = useCallback((line: number) => {
     setActiveLine(line)
   }, [])
 
@@ -245,7 +243,7 @@ function MedevacFormInner({
             <button
               key={line}
               type="button"
-              onClick={e => handleRowTap(line, e)}
+              onClick={() => handleRowTap(line)}
               className={rowCx}
             >
               <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10">
@@ -268,59 +266,38 @@ function MedevacFormInner({
       </SectionCard>
 
       {/* Per-line editor */}
-      <PreviewOverlay
+      <PaneSurface
         isOpen={activeLine !== null}
         onClose={closeAll}
-        anchorRect={anchorRef.current}
         title={activeLine !== null ? `L${activeLine} — ${getLineTitle(activeLine, req.mode)}` : ''}
-        preview={
-          activeLine !== null ? (
-            <LineEditor
-              line={activeLine}
-              req={req}
-              update={update}
-              isMobile={isMobile}
-            />
-          ) : null
-        }
-        actions={activeLine !== null ? ((): ContextMenuAction[] => {
-          const isBlank = lineSummary(activeLine, req).blank
-          return [
-            {
-              key: 'prev',
-              label: 'Previous line',
-              icon: ChevronLeft,
-              variant: activeLine > 1 ? 'default' : 'disabled',
-              closesOnAction: false,
-              onAction: () => setActiveLine(a => (a ?? 1) > 1 ? (a ?? 1) - 1 : a),
-            },
-            {
-              key: 'next',
-              label: 'Next line',
-              icon: ChevronRight,
-              variant: activeLine < 9 ? 'default' : 'disabled',
-              closesOnAction: false,
-              onAction: () => setActiveLine(a => (a ?? 9) < 9 ? (a ?? 9) + 1 : a),
-            },
-            ...(!isBlank ? [
-              {
-                key: 'clear',
-                label: 'Clear line',
-                icon: RefreshCw,
-                variant: 'danger' as const,
-                closesOnAction: false,
-                onAction: () => clearLine(activeLine),
-              },
-              {
-                key: 'accept',
-                label: 'Accept',
-                icon: Check,
-                onAction: () => {},
-              },
-            ] : []),
-          ]
-        })() : []}
-      />
+        rightContent={activeLine !== null && !lineSummary(activeLine, req).blank ? (
+          <HeaderPill>
+            <PillButton icon={RefreshCw} label="Clear line" variant="danger" onClick={() => clearLine(activeLine)} />
+          </HeaderPill>
+        ) : undefined}
+        actions={activeLine !== null ? (
+          <>
+            {activeLine > 1 && (
+              <PillButton icon={ChevronLeft} label="Previous line" onClick={() => setActiveLine(a => (a ?? 1) > 1 ? (a ?? 1) - 1 : a)} />
+            )}
+            {activeLine < 9 && (
+              <PillButton icon={ChevronRight} label="Next line" onClick={() => setActiveLine(a => (a ?? 9) < 9 ? (a ?? 9) + 1 : a)} />
+            )}
+            {!lineSummary(activeLine, req).blank && (
+              <PillButton icon={Check} label="Accept" accent="success" onClick={closeAll} />
+            )}
+          </>
+        ) : undefined}
+      >
+        {activeLine !== null ? (
+          <LineEditor
+            line={activeLine}
+            req={req}
+            update={update}
+            isMobile={isMobile}
+          />
+        ) : null}
+      </PaneSurface>
     </div>
   )
 }

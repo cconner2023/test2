@@ -11,7 +11,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { getOverlays } from '../../lib/mapOverlayService'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
 import type { CalendarEvent, EventStatus } from '../../Types/CalendarTypes'
-import { toDateKey, eventFallsOnDate, formatShortDayLabel, isEventEditable, isTemplateStructureMutable } from '../../Types/CalendarTypes'
+import { toDateKey, eventFallsOnDate, formatShortDayLabel, isEventEditable } from '../../Types/CalendarTypes'
 import { useCalendarWrite } from '../../Hooks/useCalendarWrite'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import type { OverviewWidgetId } from '../../Data/User'
@@ -38,7 +38,7 @@ import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { useClinicCategoryColorsSync } from '../../Hooks/useClinicCategoryColors'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { EmptyState } from '@/Components/primitives/EmptyState'
@@ -283,7 +283,7 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
           </div>
         )
       })}
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!liftedMenu}
         anchorRect={liftedMenu?.rect ?? null}
         row={liftedMenu?.row}
@@ -291,7 +291,7 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
         onClose={closeMenu}
         layout="list"
       />
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!ellipsisMenu}
         anchorRect={ellipsisMenu?.rect ?? null}
         items={ellipsisMenu?.items ?? []}
@@ -385,7 +385,7 @@ function SavedNotesWidget() {
           +{extra} more
         </button>
       )}
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!liftedMenu}
         anchorRect={liftedMenu?.rect ?? null}
         row={liftedMenu ? <SavedNoteRowContent note={liftedMenu.note} /> : null}
@@ -393,7 +393,7 @@ function SavedNotesWidget() {
         onClose={closeMenu}
         layout="list"
       />
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!ellipsisMenu}
         anchorRect={ellipsisMenu?.rect ?? null}
         items={ellipsisMenu ? noteActions(ellipsisMenu.note) : []}
@@ -796,19 +796,18 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
       {eventMenu && (() => {
         const ev = eventMenu.event
         const editable = isEventEditable(ev, isSupervisor)
-        const deletable = isTemplateStructureMutable(ev, isSupervisor)
         const items: ContextMenuItem[] = [
           ...(editable ? statusMenuItems(ev, (status) => {
             handleStatusChange(ev.id, status)
             setEventMenu(null)
           }) : []),
           ...(editable ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => { openCalendarEventForEdit(ev.id); setEventMenu(null) } }] : []),
-          ...(deletable ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => { setConfirmDeleteEvent(ev.id); setEventMenu(null) } }] : []),
+          { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => { setConfirmDeleteEvent(ev.id); setEventMenu(null) } },
         ]
         if (items.length === 0) { setEventMenu(null); return null }
         const stripe = resolveCategoryColor(ev.category, ev.color).solid
         return (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             anchorRect={eventMenu.rect}
             row={<MissionEventClone event={ev} stripe={stripe} />}

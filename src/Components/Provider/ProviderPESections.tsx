@@ -107,9 +107,6 @@ function summarize(block: PEBlock, state: PEItemState): { normals: string[]; abn
   return { normals, abnormals };
 }
 
-// ── System selector — the block picker's plain list, lifted out of PhysicalExam's
-//    PreviewOverlay closure. No card chrome; owns its own search. ───────────────
-
 function PESystemSelector({ selectedKeys, onToggle }: {
   selectedKeys: string[];
   onToggle: (key: string) => void;

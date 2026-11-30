@@ -23,7 +23,6 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     assigned_to: ['u-1'],
     property_item_ids: [],
     structured_location: null,
-    resource_allocations: null,
     field_positions: null,
     medevac_data: null,
     created_by: 'u-1',
@@ -43,7 +42,7 @@ describe('isFieldEvent', () => {
   })
 
   it('returns false for non-field categories', () => {
-    expect(isFieldEvent(event({ category: 'huddle' }))).toBe(false)
+    expect(isFieldEvent(event({ category: 'appointment' }))).toBe(false)
     expect(isFieldEvent(event({ category: 'medevac' }))).toBe(false)
     expect(isFieldEvent(event({ category: 'leave' }))).toBe(false)
   })
@@ -83,7 +82,7 @@ describe('ensureMissionOverlay', () => {
 
   it('errors out when given a non-field event category', async () => {
     const r = await ensureMissionOverlay({
-      event: event({ category: 'huddle' }),
+      event: event({ category: 'leave' }),
       userId: 'u-1',
       fallbackCenter: [0, 0],
       writeOverlay,

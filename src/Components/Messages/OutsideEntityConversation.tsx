@@ -234,7 +234,7 @@ export function OutsideEntityConversation({
       onBack={onBack}
       title={
         <ConversationTitlePill
-          avatar={<UserAvatar avatarId={null} firstName={recipientEmail} lastName={null} className="w-11 h-11" />}
+          avatar={<UserAvatar avatarId={null} firstName={recipientEmail} lastName={null} className="w-8 h-8" />}
           title={clusterName}
           onClick={() => onShowInfo(true)}
         />

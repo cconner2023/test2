@@ -1,7 +1,7 @@
-import { useState, useCallback, useMemo, forwardRef, useImperativeHandle, type RefObject } from 'react'
+import { useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { Pencil, Package, FolderPlus, Trash2, Layers, Wrench, Route, ClipboardList, QrCode, Rows3, PackageMinus } from 'lucide-react'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
 import { PmcsSheet } from './PmcsSheet'
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
@@ -181,9 +181,6 @@ interface LocationActionMenuProps {
   /** Full item set — DD 1750 subtree collection + the "Edit items" availability check. */
   items: LocalPropertyItem[]
   locations: LocalPropertyLocation[]
-  /** The property drawer/pane the co-located overlays (PMCS/Dispatch/DD1750) scope
-   *  to on desktop. Null on mobile → centered/floated above the detail sheet. */
-  containerRef?: RefObject<HTMLElement | null>
   /** PMCS, Dispatch and DD 1750 morph into the host's detail card (desktop) or bottom sheet (mobile) instead of an overlay. */
   cardHost?: CardMorphHost
   onEdit: (loc: LocalPropertyLocation) => void
@@ -215,7 +212,7 @@ interface LocationActionMenuProps {
  * delete confirm) call the props.
  */
 export const LocationActionMenu = forwardRef<LocationActionMenuHandle, LocationActionMenuProps>(
-  function LocationActionMenu({ items, locations, containerRef, cardHost, onEdit, onNewItem, onNewArea, onAddLevel, onEditItems, onDelete, canDelete, onCompleteTurnIn, onRemoveTurnIn }, ref) {
+  function LocationActionMenu({ items, locations, cardHost, onEdit, onNewItem, onNewArea, onAddLevel, onEditItems, onDelete, canDelete, onCompleteTurnIn, onRemoveTurnIn }, ref) {
   // The LATCHED subject: survives the menu closing so an open sheet keeps its zone.
   const [active, setActive] = useState<LocalPropertyLocation | null>(null)
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
@@ -279,7 +276,7 @@ export const LocationActionMenu = forwardRef<LocationActionMenuHandle, LocationA
   return (
     <>
       {anchorRect && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={anchorRect}
           onClose={() => setAnchorRect(null)}
@@ -287,8 +284,7 @@ export const LocationActionMenu = forwardRef<LocationActionMenuHandle, LocationA
           align={menuAlign}
           items={buildLocationMenuItems({
             location,
-            // The default cluster zone (BAS) is a standing concept — never deletable.
-            canDelete: !!canDelete && !location.is_default_zone,
+            canDelete: !!canDelete,
             onEdit: () => onEdit(location),
             onNewItem: () => onNewItem(location),
             onEditItems: hasEditableItems ? () => onEditItems(location) : undefined,
@@ -314,7 +310,6 @@ export const LocationActionMenu = forwardRef<LocationActionMenuHandle, LocationA
           subjectType="location"
           subjectId={location.id}
           clinicId={location.clinic_id}
-          containerRef={containerRef}
           cardHost={cardHost}
         />
       )}
@@ -326,7 +321,6 @@ export const LocationActionMenu = forwardRef<LocationActionMenuHandle, LocationA
           onClose={() => setShowDispatch(false)}
           subjectId={location.id}
           clinicId={location.clinic_id}
-          containerRef={containerRef}
           cardHost={cardHost}
         />
       )}
@@ -336,7 +330,6 @@ export const LocationActionMenu = forwardRef<LocationActionMenuHandle, LocationA
         isOpen={showDD1750}
         onClose={() => setShowDD1750(false)}
         onCreate={handleDD1750Create}
-        containerRef={containerRef}
         cardHost={cardHost}
       />
 

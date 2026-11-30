@@ -1,5 +1,6 @@
 import { useMemo, type RefObject } from 'react';
-import { AnchoredMenu, type MenuCardRow, type SearchLevelSpec } from '@/Components/primitives/LiftedRowMenu';
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
+import type { MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu';
 import { expansionPreview } from '@/Components/Settings/TextExpanderManager';
 import type { TextExpander } from '@/Data/User';
 

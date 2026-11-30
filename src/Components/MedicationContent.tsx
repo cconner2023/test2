@@ -6,7 +6,7 @@ import { medList, type medListTypes } from '../Data/MedData'
 import { tc3MedList } from '../Data/TC3MedData'
 import { useNavPreferencesStore } from '../stores/useNavPreferencesStore'
 import { useShallow } from 'zustand/react/shallow'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { liftPressHandlers, type LiftPressState, type LiftSnapshot } from './liftPress'
 
 function MedicationListItem({ medication, onClick, isPinned, pressHandlers }: {
@@ -121,7 +121,7 @@ export function MedicationContent({
             )}
 
             {lifted && (
-                <LiftedRowMenu
+                <AnchoredMenu
                     isOpen
                     anchorRect={lifted.rect}
                     row={<div dangerouslySetInnerHTML={{ __html: lifted.html }} />}

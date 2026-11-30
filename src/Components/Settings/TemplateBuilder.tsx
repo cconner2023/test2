@@ -3,7 +3,7 @@ import { Plus, Trash2, Type, TextCursor, ChevronDown, GitBranch, Check, ChevronR
 import type { LucideIcon } from 'lucide-react';
 import type { TemplateNode, TextNode, StepNode, ChoiceNode, BranchNode } from '../../Data/TemplateTypes';
 import { getChoiceLabels, findChoiceByLabel } from '../../Utilities/templateEngine';
-import type { StackNav, StackScreen } from '@/Components/primitives/OverlayStack';
+import type { StackNav, StackScreen } from '@/Components/stackNav';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { ActionPill } from '@/Components/primitives/ActionPill';
 import { TextInput, TextArea, PickerInput } from '@/Components/primitives/FormInputs';

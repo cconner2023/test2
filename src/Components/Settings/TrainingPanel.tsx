@@ -17,7 +17,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { skillLevelLabels, categoryOrder } from '../../Data/TrainingConstants'
 import { StepCallout, PerformanceStepItem } from '../TrainingStepComponents'
 import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { liftPressHandlers, type LiftPressState, type LiftSnapshot } from '../liftPress'
 import { useNavPreferencesStore } from '../../stores/useNavPreferencesStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -321,7 +321,7 @@ function TrainingList({
         </div>
 
         {lifted && (
-            <LiftedRowMenu
+            <AnchoredMenu
                 isOpen
                 anchorRect={lifted.rect}
                 row={<div dangerouslySetInnerHTML={{ __html: lifted.html }} />}

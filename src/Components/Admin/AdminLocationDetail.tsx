@@ -10,7 +10,7 @@
 
 import { useEffect, useCallback, useMemo, useState, useRef, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ChevronLeft, Check, Archive, Building2, Pencil } from 'lucide-react'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -381,41 +381,45 @@ function CountryPickerRow({ value, onChange }: { value: string; onChange: (code:
         <span>{selected ? `${selected.name} (${selected.code})` : 'Country'}</span>
         <ChevronDown size={16} className="shrink-0 text-tertiary" />
       </button>
-      <PreviewOverlay
+      <PaneStack
         isOpen={open}
         onClose={() => setOpen(false)}
-        anchorRect={null}
-        maxWidth={360}
-        title="Country"
-        searchPlaceholder="Search by name or ISO code..."
-        preview={(filter) => {
-          const q = filter.toLowerCase().trim()
-          const rows = ISO_COUNTRIES.filter(c =>
-            !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
-          )
-          if (rows.length === 0) return <p className="text-[9pt] text-tertiary text-center py-4">No matches.</p>
-          return (
-            <div role="listbox">
-              {rows.map(c => {
-                const sel = c.code === value
-                return (
-                  <button
-                    key={c.code}
-                    type="button"
-                    role="option"
-                    aria-selected={sel}
-                    onClick={() => { onChange(c.code); setOpen(false) }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 flex items-center justify-between gap-2"
-                  >
-                    <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
-                      {c.name} <span className="text-tertiary font-normal">({c.code})</span>
-                    </span>
-                    {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                  </button>
-                )
-              })}
-            </div>
-          )
+        initial={{ key: 'pick' }}
+        width={360}
+        screens={{
+          pick: {
+            title: 'Country',
+            searchPlaceholder: 'Search by name or ISO code...',
+            render: (_p, _nav, filter) => {
+              const q = filter.toLowerCase().trim()
+              const rows = ISO_COUNTRIES.filter(c =>
+                !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
+              )
+              if (rows.length === 0) return <p className="text-[9pt] text-tertiary text-center py-4">No matches.</p>
+              return (
+                <div role="listbox">
+                  {rows.map(c => {
+                    const sel = c.code === value
+                    return (
+                      <button
+                        key={c.code}
+                        type="button"
+                        role="option"
+                        aria-selected={sel}
+                        onClick={() => { onChange(c.code); setOpen(false) }}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 flex items-center justify-between gap-2"
+                      >
+                        <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
+                          {c.name} <span className="text-tertiary font-normal">({c.code})</span>
+                        </span>
+                        {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            },
+          },
         }}
       />
     </div>
@@ -441,49 +445,53 @@ function SubdivisionPickerRow({
         <span>{selected ? `${selected.name} (${selected.code})` : 'Subdivision (optional)'}</span>
         <ChevronDown size={16} className="shrink-0 text-tertiary" />
       </button>
-      <PreviewOverlay
+      <PaneStack
         isOpen={open}
         onClose={() => setOpen(false)}
-        anchorRect={null}
-        maxWidth={360}
-        title="Subdivision"
-        searchPlaceholder="Search..."
-        preview={(filter) => {
-          const q = filter.toLowerCase().trim()
-          const rows = subdivisions.filter(s =>
-            !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
-          )
-          return (
-            <div role="listbox">
-              {value && (
-                <button
-                  type="button"
-                  onClick={() => { onChange(null); setOpen(false) }}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 text-[10pt] text-tertiary border-b border-primary/6"
-                >
-                  Clear selection
-                </button>
-              )}
-              {rows.map(s => {
-                const sel = s.code === value
-                return (
-                  <button
-                    key={s.code}
-                    type="button"
-                    role="option"
-                    aria-selected={sel}
-                    onClick={() => { onChange(s.code); setOpen(false) }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 flex items-center justify-between gap-2"
-                  >
-                    <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
-                      {s.name} <span className="text-tertiary font-normal">({s.code})</span>
-                    </span>
-                    {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                  </button>
-                )
-              })}
-            </div>
-          )
+        initial={{ key: 'pick' }}
+        width={360}
+        screens={{
+          pick: {
+            title: 'Subdivision',
+            searchPlaceholder: 'Search...',
+            render: (_p, _nav, filter) => {
+              const q = filter.toLowerCase().trim()
+              const rows = subdivisions.filter(s =>
+                !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
+              )
+              return (
+                <div role="listbox">
+                  {value && (
+                    <button
+                      type="button"
+                      onClick={() => { onChange(null); setOpen(false) }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 text-[10pt] text-tertiary border-b border-primary/6"
+                    >
+                      Clear selection
+                    </button>
+                  )}
+                  {rows.map(s => {
+                    const sel = s.code === value
+                    return (
+                      <button
+                        key={s.code}
+                        type="button"
+                        role="option"
+                        aria-selected={sel}
+                        onClick={() => { onChange(s.code); setOpen(false) }}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 flex items-center justify-between gap-2"
+                      >
+                        <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
+                          {s.name} <span className="text-tertiary font-normal">({s.code})</span>
+                        </span>
+                        {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            },
+          },
         }}
       />
     </div>
@@ -509,48 +517,52 @@ function CommandPickerRow({
           <span>{value || 'Command (optional)'}</span>
           <ChevronDown size={16} className="shrink-0 text-tertiary" />
         </button>
-        <PreviewOverlay
+        <PaneStack
           isOpen={open}
           onClose={() => setOpen(false)}
-          anchorRect={null}
-          maxWidth={300}
-          title="Command"
-          preview={() => (
-            <div role="listbox">
-              {value && (
-                <button
-                  type="button"
-                  onClick={() => { onChange(null, false); setOpen(false) }}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 text-[10pt] text-tertiary border-b border-primary/6"
-                >
-                  Clear selection
-                </button>
-              )}
-              {COMMAND_OPTIONS.map(cmd => {
-                const sel = cmd === value && !isOther
-                return (
+          initial={{ key: 'pick' }}
+          width={300}
+          screens={{
+            pick: {
+              title: 'Command',
+              render: () => (
+                <div role="listbox">
+                  {value && (
+                    <button
+                      type="button"
+                      onClick={() => { onChange(null, false); setOpen(false) }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 text-[10pt] text-tertiary border-b border-primary/6"
+                    >
+                      Clear selection
+                    </button>
+                  )}
+                  {COMMAND_OPTIONS.map(cmd => {
+                    const sel = cmd === value && !isOther
+                    return (
+                      <button
+                        key={cmd}
+                        type="button"
+                        role="option"
+                        aria-selected={sel}
+                        onClick={() => { onChange(cmd, false); setOpen(false) }}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 flex items-center justify-between"
+                      >
+                        <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>{cmd}</span>
+                        {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
+                      </button>
+                    )
+                  })}
                   <button
-                    key={cmd}
                     type="button"
-                    role="option"
-                    aria-selected={sel}
-                    onClick={() => { onChange(cmd, false); setOpen(false) }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 flex items-center justify-between"
+                    onClick={() => { onChange('', true); setOpen(false) }}
+                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 border-t border-primary/6"
                   >
-                    <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>{cmd}</span>
-                    {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
+                    <span className={`text-sm ${isOther ? 'text-themeblue2 font-medium' : 'text-primary'}`}>Other (type below)</span>
                   </button>
-                )
-              })}
-              <button
-                type="button"
-                onClick={() => { onChange('', true); setOpen(false) }}
-                className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 border-t border-primary/6"
-              >
-                <span className={`text-sm ${isOther ? 'text-themeblue2 font-medium' : 'text-primary'}`}>Other (type below)</span>
-              </button>
-            </div>
-          )}
+                </div>
+              ),
+            },
+          }}
         />
       </div>
       {isOther && (

@@ -2,25 +2,7 @@ import { useCallback, useContext, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { StackNavContext } from '@/Components/stackNav'
-import { PreviewOverlay } from '../PreviewOverlay'
-
-/**
- * PartyPicker — the ONE "who is this attributed to" control shared by every
- * property surface that names a person or entity: DA 2062 recipient (SignOutForm),
- * PMCS operator + mechanic (PmcsSheet), dispatch operator + TC (DispatchSheet).
- *
- * A party is either a CLUSTER MEMBER (searchable roster, carries the profile `id`
- * for custody linkage) or an OUTSIDE-CLUSTER entity (free-text name — no profile,
- * no id; the no-BAA-safe operational-vocabulary model). Callers that only persist
- * a display string (PMCS/Dispatch payloads) read `partyLabel(value)`; the DA 2062
- * keeps the discriminated `Party` so an internal recipient still maps to a real
- * `current_holder_id`.
- *
- * Rendering mirrors the FormInputs pickers: inside an OverlayStack / property sheet
- * stack it MORPHS the card in place (stackNav.pushScreen); with no stack (desktop
- * right pane) it falls back to the anchored PreviewOverlay popover. The row owns its
- * own hairline border so it drops straight into a stacked form card.
- */
+import { PaneStack } from '@/Components/primitives/PaneStack'
 
 export type Party =
   | { kind: 'member'; id: string; displayName: string }
@@ -143,11 +125,8 @@ export function PartyPicker({
   externalPlaceholder = 'Outside cluster…',
   allowExternal = true,
 }: PartyPickerProps) {
-  // Inside a stack (OverlayStack / property sheet), morph the card; outside one
-  // (desktop right pane), fall back to the anchored PreviewOverlay below.
   const stackNav = useContext(StackNavContext)
   const [open, setOpen] = useState(false)
-  const [anchor, setAnchor] = useState<DOMRect | null>(null)
 
   const selectedId = value?.kind === 'member' ? value.id : null
   const label = partyLabel(value)
@@ -158,7 +137,7 @@ export function PartyPicker({
   )
   const pickExternal = useCallback((name: string) => onChange({ kind: 'external', name }), [onChange])
 
-  const openPicker = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const openPicker = () => {
     if (stackNav) {
       stackNav.pushScreen({
         title,
@@ -186,7 +165,6 @@ export function PartyPicker({
       })
       return
     }
-    setAnchor(e.currentTarget.getBoundingClientRect())
     setOpen(true)
   }
 
@@ -204,32 +182,36 @@ export function PartyPicker({
       </button>
 
       {!stackNav && (
-        <PreviewOverlay
+        <PaneStack
           isOpen={open}
           onClose={() => setOpen(false)}
-          anchorRect={anchor}
-          title={title}
-          searchPlaceholder={searchPlaceholder}
-          preview={(filter, clearFilter) => (
-            <>
-              <MemberSelectScreen
-                members={members}
-                filter={filter}
-                initialSelectedId={selectedId}
-                onPickMember={pickMember}
-                onClear={() => onChange(null)}
-                onClose={() => { clearFilter(); setOpen(false) }}
-              />
-              {allowExternal && (
-                <ExternalNameField
-                  initial={value?.kind === 'external' ? value.name : ''}
-                  placeholder={externalPlaceholder}
-                  onPick={pickExternal}
-                  onClose={() => { clearFilter(); setOpen(false) }}
-                />
-              )}
-            </>
-          )}
+          initial={{ key: 'pick' }}
+          screens={{
+            pick: {
+              title,
+              searchPlaceholder,
+              render: (_p, _nav, filter) => (
+                <>
+                  <MemberSelectScreen
+                    members={members}
+                    filter={filter}
+                    initialSelectedId={selectedId}
+                    onPickMember={pickMember}
+                    onClear={() => onChange(null)}
+                    onClose={() => setOpen(false)}
+                  />
+                  {allowExternal && (
+                    <ExternalNameField
+                      initial={value?.kind === 'external' ? value.name : ''}
+                      placeholder={externalPlaceholder}
+                      onPick={pickExternal}
+                      onClose={() => setOpen(false)}
+                    />
+                  )}
+                </>
+              ),
+            },
+          }}
         />
       )}
     </div>

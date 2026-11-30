@@ -1,8 +1,7 @@
 import { useMemo, useState, useCallback, useEffect } from 'react'
 import { Download } from 'lucide-react'
-import { PreviewOverlay } from '../../PreviewOverlay'
-import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { DatePickerInput } from '@/Components/primitives/FormInputs'
 import { useIsMobile } from '../../../Hooks/useIsMobile'
 import {
@@ -18,7 +17,6 @@ const logger = createLogger('TrainingExportOverlay')
 interface TrainingExportOverlayProps {
   isOpen: boolean
   onClose: () => void
-  anchorRect: DOMRect | null
   /** What the export covers, e.g. a cluster, soldier, or subject-area name. */
   scopeLabel: string
   /** Feeds the filename slug; usually the scope label. */
@@ -40,7 +38,6 @@ interface TrainingExportOverlayProps {
 export function TrainingExportOverlay({
   isOpen,
   onClose,
-  anchorRect,
   scopeLabel,
   filenameStem,
   completions,
@@ -91,22 +88,16 @@ export function TrainingExportOverlay({
   const labelCx = `text-secondary ${isMobile ? 'text-sm' : 'text-[10pt]'}`
 
   return (
-    <PreviewOverlay
+    <PaneSurface
       isOpen={isOpen}
       onClose={onClose}
-      anchorRect={anchorRect}
       title="Export completions"
-      maxWidth={380}
-      rightFooter={
+      width={380}
+      desktopZIndex={70}
+      loading={exporting}
+      actions={
         rangeValid && rows.length > 0 ? (
-          <FooterPill side="right">
-            <ActionButton
-              icon={Download}
-              label={exporting ? 'Exporting…' : 'Export CSV'}
-              variant={exporting ? 'disabled' : 'confirm'}
-              onClick={handleExport}
-            />
-          </FooterPill>
+          <PillButton icon={Download} label="Export CSV" accent="success" onClick={handleExport} />
         ) : undefined
       }
     >
@@ -151,6 +142,6 @@ export function TrainingExportOverlay({
           </p>
         </div>
       </div>
-    </PreviewOverlay>
+    </PaneSurface>
   )
 }

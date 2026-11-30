@@ -2,14 +2,13 @@
  * CONOP / WARNO landscape PDF generator.
  *
  * Hand-rolled (no template) US-Letter LANDSCAPE one-pager built from a calendar
- * event. Full-width header band, a left 30% column (title, date range, details,
- * task checklist) and a right 70% themed map snapshot of the event's linked
+ * event. Full-width header band, a left 30% column (title, date range, details)
+ * and a right 70% themed map snapshot of the event's linked
  * geometry. Mirrors the pdf-lib conventions in src/lib/stripMap/generatePdf.ts
  * (dynamic import, StandardFonts, returns Uint8Array). PPTX is a later phase.
  *
  * NO PHI: every field is operational vocabulary (titles, grids, equipment /
- * location labels, free-text tasks). PHI never reaches an OverlayFeature or a
- * subtask label.
+ * location labels). PHI never reaches an OverlayFeature.
  */
 
 import { formatDtgTime as toDtg } from '../../Utilities/dates'
@@ -31,11 +30,6 @@ const FONT_SECTION = 10
 const FONT_BODY = 10
 const FONT_FOOTER = 8
 
-export interface ConopSubtask {
-  label: string
-  done: boolean
-}
-
 export interface ConopData {
   title: string
   /** ISO start timestamp — rendered as a military DTG (Start: 210010JUN26). */
@@ -49,7 +43,6 @@ export interface ConopData {
   uniform?: string | null
   reportTime?: string | null
   notes?: string | null
-  subtasks: ConopSubtask[]
   /** Themed map PNG from renderConopMapSnapshot. Absent → left column spans full width. */
   mapPng?: Uint8Array | null
   mapW?: number
@@ -263,64 +256,6 @@ export async function generateConopPdf(data: ConopData): Promise<Uint8Array> {
   if (data.notes) {
     drawSectionHeader(ctx, 'Notes', title)
     drawWrapped(ctx, data.notes, title, helv)
-  }
-
-  if (data.subtasks.length) {
-    drawSectionHeader(ctx, 'Tasks', title)
-    for (const t of data.subtasks) {
-      const boxSize = 8
-      const lines = wrapText(helv, FONT_BODY, t.label, leftW - boxSize - 6)
-      ensureSpace(ctx, FONT_BODY + 5, title)
-      ctx.y -= FONT_BODY + 3
-      const rowY = ctx.y
-      // Checkbox
-      ctx.page.drawRectangle({
-        x: ctx.leftX,
-        y: rowY - 1,
-        width: boxSize,
-        height: boxSize,
-        borderColor: ctx.grey,
-        borderWidth: 0.8,
-      })
-      if (t.done) {
-        ctx.page.drawLine({
-          start: { x: ctx.leftX + 1.5, y: rowY + 3 },
-          end: { x: ctx.leftX + 3.2, y: rowY + 0.5 },
-          thickness: 1,
-          color: ctx.black,
-        })
-        ctx.page.drawLine({
-          start: { x: ctx.leftX + 3.2, y: rowY + 0.5 },
-          end: { x: ctx.leftX + 6.8, y: rowY + 6 },
-          thickness: 1,
-          color: ctx.black,
-        })
-      }
-      const textX = ctx.leftX + boxSize + 6
-      lines.forEach((line, i) => {
-        if (i > 0) {
-          ensureSpace(ctx, FONT_BODY + 4, title)
-          ctx.y -= FONT_BODY + 2
-        }
-        const ly = i === 0 ? rowY : ctx.y
-        ctx.page.drawText(line, {
-          x: textX,
-          y: ly,
-          size: FONT_BODY,
-          font: helv,
-          color: t.done ? ctx.grey : ctx.black,
-        })
-        if (t.done) {
-          const w = helv.widthOfTextAtSize(line, FONT_BODY)
-          ctx.page.drawLine({
-            start: { x: textX, y: ly + FONT_BODY / 2 - 1 },
-            end: { x: textX + w, y: ly + FONT_BODY / 2 - 1 },
-            thickness: 0.6,
-            color: ctx.grey,
-          })
-        }
-      })
-    }
   }
 
   drawFooter(ctx, ctx.page)

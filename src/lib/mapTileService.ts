@@ -1,4 +1,5 @@
 import { getDb, type TileMetadata } from './offlineDb'
+import { OFM_MAX_ZOOM, ofmTileUrl } from './openFreeMap'
 
 export type { TileMetadata }
 
@@ -54,10 +55,20 @@ export interface TileSource {
    * download flow can skip them (their tiles already live in IDB).
    */
   imported?: boolean
+  vector?: VectorTileSpec
+  labels?: VectorTileSpec
+}
+
+export interface VectorTileSpec {
+  cacheId: string
+  url: (z: number, x: number, y: number) => Promise<string>
+  maxZoom: number
+  cacheZoomMin: number
+  cacheZoomMax: number
 }
 
 const OSM_SUBDOMAINS = ['a', 'b', 'c'] as const
-const OPENTOPO_SUBDOMAINS = ['a', 'b', 'c'] as const
+const OFM_VECTOR: VectorTileSpec = { cacheId: 'osm-v', url: ofmTileUrl, maxZoom: OFM_MAX_ZOOM, cacheZoomMin: 8, cacheZoomMax: 14 }
 
 export const TILE_SOURCES: Record<string, TileSource> = {
   osm: {
@@ -67,13 +78,14 @@ export const TILE_SOURCES: Record<string, TileSource> = {
       const sub = OSM_SUBDOMAINS[Math.abs(x + y) % OSM_SUBDOMAINS.length]
       return `https://${sub}.tile.openstreetmap.org/${z}/${x}/${y}.png`
     },
-    attribution: '© OpenStreetMap contributors',
+    attribution: 'OpenFreeMap © OpenMapTiles © OpenStreetMap contributors',
     minZoom: 0,
     maxZoom: 19,
     cacheZoomMin: 8,
     cacheZoomMax: 13,
     policy: { allowBulkCache: true, rateLimitMs: 0 },
     category: 'street',
+    vector: OFM_VECTOR,
     description: 'Default street map — themed to match the app.',
   },
   'esri-imagery': {
@@ -88,39 +100,8 @@ export const TILE_SOURCES: Record<string, TileSource> = {
     cacheZoomMax: 14,
     policy: { allowBulkCache: true, rateLimitMs: 50 },
     category: 'imagery',
+    labels: OFM_VECTOR,
     description: 'Aerial / satellite imagery worldwide.',
-  },
-  'opentopo': {
-    id: 'opentopo',
-    name: 'OpenTopoMap',
-    url: (z, x, y) => {
-      const sub = OPENTOPO_SUBDOMAINS[Math.abs(x + y) % OPENTOPO_SUBDOMAINS.length]
-      return `https://${sub}.tile.opentopomap.org/${z}/${x}/${y}.png`
-    },
-    attribution: 'Map: © OpenTopoMap (CC-BY-SA), Data: © OpenStreetMap contributors, SRTM',
-    minZoom: 0,
-    maxZoom: 17,
-    cacheZoomMin: 8,
-    cacheZoomMax: 13,
-    // OpenTopoMap forbids bulk pre-caching at scale on their public servers.
-    // We keep tiles fetched live (and per-tile cached by the browser layer),
-    // but disable the user-initiated overlay bulk download for this source.
-    policy: { allowBulkCache: false },
-    category: 'topo',
-    description: 'Topographic with contours and shaded relief. Live-only — no offline bulk cache.',
-  },
-  'usgs-topo': {
-    id: 'usgs-topo',
-    name: 'USGS Topo',
-    url: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`,
-    attribution: 'USGS The National Map: National Boundaries Dataset, 3DEP, GNIS, NHD',
-    minZoom: 0,
-    maxZoom: 16,
-    cacheZoomMin: 8,
-    cacheZoomMax: 13,
-    policy: { allowBulkCache: true, rateLimitMs: 50 },
-    category: 'topo',
-    description: 'USGS topographic — best inside the United States.',
   },
 }
 
@@ -183,9 +164,16 @@ export function countTilesForBbox(
   sourceId: string = DEFAULT_SOURCE_ID,
 ): number {
   const src = getTileSource(sourceId)
+  let count = countRange(bbox, src.cacheZoomMin, src.cacheZoomMax)
+  const vec = src.vector ?? src.labels
+  if (vec) count += countRange(bbox, vec.cacheZoomMin, vec.cacheZoomMax)
+  return count
+}
+
+function countRange(bbox: [number, number, number, number], zMin: number, zMax: number): number {
   const [west, south, east, north] = bbox
   let count = 0
-  for (let zoom = src.cacheZoomMin; zoom <= src.cacheZoomMax; zoom++) {
+  for (let zoom = zMin; zoom <= zMax; zoom++) {
     const xMin = lngToTileX(west, zoom)
     const xMax = lngToTileX(east, zoom)
     const yMin = latToTileY(north, zoom)
@@ -197,10 +185,11 @@ export function countTilesForBbox(
 
 function* enumerateTiles(
   bbox: [number, number, number, number],
-  source: TileSource,
+  zMin: number,
+  zMax: number,
 ): Generator<{ z: number; x: number; y: number }> {
   const [west, south, east, north] = bbox
-  for (let zoom = source.cacheZoomMin; zoom <= source.cacheZoomMax; zoom++) {
+  for (let zoom = zMin; zoom <= zMax; zoom++) {
     const xMin = lngToTileX(west, zoom)
     const xMax = lngToTileX(east, zoom)
     const yMin = latToTileY(north, zoom)
@@ -227,9 +216,9 @@ function legacyCacheKey(overlayId: string, z: number, x: number, y: number): str
 
 // ─────────────────────────── FETCH ───────────────────────────
 
-async function fetchTileBlob(source: TileSource, z: number, x: number, y: number): Promise<Blob | null> {
+async function fetchTileBlob(url: string | Promise<string>): Promise<Blob | null> {
   try {
-    const res = await fetch(source.url(z, x, y))
+    const res = await fetch(await url)
     if (!res.ok) return null
     return await res.blob()
   } catch {
@@ -296,7 +285,15 @@ export async function downloadTilesForOverlay(
   const bbox = computeOverlayBbox(features)
   if (!bbox) return null
 
-  const tiles = [...enumerateTiles(bbox, source)]
+  type Job = { z: number; x: number; y: number; cacheId: string; url: () => string | Promise<string> }
+  const tiles: Job[] = [...enumerateTiles(bbox, source.cacheZoomMin, source.cacheZoomMax)]
+    .map(t => ({ ...t, cacheId: source.id, url: () => source.url(t.z, t.x, t.y) }))
+  const vector = source.vector ?? source.labels
+  if (vector) {
+    for (const t of enumerateTiles(bbox, vector.cacheZoomMin, vector.cacheZoomMax)) {
+      tiles.push({ ...t, cacheId: vector.cacheId, url: () => vector.url(t.z, t.x, t.y) })
+    }
+  }
   const total = tiles.length
   let done = 0
   let sizeBytes = 0
@@ -309,10 +306,10 @@ export async function downloadTilesForOverlay(
     while (queue.length > 0) {
       const tile = queue.shift()
       if (!tile) break
-      const blob = await fetchTileBlob(source, tile.z, tile.x, tile.y)
+      const blob = await fetchTileBlob(tile.url())
       if (blob) {
         await db.put('cachedTiles', {
-          key: cacheKey(overlayId, source.id, tile.z, tile.x, tile.y),
+          key: cacheKey(overlayId, tile.cacheId, tile.z, tile.x, tile.y),
           data: blob,
         })
         sizeBytes += blob.size

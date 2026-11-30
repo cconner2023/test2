@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Copy, Swords } from 'lucide-react'
 import { MedevacCard, type MedevacLine } from '../Medevac/MedevacCard'
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
@@ -25,6 +26,7 @@ interface TC3NineLineProps {
    * Ignored when there's no queue (solo card stays editable).
    */
   scope?: 'this' | 'rollup'
+  paneEl?: HTMLElement | null
 }
 
 const PRECEDENCE_BADGE: Record<string, string> = {
@@ -55,9 +57,8 @@ function formatProjectionText(req: ReturnType<typeof deriveMedevacFromTC3Cards>)
   return lines.join('\n')
 }
 
-export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope }: TC3NineLineProps) {
+export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope, paneEl }: TC3NineLineProps) {
   const [editorLine, setEditorLine] = useState<MedevacLine | null>(null)
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
 
   const activeCard = useTC3Store(s => s.card)
   const queue = useTC3Store(s => s.casualtyQueue)
@@ -91,14 +92,12 @@ export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope }: TC3
   )
   const breakdown = useMemo(() => patientCategories(sessionCards), [sessionCards])
 
-  const handleLineClick = useCallback((line: MedevacLine, rect: DOMRect) => {
+  const handleLineClick = useCallback((line: MedevacLine) => {
     setEditorLine(line)
-    setAnchorRect(rect)
   }, [])
 
   const handleClose = useCallback(() => {
     setEditorLine(null)
-    setAnchorRect(null)
   }, [])
 
   const handleL3Grow = useCallback((delta: number) => {
@@ -166,16 +165,16 @@ export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope }: TC3
 
       <OverlayActionMenu items={cornerItems} shadow="sm" />
 
-      {!readOnly && (
+      {!readOnly && paneEl && createPortal(
         <TC3NineLineEditor
           isOpen={editorLine !== null}
           line={editorLine}
-          anchorRect={anchorRect}
           data={projection}
           setOverride={setMedevacOverride}
           onL3GrowDelta={handleL3Grow}
           onClose={handleClose}
-        />
+        />,
+        paneEl,
       )}
 
     </div>

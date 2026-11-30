@@ -3,7 +3,7 @@ import { X, MessageSquare, Bell, AlertTriangle, Info, type LucideIcon } from 'lu
 import { useOverlay } from '../../Hooks/useOverlay'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 
-export type TopBannerTone = 'message' | 'push' | 'error' | 'info'
+type TopBannerTone = 'message' | 'push' | 'error' | 'info'
 
 const TONE: Record<TopBannerTone, { icon: LucideIcon; tile: string; fg: string; border: string }> = {
   message: { icon: MessageSquare, tile: 'bg-themeblue/15', fg: 'text-themeblue', border: 'border-tertiary/10' },

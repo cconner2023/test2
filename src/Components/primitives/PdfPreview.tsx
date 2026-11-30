@@ -4,6 +4,8 @@ import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
 import { PdfCanvasView } from '../PdfCanvasView'
+import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay'
+import { useIsMobile } from '../../Hooks/useIsMobile'
 import type { PdfPreviewData } from '../../Hooks/usePdfExport'
 
 /** PDF pages as surface body. Every PDF preview renders through this. */
@@ -47,6 +49,7 @@ interface PdfPreviewProps {
  */
 export function PdfPreview({ preview, generating = false, onDownload, onClose, cardHost, zIndex, desktopZIndex, title = 'PDF' }: PdfPreviewProps) {
   const isOpen = generating || !!preview
+  const isMobile = useIsMobile()
   const save = () => { onDownload(); onClose() }
   const heading = preview?.filename ?? title
   const actions = preview ? <PdfSaveAction preview={preview} onSave={save} /> : undefined
@@ -76,13 +79,15 @@ export function PdfPreview({ preview, generating = false, onDownload, onClose, c
       onClose={onClose}
       title={heading}
       actions={actions}
-      loading={!preview}
+      loading={isMobile ? !preview : undefined}
       width={480}
       maxHeight={90}
       zIndex={zIndex}
       desktopZIndex={desktopZIndex}
     >
-      {preview && <PdfPreviewBody preview={preview} />}
+      {preview
+        ? <PdfPreviewBody preview={preview} />
+        : !isMobile && <div className="relative h-60"><LoadingOverlay visible /></div>}
     </PaneSurface>
   )
 }

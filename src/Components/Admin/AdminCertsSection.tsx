@@ -1,15 +1,10 @@
-/**
- * AdminCertsSection — certs for a single user inside the admin panel.
- * Row click → PreviewOverlay edit, FAB → PreviewOverlay add. Always
- * interactive; matches the Clusters section pattern (no edit-mode gate).
- */
-
-import { useState, useCallback, useRef } from 'react'
-import { Plus, Check, RefreshCw, Trash2 } from 'lucide-react'
+import { useState, useCallback } from 'react'
+import { Plus, Check, Trash2 } from 'lucide-react'
 import type { Certification } from '../../Data/User'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { FooterPill } from '@/Components/primitives/FooterPill'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { SectionCard } from '@/Components/primitives/Section'
@@ -36,27 +31,24 @@ export function AdminCertsSection({ userId, certs, onChanged }: AdminCertsSectio
   const isMobile = useIsMobile()
   const [form, setForm] = useState<CertFormData>(emptyCertForm)
   const [saving, setSaving] = useState(false)
-  const [addAnchor, setAddAnchor] = useState<DOMRect | null>(null)
-  const [editTarget, setEditTarget] = useState<{ certId: string; anchor: DOMRect } | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
+  const [editTarget, setEditTarget] = useState<{ certId: string } | null>(null)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [pendingDeletePrimary, setPendingDeletePrimary] = useState(false)
-  const fabRef = useRef<HTMLDivElement>(null)
 
   const closeOverlays = useCallback(() => {
-    setAddAnchor(null)
+    setAddOpen(false)
     setEditTarget(null)
     setForm(emptyCertForm)
     setSaving(false)
   }, [])
 
-  const openAdd = useCallback((anchorEl?: HTMLElement) => {
-    const el = anchorEl ?? fabRef.current
-    if (!el) return
+  const openAdd = useCallback(() => {
     setForm(emptyCertForm)
-    setAddAnchor(el.getBoundingClientRect())
+    setAddOpen(true)
   }, [])
 
-  const openEdit = useCallback((cert: Certification, anchor: DOMRect) => {
+  const openEdit = useCallback((cert: Certification) => {
     setForm({
       title: cert.title,
       cert_number: cert.cert_number ?? '',
@@ -64,7 +56,7 @@ export function AdminCertsSection({ userId, certs, onChanged }: AdminCertsSectio
       exp_date: cert.exp_date ?? '',
       is_primary: cert.is_primary,
     })
-    setEditTarget({ certId: cert.id, anchor })
+    setEditTarget({ certId: cert.id })
   }, [])
 
   const handleAdd = useCallback(async () => {
@@ -127,13 +119,13 @@ export function AdminCertsSection({ userId, certs, onChanged }: AdminCertsSectio
                 <CertificationRow
                   key={cert.id}
                   cert={cert}
-                  onClick={(e) => openEdit(cert, e.currentTarget.getBoundingClientRect())}
+                  onClick={() => openEdit(cert)}
                 />
               ))}
             </div>
           </SectionCard>
-          <ActionPill ref={fabRef} shadow="sm" placement="overlay">
-            <ActionButton icon={Plus} label="Add certification" onClick={() => openAdd()} />
+          <ActionPill shadow="sm" placement="overlay">
+            <ActionButton icon={Plus} label="Add certification" onClick={openAdd} />
           </ActionPill>
         </div>
       ) : (
@@ -143,68 +135,54 @@ export function AdminCertsSection({ userId, certs, onChanged }: AdminCertsSectio
         />
       )}
 
-      {/* Add overlay */}
-      <PreviewOverlay
-        isOpen={!!addAnchor}
+      <PaneStack
+        isOpen={addOpen}
         onClose={closeOverlays}
-        anchorRect={addAnchor}
-        title="Add certification"
-        maxWidth={360}
-        previewMaxHeight="60dvh"
-        rightFooter={
-          addAnchor ? (
-            <FooterPill side="right">
-              <ActionButton
-                icon={saving ? RefreshCw : Check}
-                label={saving ? 'Saving…' : 'Add'}
-                variant={saving || !form.title.trim() ? 'disabled' : 'confirm'}
-                onClick={handleAdd}
-              />
-            </FooterPill>
-          ) : undefined
-        }
-      >
-        {addAnchor && <CertOverlayFields form={form} setForm={setForm} isMobile={isMobile} />}
-      </PreviewOverlay>
+        initial={{ key: 'add' }}
+        width={360}
+        maxHeight={60}
+        loading={saving}
+        screens={{
+          add: {
+            title: 'Add certification',
+            headerActions: !saving && form.title.trim() ? (
+              <PillButton icon={Check} label="Add" accent="success" onClick={handleAdd} />
+            ) : undefined,
+            render: () => <CertOverlayFields form={form} setForm={setForm} isMobile={isMobile} />,
+          },
+        }}
+      />
 
-      {/* Edit overlay */}
-      <PreviewOverlay
-        isOpen={!!editTarget}
+      <PaneStack
+        isOpen={!!editTarget && !!editingCert}
         onClose={closeOverlays}
-        anchorRect={editTarget?.anchor ?? null}
-        title="Edit certification"
-        maxWidth={360}
-        previewMaxHeight="60dvh"
-        footer={
-          editTarget && editingCert ? (
-            <FooterPill>
-              <ActionButton
-                icon={Trash2}
-                label="Delete certification"
-                variant="danger"
-                onClick={() => {
-                  setPendingDeleteId(editingCert.id)
-                  setPendingDeletePrimary(editingCert.is_primary)
-                }}
-              />
-            </FooterPill>
-          ) : undefined
-        }
-        rightFooter={
-          editTarget && editingCert ? (
-            <FooterPill side="right">
-              <ActionButton
-                icon={saving ? RefreshCw : Check}
-                label={saving ? 'Saving…' : 'Save'}
-                variant={saving || !form.title.trim() ? 'disabled' : 'confirm'}
-                onClick={handleEdit}
-              />
-            </FooterPill>
-          ) : undefined
-        }
-      >
-        {editTarget && editingCert && <CertOverlayFields form={form} setForm={setForm} isMobile={isMobile} />}
-      </PreviewOverlay>
+        initial={{ key: 'edit' }}
+        width={360}
+        maxHeight={60}
+        loading={saving}
+        screens={{
+          edit: {
+            title: 'Edit certification',
+            headerActions: !saving && form.title.trim() ? (
+              <PillButton icon={Check} label="Save" accent="success" onClick={handleEdit} />
+            ) : undefined,
+            footer: editingCert ? (
+              <FooterPill>
+                <ActionButton
+                  icon={Trash2}
+                  label="Delete certification"
+                  variant="danger"
+                  onClick={() => {
+                    setPendingDeleteId(editingCert.id)
+                    setPendingDeletePrimary(editingCert.is_primary)
+                  }}
+                />
+              </FooterPill>
+            ) : undefined,
+            render: () => <CertOverlayFields form={form} setForm={setForm} isMobile={isMobile} />,
+          },
+        }}
+      />
 
       <ConfirmDialog
         visible={!!pendingDeleteId}

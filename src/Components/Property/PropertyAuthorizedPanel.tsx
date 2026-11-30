@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Eye, Pencil, Trash2 } from 'lucide-react'
 import { SearchInput } from '@/Components/primitives/SearchInput'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { FillBar } from '@/Components/primitives/FillBar'
 import { TreeRow, TreeRowCount } from '@/Components/primitives/TreeRow'
@@ -176,7 +176,7 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
       </div>
 
       {menu && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={menu.rect}
           onClose={() => setMenu(null)}

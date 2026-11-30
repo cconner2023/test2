@@ -1,40 +1,43 @@
 import { useRef, useEffect, useCallback, useState, forwardRef, useImperativeHandle } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { Map as MapLibreMap, Marker, Popup, type RasterTileSource, type MapMouseEvent } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { latLngToMgrs } from '../../lib/mgrsFormat';
-import { Plus, Minus, Info, Copy, LocateFixed, Map as MapIcon, Globe, Mountain, MountainSnow } from 'lucide-react';
+import { Plus, Minus, Info, Copy, LocateFixed, Map as MapIcon, Globe, Box, Navigation2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { MAP_CTRL_BTN } from './mapControls';
-import { PreviewOverlay } from '../PreviewOverlay';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { BottomIsland } from '@/Components/primitives/BottomIsland';
 import { THUMB } from '@/Components/primitives/SliderRail';
 import { ActionPill } from '@/Components/primitives/ActionPill';
 import { useTheme } from '../../Utilities/ThemeContext';
-import { createThemedTileLayer, getTileTheme } from './ThemedTileLayer';
-import { getTileFromCache, getTileSource, TILE_SOURCES } from '../../lib/mapTileService';
+import { getTileTheme } from './ThemedTileLayer';
+import { getTileSource, TILE_SOURCES } from '../../lib/mapTileService';
 import { copyText } from '../../Utilities/clipboardUtils';
+import { buildLLGrid, buildMGRSGrid, getGridTheme, type GridCollection } from './MGRSGridLayer';
+import { MGRSGridLabels } from './MGRSGridLabels';
+import type { OverlayFeature, DrawMode } from '../../Types/MapOverlayTypes';
+import { resolveColor, WAYPOINT_LABELS } from '../../Types/MapOverlayTypes';
+import { createCalloutElement, createPinElement, createReticleElement, safeCssColor } from './WaypointIcon';
+import { useMapPrefsStore, type MapLayerKey } from '../../stores/useMapPrefsStore';
+import { formatBearing } from '../../lib/declination';
+import { latLngToUTM } from './utmProjection';
+import {
+  addOverlayLayers, applyBasemap, baseStyle, bboxBounds, circlePolygon, emptyCollection,
+  fromLibreZoom, setCollection, setOverlayData, toLibreZoom, type Collection,
+} from './maplibreKit';
+import { contourTileUrl, DEM_MAX_ZOOM, DEM_TILE_URL } from './contourTile';
+import { useRestingBottom } from '../../Hooks/useRestingBottom';
+import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet';
 
 const BASEMAP_ICONS: Record<string, LucideIcon> = {
   osm: MapIcon,
   'esri-imagery': Globe,
-  opentopo: Mountain,
-  'usgs-topo': MountainSnow,
 };
-import { createMGRSGridLayer, createLLGridLayer, getGridTheme } from './MGRSGridLayer';
-import { MGRSGridLabels } from './MGRSGridLabels';
-import type { OverlayFeature, DrawMode } from '../../Types/MapOverlayTypes';
-import { resolveColor } from '../../Types/MapOverlayTypes';
-import { waypointIconSvg, safeCssColor } from './WaypointIcon';
-import { FloorSelector } from './FloorSelector';
-import { useMapPrefsStore } from '../../stores/useMapPrefsStore';
-import { formatBearing } from '../../lib/declination';
-import { latLngToUTM } from './utmProjection';
 
 export interface MapViewHandle {
   flyTo: (lat: number, lng: number, zoom?: number) => void;
   fitBounds: (bbox: [number, number, number, number]) => void;
   invalidateSize: () => void;
-  /** Pixel distance between two lat/lngs at the current zoom — for waypoint snap. */
   containerDistancePx: (latA: number, lngA: number, latB: number, lngB: number) => number;
 }
 
@@ -42,9 +45,7 @@ export interface PresenceMarker {
   userId: string
   lat: number
   lng: number
-  /** ISO timestamp — drives staleness decay on render. */
   timestamp: string
-  /** Display label — typically MGRS or a short name. */
   label?: string
 }
 
@@ -55,85 +56,54 @@ interface MapViewProps {
   onMapClick: (lat: number, lng: number) => void;
   onFeatureClick: (featureId: string) => void;
   onFeatureGeometryChange?: (featureId: string, geometry: [number, number][]) => void;
-  /**
-   * Fired when the user clicks an already-selected route's polyline (not a
-   * vertex). The point is inserted between the two nearest existing vertices
-   * to shape the line.
-   */
   onFeatureVertexInsert?: (featureId: string, latlng: [number, number]) => void;
   gpsPosition: { lat: number; lng: number; accuracy: number } | null;
+  gpsLabel?: string;
+  onGpsSelect?: () => void;
   showGrid?: boolean;
   center?: [number, number];
   zoom?: number;
   onMoveEnd?: (center: [number, number], zoom: number) => void;
-  /** Extra top offset for floating controls when the header overlays the map.
-   *  Number = px; string = any CSS length (e.g. a glass-header calc on mobile). */
   controlsTopOffset?: number | string;
   measurePoints?: [number, number][];
   measureResult?: { distanceM: number; bearing: number } | null;
   overlayId?: string;
-  /** Only true when tiles for this overlay have actually been downloaded to IDB */
   tilesCached?: boolean;
-  /** Live field positions for mission participants — rendered as decaying presence markers. */
   presenceMarkers?: PresenceMarker[];
-  /** Presence marker the open location surface is about — its label renders
-   *  permanently rather than only on hover. */
   selectedPresenceUserId?: string | null;
   readOnlyFeatures?: OverlayFeature[];
-  /** When set, the MGRS / lat-lng / UTM readout pill anchors to this point
-   *  instead of the map center — used so the readout follows the currently
-   *  selected feature without the user having to recenter the map. */
   selectedAnchor?: { lat: number; lng: number } | null;
-  /** Fired on right-click (desktop) / long-press (mobile). Used by the panel
-   *  to drop a pin at the gesture point regardless of draw mode. */
   onLongPress?: (lat: number, lng: number) => void;
-  /** Transient marker for an uncommitted tap / long-press. Not a feature —
-   *  promoted to a real waypoint only when the user accepts in the panel. */
   tempPoint?: { lat: number; lng: number } | null;
-  /** Transient pin-to-pin navigation route. While present, renders a dashed
-   *  polyline + hollow vertex dots. Saved as a real route feature via the
-   *  temp-route drawer action. */
   tempRoute?: { points: [number, number][]; closed?: boolean } | null;
-  /** Called on vertex dragend with the updated point list. */
   onTempRouteChange?: (points: [number, number][]) => void;
-  /** Distinct floor levels present in the active overlay, ascending. The
-   *  vertical floor rail is shown only when the overlay has depth (length > 1);
-   *  flat overlays stay clean. New floors are added elsewhere (tree / feature
-   *  editor), not on the rail. */
-  floors?: number[];
-  /** Active depth filter; `null` = all floors. Features whose `level` (??0)
-   *  doesn't match the active floor are not rendered. */
-  activeFloor?: number | null;
-  onActiveFloorChange?: (floor: number | null) => void;
-  /** Delete the active non-base floor (and its features) from the rail. */
-  onDeleteFloor?: (level: number) => void;
-  /** Island locate glyph — opens the panel's "My location" surface (mobile
-   *  Sheet / desktop right pane), the same host the feature editor uses. The
-   *  card itself lives in the panel because it owns the presence writes. */
   onOpenMyLocation?: () => void;
-  /** Tints the locate glyph while this user's marker is on Personnel. */
   myLocationShared?: boolean;
 }
 
 const DEFAULT_CENTER: [number, number] = [38.8977, -77.0365];
 const DEFAULT_ZOOM = 13;
+const TEMP_COLOR = '#2563EB';
+const MEASURE_COLOR = '#F59E0B';
+const PITCH_3D = 60;
+const DEM_ATTRIBUTION = 'Elevation: Terrain Tiles (AWS Open Data)';
+const PROGRAMMATIC = { programmatic: true };
+const DRAW_MODES: DrawMode[] = ['pin', 'route', 'area', 'measure'];
+const LAYER_GROUPS: Record<MapLayerKey, string[]> = {
+  hillshade: ['hillshade'],
+  contours: ['contours'],
+  landcover: ['bm-landuse', 'bm-landcover', 'bm-park'],
+  water: ['bm-water', 'bm-waterway', 'bm-label-water', 'bm-label-water-line', 'bm-label-waterway'],
+  buildings: ['bm-building'],
+  roads: ['bm-path', 'bm-rail', 'bm-road-minor', 'bm-road-major', 'bm-road-highway', 'bm-aeroway', 'bm-label-road'],
+};
 
-const GPS_MARKER_STYLE = {
-  radius: 7,
-  color: '#2563EB',
-  fillColor: '#3B82F6',
-  fillOpacity: 1,
-  weight: 2,
-} as const;
-
-const GPS_ACCURACY_STYLE = {
-  color: '#3B82F6',
-  fillColor: '#93C5FD',
-  fillOpacity: 0.2,
-  weight: 1,
-} as const;
-
-const SELECTED_WEIGHT_BOOST = 3;
+function applyLayerVisibility(map: MapLibreMap, hidden: MapLayerKey[]): void {
+  for (const [key, ids] of Object.entries(LAYER_GROUPS) as [MapLayerKey, string[]][]) {
+    const visibility = hidden.includes(key) ? 'none' : 'visible';
+    for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility);
+  }
+}
 
 function legGeometry(lat1: number, lng1: number, lat2: number, lng2: number): { distanceM: number; bearing: number } {
   const R = 6371000;
@@ -154,25 +124,59 @@ function formatLegDistance(m: number): string {
   return m >= 1000 ? `${(m / 1000).toFixed(2)}km` : `${Math.round(m)}m`;
 }
 
-function addVertexHandles(
-  group: L.LayerGroup,
-  featureId: string,
-  geometry: [number, number][],
-  color: string,
-  onChange: (featureId: string, geometry: [number, number][]) => void,
-) {
-  geometry.forEach(([lat, lng], idx) => {
-    const html = `<div style="width:12px;height:12px;border-radius:50%;background:#FFFFFF;border:2px solid ${safeCssColor(color)};box-shadow:0 1px 2px rgba(0,0,0,0.35);"></div>`;
-    const icon = L.divIcon({ html, className: '', iconSize: [12, 12], iconAnchor: [6, 6] });
-    const handle = L.marker([lat, lng], { icon, draggable: true });
-    handle.on('dragend', () => {
-      const p = handle.getLatLng();
-      const next = geometry.map(([la, ln], i) => i === idx ? [p.lat, p.lng] as [number, number] : [la, ln] as [number, number]);
-      onChange(featureId, next);
-    });
-    group.addLayer(handle);
-  });
+function chipElement(text: string, variant: 'leg' | 'label' | 'measure' | 'ring' = 'label'): HTMLDivElement {
+  const el = document.createElement('div');
+  el.className = `map-chip is-${variant}`;
+  el.textContent = text;
+  return el;
 }
+
+function dotElement(color: string, size: number, dashedRing = false): HTMLDivElement {
+  const c = safeCssColor(color);
+  const el = document.createElement('div');
+  el.style.width = `${size}px`;
+  el.style.height = `${size}px`;
+  el.style.borderRadius = '50%';
+  el.style.background = '#FFFFFF';
+  el.style.border = `2px solid ${c}`;
+  el.style.boxShadow = '0 1px 2px rgba(0,0,0,0.35)';
+  if (dashedRing) {
+    const wrap = document.createElement('div');
+    wrap.className = 'map-temp-point';
+    wrap.style.setProperty('--temp-color', c);
+    wrap.appendChild(el);
+    return wrap;
+  }
+  return el;
+}
+
+function polygonAreaKm2(geometry: [number, number][]): number {
+  const lat0 = geometry.reduce((s, p) => s + p[0], 0) / geometry.length * Math.PI / 180;
+  const kx = 111.32 * Math.cos(lat0), ky = 110.574;
+  let sum = 0;
+  for (let i = 0; i < geometry.length; i++) {
+    const [aLat, aLng] = geometry[i];
+    const [bLat, bLng] = geometry[(i + 1) % geometry.length];
+    sum += aLng * kx * bLat * ky - bLng * kx * aLat * ky;
+  }
+  return Math.abs(sum) / 2;
+}
+
+function lineCenter(geometry: [number, number][]): [number, number] {
+  if (geometry.length === 1) return geometry[0];
+  const mid = Math.floor((geometry.length - 1) / 2);
+  const [aLat, aLng] = geometry[mid];
+  const [bLat, bLng] = geometry[mid + 1];
+  return [(aLat + bLat) / 2, (aLng + bLng) / 2];
+}
+
+function polygonCentroid(geometry: [number, number][]): [number, number] {
+  let lat = 0, lng = 0;
+  for (const [a, b] of geometry) { lat += a; lng += b; }
+  return [lat / geometry.length, lng / geometry.length];
+}
+
+type MarkerGroup = 'wp' | 'ro' | 'labels' | 'handles' | 'gps' | 'presence' | 'measure' | 'temp' | 'tempRoute' | 'selection' | 'gpsSelection';
 
 export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView({
   features,
@@ -183,6 +187,8 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   onFeatureGeometryChange,
   onFeatureVertexInsert,
   gpsPosition,
+  gpsLabel,
+  onGpsSelect,
   showGrid = true,
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
@@ -200,10 +206,6 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   tempPoint,
   tempRoute,
   onTempRouteChange,
-  floors,
-  activeFloor = null,
-  onActiveFloorChange,
-  onDeleteFloor,
   onOpenMyLocation,
   myLocationShared,
 }, ref) {
@@ -211,47 +213,65 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const bearingReference = useMapPrefsStore(s => s.bearingReference);
   const labelMode = useMapPrefsStore(s => s.labelMode);
   const coordDisplay = useMapPrefsStore(s => s.coordDisplay);
-  const setCoordDisplay = useMapPrefsStore(s => s.setCoordDisplay);
   const basemapId = useMapPrefsStore(s => s.basemapId);
   const setBasemapId = useMapPrefsStore(s => s.setBasemapId);
+  const viewMode = useMapPrefsStore(s => s.viewMode);
+  const setViewMode = useMapPrefsStore(s => s.setViewMode);
+  const is3d = viewMode === '3d';
+  const hiddenLayers = useMapPrefsStore(s => s.hiddenLayers);
+  const showsElevation = is3d || !hiddenLayers.includes('hillshade') || !hiddenLayers.includes('contours');
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.GridLayer | null>(null);
-  const gridLayerRef = useRef<L.GridLayer | null>(null);
-  const featureLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const readOnlyLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const gpsLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const measureLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const tempPointLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const tempRouteLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const presenceLayerRef = useRef<L.LayerGroup>(L.layerGroup());
-  const didInitCenterRef = useRef(false);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const [mapInstance, setMapInstance] = useState<MapLibreMap | null>(null);
+  const [styleReady, setStyleReady] = useState(false);
+  const [mapError, setMapError] = useState(false);
+  const [grid, setGrid] = useState<GridCollection | null>(null);
+  const [bearing, setBearing] = useState(0);
+  const [gpsSelected, setGpsSelected] = useState(false);
+  const onGpsSelectRef = useRef(onGpsSelect);
+  onGpsSelectRef.current = onGpsSelect;
+  useEffect(() => { if (selectedFeatureId) setGpsSelected(false); }, [selectedFeatureId]);
+  const markersRef = useRef<Partial<Record<MarkerGroup, Marker[]>>>({});
+  const prevIs3dRef = useRef<boolean | null>(null);
   const lastAppliedCenterRef = useRef<[number, number] | null>(null);
-  // Set true around programmatic camera ops (init invalidateSize, async
-  // center setView, imperative invalidateSize) so the moveend they emit is
-  // not reported as a user pan — otherwise it pollutes the parent's tracked
-  // mapCenter/mapZoom and makes an untouched overlay read as "changed".
-  // Reset on the next frame (not consumed by moveend) so an op that emits no
-  // moveend can't leave the flag stuck and swallow the next real pan.
-  const programmaticMoveRef = useRef(false);
-  const markProgrammaticMove = useCallback(() => {
-    programmaticMoveRef.current = true;
-    requestAnimationFrame(() => { programmaticMoveRef.current = false; });
-  }, []);
+  const suppressClickUntilRef = useRef(0);
+  const hoverPopupRef = useRef<Popup | null>(null);
+  const hoverLabelsRef = useRef<Map<string, string>>(new Map());
+  const featuresRef = useRef<OverlayFeature[]>(features);
+  featuresRef.current = features;
+  const cbRef = useRef({ onMapClick, onFeatureClick, onFeatureVertexInsert, onLongPress, onMoveEnd, selectedFeatureId, drawMode });
+  cbRef.current = { onMapClick, onFeatureClick, onFeatureVertexInsert, onLongPress, onMoveEnd, selectedFeatureId, drawMode };
+
   const [centerLatLng, setCenterLatLng] = useState<{ lat: number; lng: number } | null>(null);
   const [showAttribution, setShowAttribution] = useState(false);
-  // Tracked separately so the label overlay re-renders once the map is ready.
-  const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
   const attributionTimer = useRef<ReturnType<typeof setTimeout>>();
-
-  // Coordinate readout overlay state — opened by tapping the MGRS pill.
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [showReadout, setShowReadout] = useState(false);
-  const [readoutAnchor, setReadoutAnchor] = useState<DOMRect | null>(null);
   const [showBasemapPicker, setShowBasemapPicker] = useState(false);
   const [address, setAddress] = useState('');
   const [addressLoading, setAddressLoading] = useState(false);
 
+  const tileTheme = getTileTheme(themeName, theme);
+  const gridTheme = getGridTheme(themeName, theme);
+  const useCache = !!(overlayId && tilesCached);
+
+  const clearGroup = useCallback((g: MarkerGroup) => {
+    markersRef.current[g]?.forEach(m => m.remove());
+    markersRef.current[g] = [];
+  }, []);
+  const addToGroup = useCallback((g: MarkerGroup, m: Marker) => {
+    const map = mapRef.current;
+    if (!map) return;
+    m.addTo(map);
+    (markersRef.current[g] ??= []).push(m);
+  }, []);
+
+  const swallowClick = useCallback((ev: MouseEvent) => {
+    ev.stopPropagation();
+    suppressClickUntilRef.current = Date.now() + 350;
+  }, []);
+
+  const controlsLiftRef = useRestingBottom<HTMLDivElement>();
   const handleZoomIn = useCallback(() => { mapRef.current?.zoomIn(); }, []);
   const handleZoomOut = useCallback(() => { mapRef.current?.zoomOut(); }, []);
 
@@ -260,8 +280,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
 
   const handleRecenterGps = useCallback(() => {
     const pos = gpsPositionRef.current;
-    if (!pos || !mapRef.current) return;
-    mapRef.current.flyTo([pos.lat, pos.lng], Math.max(mapRef.current.getZoom(), 15), { duration: 1.0 });
+    const map = mapRef.current;
+    if (!pos || !map) return;
+    map.flyTo({ center: [pos.lng, pos.lat], zoom: Math.max(map.getZoom(), toLibreZoom(15)), duration: 1000 });
   }, []);
 
   const toggleAttribution = useCallback(() => {
@@ -274,13 +295,6 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     });
   }, []);
 
-  const updateMgrs = useCallback((map: L.Map) => {
-    const c = map.getCenter();
-    setCenterLatLng({ lat: c.lat, lng: c.lng });
-  }, []);
-
-  // Selected-feature anchor takes precedence over map center for the readout
-  // pill + detail overlay, so the coordinate display follows the user's focus.
   const displayLatLng = selectedAnchor ?? centerLatLng;
 
   const mgrsReadout = displayLatLng
@@ -308,12 +322,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       ? (utmText || '---')
       : (latLngText || '---');
 
-  const handleOpenBasemapPicker = useCallback(() => {
-    setShowBasemapPicker(true);
-  }, []);
-
-  const handleOpenReadout = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
-    setReadoutAnchor(e.currentTarget.getBoundingClientRect());
+  const handleOpenReadout = useCallback(() => {
     setShowReadout(true);
     setAddress('');
     const pos = selectedAnchor ?? centerLatLng;
@@ -333,544 +342,606 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     void copyText(value, `${label} copied`);
   }, []);
 
-  // Initialize map
+  const refreshGrid = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !map.getSource('grid')) return;
+    if (!showGrid) {
+      setCollection(map, 'grid', emptyCollection());
+      setGrid(null);
+      return;
+    }
+    const b = map.getBounds();
+    const padX = (b.getEast() - b.getWest()) * 0.5;
+    const padY = (b.getNorth() - b.getSouth()) * 0.5;
+    const bounds = {
+      west: Math.max(-180, b.getWest() - padX),
+      east: Math.min(180, b.getEast() + padX),
+      south: Math.max(-85, b.getSouth() - padY),
+      north: Math.min(85, b.getNorth() + padY),
+    };
+    if (map.getPitch() > 0) {
+      const c = map.getCenter();
+      const el = map.getContainer();
+      const cosLat = Math.max(0.01, Math.cos((c.lat * Math.PI) / 180));
+      const mPerPx = (40075016.686 * cosLat) / (512 * 2 ** map.getZoom());
+      const dLng = (el.clientWidth * mPerPx * 1.5) / (111320 * cosLat);
+      const dLat = (el.clientHeight * mPerPx * 1.5) / 111320;
+      bounds.west = Math.max(bounds.west, c.lng - dLng);
+      bounds.east = Math.min(bounds.east, c.lng + dLng);
+      bounds.south = Math.max(bounds.south, c.lat - dLat);
+      bounds.north = Math.min(bounds.north, c.lat + dLat);
+    }
+    const z = fromLibreZoom(map.getZoom());
+    const fc = coordDisplay === 'latlng' ? buildLLGrid(bounds, z) : buildMGRSGrid(bounds, z);
+    setCollection(map, 'grid', fc as unknown as Collection);
+    setGrid(fc);
+  }, [showGrid, coordDisplay]);
+  const refreshGridRef = useRef(refreshGrid);
+  refreshGridRef.current = refreshGrid;
+
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    let map: MapLibreMap;
+    try {
+      map = new MapLibreMap({
+        container: containerRef.current,
+        style: baseStyle(tileTheme),
+        center: [center[1], center[0]],
+        zoom: toLibreZoom(zoom),
+        pitch: is3d ? PITCH_3D : 0,
+        attributionControl: false,
+        maxPitch: 75,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+        fadeDuration: 0,
+      });
+    } catch {
+      setMapError(true);
+      return;
+    }
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
 
-    const map = L.map(containerRef.current, {
-      center,
-      zoom,
-      zoomControl: false,
-      attributionControl: false,
+    map.once('style.load', () => {
+      map.addSource('dem', { type: 'raster-dem', tiles: [DEM_TILE_URL], encoding: 'terrarium', tileSize: 256, maxzoom: DEM_MAX_ZOOM, attribution: DEM_ATTRIBUTION });
+      map.addSource('dem-shade', { type: 'raster-dem', tiles: [DEM_TILE_URL], encoding: 'terrarium', tileSize: 256, maxzoom: DEM_MAX_ZOOM });
+      map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem-shade', layout: { visibility: 'none' } });
+      map.addSource('contours', { type: 'raster', tiles: [contourTileUrl(tileTheme)], tileSize: 256, maxzoom: 17 });
+      map.addLayer({ id: 'contours', type: 'raster', source: 'contours', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } });
+      map.addSource('grid', { type: 'geojson', data: emptyCollection() as never });
+      map.addLayer({ id: 'grid', type: 'line', source: 'grid', paint: { 'line-color': gridTheme.lineColorMajor, 'line-width': 1.5 } });
+      addOverlayLayers(map, 'ro', { readOnly: true });
+      addOverlayLayers(map, 'ov');
+      map.addSource('circles', { type: 'geojson', data: emptyCollection() as never });
+      map.addLayer({ id: 'circles-fill', type: 'fill', source: 'circles', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'fillOpacity'] } });
+      map.addLayer({ id: 'circles-line', type: 'line', source: 'circles', paint: { 'line-color': ['get', 'color'], 'line-width': 1, 'line-opacity': 0.7 } });
+      map.addSource('rings', { type: 'geojson', data: emptyCollection() as never });
+      map.addLayer({ id: 'rings', type: 'line', source: 'rings', paint: { 'line-color': 'rgba(129,161,181,0.45)', 'line-width': 1, 'line-dasharray': [2, 3] } });
+      map.addSource('measure', { type: 'geojson', data: emptyCollection() as never });
+      map.addLayer({ id: 'measure-line', type: 'line', source: 'measure', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': MEASURE_COLOR, 'line-width': 2, 'line-opacity': 0.9, 'line-dasharray': [4, 3] } });
+      map.addLayer({ id: 'measure-points', type: 'circle', source: 'measure', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': MEASURE_COLOR, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2 } });
+      map.addSource('temp', { type: 'geojson', data: emptyCollection() as never });
+      map.addLayer({ id: 'temp-fill', type: 'fill', source: 'temp', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': TEMP_COLOR, 'fill-opacity': 0.12 } });
+      map.addLayer({ id: 'temp-line', type: 'line', source: 'temp', paint: { 'line-color': TEMP_COLOR, 'line-width': 3, 'line-opacity': 0.85, 'line-dasharray': [2, 2] } });
+      setStyleReady(true);
+      refreshGridRef.current();
     });
 
-    const tileLayer = createThemedTileLayer(getTileTheme(themeName, theme), null, getTileSource(basemapId));
-    tileLayer.addTo(map);
-    tileLayerRef.current = tileLayer;
+    map.on('moveend', (e) => {
+      const c = map.getCenter();
+      setCenterLatLng({ lat: c.lat, lng: c.lng });
+      refreshGridRef.current();
+      if ((e as { programmatic?: boolean }).programmatic) return;
+      cbRef.current.onMoveEnd?.([c.lat, c.lng], fromLibreZoom(map.getZoom()));
+    });
+    map.on('rotate', () => setBearing(map.getBearing()));
 
-    const gridFactory = coordDisplay === 'latlng' ? createLLGridLayer : createMGRSGridLayer;
-    const gridLayer = gridFactory(getGridTheme(themeName, theme));
-    gridLayer.addTo(map);
-    gridLayerRef.current = gridLayer;
-    // Note: overlayId-aware tile cache is applied in the theme/overlayId effect below
+    map.on('click', (e: MapMouseEvent) => {
+      if (Date.now() < suppressClickUntilRef.current) return;
+      setGpsSelected(false);
+      const cb = cbRef.current;
+      if (DRAW_MODES.includes(cb.drawMode)) {
+        cb.onMapClick(e.lngLat.lat, e.lngLat.lng);
+        return;
+      }
+      const layers = ['ov-route-hit', 'ov-area-fill'].filter(id => map.getLayer(id));
+      const hits = layers.length
+        ? map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers })
+        : [];
+      const id = hits[0]?.properties?.id as string | undefined;
+      if (id) {
+        const f = featuresRef.current.find(x => x.id === id);
+        if (f?.type === 'route' && id === cb.selectedFeatureId && cb.drawMode === 'drag' && cb.onFeatureVertexInsert) {
+          cb.onFeatureVertexInsert(id, [e.lngLat.lat, e.lngLat.lng]);
+        } else {
+          cb.onFeatureClick(id);
+        }
+        return;
+      }
+      cb.onMapClick(e.lngLat.lat, e.lngLat.lng);
+    });
 
-    featureLayerRef.current.addTo(map);
-    readOnlyLayerRef.current.addTo(map);
-    gpsLayerRef.current.addTo(map);
-    presenceLayerRef.current.addTo(map);
-    measureLayerRef.current.addTo(map);
-    tempPointLayerRef.current.addTo(map);
-    tempRouteLayerRef.current.addTo(map);
+    const container = map.getContainer();
+    let pressTarget: EventTarget | null = null;
+    const onPressStart = (ev: Event) => { pressTarget = ev.target; };
+    container.addEventListener('pointerdown', onPressStart, { capture: true, passive: true });
+    container.addEventListener('touchstart', onPressStart, { capture: true, passive: true });
 
-    updateMgrs(map);
+    map.on('contextmenu', (e: MapMouseEvent) => {
+      if (Date.now() < suppressClickUntilRef.current) return;
+      const origin = e.originalEvent?.target ?? pressTarget;
+      if (origin instanceof Element && origin.closest('.maplibregl-marker')) return;
+      e.preventDefault();
+      if (!cbRef.current.onLongPress) return;
+      suppressClickUntilRef.current = Date.now() + 700;
+      cbRef.current.onLongPress(e.lngLat.lat, e.lngLat.lng);
+    });
 
-    map.on('moveend', () => {
-      updateMgrs(map);
-      // Swallow the moveend emitted by a programmatic camera op — only real
-      // user pan/zoom should update the parent's tracked center/zoom.
-      if (programmaticMoveRef.current) return;
-      if (onMoveEnd) {
-        const c = map.getCenter();
-        onMoveEnd([c.lat, c.lng], map.getZoom());
+    map.on('mousemove', (e: MapMouseEvent) => {
+      const layers = ['ov-route-hit', 'ov-area-fill', 'ro-route-line', 'ro-route-line-dash', 'ro-area-fill'].filter(id => map.getLayer(id));
+      const hits = layers.length
+        ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers })
+        : [];
+      const hit = hits[0];
+      const id = hit?.properties?.id as string | undefined;
+      const interactive = !!hit && (hit.layer.id === 'ov-route-hit' || hit.layer.id === 'ov-area-fill');
+      const mode = cbRef.current.drawMode;
+      if (!DRAW_MODES.includes(mode)) map.getCanvas().style.cursor = interactive ? 'pointer' : mode === 'drag' ? 'grab' : '';
+      const key = id && hit?.layer.id.startsWith('ro-') ? `ro:${id}` : id;
+      const text = key ? hoverLabelsRef.current.get(key) : undefined;
+      if (text) {
+        if (!hoverPopupRef.current) {
+          hoverPopupRef.current = new Popup({ closeButton: false, closeOnClick: false, className: 'map-tip-popup', offset: 12, maxWidth: 'none' });
+        }
+        hoverPopupRef.current.setLngLat(e.lngLat).setText(text).addTo(map);
+      } else {
+        hoverPopupRef.current?.remove();
       }
     });
+    map.on('mouseout', () => hoverPopupRef.current?.remove());
 
     mapRef.current = map;
     setMapInstance(map);
-    didInitCenterRef.current = true;
     lastAppliedCenterRef.current = center;
+    const c0 = map.getCenter();
+    setCenterLatLng({ lat: c0.lat, lng: c0.lng });
 
-    // Leaflet caches container size on init — re-measure after drawer animation settles
-    const resizeTimer = setTimeout(() => {
-      markProgrammaticMove();
-      map.invalidateSize();
-    }, 350);
+    let resizeFrame = 0;
+    const resizeObs = new ResizeObserver(() => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        map.resize(PROGRAMMATIC);
+      });
+    });
+    resizeObs.observe(containerRef.current);
 
     return () => {
-      clearTimeout(resizeTimer);
+      cancelAnimationFrame(resizeFrame);
+      resizeObs.disconnect();
+      container.removeEventListener('pointerdown', onPressStart, { capture: true });
+      container.removeEventListener('touchstart', onPressStart, { capture: true });
+      hoverPopupRef.current?.remove();
+      hoverPopupRef.current = null;
+      for (const g of Object.keys(markersRef.current) as MarkerGroup[]) markersRef.current[g]?.forEach(m => m.remove());
+      markersRef.current = {};
       map.remove();
       mapRef.current = null;
       setMapInstance(null);
+      setStyleReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Apply async-resolved `center` prop after init: parent often resolves the
-  // clinic's lat/lng after MapView has already mounted with DEFAULT_CENTER, so
-  // we must re-center when the prop changes. Skip when the map has already been
-  // moved by the user or by fitBounds/flyTo (compare against the last value we
-  // applied, not the live map center).
   useEffect(() => {
-    if (!didInitCenterRef.current) return;
     const map = mapRef.current;
     if (!map) return;
     const last = lastAppliedCenterRef.current;
     if (last && last[0] === center[0] && last[1] === center[1]) return;
-    markProgrammaticMove();
-    map.setView(center, zoom, { animate: false });
+    map.jumpTo({ center: [center[1], center[0]], zoom: toLibreZoom(zoom) }, PROGRAMMATIC);
     lastAppliedCenterRef.current = center;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [center]);
 
-  // Swap themed tile + grid layers when theme, showGrid, or overlayId changes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
-    if (gridLayerRef.current) map.removeLayer(gridLayerRef.current);
+    if (!map || !styleReady) return;
+    const src = getTileSource(basemapId);
+    applyBasemap(map, { basemapId, theme: tileTheme, overlayId, useCache, below: 'hillshade', labelsBelow: 'grid' });
+    (map.getSource('contours') as RasterTileSource | undefined)?.setTiles([contourTileUrl(tileTheme)]);
+    const dark = theme === 'dark';
+    const fg = tileTheme.foreground.join(','), ac = tileTheme.accent.join(','), bg = tileTheme.background.join(',');
+    map.setPaintProperty('hillshade', 'hillshade-shadow-color', dark ? 'rgba(0,0,0,0.55)' : `rgba(${ac},0.55)`);
+    map.setPaintProperty('hillshade', 'hillshade-highlight-color', dark ? `rgba(${fg},0.14)` : 'rgba(255,255,255,0.55)');
+    map.setPaintProperty('hillshade', 'hillshade-accent-color', `rgba(${ac},0.6)`);
+    map.setPaintProperty('hillshade', 'hillshade-exaggeration', 0.45);
+    map.setPaintProperty('grid', 'line-color', gridTheme.lineColorMajor);
+    map.setPaintProperty('rings', 'line-color', gridTheme.lineColor);
+    map.setSky({
+      'sky-color': `rgb(${bg})`,
+      'horizon-color': `rgb(${ac})`,
+      'fog-color': `rgb(${bg})`,
+      'sky-horizon-blend': 0.6,
+      'horizon-fog-blend': 0.5,
+      'fog-ground-blend': 0.35,
+      'atmosphere-blend': 0,
+    });
+    map.setMaxZoom(Math.max(src.maxZoom, 19) - 1);
+    applyLayerVisibility(map, useMapPrefsStore.getState().hiddenLayers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleReady, theme, themeName, basemapId, overlayId, useCache]);
 
-    const tileCache = (overlayId && tilesCached)
-      ? (z: number, x: number, y: number) => getTileFromCache(overlayId, z, x, y, basemapId)
-      : null;
-    const tileLayer = createThemedTileLayer(getTileTheme(themeName, theme), tileCache, getTileSource(basemapId));
-    tileLayer.addTo(map);
-    tileLayerRef.current = tileLayer;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && styleReady) applyLayerVisibility(map, hiddenLayers);
+  }, [hiddenLayers, styleReady]);
 
-    if (showGrid) {
-      const gridFactory = coordDisplay === 'latlng' ? createLLGridLayer : createMGRSGridLayer;
-      const gridLayer = gridFactory(getGridTheme(themeName, theme));
-      gridLayer.addTo(map);
-      gridLayerRef.current = gridLayer;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    const prev = prevIs3dRef.current;
+    prevIs3dRef.current = is3d;
+    if (is3d) {
+      map.setTerrain({ source: 'dem', exaggeration: 1.5 });
+      map.dragRotate.enable();
+      map.touchZoomRotate.enableRotation();
+      map.touchPitch.enable();
+      map.keyboard.enableRotation();
+      if (prev !== true && Math.abs(map.getPitch() - PITCH_3D) > 0.5) map.easeTo({ pitch: PITCH_3D, duration: 900 }, PROGRAMMATIC);
     } else {
-      gridLayerRef.current = null;
+      map.setTerrain(null);
+      map.dragRotate.disable();
+      map.touchZoomRotate.disableRotation();
+      map.touchPitch.disable();
+      map.keyboard.disableRotation();
+      if (prev === true && (map.getPitch() > 0.01 || Math.abs(map.getBearing()) > 0.01)) map.easeTo({ pitch: 0, bearing: 0, duration: 700 }, PROGRAMMATIC);
     }
-  }, [theme, themeName, showGrid, overlayId, tilesCached, basemapId, coordDisplay]);
+  }, [is3d, styleReady]);
 
-  // Map click handler — forwards every click (pan + draw modes alike) to the
-  // panel, which decides what to do based on platform + drawMode (e.g. on
-  // desktop a pan-mode click drops a pin; on mobile a pan-mode click is a no-op
-  // because pin drop is bound to long-press instead).
+  useEffect(() => {
+    if (styleReady) refreshGrid();
+  }, [styleReady, refreshGrid]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const handler = (e: L.LeafletMouseEvent) => {
-      onMapClick(e.latlng.lat, e.latlng.lng);
-    };
-    map.on('click', handler);
-    return () => { map.off('click', handler); };
-  }, [onMapClick]);
-
-  // Long-press / right-click — Leaflet's `contextmenu` fires for both touch
-  // long-press and desktop right-click, giving us one gesture that drops a pin
-  // on every platform without colliding with single-tap selection.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !onLongPress) return;
-    const handler = (e: L.LeafletMouseEvent) => {
-      onLongPress(e.latlng.lat, e.latlng.lng);
-    };
-    map.on('contextmenu', handler);
-    return () => { map.off('contextmenu', handler); };
-  }, [onLongPress]);
-
-  // Cursor style based on draw mode
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    el.style.cursor = drawMode === 'pin' || drawMode === 'route' || drawMode === 'area' || drawMode === 'measure' ? 'crosshair'
-      : drawMode === 'drag' ? 'grab'
-      : '';
+    const drawing = DRAW_MODES.includes(drawMode);
+    map.getCanvas().style.cursor = drawing ? 'crosshair' : drawMode === 'drag' ? 'grab' : '';
+    if (drawing) map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
   }, [drawMode]);
 
-  // Sync features to map
   useEffect(() => {
-    const group = featureLayerRef.current;
-    group.clearLayers();
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    setOverlayData(map, 'ov', features, selectedFeatureId);
+    clearGroup('wp');
+    clearGroup('labels');
+    clearGroup('handles');
+    clearGroup('selection');
+    const hover = hoverLabelsRef.current;
+    for (const [k] of hover) if (!k.startsWith('ro:')) hover.delete(k);
+
+    const container = map.getContainer();
+    const gps = gpsPositionRef.current;
+    let selectedPin: { marker: Marker; el: HTMLElement } | null = null;
 
     for (const feature of features) {
-      // Depth filter: when a specific floor is targeted, hide features on
-      // other floors entirely. `null` (All) renders everything — the legacy
-      // behaviour for overlays without floors.
-      if (activeFloor != null && (feature.level ?? 0) !== activeFloor) continue;
-
       const isSelected = feature.id === selectedFeatureId;
-      const baseWeight = feature.style.weight ?? 3;
-      const weight = isSelected ? baseWeight + SELECTED_WEIGHT_BOOST : baseWeight;
       const color = resolveColor(feature.style.color);
-      const opacity = feature.style.opacity ?? 1;
-      const dashArray = feature.style.dash;
-
       const isDraggable = isSelected && drawMode === 'drag';
+      const permanent = labelMode === 'always' || isSelected;
 
       if (feature.type === 'waypoint' && feature.geometry.length > 0) {
         const [lat, lng] = feature.geometry[0];
-        const iconSize = isSelected ? 32 : 24;
-        const svg = waypointIconSvg(feature.waypoint_type, color, iconSize, isSelected);
-
-        const icon = L.divIcon({
-          html: svg,
-          className: '', // clear default leaflet-div-icon styling
-          iconSize: [iconSize, iconSize],
-          iconAnchor: [iconSize / 2, iconSize / 2],
+        const pin = createPinElement(feature.waypoint_type, color, {
+          selected: isSelected,
+          tracking: feature.tracking,
+          tall: is3d,
+          label: labelMode === 'always' && !isSelected ? feature.label : null,
         });
-
-        const marker = L.marker([lat, lng], { icon, draggable: isDraggable });
-
-        if (feature.label && (labelMode === 'always' || isSelected)) {
-          marker.bindTooltip(feature.label, {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -iconSize / 2],
-            className: 'leaflet-tooltip-tactical',
-          });
-        }
-
-        marker.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          onFeatureClick(feature.id);
+        pin.el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          suppressClickUntilRef.current = Date.now() + 350;
+          cbRef.current.onFeatureClick(feature.id);
         });
-
+        const marker = new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY], draggable: isDraggable })
+          .setLngLat([lng, lat]);
         if (isDraggable && onFeatureGeometryChange) {
           marker.on('dragend', () => {
-            const p = marker.getLatLng();
+            const p = marker.getLngLat();
             onFeatureGeometryChange(feature.id, [[p.lat, p.lng]]);
           });
         }
-
-        group.addLayer(marker);
-      }
-
-      if (feature.type === 'route' && feature.geometry.length >= 1) {
-        // Render the polyline once we have at least two points; below that
-        // the single starting vertex is shown via the draggable handle so
-        // the first tap leaves a visible mark.
-        if (feature.geometry.length >= 2) {
-          const latlngs = feature.geometry.map(([lat, lng]) => [lat, lng] as [number, number]);
-          const line = L.polyline(latlngs, {
-            color,
-            weight,
-            opacity,
-            dashArray: dashArray ?? '8 6',
-          });
-
-          if (feature.label) {
-            const permanent = labelMode === 'always' || isSelected;
-            line.bindTooltip(feature.label, permanent
-              ? { permanent: true, direction: 'center', className: 'leaflet-tooltip-tactical' }
-              : { sticky: true, className: 'leaflet-tooltip-tactical' });
+        if (isSelected) {
+          selectedPin = { marker, el: pin.el };
+          addToGroup('selection', new Marker({ element: createReticleElement(color), pitchAlignment: 'map', rotationAlignment: 'map' }).setLngLat([lng, lat]));
+          const pt = map.project([lng, lat]);
+          const side = pt.x > container.clientWidth * 0.55 ? 'left' : 'right';
+          const lines: { text: string; tone?: 'title' | 'muted' }[] = [
+            { text: (feature.label || WAYPOINT_LABELS[feature.waypoint_type ?? 'circle'] || 'Waypoint').toUpperCase(), tone: 'title' },
+            { text: latLngToMgrs(lat, lng, 5) || `${lat.toFixed(5)}, ${lng.toFixed(5)}` },
+          ];
+          if (gps) {
+            const { distanceM, bearing: b } = legGeometry(gps.lat, gps.lng, lat, lng);
+            lines.push({ text: `${formatLegDistance(distanceM)} · ${formatBearing(b, bearingReference, lat, lng)} FROM YOU` });
           }
-
-          line.on('click', (e) => {
-            L.DomEvent.stopPropagation(e);
-            // While the route is selected in drag/edit mode, taps on the
-            // line itself insert a new shaping vertex at the click point.
-            // Otherwise treat as a normal selection tap.
-            if (isDraggable && onFeatureVertexInsert) {
-              onFeatureVertexInsert(feature.id, [e.latlng.lat, e.latlng.lng]);
-            } else {
-              onFeatureClick(feature.id);
-            }
-          });
-
-          group.addLayer(line);
-
-          // Per-leg distance + azimuth labels at segment midpoints — selected route only
-          if (isSelected) {
-            for (let i = 0; i < feature.geometry.length - 1; i++) {
-              const [aLat, aLng] = feature.geometry[i];
-              const [bLat, bLng] = feature.geometry[i + 1];
-              const { distanceM, bearing } = legGeometry(aLat, aLng, bLat, bLng);
-              const midLat = (aLat + bLat) / 2;
-              const midLng = (aLng + bLng) / 2;
-              const distLabel = formatLegDistance(distanceM);
-              const bearLabel = formatBearing(bearing, bearingReference, midLat, midLng);
-              const html = `<div style="white-space:nowrap;font:500 10px/1 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,0.55);padding:2px 5px;border-radius:4px;transform:translate(-50%,-50%);">${distLabel} · ${bearLabel}</div>`;
-              const icon = L.divIcon({ html, className: '', iconSize: [0, 0], iconAnchor: [0, 0] });
-              const label = L.marker([midLat, midLng], { icon, interactive: false, keyboard: false });
-              group.addLayer(label);
-            }
-          }
+          if (feature.tracking) lines.push({ text: 'TRACKING STATION', tone: 'muted' });
+          const callout = createCalloutElement(lines, side, color);
+          addToGroup('selection', new Marker({ element: callout, anchor: 'top-left', offset: [0, -(pin.anchorY - pin.topY)] }).setLngLat([lng, lat]));
+        } else {
+          addToGroup('wp', marker);
         }
-
-        if (isDraggable && onFeatureGeometryChange) {
-          addVertexHandles(group, feature.id, feature.geometry, color, onFeatureGeometryChange);
-        }
-      }
-
-      if (feature.type === 'area' && feature.geometry.length >= 3) {
-        const areaBaseWeight = feature.style.weight ?? 1.5;
-        const areaWeight = isSelected ? areaBaseWeight + SELECTED_WEIGHT_BOOST : areaBaseWeight;
-        const latlngs = feature.geometry.map(([lat, lng]) => [lat, lng] as [number, number]);
-        const polygon = L.polygon(latlngs, {
-          color,
-          weight: areaWeight,
-          opacity,
-          fillColor: color,
-          fillOpacity: 0.15,
-          dashArray: dashArray ?? undefined,
-        });
-
-        if (feature.label) {
-          const permanent = labelMode === 'always' || isSelected;
-          polygon.bindTooltip(feature.label, permanent
-            ? { permanent: true, direction: 'center', className: 'leaflet-tooltip-tactical' }
-            : { sticky: true, className: 'leaflet-tooltip-tactical' });
-        }
-
-        polygon.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          onFeatureClick(feature.id);
-        });
-
-        group.addLayer(polygon);
-
-        if (isDraggable && onFeatureGeometryChange) {
-          addVertexHandles(group, feature.id, feature.geometry, color, onFeatureGeometryChange);
-        }
-      }
-    }
-  }, [features, selectedFeatureId, drawMode, onFeatureClick, onFeatureGeometryChange, onFeatureVertexInsert, bearingReference, labelMode, activeFloor]);
-
-  // Sync read-only features (visible but non-active overlays)
-  useEffect(() => {
-    const group = readOnlyLayerRef.current;
-    group.clearLayers();
-
-    for (const feature of (readOnlyFeatures ?? [])) {
-      const color = resolveColor(feature.style.color);
-      const baseWeight = feature.style.weight ?? 3;
-      const dashArray = feature.style.dash;
-
-      if (feature.type === 'waypoint' && feature.geometry.length > 0) {
-        const [lat, lng] = feature.geometry[0];
-        const svg = waypointIconSvg(feature.waypoint_type, color, 22, false);
-        const icon = L.divIcon({
-          html: svg,
-          className: '',
-          iconSize: [22, 22],
-          iconAnchor: [11, 11],
-        });
-        const marker = L.marker([lat, lng], { icon });
-        marker.setOpacity(0.4);
-        if (feature.label && labelMode === 'always') {
-          marker.bindTooltip(feature.label, {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -11],
-            className: 'leaflet-tooltip-tactical',
-          });
-        }
-        group.addLayer(marker);
       }
 
       if (feature.type === 'route' && feature.geometry.length >= 2) {
-        const latlngs = feature.geometry.map(([lat, lng]) => [lat, lng] as [number, number]);
-        const line = L.polyline(latlngs, { color, weight: baseWeight, opacity: 0.35, dashArray: dashArray ?? '8 6' });
-        if (feature.label) {
-          line.bindTooltip(feature.label, labelMode === 'always'
-            ? { permanent: true, direction: 'center', className: 'leaflet-tooltip-tactical' }
-            : { sticky: true, className: 'leaflet-tooltip-tactical' });
+        if (isSelected) {
+          const [sLat, sLng] = feature.geometry[0];
+          let totalM = 0;
+          for (let i = 0; i < feature.geometry.length - 1; i++) {
+            const [aLat, aLng] = feature.geometry[i];
+            const [bLat, bLng] = feature.geometry[i + 1];
+            totalM += legGeometry(aLat, aLng, bLat, bLng).distanceM;
+          }
+          addToGroup('selection', new Marker({ element: createReticleElement(color), pitchAlignment: 'map', rotationAlignment: 'map' }).setLngLat([sLng, sLat]));
+          const pt = map.project([sLng, sLat]);
+          const side = pt.x > container.clientWidth * 0.55 ? 'left' : 'right';
+          const lines: { text: string; tone?: 'title' | 'muted' }[] = [
+            { text: (feature.label || 'Route').toUpperCase(), tone: 'title' },
+            { text: latLngToMgrs(sLat, sLng, 5) || `${sLat.toFixed(5)}, ${sLng.toFixed(5)}` },
+            { text: `${formatLegDistance(totalM)} · ${feature.geometry.length - 1} LEG${feature.geometry.length > 2 ? 'S' : ''}` },
+          ];
+          if (gps) {
+            const { distanceM, bearing: b } = legGeometry(gps.lat, gps.lng, sLat, sLng);
+            lines.push({ text: `START ${formatLegDistance(distanceM)} · ${formatBearing(b, bearingReference, sLat, sLng)} FROM YOU` });
+          }
+          addToGroup('selection', new Marker({ element: createCalloutElement(lines, side, color), anchor: 'top-left' }).setLngLat([sLng, sLat]));
+        } else if (feature.label) {
+          if (permanent) {
+            const [mLat, mLng] = lineCenter(feature.geometry);
+            addToGroup('labels', new Marker({ element: chipElement(feature.label), anchor: 'bottom', offset: [0, -8] }).setLngLat([mLng, mLat]));
+          } else {
+            hover.set(feature.id, feature.label);
+          }
         }
-        group.addLayer(line);
       }
 
-      if (feature.type === 'area' && feature.geometry.length >= 3) {
-        const areaBaseWeight = feature.style.weight ?? 1.5;
-        const latlngs = feature.geometry.map(([lat, lng]) => [lat, lng] as [number, number]);
-        const polygon = L.polygon(latlngs, { color, weight: areaBaseWeight, opacity: 0.35, fillColor: color, fillOpacity: 0.08, dashArray: dashArray ?? undefined });
-        if (feature.label) {
-          polygon.bindTooltip(feature.label, labelMode === 'always'
-            ? { permanent: true, direction: 'center', className: 'leaflet-tooltip-tactical' }
-            : { sticky: true, className: 'leaflet-tooltip-tactical' });
+      if (feature.type === 'area' && feature.geometry.length >= 3 && isSelected) {
+        const [aLat, aLng] = feature.geometry.reduce((n, p) => (p[0] > n[0] ? p : n));
+        const pt = map.project([aLng, aLat]);
+        const side = pt.x > container.clientWidth * 0.55 ? 'left' : 'right';
+        const callout = createCalloutElement([
+          { text: (feature.label || 'Area').toUpperCase(), tone: 'title' },
+          { text: `${polygonAreaKm2(feature.geometry).toFixed(1)} KM² · ${latLngToMgrs(aLat, aLng, 5) || `${aLat.toFixed(5)}, ${aLng.toFixed(5)}`}`, tone: 'muted' },
+        ], side, color);
+        callout.classList.add('is-area');
+        callout.querySelector('svg')?.insertAdjacentHTML('beforeend', `<circle cx="0" cy="0" r="3" style="fill: ${safeCssColor(color)}"/>`);
+        addToGroup('labels', new Marker({ element: callout, anchor: 'top-left' }).setLngLat([aLng, aLat]));
+      } else if (feature.type === 'area' && feature.geometry.length >= 3 && feature.label) {
+        const [cLat, cLng] = polygonCentroid(feature.geometry);
+        if (permanent) {
+          addToGroup('labels', new Marker({ element: chipElement(feature.label) }).setLngLat([cLng, cLat]));
+        } else {
+          hover.set(feature.id, feature.label);
         }
-        group.addLayer(polygon);
+      }
+
+      if (isDraggable && onFeatureGeometryChange && feature.type !== 'waypoint') {
+        feature.geometry.forEach(([lat, lng], idx) => {
+          const handleEl = dotElement(color, 12);
+          handleEl.addEventListener('click', swallowClick);
+          const handle = new Marker({ element: handleEl, draggable: true }).setLngLat([lng, lat]);
+          handle.on('dragend', () => {
+            const p = handle.getLngLat();
+            const next = feature.geometry.map(([la, ln], i) => i === idx ? [p.lat, p.lng] as [number, number] : [la, ln] as [number, number]);
+            onFeatureGeometryChange(feature.id, next);
+          });
+          addToGroup('handles', handle);
+        });
       }
     }
-  }, [readOnlyFeatures, labelMode]);
+    if (selectedPin) {
+      selectedPin.el.style.zIndex = '3';
+      addToGroup('wp', selectedPin.marker);
+    }
+  }, [styleReady, features, selectedFeatureId, drawMode, onFeatureGeometryChange, bearingReference, labelMode, is3d, clearGroup, addToGroup, swallowClick]);
 
-  // Sync GPS position
   useEffect(() => {
-    const group = gpsLayerRef.current;
-    group.clearLayers();
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    const ro = readOnlyFeatures ?? [];
+    setOverlayData(map, 'ro', ro);
+    clearGroup('ro');
+    const hover = hoverLabelsRef.current;
+    for (const [k] of hover) if (k.startsWith('ro:')) hover.delete(k);
+    for (const feature of ro) {
+      const color = resolveColor(feature.style.color);
+      if (feature.type === 'waypoint' && feature.geometry.length > 0) {
+        const [lat, lng] = feature.geometry[0];
+        const pin = createPinElement(feature.waypoint_type, color, {
+          tracking: feature.tracking,
+          tall: is3d,
+          dim: true,
+          label: labelMode === 'always' ? feature.label : null,
+        });
+        pin.el.style.pointerEvents = 'none';
+        addToGroup('ro', new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY] }).setLngLat([lng, lat]));
+      } else if (feature.label && (feature.type === 'area' ? feature.geometry.length >= 3 : feature.type === 'route' && feature.geometry.length >= 2)) {
+        if (labelMode === 'always') {
+          const [lat, lng] = feature.type === 'area' ? polygonCentroid(feature.geometry) : lineCenter(feature.geometry);
+          const chip = chipElement(feature.label);
+          chip.style.opacity = '0.6';
+          addToGroup('ro', new Marker({ element: chip }).setLngLat([lng, lat]));
+        } else {
+          hover.set(`ro:${feature.id}`, feature.label);
+        }
+      }
+    }
+  }, [styleReady, readOnlyFeatures, labelMode, is3d, clearGroup, addToGroup]);
 
-    if (!gpsPosition) return;
-
-    const { lat, lng, accuracy } = gpsPosition;
-
-    L.circle([lat, lng], {
-      radius: accuracy,
-      ...GPS_ACCURACY_STYLE,
-    }).addTo(group);
-
-    L.circleMarker([lat, lng], GPS_MARKER_STYLE).addTo(group);
-  }, [gpsPosition]);
-
-  // Sync presence markers — opt-in self-locations from the clinic presence
-  // overlay. Positions persist until the owner updates/removes them, so markers
-  // stay clearly visible; age is surfaced in the tooltip rather than by fading.
   useEffect(() => {
-    const group = presenceLayerRef.current;
-    group.clearLayers();
-    if (!presenceMarkers?.length) return;
-
-    const now = Date.now();
-
-    for (const marker of presenceMarkers) {
-      const selected = marker.userId === selectedPresenceUserId;
-      const ageMs = now - new Date(marker.timestamp).getTime();
-      const ageMin = ageMs / 60_000;
-      // Persist model: never fade below a clearly-legible floor.
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    clearGroup('gps');
+    clearGroup('gpsSelection');
+    const circles: Collection = emptyCollection();
+    const rings: Collection = emptyCollection();
+    if (gpsPosition) {
+      const { lat, lng, accuracy } = gpsPosition;
+      circles.features.push({ type: 'Feature', properties: { color: '#3B82F6', fillOpacity: 0.18 }, geometry: { type: 'Polygon', coordinates: [circlePolygon(lat, lng, accuracy)] } });
+      for (const km of [1, 2, 3]) {
+        rings.features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: circlePolygon(lat, lng, km * 1000, 96) } });
+        const dLat = (km * 1000 * Math.SQRT1_2) / 111320;
+        const dLng = (km * 1000 * Math.SQRT1_2) / (111320 * Math.cos((lat * Math.PI) / 180));
+        addToGroup('gps', new Marker({ element: chipElement(`${km} KM`, 'ring') }).setLngLat([lng + dLng, lat - dLat]));
+      }
+      const color = '#3B82F6';
+      const pin = createPinElement('friendly', color, {
+        selected: gpsSelected,
+        tall: is3d,
+        label: labelMode === 'always' && !gpsSelected ? gpsLabel : null,
+      });
+      pin.el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        suppressClickUntilRef.current = Date.now() + 350;
+        const cb = cbRef.current;
+        if (DRAW_MODES.includes(cb.drawMode)) {
+          cb.onMapClick(lat, lng);
+          return;
+        }
+        onGpsSelectRef.current?.();
+        setGpsSelected(true);
+      });
+      if (gpsSelected) {
+        pin.el.style.zIndex = '3';
+        addToGroup('gpsSelection', new Marker({ element: createReticleElement(color), pitchAlignment: 'map', rotationAlignment: 'map' }).setLngLat([lng, lat]));
+        const pt = map.project([lng, lat]);
+        const side = pt.x > map.getContainer().clientWidth * 0.55 ? 'left' : 'right';
+        const lines: { text: string; tone?: 'title' | 'muted' }[] = [
+          { text: (gpsLabel || 'My location').toUpperCase(), tone: 'title' },
+          { text: latLngToMgrs(lat, lng, 5) || `${lat.toFixed(5)}, ${lng.toFixed(5)}` },
+          { text: `±${Math.round(accuracy)} M`, tone: 'muted' },
+        ];
+        addToGroup('gpsSelection', new Marker({ element: createCalloutElement(lines, side, color), anchor: 'top-left', offset: [0, -(pin.anchorY - pin.topY)] }).setLngLat([lng, lat]));
+      }
+      addToGroup('gps', new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY] }).setLngLat([lng, lat]));
+    }
+    for (const marker of presenceMarkers ?? []) {
+      const ageMin = (Date.now() - new Date(marker.timestamp).getTime()) / 60_000;
       const fillOpacity = Math.max(0.6, 0.9 - ageMin * 0.005);
-      // Gentle uncertainty ring, capped small — position is user-asserted, not tracked.
       const decayRadius = Math.min(150, 50 + ageMin * 2);
+      circles.features.push({ type: 'Feature', properties: { color: '#22C55E', fillOpacity: fillOpacity * 0.12 }, geometry: { type: 'Polygon', coordinates: [circlePolygon(marker.lat, marker.lng, decayRadius)] } });
+    }
+    setCollection(map, 'circles', circles);
+    setCollection(map, 'rings', rings);
+  }, [styleReady, gpsPosition, gpsLabel, gpsSelected, presenceMarkers, is3d, labelMode, clearGroup, addToGroup]);
 
-      // Uncertainty ring
-      L.circle([marker.lat, marker.lng], {
-        radius: decayRadius,
-        color: '#22C55E',
-        fillColor: '#22C55E',
-        fillOpacity: fillOpacity * 0.12,
-        weight: 1,
-        interactive: false,
-      }).addTo(group);
-
-      // Position dot
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    clearGroup('presence');
+    const now = Date.now();
+    for (const marker of presenceMarkers ?? []) {
+      const selected = marker.userId === selectedPresenceUserId;
+      const ageMin = (now - new Date(marker.timestamp).getTime()) / 60_000;
       const ageLabel = ageMin < 1 ? 'just now'
         : ageMin < 60 ? `${Math.round(ageMin)}m ago`
         : `${Math.round(ageMin / 60)}h ago`;
-
-      // Selection reads as a heavier dot wearing its label — the tooltip is
-      // pinned open so the name stays legible without a hover the map can't get
-      // on touch.
-      L.circleMarker([marker.lat, marker.lng], {
-        radius: selected ? 9 : 7,
-        color: selected ? '#065F46' : '#15803D',
-        fillColor: '#22C55E',
-        fillOpacity,
-        weight: selected ? 3 : 2,
-      }).bindTooltip(`${marker.label ?? 'Field'} · ${ageLabel}`, {
-        permanent: selected,
-        direction: 'top',
-        offset: [0, selected ? -12 : -10],
-        className: 'leaflet-tooltip-tactical',
-      }).addTo(group);
+      const el = document.createElement('div');
+      el.className = `map-presence${selected ? ' is-selected' : ''}`;
+      el.title = `${marker.label ?? 'Field'} · ${ageLabel}`;
+      const diamond = document.createElement('span');
+      diamond.className = 'map-presence-dot';
+      el.appendChild(diamond);
+      const lab = document.createElement('span');
+      lab.className = 'map-presence-label';
+      lab.textContent = selected ? `${marker.label ?? 'Field'} · ${ageLabel}` : (marker.label ?? '');
+      el.appendChild(lab);
+      addToGroup('presence', new Marker({ element: el }).setLngLat([marker.lng, marker.lat]));
     }
-  }, [presenceMarkers, selectedPresenceUserId]);
+  }, [styleReady, presenceMarkers, selectedPresenceUserId, clearGroup, addToGroup]);
 
-  // Sync measure tool visualization
   useEffect(() => {
-    const group = measureLayerRef.current;
-    group.clearLayers();
-
-    if (!measurePoints || measurePoints.length === 0) return;
-
-    // Draw measure points as small circles
-    for (const [lat, lng] of measurePoints) {
-      L.circleMarker([lat, lng], {
-        radius: 5,
-        color: '#FFFFFF',
-        fillColor: '#F59E0B',
-        fillOpacity: 1,
-        weight: 2,
-      }).addTo(group);
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    clearGroup('measure');
+    const fc = emptyCollection();
+    for (const [lat, lng] of measurePoints ?? []) {
+      fc.features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lng, lat] } });
     }
-
-    // Draw dashed line between two points
-    if (measurePoints.length === 2 && measureResult) {
-      const line = L.polyline(measurePoints, {
-        color: '#F59E0B',
-        weight: 2,
-        dashArray: '8 6',
-        opacity: 0.9,
-      });
-
+    if (measurePoints && measurePoints.length === 2 && measureResult) {
+      fc.features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: measurePoints.map(([la, ln]) => [ln, la]) } });
       const distLabel = measureResult.distanceM >= 1000
         ? `${(measureResult.distanceM / 1000).toFixed(2)} km`
         : `${Math.round(measureResult.distanceM)} m`;
       const midLat = (measurePoints[0][0] + measurePoints[1][0]) / 2;
       const midLng = (measurePoints[0][1] + measurePoints[1][1]) / 2;
       const bearLabel = formatBearing(measureResult.bearing, bearingReference, midLat, midLng);
-
-      line.bindTooltip(`${distLabel} · ${bearLabel}`, {
-        permanent: true,
-        direction: 'center',
-        className: 'leaflet-tooltip-measure',
-      });
-
-      group.addLayer(line);
+      addToGroup('measure', new Marker({ element: chipElement(`${distLabel} · ${bearLabel}`, 'measure') }).setLngLat([midLng, midLat]));
     }
-  }, [measurePoints, measureResult, bearingReference]);
+    setCollection(map, 'measure', fc);
+  }, [styleReady, measurePoints, measureResult, bearingReference, clearGroup, addToGroup]);
 
-  // Sync transient temp-point marker. Uncommitted — a pulsing dashed ring
-  // around a hollow dot distinguishes it from real waypoints.
   useEffect(() => {
-    const group = tempPointLayerRef.current;
-    group.clearLayers();
+    if (!mapRef.current || !styleReady) return;
+    clearGroup('temp');
     if (!tempPoint) return;
-    const html = `
-      <div style="position:relative;width:24px;height:24px;">
-        <div style="position:absolute;inset:0;border-radius:50%;border:2px dashed #2563EB;opacity:0.85;"></div>
-        <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:#FFFFFF;border:2px solid #2563EB;box-shadow:0 1px 2px rgba(0,0,0,0.35);"></div>
-      </div>`;
-    const icon = L.divIcon({ html, className: '', iconSize: [24, 24], iconAnchor: [12, 12] });
-    L.marker([tempPoint.lat, tempPoint.lng], { icon, interactive: false }).addTo(group);
-  }, [tempPoint]);
+    const el = dotElement(TEMP_COLOR, 10, true);
+    el.style.pointerEvents = 'none';
+    addToGroup('temp', new Marker({ element: el }).setLngLat([tempPoint.lng, tempPoint.lat]));
+  }, [styleReady, tempPoint, clearGroup, addToGroup]);
 
-  // Sync transient pin-to-pin navigation route. Dashed polyline + hollow
-  // dots at each vertex to distinguish from committed route features.
-  // Non-interactive in sub-step A; vertex drag + add land in sub-step B.
   useEffect(() => {
-    const group = tempRouteLayerRef.current;
-    group.clearLayers();
-    if (!tempRoute || tempRoute.points.length === 0) return;
-    const color = '#2563EB';
-    if (tempRoute.closed && tempRoute.points.length >= 3) {
-      L.polygon(tempRoute.points as L.LatLngTuple[], {
-        color,
-        weight: 3,
-        opacity: 0.85,
-        dashArray: '6 6',
-        fillColor: color,
-        fillOpacity: 0.12,
-        interactive: false,
-      }).addTo(group);
-    } else if (tempRoute.points.length >= 2) {
-      L.polyline(tempRoute.points as L.LatLngTuple[], {
-        color,
-        weight: 3,
-        opacity: 0.85,
-        dashArray: '6 6',
-        interactive: false,
-      }).addTo(group);
-    }
-    const dotHtml = `<div style="width:12px;height:12px;border-radius:50%;background:#FFFFFF;border:2px solid ${color};box-shadow:0 1px 2px rgba(0,0,0,0.35);"></div>`;
-    const dotIcon = L.divIcon({ html: dotHtml, className: '', iconSize: [12, 12], iconAnchor: [6, 6] });
-    tempRoute.points.forEach(([lat, lng], idx) => {
-      const m = L.marker([lat, lng], { icon: dotIcon, draggable: !!onTempRouteChange });
-      if (onTempRouteChange) {
-        m.on('dragend', () => {
-          const p = m.getLatLng();
-          const next = tempRoute.points.map(([la, ln], i) => (
-            i === idx ? [p.lat, p.lng] as [number, number] : [la, ln] as [number, number]
-          ));
-          onTempRouteChange(next);
-        });
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    clearGroup('tempRoute');
+    const fc = emptyCollection();
+    if (tempRoute && tempRoute.points.length > 0) {
+      const coords = tempRoute.points.map(([la, ln]) => [ln, la] as [number, number]);
+      if (tempRoute.closed && coords.length >= 3) {
+        fc.features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...coords, coords[0]]] } });
+      } else if (coords.length >= 2) {
+        fc.features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
       }
-      m.addTo(group);
-    });
-  }, [tempRoute, onTempRouteChange]);
+      tempRoute.points.forEach(([lat, lng], idx) => {
+        const dotEl = dotElement(TEMP_COLOR, 12);
+        dotEl.addEventListener('click', swallowClick);
+        const m = new Marker({ element: dotEl, draggable: !!onTempRouteChange }).setLngLat([lng, lat]);
+        if (onTempRouteChange) {
+          m.on('dragend', () => {
+            const p = m.getLngLat();
+            onTempRouteChange(tempRoute.points.map(([la, ln], i) => (
+              i === idx ? [p.lat, p.lng] as [number, number] : [la, ln] as [number, number]
+            )));
+          });
+        }
+        addToGroup('tempRoute', m);
+      });
+    }
+    setCollection(map, 'temp', fc);
+  }, [styleReady, tempRoute, onTempRouteChange, clearGroup, addToGroup, swallowClick]);
 
   useImperativeHandle(ref, () => ({
     flyTo: (lat: number, lng: number, z?: number) => {
-      mapRef.current?.flyTo([lat, lng], z ?? mapRef.current.getZoom(), { duration: 1.2 });
+      const map = mapRef.current;
+      if (!map) return;
+      map.flyTo({ center: [lng, lat], zoom: z != null ? toLibreZoom(z) : map.getZoom(), duration: 1200 });
     },
     fitBounds: (bbox: [number, number, number, number]) => {
-      const [west, south, east, north] = bbox;
-      mapRef.current?.fitBounds([[south, west], [north, east]], { padding: [40, 40], maxZoom: 15 });
+      mapRef.current?.fitBounds(bboxBounds(bbox), { padding: 40, maxZoom: toLibreZoom(15) });
     },
     invalidateSize: () => {
-      markProgrammaticMove();
-      mapRef.current?.invalidateSize();
+      mapRef.current?.resize(PROGRAMMATIC);
     },
     containerDistancePx: (latA, lngA, latB, lngB) => {
       const m = mapRef.current;
       if (!m) return Infinity;
-      const a = m.latLngToContainerPoint([latA, lngA]);
-      const b = m.latLngToContainerPoint([latB, lngB]);
+      const a = m.project([lngA, latA]);
+      const b = m.project([lngB, latB]);
       return Math.hypot(a.x - b.x, a.y - b.y);
     },
   }), []);
 
+  const attributionText = [getTileSource(basemapId).attribution, showsElevation ? DEM_ATTRIBUTION : ''].filter(Boolean).join(' · ');
   const CTRL_BTN = MAP_CTRL_BTN;
 
   return (
@@ -881,18 +952,24 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         style={{ backgroundColor: theme === 'dark' ? 'rgb(24, 31, 38)' : 'rgb(240, 242, 245)' }}
       />
 
+      {mapError && (
+        <div className="absolute inset-0 z-[600] flex items-center justify-center pointer-events-none text-[10pt] text-tertiary">
+          Map unavailable — WebGL is off
+        </div>
+      )}
+
       {showGrid && (
         <MGRSGridLabels
           map={mapInstance}
-          theme={getGridTheme(themeName, theme)}
+          grid={grid}
+          theme={gridTheme}
           coordDisplay={coordDisplay}
           topOffset={controlsTopOffset}
         />
       )}
 
-      {showGrid && (() => {
-        const gt = getGridTheme(themeName, theme);
-        // Center crosshair — marks map.getCenter() (the point the coordinate readout reports).
+      {!mapError && (() => {
+        const gt = gridTheme;
         return (
           <div className="absolute inset-0 z-[650] pointer-events-none flex items-center justify-center" aria-hidden>
             <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
@@ -909,16 +986,14 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         );
       })()}
 
-      <PreviewOverlay
+      <PaneSurface
         isOpen={showReadout}
         onClose={() => setShowReadout(false)}
-        anchorRect={readoutAnchor}
         title="Coordinates"
-        maxWidth={340}
-        containerRef={wrapperRef}
-        zIndex={1100}
+        width={340}
+        desktopZIndex={1100}
       >
-        <div className="flex flex-col gap-2 p-1">
+        <div className="flex flex-col gap-2 p-3">
           {([
             { label: 'MGRS', value: mgrsReadout && mgrsReadout !== '---' ? mgrsReadout : '', key: 'mgrs' as const },
             { label: 'UTM', value: utmText, key: 'utm' as const },
@@ -932,23 +1007,87 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                   {row.loading ? 'Loading…' : (row.value || '—')}
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={!row.value}
-                onClick={() => handleCopyField(row.value, row.label)}
-                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all disabled:opacity-30"
-                aria-label={`Copy ${row.label}`}
-                title={`Copy ${row.label}`}
-              >
-                <Copy size={16} />
-              </button>
+              {row.value && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyField(row.value, row.label)}
+                  className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
+                  aria-label={`Copy ${row.label}`}
+                  title={`Copy ${row.label}`}
+                >
+                  <Copy size={16} />
+                </button>
+              )}
             </div>
           ))}
         </div>
-      </PreviewOverlay>
+      </PaneSurface>
 
-      {/* Bottom-left: zoom controls */}
-      <div className="absolute bottom-4 left-3 z-[1001] flex flex-col gap-1.5 pointer-events-auto pb-[max(0rem,var(--sab,0px))]">
+      <div
+        ref={controlsLiftRef}
+        className="absolute bottom-4 left-3 z-[1001] flex flex-col gap-1.5 pointer-events-auto pb-[max(0rem,var(--sab,0px))] transition-transform duration-300 ease-out"
+        style={{ transform: SHEET_LIFT_TRANSFORM('--map-sheet-h') }}
+      >
+        {is3d && Math.abs(bearing) > 0.5 && (
+          <button
+            type="button"
+            onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 500 })}
+            className={CTRL_BTN}
+            aria-label="Reset north"
+            title="Reset north"
+          >
+            <Navigation2 size={16} style={{ transform: `rotate(${-bearing}deg)` }} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setViewMode(is3d ? 'flat' : '3d')}
+          className={`${CTRL_BTN} ${is3d ? 'ring-1 ring-themeblue3 text-themeblue3' : ''}`}
+          aria-label={is3d ? 'Switch to flat view' : 'Switch to 3D view'}
+          aria-pressed={is3d}
+          title={is3d ? 'Flat view' : '3D view'}
+        >
+          <Box size={16} />
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowBasemapPicker(v => !v)}
+            className={`${CTRL_BTN} ${showBasemapPicker ? 'ring-1 ring-themeblue3 text-themeblue3' : ''}`}
+            aria-label="Basemap"
+            aria-pressed={showBasemapPicker}
+            title="Basemap"
+          >
+            {(() => {
+              const Icon = BASEMAP_ICONS[basemapId] ?? MapIcon;
+              return <Icon size={16} />;
+            })()}
+          </button>
+          {showBasemapPicker && (
+            <ActionPill className="absolute left-full top-1/2 -translate-y-1/2 ml-2">
+              {Object.values(TILE_SOURCES).map((src) => {
+                const active = basemapId === src.id;
+                const Icon = BASEMAP_ICONS[src.id] ?? MapIcon;
+                return (
+                  <button
+                    key={src.id}
+                    onClick={() => {
+                      setBasemapId(src.id);
+                      setShowBasemapPicker(false);
+                    }}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                      active ? 'bg-themeblue3 text-white' : 'bg-themeblue2/8 text-primary'
+                    }`}
+                    title={src.name}
+                    aria-label={src.name}
+                  >
+                    <Icon size={16} />
+                  </button>
+                );
+              })}
+            </ActionPill>
+          )}
+        </div>
         <button type="button" onClick={handleZoomIn} className={CTRL_BTN} aria-label="Zoom in">
           <Plus size={16} />
         </button>
@@ -957,26 +1096,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         </button>
       </div>
 
-      {/* Bottom-center bar: basemap | coord readout | locate. NOT a slider rail —
-          there is no selection axis here (a toggle, a variable-width readout and an
-          action), so BottomIsland's bar mode carries it. Buttons are sized to the
-          rail's thumb so this sits at the same height as every real rail. */}
       <BottomIsland z="z-[1000]" barClassName="max-w-[calc(100%-7rem)]" glass>
-          <button
-            type="button"
-            onClick={() => setShowBasemapPicker(v => !v)}
-            style={{ width: THUMB, height: THUMB }}
-            className={`shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${
-              showBasemapPicker ? 'bg-themeblue3 text-white ring-1 ring-white/40 shadow-md' : 'text-tertiary hover:text-primary'
-            }`}
-            aria-label="Basemap"
-            title="Basemap"
-          >
-            {(() => {
-              const Icon = BASEMAP_ICONS[basemapId] ?? MapIcon;
-              return <Icon size={18} />;
-            })()}
-          </button>
           <button
             type="button"
             onClick={handleOpenReadout}
@@ -1000,53 +1120,11 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           </button>
       </BottomIsland>
 
-      {/* Basemap picker — ActionPill row, floats above the island's basemap glyph
-          (mirrors the waypoint pin glyph picker convention) */}
-      {showBasemapPicker && (
-        <div className="absolute bottom-[3.75rem] inset-x-0 flex items-center justify-center z-[1001] pointer-events-none pb-[max(0rem,var(--sab,0px))]">
-          <ActionPill className="pointer-events-auto">
-            {Object.values(TILE_SOURCES).map((src) => {
-              const active = basemapId === src.id;
-              const Icon = BASEMAP_ICONS[src.id] ?? MapIcon;
-              return (
-                <button
-                  key={src.id}
-                  onClick={() => {
-                    setBasemapId(src.id);
-                    setShowBasemapPicker(false);
-                  }}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                    active ? 'bg-themeblue3 text-white' : 'bg-themeblue2/8 text-primary'
-                  }`}
-                  title={src.name}
-                  aria-label={src.name}
-                >
-                  <Icon size={16} />
-                </button>
-              );
-            })}
-          </ActionPill>
-        </div>
-      )}
-
-      {/* Floor rail — Genshin-style depth selector on the right edge. Shown
-          only once the overlay actually has depth (>1 floor); flat overlays
-          stay clean. New floors are added via the tree / feature editor. */}
-      {floors && floors.length > 1 && onActiveFloorChange && (
-        <FloorSelector
-          floors={floors}
-          activeFloor={activeFloor}
-          onSelect={onActiveFloorChange}
-          onDeleteFloor={onDeleteFloor}
-        />
-      )}
-
-      {/* Attribution — collapsed info icon top-right so the Add FAB at bottom-right doesn't overlap it */}
       <div className="absolute right-3 z-[1000] flex items-center gap-1.5 top-[calc(var(--drawer-header-h,0px)+0.75rem)]">
         {showAttribution && (
           <span className="text-[9pt] text-secondary bg-themewhite2/80 dark:bg-themewhite3/80
             backdrop-blur-sm px-2 py-0.5 rounded-md animate-fadeIn">
-            © OpenStreetMap contributors
+            {attributionText}
           </span>
         )}
         <button

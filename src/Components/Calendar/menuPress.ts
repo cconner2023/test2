@@ -25,13 +25,6 @@ export interface MenuPressOptions {
  *  cancels both the long-press timer and the tap-to-open. */
 const TAP_SLOP = 10
 
-/**
- * Markup snapshot of the pressed element — feeds the LiftedRowMenu clone so the
- * lifted row is a faithful copy of what was tapped (not a generic re-render).
- * Calendar event blocks are absolutely positioned (week pills / day-grid blocks),
- * so neutralize positioning + width on the clone — it must read as a normal-flow
- * row inside the lift card. Strip inter-row separators (same as liftPress).
- */
 export function snapshotHtml(el: HTMLElement): string {
   const clone = el.cloneNode(true) as HTMLElement
   clone.classList.remove('absolute')
@@ -41,24 +34,6 @@ export function snapshotHtml(el: HTMLElement): string {
   return clone.outerHTML.replace(/border-[tb] border-[a-z]+\/\d+/g, '')
 }
 
-/**
- * Right-click + long-press handlers that resolve the pressed element's DOMRect
- * plus an html snapshot and fire `onMenu(rect, html)` — the anchor + faithful
- * clone of the tapped row for the LiftedRowMenu clone/raise peek
- * (the same iOS "lift the row, drop the menu beneath it" gesture used by the
- * messaging conversation rows and map-overlay rows).
- *
- * Loop-safe (a plain factory, not a hook): pass a shared ref bucket owned by the
- * parent. Only one press is active at a time, so a single ref per surface is
- * enough. Both touch paths stopPropagation so a press on a child (e.g. an event
- * pill) does not also trigger its container's menu (the day cell).
- *
- * TAP HANDLING: pass `options.onTap` and the factory wires both the touch tap
- * (via touchend) and the desktop click for you — do NOT add your own onClick.
- * The touchend path exists because a parent @use-gesture touch drag (the home
- * carousel) eats the synthesized click; the onClick path covers desktop mouse.
- * The ref guard dedupes so only one of the two fires per interaction.
- */
 export function menuPressHandlers(
   onMenu: ((rect: DOMRect, html: string) => void) | undefined,
   ref: MutableRefObject<MenuPressState | null>,

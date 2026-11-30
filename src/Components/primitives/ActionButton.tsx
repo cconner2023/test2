@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 
 export type ActionButtonVariant = 'default' | 'danger' | 'disabled' | 'success' | 'confirm'
 
-export interface ActionButtonProps {
+interface ActionButtonProps {
   icon: LucideIcon
   label: string
   onClick?: () => void

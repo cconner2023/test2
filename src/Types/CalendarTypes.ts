@@ -1,9 +1,9 @@
 export type EventCategory =
-  | 'training' | 'duty' | 'range' | 'appointment' | 'mission' | 'medevac' | 'huddle' | 'leave' | 'other' | 'templated'
+  | 'training' | 'duty' | 'range' | 'appointment' | 'mission' | 'medevac' | 'leave' | 'other'
 
 export type EventStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
 
-import type { LinkedFeatureRef, ResourceAllocation, StructuredLocation } from './MissionTypes'
+import type { LinkedFeatureRef, StructuredLocation } from './MissionTypes'
 import type { MedevacRequest } from './MedevacTypes'
 import type { TrackingData } from './TrackingTypes'
 import { toDateKey, toLocalISOString } from '../Utilities/dates'
@@ -33,13 +33,6 @@ export interface CalendarEvent {
   property_item_ids: string[]
   /** Stable reference to a structural property zone (property_locations.id). Resolved client-side. */
   room_id?: string | null
-  /**
-   * Stable reference to a supervisor-defined huddle task / station
-   * (clinics.huddle_tasks[].id). Only meaningful when category === 'huddle'.
-   * Present → event renders in that task's row in the huddle band.
-   * Absent → event renders in the providers row (provider on left, paired medic(s) on right).
-   */
-  huddle_task_id?: string | null
   /** Structured geo-binding — links to a map overlay and optionally a primary waypoint. Drives presence/share. */
   structured_location?: StructuredLocation | null
   /**
@@ -53,8 +46,6 @@ export interface CalendarEvent {
    * does NOT imply the parent overlay is fully linked — surface as "partial".
    */
   linked_features?: LinkedFeatureRef[] | null
-  /** Resource allocations — items staged at specific waypoints with roles and responsible personnel. */
-  resource_allocations?: ResourceAllocation[] | null
   created_by: string
   created_at: string
   updated_at: string
@@ -81,15 +72,6 @@ export interface CalendarEvent {
   /** 9-line MEDEVAC request data — present when category is 'medevac' or when a mission event includes a MEDEVAC request. */
   medevac_data?: MedevacRequest | null
   /**
-   * Per-event to-do list. Optional. Items are either seeded from a clinic
-   * Checklist template (source:'standardized', snapshot-copied on seed — template
-   * edits do not retro-mutate) or added ad-hoc (source:'custom'). Editing
-   * (add/remove/seed) is gated by isEventEditable; ticking is open to event
-   * assignees. The whole list lives in the event envelope and rides the normal
-   * event update path (IDB + Signal clinic-vault fanout). No PHI.
-   */
-  subtasks?: EventSubtask[] | null
-  /**
    * Outside event-intake linkage. Present when this event was created via the
    * intake card's Approve action. Persisted for forensic traceability back to
    * event_intake_requests. Rides the Signal vault fanout like any other event field.
@@ -110,29 +92,6 @@ export interface CalendarEvent {
    */
   tracking_data?: TrackingData | null
 }
-
-/** Origin of an event subtask. 'standardized' = seeded from a clinic Checklist template; 'custom' = added ad-hoc on the event. */
-export type SubtaskSource = 'standardized' | 'custom'
-
-interface SubtaskCommon {
-  id: string
-  source: SubtaskSource
-  /** Checklist that seeded this item — label/orphan handling only, never retro-mutated. Null/absent for custom items. */
-  template_id?: string | null
-  /** Append order. Higher = later. */
-  sort_order?: number
-  done_by?: string | null
-  done_at?: string | null
-}
-
-/**
- * A single to-do item on a calendar event. Snapshot — once on the event it is
- * independent of any source template. Kinds mirror the clinic Checklist item kinds.
- */
-export type EventSubtask =
-  | (SubtaskCommon & { kind: 'property_item';     ref: string; label_override?: string | null })
-  | (SubtaskCommon & { kind: 'property_location'; ref: string })
-  | (SubtaskCommon & { kind: 'task';              label: string })
 
 /** A single user's last-known field position, stored on a CalendarEvent. */
 export interface FieldPosition {
@@ -161,8 +120,6 @@ export interface EventFormData {
   property_item_ids: string[]
   /** Selected property zone id (property_locations.id). Empty string = no zone. */
   room_id?: string | null
-  /** Selected huddle task id (clinics.huddle_tasks[].id). Only meaningful when category === 'huddle'. */
-  huddle_task_id?: string | null
   /** Overlay link set from the overlay picker — undefined means no overlay selected. */
   structured_location?: StructuredLocation | null
   /** Additional N:N overlay links (form mirror of CalendarEvent.linked_overlays). */
@@ -181,23 +138,19 @@ export interface EventFormData {
    *  common (visible to every sub-unit). Defaults to the author's squad on create;
    *  the author may override via the Sub-unit picker. Render-only. */
   sub_cluster_id?: string | null
-  /** Per-event to-do list (seeded from a Checklist and/or custom items). */
-  subtasks?: EventSubtask[] | null
   /** ADTMC algorithm id (e.g. "A-1") when this event is an algorithm encounter/training. */
   encounter_algorithm_id?: string | null
 }
 
-export const EVENT_CATEGORIES: { value: EventCategory; label: string; color: string; solidColor: string; hidden?: boolean }[] = [
+export const EVENT_CATEGORIES: { value: EventCategory; label: string; color: string; solidColor: string }[] = [
   { value: 'training',    label: 'Training',    color: 'bg-themeblue3/20',  solidColor: 'bg-themeblue3' },
   { value: 'duty',        label: 'Duty',        color: 'bg-themeblue3/20',  solidColor: 'bg-themeblue3' },
   { value: 'range',       label: 'Range',       color: 'bg-themeblue3/20',  solidColor: 'bg-themeblue3' },
   { value: 'appointment', label: 'Appointment', color: 'bg-themeblue3/20',  solidColor: 'bg-themeblue3' },
   { value: 'mission',     label: 'Mission',     color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
   { value: 'medevac',     label: 'MEDEVAC',     color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
-  { value: 'huddle',      label: 'Huddle',      color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
   { value: 'leave',       label: 'Leave',       color: 'bg-tertiary/15',    solidColor: 'bg-tertiary' },
   { value: 'other',       label: 'Other',       color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
-  { value: 'templated',   label: 'Templated',   color: 'bg-themeblue3/15',  solidColor: 'bg-themeblue3', hidden: true },
 ]
 
 export const CATEGORY_BG_MAP: Record<EventCategory, string> = {
@@ -207,14 +160,12 @@ export const CATEGORY_BG_MAP: Record<EventCategory, string> = {
   appointment: 'bg-themeblue3/20 border-themeblue3/30 text-primary',
   mission: 'bg-tertiary/20 border-tertiary/20 text-secondary',
   medevac: 'bg-tertiary/20 border-tertiary/20 text-secondary',
-  huddle: 'bg-tertiary/20 border-tertiary/20 text-secondary',
   leave: 'bg-tertiary/10 border-tertiary/20 text-tertiary',
   other: 'bg-tertiary/20 border-tertiary/20 text-secondary',
-  templated: 'bg-themeblue3/10 border-themeblue3/25 text-primary',
 }
 
 export function getCategoryMeta(category: EventCategory) {
-  // Fallback to 'other' so any legacy/unknown category (e.g. retired 'task') renders neutrally.
+  // Fallback to 'other' so any legacy/unknown category (e.g. retired 'task', 'huddle', 'templated') renders neutrally.
   return EVENT_CATEGORIES.find(c => c.value === category) ?? EVENT_CATEGORIES.find(c => c.value === 'other')!
 }
 
@@ -257,31 +208,8 @@ export const CATEGORY_SWATCH_IDS: CategorySwatchId[] = ['blue', 'green', 'amber'
 /** Map of category → clinic/personal-chosen swatch. Partial — absent = fall back. */
 export type CategoryColorMap = Partial<Record<EventCategory, CategorySwatchId>>
 
-/**
- * Edit/move gate. Templated events are open to all auth users (medics schedule into slots
- * by editing the title and may reschedule via drag). Delete is gated separately via
- * isTemplateStructureMutable so the underlying template grid stays intact.
- */
 export function isEventEditable(_event: Pick<CalendarEvent, 'category'>, _isSupervisor: boolean): boolean {
   return true
-}
-
-/** Delete/structural-mutation gate. Templated events are supervisor-only here. */
-export function isTemplateStructureMutable(event: Pick<CalendarEvent, 'category'>, isSupervisor: boolean): boolean {
-  if (event.category === 'templated') return isSupervisor
-  return true
-}
-
-/**
- * A templated event is "unscheduled" (an open slot) when its title still matches one of the
- * clinic's appointment-type names. Once a user edits the title (typically to a patient
- * identifier), the slot is considered "scheduled".
- */
-export function isUnscheduledTemplate(
-  event: Pick<CalendarEvent, 'category' | 'title'>,
-  apptTypeNames: readonly string[],
-): boolean {
-  return event.category === 'templated' && apptTypeNames.includes(event.title)
 }
 
 export function createEmptyFormData(forDateKey?: string): EventFormData {
@@ -315,12 +243,10 @@ export function createEmptyFormData(forDateKey?: string): EventFormData {
     assigned_to: [],
     property_item_ids: [],
     room_id: null,
-    huddle_task_id: null,
     structured_location: null,
     linked_overlays: null,
     linked_features: null,
     medevac_data: null,
-    subtasks: [],
     encounter_algorithm_id: null,
   }
 }
@@ -341,12 +267,10 @@ export function eventToFormData(event: CalendarEvent): EventFormData {
     assigned_to: event.assigned_to ?? [],
     property_item_ids: event.property_item_ids ?? [],
     room_id: event.room_id ?? null,
-    huddle_task_id: event.huddle_task_id ?? null,
     structured_location: event.structured_location ?? null,
     linked_overlays: event.linked_overlays ?? null,
     linked_features: event.linked_features ?? null,
     medevac_data: event.medevac_data ?? null,
-    subtasks: event.subtasks ?? [],
     encounter_algorithm_id: event.encounter_algorithm_id ?? null,
     sub_cluster_id: event.sub_cluster_id ?? null,
   }
@@ -380,12 +304,6 @@ export const STATUS_META: Record<EventStatus, { opacity: string; pulse: boolean;
   completed:   { opacity: 'opacity-50',  pulse: false, strikethrough: true  },
   cancelled:   { opacity: 'opacity-40',  pulse: false, strikethrough: true  },
 }
-
-/**
- * Sentinel huddle_task_id reserved for provider-pairing huddle events.
- * Cannot collide with real task ids (those are uuid/random strings).
- */
-export const PROVIDER_HUDDLE_TASK_ID = '0'
 
 export const DAY_START_HOUR = 0
 export const DAY_END_HOUR = 24

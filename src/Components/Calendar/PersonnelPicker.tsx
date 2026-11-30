@@ -1,6 +1,6 @@
 import { useCallback, useContext, useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { StackNavContext } from '../stackNav'
 import { UserAvatar } from '../Settings/UserAvatar'
 
@@ -101,14 +101,6 @@ function PersonnelSelectScreen({ medics, initial, filter, onChange, isMobile }: 
   return <PersonnelRows medics={medics} filter={filter} selectedSet={selSet} onToggle={toggle} isMobile={isMobile} />
 }
 
-/**
- * Personnel assignment: a collapsed summary row that reveals a searchable
- * multi-select roster. Mirrors EquipmentPicker — inside an OverlayStack/Sheet drill
- * stack it MORPHS the surface in place (StackNavContext → pushScreen); with no stack
- * it falls back to its own nested PreviewOverlay. Toggle visuals match — active row
- * gets bg-themeblue3/8 + a themeblue3 dot. Multi-select commits live, so Back (not a
- * Done) closes the drill.
- */
 export function PersonnelPicker({ medics, selectedIds, onChange, isMobile = false }: PersonnelPickerProps) {
   const stackNav = useContext(StackNavContext)
   const [visible, setVisible] = useState(false)
@@ -152,17 +144,21 @@ export function PersonnelPicker({ medics, selectedIds, onChange, isMobile = fals
       </button>
 
       {!stackNav && (
-        <PreviewOverlay
+        <PaneStack
           isOpen={visible}
           onClose={close}
-          anchorRect={null}
-          maxWidth={360}
-          previewMaxHeight="60dvh"
-          title="Personnel"
-          searchPlaceholder="Search personnel…"
-          preview={(filter) => (
-            <PersonnelRows medics={medics} filter={filter} selectedSet={selectedSet} onToggle={toggle} isMobile={isMobile} />
-          )}
+          initial={{ key: 'pick' }}
+          width={360}
+          maxHeight={60}
+          screens={{
+            pick: {
+              title: 'Personnel',
+              searchPlaceholder: 'Search personnel…',
+              render: (_p, _nav, filter) => (
+                <PersonnelRows medics={medics} filter={filter} selectedSet={selectedSet} onToggle={toggle} isMobile={isMobile} />
+              ),
+            },
+          }}
         />
       )}
     </div>

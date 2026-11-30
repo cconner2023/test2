@@ -8,7 +8,8 @@ import {
   assembleScanPdf, type Quad, type ScanFilter, type RasterImage,
 } from '../../lib/docScan'
 import { openCamera, closeCamera } from '../../lib/vision/camera'
-import { OverlayStack, type StackNav } from '@/Components/primitives/OverlayStack'
+import { OverlayStack } from '@/Components/primitives/OverlayStack'
+import type { StackNav } from '@/Components/stackNav'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -16,42 +17,6 @@ import { PillButton } from '@/Components/primitives/HeaderPill'
 import { createLogger } from '../../Utilities/Logger'
 
 const logger = createLogger('DocScanner')
-
-/**
- * DocScanner — an in-browser "Adobe Scan"-style document capture flow that hands
- * a finished multi-page PDF File back to the caller. Built for the PMCS 5988E and
- * dispatch-form attachments: the host sheets used to feed a raw photo straight
- * into the encrypted-attachment upload; now the user gets capture → edge-crop →
- * enhance → multi-page review → title before that File is produced, so a phone
- * photo of a worksheet comes out as a clean, de-skewed, titled PDF.
- *
- * Everything is 2D-canvas (see lib/docScan) — no native scanner, no OpenCV/WASM —
- * so it works in the pure PWA on iOS Safari.
- *
- * Its four stages are an OverlayStack (the drill-down/"morph" primitive): one
- * card whose body morphs between screens instead of pushing a fresh overlay per
- * step. The stack owns the back chevron (review = root, no back) and resets to
- * review on open; navigation between stages is push/replace/pop/reset via the
- * `navRef`. The whole card is still a NESTED overlay — OverlayStack builds on
- * PreviewOverlay, so launched from inside the host PMCS/Dispatch overlay's
- * children it auto-stacks above the host through OverlayStackContext (no explicit
- * zIndex plumbing), scoped to the property drawer via `containerRef`. The popover
- * header carries the close X (top-right); the footer carries the per-stage actions
- * (capture options left, advance/Save right). Returns a File via onComplete; the
- * host treats it like a picked attachment (nothing downstream changes).
- *
- * Four screens, mirroring Adobe Scan (stack flow: review → camera ⇒replace⇒ crop
- * → enhance ⇒reset⇒ review; Photos/edit-page push straight to crop):
- *  - REVIEW: the captured pages (thumbnails) + a title field. Footer = capture
- *            options (Camera / Photos) left, Save right.
- *  - CAMERA: a live getUserMedia preview with a shutter (the real camera, not the
- *            OS file picker — works on the iOS Safari floor and desktop webcam).
- *  - CROP:   the source photo with a draggable 4-corner quad (auto-detected on
- *            capture; drag to fix skew — the "manual fallback"). Footer = Auto-
- *            detect left, Next right.
- *  - ENHANCE: the de-skewed page with a live filter (Auto / Colour / B&W / Grey).
- *            Footer = Add/Done right.
- */
 
 interface DocScannerProps {
   isOpen: boolean
@@ -61,7 +26,6 @@ interface DocScannerProps {
   /** Form being scanned (e.g. "5988E", "dispatch form") — seeds the title placeholder. */
   formLabel?: string
   /** Scopes the overlay to the property drawer (matches the host PMCS/Dispatch overlay). */
-  containerRef?: React.RefObject<HTMLElement | null>
 }
 
 interface Page {
@@ -94,7 +58,7 @@ function newId(): string {
   try { return crypto.randomUUID() } catch { return `p-${Date.now()}-${Math.round(Math.random() * 1e6)}` }
 }
 
-export function DocScanner({ isOpen, onClose, onComplete, formLabel, containerRef }: DocScannerProps) {
+export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScannerProps) {
   const [pages, setPages] = useState<Page[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [title, setTitle] = useState('')
@@ -274,7 +238,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel, containerRe
     <OverlayStack
       isOpen={isOpen}
       onClose={onClose}
-      containerRef={containerRef}
       navRef={navRef}
       initial={{ key: 'review' }}
       screens={screens}

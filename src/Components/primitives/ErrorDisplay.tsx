@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import { ShieldX, ShieldCheck, AlertTriangle, Info, X, type LucideIcon } from 'lucide-react'
 
-export type NoticeType = 'error' | 'success' | 'warning' | 'info' | 'sync'
+type NoticeType = 'error' | 'success' | 'warning' | 'info' | 'sync'
 
 interface ErrorDisplayProps {
     type?: NoticeType

@@ -6,7 +6,6 @@ import { useMemo, type ReactNode } from 'react'
 import { FolderClosed, User, ClipboardList, MapPin } from 'lucide-react'
 import { Section, SectionCard } from '@/Components/primitives/Section'
 import { EmptyState } from '@/Components/primitives/EmptyState'
-import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives/SearchDropdown'
 import type { LocalPropertyItem, LocalPropertyLocation, HolderInfo, HandReceipt } from '../../Types/PropertyTypes'
 import { expiryStatus } from '../../Types/PropertyTypes'
 import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/propertyAuthorized'
@@ -28,20 +27,9 @@ interface PropertySearchOverlayProps {
   showReceipts?: boolean
   /** Tap an item inside a receipt card — surfaces it on the map + opens its detail. */
   onSelectReceiptItem?: (item: ReceiptItem) => void
-  /** Desktop center-pane render: drop the mobile floating-header top padding. */
-  embedded?: boolean
 }
 
-/** Embedded (desktop pane): titled Section around a card. Dropdown (mobile):
- *  flat group inside the lifted SearchDropdownCard. */
-function Group({ embedded, title, count, children }: { embedded: boolean; title: string; count?: number; children: ReactNode }) {
-  if (!embedded) {
-    return (
-      <SearchDropdownGroup title={title} trailing={count != null ? <span className="text-[9pt] text-tertiary">{count}</span> : undefined}>
-        {children}
-      </SearchDropdownGroup>
-    )
-  }
+function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
     <Section title={title} count={count}>
       <SectionCard>{children}</SectionCard>
@@ -49,19 +37,12 @@ function Group({ embedded, title, count, children }: { embedded: boolean; title:
   )
 }
 
-/** Sign-outs: embedded = Section of per-receipt cards; dropdown = one flat
- *  group where each receipt is a header row over its item rows. */
-function ReceiptGroup({ embedded, count, children }: { embedded: boolean; count: number; children: ReactNode }) {
-  if (!embedded) return <SearchDropdownGroup title="Sign-outs" trailing={<span className="text-[9pt] text-tertiary">{count}</span>}>{children}</SearchDropdownGroup>
+function ReceiptGroup({ count, children }: { count: number; children: ReactNode }) {
   return (
     <Section title="Sign-outs" count={count}>
       <div className="space-y-2">{children}</div>
     </Section>
   )
-}
-
-function ReceiptCard({ embedded, children }: { embedded: boolean; children: ReactNode }) {
-  return embedded ? <SectionCard>{children}</SectionCard> : <div>{children}</div>
 }
 
 export function PropertySearchOverlay({
@@ -76,7 +57,6 @@ export function PropertySearchOverlay({
   receiptItemsById,
   showReceipts = false,
   onSelectReceiptItem,
-  embedded = false,
 }: PropertySearchOverlayProps) {
   const locationNameMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -170,16 +150,11 @@ export function PropertySearchOverlay({
             Type to search items, serials, locations, or holders.
           </div>
         ) : locationResults.length === 0 && itemResults.length === 0 && receiptResults.length === 0 ? (
-          embedded ? <EmptyState title="No results" /> : (
-            <div className="px-4 py-6 text-center">
-              <p className="text-[10pt] text-primary">No results for "{value.trim()}"</p>
-              <p className="text-[9pt] text-tertiary mt-1">Try different keywords</p>
-            </div>
-          )
+          <EmptyState title="No results" />
         ) : (
           <>
             {locationResults.length > 0 && (
-              <Group embedded={embedded} title="Locations" count={locationResults.length}>
+              <Group title="Locations" count={locationResults.length}>
                   {locationResults.map((loc, i) => {
                     const isMember = !!loc.holder_user_id
                     return (
@@ -188,7 +163,7 @@ export function PropertySearchOverlay({
                         type="button"
                         onClick={() => onOpenLocation(loc)}
                         className={`w-full flex items-center gap-3 px-4 py-3 text-left active:bg-secondary/5 transition-colors active:scale-[0.98] ${
-                          embedded && i !== locationResults.length - 1 ? 'border-b border-tertiary/8' : ''
+                          i !== locationResults.length - 1 ? 'border-b border-tertiary/8' : ''
                         }`}
                       >
                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isMember ? 'bg-themeblue3/10' : 'bg-tertiary/8'}`}>
@@ -204,7 +179,7 @@ export function PropertySearchOverlay({
             )}
 
             {itemResults.length > 0 && (
-              <Group embedded={embedded} title="Items">
+              <Group title="Items">
                   {itemResults.map((item, i) => {
                     const exp = expiryStatus(item.expiry_date ?? null)
                     const meta: { text: string; className?: string }[] = []
@@ -230,7 +205,7 @@ export function PropertySearchOverlay({
                         type="button"
                         onClick={() => onSelectItem(item)}
                         className={`w-full flex items-center gap-3 px-4 py-3 text-left active:bg-secondary/5 transition-colors active:scale-[0.98] ${
-                          embedded && i !== itemResults.length - 1 ? 'border-b border-tertiary/8' : ''
+                          i !== itemResults.length - 1 ? 'border-b border-tertiary/8' : ''
                         }`}
                       >
                         {renderItemIcon(item)}
@@ -262,9 +237,9 @@ export function PropertySearchOverlay({
                 Tapping an item routes to the SAME detail surface as any item result
                 (map selects + detail opens), so search has a single destination. */}
             {receiptResults.length > 0 && (
-              <ReceiptGroup embedded={embedded} count={receiptResults.length}>
+              <ReceiptGroup count={receiptResults.length}>
                   {receiptResults.map((r) => (
-                    <ReceiptCard key={r.handReceiptId} embedded={embedded}>
+                    <SectionCard key={r.handReceiptId}>
                       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-tertiary/8 bg-tertiary/[0.03]">
                         <ClipboardList size={15} className="text-themeblue2 shrink-0" />
                         <span className="flex-1 min-w-0 text-sm font-medium text-primary truncate">{r.recipientLabel}</span>
@@ -283,7 +258,7 @@ export function PropertySearchOverlay({
                             type="button"
                             onClick={() => it && onSelectReceiptItem?.(it)}
                             className={`w-full flex items-center gap-3 px-4 py-2.5 text-left active:bg-secondary/5 transition-colors active:scale-[0.98] ${
-                              embedded && i !== r.entries.length - 1 ? 'border-b border-tertiary/8' : ''
+                              i !== r.entries.length - 1 ? 'border-b border-tertiary/8' : ''
                             }`}
                           >
                             <div className="w-9 h-9 rounded-xl bg-themeblue3/10 flex items-center justify-center shrink-0">
@@ -297,24 +272,12 @@ export function PropertySearchOverlay({
                           </button>
                         )
                       })}
-                    </ReceiptCard>
+                    </SectionCard>
                   ))}
               </ReceiptGroup>
             )}
           </>
         )
-
-  // Mobile: lifted dropdown under the drawer's floating glass header (main-search
-  // template) — the canvas stays visible around it.
-  if (!embedded) {
-    return (
-      <div className="absolute left-0 right-0 z-[1020] px-3 pt-1 pointer-events-none top-[var(--drawer-header-h,3.5rem)]">
-        <SearchDropdownCard className="pointer-events-auto" ariaLabel="Property search results">
-          {body}
-        </SearchDropdownCard>
-      </div>
-    )
-  }
 
   // Desktop: fills the center pane over the live canvas.
   return (

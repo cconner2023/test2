@@ -15,7 +15,7 @@ import {
   hasCertDocument,
   uploadCertDocument,
 } from '../../../lib/certDocumentService'
-import { UploadCard, useUploadTask } from '@/Components/primitives/UploadProgress'
+import { UploadChip, useUploadTask } from '@/Components/primitives/UploadProgress'
 
 /**
  * One certification's terminal — what is on file, and every act a supervisor has
@@ -239,8 +239,9 @@ export function CertDetail({
           thing here that is fetched, can fail, and is pressed. */}
       <div className="mt-4">
         <SectionHeader>Document</SectionHeader>
-        <UploadCard
+        <UploadChip
           task={docUpload.task}
+          doneLabel="Uploaded"
           onDismiss={docUpload.clear}
           onRetry={() => void handleFile(lastFileRef.current ?? undefined)}
         />

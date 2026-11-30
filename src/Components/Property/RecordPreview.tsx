@@ -7,7 +7,8 @@ import { useClinicMedics } from '../../Hooks/useClinicMedics'
 import { downloadDecryptedAttachment, uploadEncryptedAttachment } from '../../lib/signal'
 import { pmcsOpened, pmcsCorrected } from '../../lib/pmcsFold'
 import type { PmcsDoc } from '../../lib/propertyService'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { createPortal } from 'react-dom'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -23,36 +24,7 @@ import { createLogger } from '../../Utilities/Logger'
 
 const logger = createLogger('RecordPreview')
 
-/**
- * RecordPreview — the shared "tap a history record → preview, edit or delete it"
- * overlay for property audit rows. Reused by the PMCS history, the Dispatch
- * history and the vehicle/item detail timeline so a tapped row opens ONE
- * consistent surface instead of every list carrying its own inline pencil/trash.
- *
- * A nested PreviewOverlay: opened from inside another PreviewOverlay (PMCS /
- * Dispatch) or from inside the detail Sheet (timeline), it auto-stacks above its
- * host via OverlayStackContext — no explicit zIndex plumbing needed, as long as
- * it renders as a React descendant of that host's children.
- *
- * The three property record types that carry their own intake form — a PMCS check
- * (pmcs.clear) and a dispatch open/close (dispatch.opened / dispatch.closed) — open
- * into the SAME rich REVIEW body the Custody roster shows (RecordReviewBody: a
- * readings/faults "information" section + a prominent Open 5988E / dispatch-form
- * button, with the record and its date carried by the surface's own title rather
- * than a card that repeats it), with Edit + Delete in the footer. Edit flips into the
- * editable form pre-filled from the payload; Save commits a full-payload edit
- * (editPmcsEntry → updateAuditEvent, which preserves occurred_at, so the recorded
- * date never moves). PMCS edit exposes the scalar readings + the 5988E only
- * (mileage, fuel, operator, mechanic, doc); recorded faults carry through unchanged
- * so the cross-check fold still resolves. A lifted-row menu can still route straight
- * to the form via initialAction='edit'. Every other row (transfers, custody, legacy
- * fault text) keeps the view → edit/delete shape: a view card, optional free-text
- * edit for the legacy fault.opened / fault.corrected rows, and a delete. All deletes
- * hard-remove through the store, bumping the `properties` generation so the host
- * list refetches.
- */
-
-interface RecordPreviewProps {
+interface RecordPreviewCoreProps {
   /** The record to preview — null closes the overlay. */
   event: AuditEvent | null
   onClose: () => void
@@ -64,8 +36,6 @@ interface RecordPreviewProps {
   Icon: LucideIcon
   /** Icon chip classes (bg + text), matching the host list row. */
   tint: string
-  /** Scopes the overlay to a container (the property drawer). Null → floats fixed. */
-  containerRef?: React.RefObject<HTMLElement | null>
   /** Which mode to open in — a lifted-row menu routes straight to 'edit' or
    *  'delete' (confirm), skipping the view→footer hop. Defaults to 'view'. */
   initialAction?: 'view' | 'edit' | 'delete'
@@ -74,6 +44,10 @@ interface RecordPreviewProps {
    *  whose Delete lives in the read-mode ellipsis (the calendar dispatch detail),
    *  where the document is just another field of the record being edited. */
   attachInBody?: boolean
+}
+
+interface RecordPreviewProps extends RecordPreviewCoreProps {
+  containerRef?: React.RefObject<HTMLElement | null>
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -94,7 +68,7 @@ function docOf(e: AuditEvent | null): PmcsDoc | null {
  * placed inside the host overlay's children it auto-stacks above via
  * OverlayStackContext (the z-stacking sibling of the morph stack).
  */
-export function useRecordPreview({ event, onClose, label, detail, Icon, tint, initialAction = 'view', attachInBody, containerRef }: RecordPreviewProps) {
+export function useRecordPreview({ event, onClose, label, detail, Icon, tint, initialAction = 'view', attachInBody }: RecordPreviewCoreProps) {
   const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editText, setEditText] = useState('')
@@ -435,7 +409,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
         onClose={() => setScannerOpen(false)}
         onComplete={(f) => { setNewDocFile(f); setDocError(null) }}
         formLabel={docFormLabel}
-        containerRef={containerRef}
       />
     </>
   ) : null
@@ -535,9 +508,9 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
 
   // Right footer — the familiar success PillButton (mirrors "Record PMCS" / "Dispatch"
   // / "Return"), disabled until the required fields are set. Only while editing a form.
-  const rightFooter = formKind && mode === 'edit' ? (
+  const rightFooter = formKind && mode === 'edit' && canSave && !busy ? (
     <FooterPill side="right">
-      <PillButton icon={Check} iconSize={16} accent="success" disabled={!canSave || busy} onClick={saveForm} label="Save" />
+      <PillButton icon={Check} iconSize={16} accent="success" onClick={saveForm} label="Save" />
     </FooterPill>
   ) : undefined
 
@@ -579,32 +552,32 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
   }
 }
 
-/**
- * RecordPreview — the standalone overlay form of the record preview, used where a
- * tapped row opens its own surface (the item/vehicle timeline + lifted-row menus).
- * A thin PreviewOverlay wrapper over `useRecordPreview`; PMCS/Dispatch instead host
- * the hook directly inside their OverlayStack history→detail drill-down screen.
- */
 export function RecordPreview({ containerRef, ...props }: RecordPreviewProps) {
-  const { isOpen, title, body, footer, rightFooter, confirm, saving } = useRecordPreview({ ...props, containerRef })
-  return (
-    <PreviewOverlay
+  const { isOpen, title, body, footer, rightFooter, confirm, saving } = useRecordPreview(props)
+  const card = (
+    <PaneStack
       isOpen={isOpen}
       onClose={props.onClose}
-      anchorRect={null}
-      containerRef={containerRef}
-      maxWidth={320}
-      title={title ?? undefined}
-      footer={footer}
-      rightFooter={rightFooter}
+      initial={{ key: 'record' }}
+      width={320}
       loading={saving}
-    >
-      <>
-        {body}
-        {confirm}
-      </>
-    </PreviewOverlay>
+      screens={{
+        record: {
+          title: title ?? '',
+          footer,
+          rightFooter,
+          render: () => (
+            <>
+              {body}
+              {confirm}
+            </>
+          ),
+        },
+      }}
+    />
   )
+  const host = containerRef?.current
+  return host ? createPortal(card, host) : card
 }
 
 /**

@@ -1,20 +1,14 @@
-import type { CalendarEvent, EventSubtask } from '../../Types/CalendarTypes'
+import type { CalendarEvent } from '../../Types/CalendarTypes'
 import type { OverlayFeature, LocalMapOverlay } from '../../Types/MapOverlayTypes'
 import type { TileTheme } from '../../Components/MapOverlay/ThemedTileLayer'
 import { renderConopMapSnapshot } from './mapSnapshot'
 import { generateConopPdf, type ConopData } from './generateConopPdf'
 import { downloadPdfBytes } from '../../Utilities/downloadUtils'
 
-/** Scheduling-zone map anchor (room_id ↔ overlay link). */
-export interface ConopRoomAnchor {
-  overlay_id: string
-  overlay_feature_id: string | null
-}
-
 /**
  * Collect every overlay feature the event links — structured_location,
- * linked_overlays (whole overlays), linked_features (single features), and the
- * scheduling-zone roomAnchor — into one deduped list for the CONOP map snapshot.
+ * linked_overlays (whole overlays), and linked_features (single features) — into
+ * one deduped list for the CONOP map snapshot.
  * Full geometry comes from the overlays cache. `overlayId` is the primary overlay
  * whose cached tiles back the offline render. "Whatever is linked": a lone feature
  * → tight zoom; a whole overlay → overlay-extent zoom (the snapshot fits bbox to
@@ -25,7 +19,6 @@ export interface ConopRoomAnchor {
 export function gatherLinkedGeometry(
   event: CalendarEvent,
   overlays: LocalMapOverlay[],
-  roomAnchor?: ConopRoomAnchor,
 ): { features: OverlayFeature[]; overlayId?: string; overlayIds: string[] } {
   const byId = new Map(overlays.map(o => [o.id, o]))
   const seen = new Set<string>()
@@ -54,12 +47,6 @@ export function gatherLinkedGeometry(
     else o?.features.forEach(f => add(f, sl.overlay_id))
   }
 
-  if (roomAnchor) {
-    const o = byId.get(roomAnchor.overlay_id)
-    if (roomAnchor.overlay_feature_id) add(o?.features.find(x => x.id === roomAnchor.overlay_feature_id), roomAnchor.overlay_id)
-    else o?.features.forEach(f => add(f, roomAnchor.overlay_id))
-  }
-
   return { features, overlayId: overlayIds[0], overlayIds }
 }
 
@@ -69,12 +56,8 @@ export interface ExportEventConopArgs {
   assignedNames: string[]
   /** Full overlays cache (geometry source for the snapshot). */
   overlays: LocalMapOverlay[]
-  /** Scheduling-zone anchor, when the zone is linked to an overlay. */
-  roomAnchor?: ConopRoomAnchor
   /** Pre-resolved tile theme — getTileTheme(themeName, theme) at the call site. */
   tileTheme: TileTheme
-  /** Subtask → display label resolver (mirrors EventTasksCard.labelFor). */
-  subtaskLabel: (sub: EventSubtask) => string
 }
 
 /**
@@ -86,11 +69,9 @@ export async function exportEventConop({
   event,
   assignedNames,
   overlays,
-  roomAnchor,
   tileTheme,
-  subtaskLabel,
 }: ExportEventConopArgs): Promise<void> {
-  const geom = gatherLinkedGeometry(event, overlays, roomAnchor)
+  const geom = gatherLinkedGeometry(event, overlays)
   const snap = geom.features.length > 0
     ? await renderConopMapSnapshot({
         features: geom.features,
@@ -101,7 +82,6 @@ export async function exportEventConop({
       })
     : null
 
-  const sorted = [...(event.subtasks ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
   const data: ConopData = {
     title: event.title || 'CONOP',
     startTime: event.start_time,
@@ -112,7 +92,6 @@ export async function exportEventConop({
     uniform: event.uniform,
     reportTime: event.report_time,
     notes: event.description,
-    subtasks: sorted.map(s => ({ label: subtaskLabel(s), done: !!s.done_at })),
     mapPng: snap?.pngBytes ?? null,
     mapW: snap?.width,
     mapH: snap?.height,

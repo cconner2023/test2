@@ -21,7 +21,7 @@ export const CATEGORY_META: Record<PlanBlockKey, { label: string; icon: LucideIc
     meds:         { label: 'Medications',   icon: Pill,          color: 'text-themepurple',   bg: 'bg-themepurple/15' },
     radiology:    { label: 'Radiology',     icon: ScanLine,      color: 'text-themeyellow',   bg: 'bg-themeyellow/15' },
     lab:          { label: 'Lab',           icon: FlaskConical,  color: 'text-themegreen',    bg: 'bg-themegreen/15' },
-    followUp:     { label: 'Follow-Up',     icon: CalendarCheck, color: 'text-themeorange',   bg: 'bg-themeorange/15' },
+    followUp:     { label: 'Follow-Up',     icon: CalendarCheck, color: 'text-themered',      bg: 'bg-themered/15' },
     instructions: { label: 'Instructions',  icon: ClipboardList, color: 'text-tertiary',      bg: 'bg-tertiary/15' },
 };
 

@@ -1,9 +1,9 @@
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, type MutableRefObject } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
-import { Clock, Users2, CalendarDays, X, Check, Trash2, CalendarPlus, CalendarOff, Square, Columns3, ListChecks, Grid2x2, CalendarRange, Rows3, Megaphone, SlidersHorizontal, ChevronLeft, MoreHorizontal } from 'lucide-react'
+import { Clock, Users2, CalendarDays, X, Check, CalendarPlus, CalendarOff, Square, Columns3, ListChecks, Grid2x2, CalendarRange, SlidersHorizontal, ChevronLeft, MoreHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ActionPill } from '@/Components/primitives/ActionPill'
-import { LiftedRowMenu, AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { buildEventMenuItems, buildEventStatusReactions } from './eventMenu'
 import { exportEventConop, gatherLinkedGeometry } from '../../lib/conop/exportEventConop'
 import { getTileTheme } from '../MapOverlay/ThemedTileLayer'
@@ -21,7 +21,6 @@ import { TroopsToTaskView } from './TroopsToTaskView'
 import { InfiniteScrollCalendar } from './InfiniteScrollCalendar'
 import { useShareToChat } from '../Messages/ShareToChatPicker'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import { Sheet } from '@/Components/primitives/Sheet'
@@ -31,8 +30,6 @@ import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { CalendarCSVImport } from './CalendarCSVImportDrawer'
-import { TemplateGeneratorPanel, type TemplateGeneratorHandle } from './TemplateGeneratorPanel'
-import { BlockTemplatedPanel, type BlockTemplatedHandle } from './BlockTemplatedPanel'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { useCalendarStore } from '../../stores/useCalendarStore'
@@ -43,8 +40,6 @@ import { useNavigationStore } from '../../stores/useNavigationStore'
 import type { CalendarPrefill } from '../../stores/useNavigationStore'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
 import { useClinicGroupedMedics } from '../../Hooks/useClinicGroupedMedics'
-import { useClinicZones, defaultZoneId } from '../../Hooks/useClinicZones'
-import { useClinicHuddleTasks } from '../../Hooks/useClinicHuddleTasks'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useCalendarSync } from '../../Hooks/useCalendarSync'
 import { useCalendarWrite } from '../../Hooks/useCalendarWrite'
@@ -53,27 +48,19 @@ import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { useAuth } from '../../Hooks/useAuth'
 import { getOverlays } from '../../lib/mapOverlayService'
 import { useMapOverlayWrite } from '../../Hooks/useMapOverlayWrite'
-import type { OverlayOption, RoomOption, HuddleTaskOption } from './EventForm'
+import type { OverlayOption } from './EventForm'
 import { getInitials } from '../../Utilities/nameUtils'
-import type { CalendarEvent, EventFormData, EventStatus, EventSubtask } from '../../Types/CalendarTypes'
+import type { CalendarEvent, EventFormData, EventStatus } from '../../Types/CalendarTypes'
 import {
   eventToFormData, toDateKey, eventFallsOnDate, generateId, createEmptyFormData,
-  PROVIDER_HUDDLE_TASK_ID, isEventEditable, isTemplateStructureMutable, isUnscheduledTemplate, toLocalISOString,
+  isEventEditable, toLocalISOString,
 } from '../../Types/CalendarTypes'
-import { useClinicAppointmentTypes } from '../../Hooks/useClinicAppointmentTypes'
 import { useClinicCategoryColorsSync } from '../../Hooks/useClinicCategoryColors'
 import { shareCalendar, shareTroopsToTaskCsv, shareSingleEvent } from '../../lib/calendarExport'
 
-type PanelView = 'calendar' | 'detail' | 'form' | 'template' | 'block' | 'import' | 'dispatch'
+type PanelView = 'calendar' | 'detail' | 'form' | 'import' | 'dispatch'
 type DayDrawerView = 'detail' | 'edit' | 'create'
 
-/**
- * Normalize a pressed element's rect into a compact, on-screen anchor for the
- * LiftedRowMenu clone/raise peek. Used by the DAY peek, whose clone is a generic
- * date chip (the tapped element is a whole tall day column — not a meaningful row
- * to clone), so we re-center a `w`×`h` box on the press point and clamp it inside
- * the viewport. Events clone faithfully instead — see `eventLiftAnchor`.
- */
 function compactAnchorRect(r: DOMRect, w: number, h: number): DOMRect {
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -89,55 +76,20 @@ function cloneTime(event: CalendarEvent): string {
   return `${day} · ${fmt(event.start_time)} – ${fmt(event.end_time)}`
 }
 
-/** Per-subtask-row height used to extend the lift anchor when the tickable
- *  checklist is appended beneath the cloned event row. */
-const CLONE_SUBTASK_ROW_H = 26
-
 /**
  * Lift anchor for an EVENT peek. The clone is a faithful copy of the tapped row
  * (its real on-screen size/position), so we anchor off the real rect and only
- * clamp it on-screen. When the current user can tick subtasks we append a live
- * checklist beneath the clone — widen to a usable min and extend the height so
- * the menu still drops cleanly below the appended rows.
+ * clamp it on-screen.
  */
-function eventLiftAnchor(r: DOMRect, subtaskRows: number): DOMRect {
+function eventLiftAnchor(r: DOMRect): DOMRect {
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const hasTick = subtaskRows > 0
-  const width = hasTick ? Math.max(r.width, 240) : r.width
-  const extraH = hasTick ? 10 + subtaskRows * CLONE_SUBTASK_ROW_H : 0
-  const height = r.height + extraH
-  const rawLeft = hasTick ? r.left + r.width / 2 - width / 2 : r.left
+  const width = r.width
+  const height = r.height
+  const rawLeft = r.left
   const left = Math.max(12, Math.min(rawLeft, vw - width - 12))
   const top = Math.max(12, Math.min(r.top, vh - height - 80))
   return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON() {} } as DOMRect
-}
-
-/** Interactive subtask checklist appended beneath the lifted event clone — the
- *  one live part of the peek, so an assignee can tick straight from it (optimistic
- *  + batched; flushed on menu close). The clone is otherwise pointer-events-none
- *  in the lifted menu, so these rows opt back in. */
-function CloneSubtasks({ lines, onToggle }: {
-  lines: { id: string; label: string; done: boolean }[]
-  onToggle: (subtaskId: string) => void
-}) {
-  return (
-    <div className="space-y-1 px-3 pt-1.5 pb-2 pointer-events-auto">
-      {lines.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onToggle(t.id) }}
-          className="w-full flex items-center gap-2 active:scale-[0.98] transition-transform"
-        >
-          <span className={`shrink-0 w-4 h-4 rounded border flex items-center justify-center ${t.done ? 'bg-themeblue3 border-themeblue3' : 'border-tertiary/30'}`}>
-            {t.done && <Check size={10} className="text-white" />}
-          </span>
-          <span className={`flex-1 min-w-0 truncate text-[10pt] text-left ${t.done ? 'text-tertiary line-through' : 'text-primary'}`}>{t.label}</span>
-        </button>
-      ))}
-    </div>
-  )
 }
 
 /** Generic lifted-row clone for a day cell — a date chip. */
@@ -194,9 +146,17 @@ interface CalendarPanelProps {
   onBack: () => void
   scrollNonce?: number
   onOpenControls?: () => void
+  actionsRef?: MutableRefObject<CalendarPanelActions | null>
 }
 
-export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarPanelProps) {
+export interface CalendarPanelActions {
+  newEvent: () => void
+  openImport: () => void
+  exportIcs: () => void
+  exportTroopsToTask: () => void
+}
+
+export function CalendarPanel({ onBack, scrollNonce, onOpenControls, actionsRef }: CalendarPanelProps) {
   const isMobile = useIsMobile()
   const [panelView, setPanelView] = useState<PanelView>('calendar')
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
@@ -221,7 +181,7 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
 
   const { clinicId, surrogateClinicIds, supervisingClinicId, profile, user } = useAuth()
   // Active operating-as clinic — the single source of truth for clinic-scoped
-  // sub-fetches (rooms, huddle tasks, appt types) and the default clinic_id on
+  // sub-fetches and the default clinic_id on
   // new events. supervisingClinicId falls back to home on fresh sessions.
   const activeClinicId = supervisingClinicId ?? clinicId
   // Clinic options for the EventForm picker. Includes every active loan; the
@@ -238,8 +198,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   }, [clinicId, surrogateClinicIds, profile.clinicName, profile.surrogateClinics, clusterDirectory])
   const { writeEvent, vaultUpdate, deleteEvent: calendarDeleteEvent, isWriting } = useCalendarWrite()
   const { writeOverlay } = useMapOverlayWrite()
-  const apptTypes = useClinicAppointmentTypes(activeClinicId)
-  const apptTypeNames = useMemo(() => apptTypes.map(t => t.name), [apptTypes])
   useClinicCategoryColorsSync(activeClinicId)
   const [isFormPending, setIsFormPending] = useState(false)
   // Re-entrancy guard for the save handlers. The Save pill lives in the drawer/
@@ -296,10 +254,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   }, [activeClinicId, user, writeOverlay])
 
   const isSupervisor = useAuthStore(s => s.isSupervisorRole)
-  const templatePanelRef = useRef<TemplateGeneratorHandle>(null)
-  const blockPanelRef = useRef<BlockTemplatedHandle>(null)
-  const [templateNonce, setTemplateNonce] = useState(0)
-  const [blockNonce, setBlockNonce] = useState(0)
 
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{ eventId: string; rect: DOMRect; html: string } | null>(null)
@@ -308,10 +262,7 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   const moveToDateRef = useRef<(eventId: string, targetDateKey: string) => void>(() => {})
   const { share: shareToChat, picker: shareToChatPicker } = useShareToChat()
   const [newEventDateKey, setNewEventDateKey] = useState<string | undefined>(undefined)
-  const [newEventHuddleTaskId, setNewEventHuddleTaskId] = useState<string | null>(null)
   const [newEventPrefill, setNewEventPrefill] = useState<CalendarPrefill | null>(null)
-
-  const [duplicateHuddle, setDuplicateHuddle] = useState<{ eventId: string; rowName: string; medicLabel: string } | null>(null)
 
   const [showDayDrawer, setShowDayDrawer] = useState(false)
   const [dayDrawerView, setDayDrawerView] = useState<DayDrawerView>('detail')
@@ -319,32 +270,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
 
   const { medics: allMedics } = useClinicMedics()
   const { ownClinicMedics } = useClinicGroupedMedics(allMedics)
-  // Calendar "rooms" are structural property zones (BAS + sub-zones); see useClinicZones.
-  const clinicZones = useClinicZones(activeClinicId)
-  const roomFormOptions: RoomOption[] = useMemo(
-    () => clinicZones.map(z => ({ id: z.id, name: z.name })),
-    [clinicZones],
-  )
-  // Resolve an event's scheduling zone (room_id) to its map anchor, when that
-  // zone is linked to an overlay (Phase 2) — feeds EventDetailPanel's Where map.
-  const roomAnchorFor = (roomId: string | null | undefined) => {
-    if (!roomId) return undefined
-    const z = clinicZones.find(z => z.id === roomId)
-    if (!z?.overlay_id) return undefined
-    return { name: z.name, overlay_id: z.overlay_id, overlay_feature_id: z.overlay_feature_id ?? null }
-  }
-  // New events default to the cluster's standing zone (BAS).
-  const defaultRoomId = useMemo(() => defaultZoneId(clinicZones), [clinicZones])
-  const huddleTasks = useClinicHuddleTasks(activeClinicId)
-  const sortedHuddleTasks = useMemo(
-    () => [...huddleTasks].sort((a, b) => a.sort_order - b.sort_order),
-    [huddleTasks],
-  )
-  const huddleTaskFormOptions: HuddleTaskOption[] = useMemo(
-    () => sortedHuddleTasks.map(t => ({ id: t.id, name: t.name })),
-    [sortedHuddleTasks],
-  )
-
   // Medic name resolver — shared across detail panel and form
   const medicLookup = useMemo(() => {
     const map = new Map<string, { id: string; initials: string; name: string; credential?: string; avatarId?: string | null; firstName?: string | null; lastName?: string | null }>()
@@ -368,19 +293,10 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   const medicList = useMemo(() => Array.from(medicLookup.values()), [medicLookup])
 
   const propertyStoreItems = usePropertyStore(s => s.items)
-  const propertyStoreLocations = usePropertyStore(s => s.locations)
   // CONOP export inputs — overlays cache (geometry source) + active tile theme.
   // Shared with EventDetailPanel so both surfaces export an identical CONOP.
   const overlaysCache = useMapOverlaysStore(s => s.overlays)
   const { theme, themeName } = useTheme()
-  // Subtask → display label (mirrors EventTasksCard.labelFor) for the lifted clone.
-  const subtaskLabel = useCallback((sub: EventSubtask): string => {
-    switch (sub.kind) {
-      case 'task':              return sub.label
-      case 'property_item':     return sub.label_override ?? propertyStoreItems.find(p => p.id === sub.ref)?.name ?? '(deleted item)'
-      case 'property_location': return propertyStoreLocations.find(p => p.id === sub.ref)?.name ?? '(deleted location)'
-    }
-  }, [propertyStoreItems, propertyStoreLocations])
   const propertyItems = useMemo(() =>
     propertyStoreItems.filter(i => !i.parent_item_id).map(i => ({
       id: i.id,
@@ -417,8 +333,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     daySpan, setDaySpan,
     hideWeekends, setHideWeekends,
     t2tZoom, setT2TZoom,
-    t2tHuddleOnly, setT2THuddleOnly,
-    categoryFilter, setCategoryFilter,
     clusterFilter,
   } = useCalendarStore(useShallow(s => ({
     viewMode: s.currentView,
@@ -441,10 +355,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     setHideWeekends: s.setHideWeekends,
     t2tZoom: s.t2tZoom,
     setT2TZoom: s.setT2TZoom,
-    t2tHuddleOnly: s.t2tHuddleOnly,
-    setT2THuddleOnly: s.setT2THuddleOnly,
-    categoryFilter: s.categoryFilter,
-    setCategoryFilter: s.setCategoryFilter,
     clusterFilter: s.clusterFilter,
   })))
 
@@ -453,48 +363,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     if (!event) return
     await writeEvent({ ...event, status: next, updated_at: new Date().toISOString() })
   }, [events, writeEvent])
-
-  const handleUpdateEventSubtasks = useCallback(async (id: string, next: import('../../Types/CalendarTypes').EventSubtask[]) => {
-    const event = events.find(e => e.id === id)
-    if (!event) return
-    await writeEvent({ ...event, subtasks: next, updated_at: new Date().toISOString() })
-  }, [events, writeEvent])
-
-  // Tick a single subtask straight from the lifted clone. Tick is assignee-gated
-  // (same rule as EventTasksCard). OPTIMISTIC + BATCHED: each tick writes the new
-  // state to the store/IDB immediately (so the clone and everything else read it)
-  // but does NOT fan out to the vault — that would be one egress message per tap.
-  // The deferred vault fanout is flushed ONCE when the menu closes / the next
-  // action runs (flushCloneSubtasks). dirtyCloneEventRef marks the event awaiting
-  // that flush.
-  const dirtyCloneEventRef = useRef<string | null>(null)
-
-  const handleToggleCloneSubtask = useCallback((eventId: string, subtaskId: string) => {
-    const event = useCalendarStore.getState().events.find(e => e.id === eventId)
-    if (!event) return
-    const uid = user?.id ?? null
-    if (!uid || !event.assigned_to.includes(uid)) return
-    const next = (event.subtasks ?? []).map(s =>
-      s.id !== subtaskId
-        ? s
-        : s.done_at
-          ? { ...s, done_by: null, done_at: null }
-          : { ...s, done_by: uid, done_at: new Date().toISOString() },
-    )
-    // Store-only update (optimistic, persists to IDB) — no vaultUpdate here.
-    useCalendarStore.getState().updateEvent(eventId, { ...event, subtasks: next, updated_at: new Date().toISOString() })
-    dirtyCloneEventRef.current = eventId
-  }, [user])
-
-  // Fan out the batched subtask edits once. Called on menu close (and folded into
-  // the status path, which fans out the full event itself). Cleared on delete.
-  const flushCloneSubtasks = useCallback(() => {
-    const id = dirtyCloneEventRef.current
-    dirtyCloneEventRef.current = null
-    if (!id) return
-    const event = useCalendarStore.getState().events.find(e => e.id === id)
-    if (event) vaultUpdate(event)
-  }, [vaultUpdate])
 
   // Deep-link from external sources (e.g. Mission Board) — open specific event in detail or edit view
   useEffect(() => {
@@ -581,13 +449,10 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
         e.assigned_to.length === 0 || e.assigned_to.some(id => personnelFilter.includes(id))
       )
     }
-    if (categoryFilter !== null) {
-      out = out.filter(e => categoryFilter.includes(e.category))
-    }
     // Append derived dispatch-expiry entries last so they always show regardless
-    // of personnel/cluster/category filters (ops-critical, not assignable).
+    // of personnel/cluster filters (ops-critical, not assignable).
     return dispatchCalEvents.length ? [...out, ...dispatchCalEvents] : out
-  }, [events, personnelFilter, categoryFilter, clusterFilter, clinicId, reachableClinicIds, userId, ownClinicMedics, dispatchCalEvents])
+  }, [events, personnelFilter, clusterFilter, clinicId, reachableClinicIds, userId, ownClinicMedics, dispatchCalEvents])
 
   // Troops-to-Task roster tracks the grouped personnel tree: with an active
   // personnel filter the grid shows exactly the selected people (the viewer is
@@ -648,7 +513,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     setSelectedDate(next)
   }, [selectedDate, setSelectedDate])
 
-
   // ── Event CRUD ──
 
   const handleCloseDispatchDetail = useCallback(() => {
@@ -682,7 +546,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     setDispatchDetail(null)
     setEditingEvent(null)
     setNewEventDateKey(forDateKey ?? selectedDateStr)
-    setNewEventHuddleTaskId(null)
     setNewEventPrefill(prefill ?? null)
     // Mobile create reuses the edit PRIMITIVE — the day-drawer Sheet in 'create'
     // mode (save → loading morph → new event's detail view) — instead of the old
@@ -696,6 +559,16 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     }
   }, [selectedDateStr, isMobile])
 
+  useEffect(() => {
+    if (!actionsRef) return
+    actionsRef.current = {
+      newEvent: () => handleNewEvent(),
+      openImport: () => setPanelView('import'),
+      exportIcs: () => { shareCalendar(events).catch(() => {}) },
+      exportTroopsToTask: () => { shareTroopsToTaskCsv(events, { medics: ownClinicMedics }).catch(() => {}) },
+    }
+  })
+
   // Deep-link from external sources (Mission Board "+", a detected date in a
   // message, etc.) — open the new-event form on mount, applying any prefill.
   useEffect(() => {
@@ -707,122 +580,7 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     clearCalendarPrefill()
   }, [pendingCalendarAction, handleNewEvent, clearPendingCalendarAction, clearCalendarPrefill])
 
-  const handleNewHuddleEvent = useCallback((forDateKey: string, taskId?: string) => {
-    setEditingEvent(null)
-    setNewEventDateKey(forDateKey)
-    setNewEventHuddleTaskId(taskId ?? null)
-    setNewEventPrefill(null)
-    if (isMobile) {
-      setDayDrawerEventId(null)
-      setDayDrawerView('create')
-      setShowDayDrawer(true)
-    } else {
-      setPanelView('form')
-    }
-  }, [isMobile])
-
-  const handleAssignMedicToHuddle = useCallback(async (medicId: string, taskId: string, forDateKey: string, providerId?: string) => {
-    if (!activeClinicId) return
-    const medic = ownClinicMedics.find(m => m.id === medicId)
-    const medicLabel = medic ? `${medic.lastName ?? ''}${medic.firstName ? ', ' + medic.firstName.charAt(0) + '.' : ''}`.trim() || 'Medic' : 'Medic'
-    const provider = providerId ? ownClinicMedics.find(m => m.id === providerId) : null
-    const rowName = taskId === PROVIDER_HUDDLE_TASK_ID
-      ? (provider ? `${provider.lastName ?? 'Provider'} huddle` : 'Providers')
-      : sortedHuddleTasks.find(t => t.id === taskId)?.name ?? 'Huddle'
-
-    const allEvents = useCalendarStore.getState().events
-
-    // Provider rows: pair the medic with the provider's existing huddle event for the day,
-    // or create a new event with both [providerId, medicId]. Never create a standalone medic-only
-    // entry — the medic is always coupled to the provider whose row was tapped.
-    if (taskId === PROVIDER_HUDDLE_TASK_ID && providerId) {
-      const providerEvent = allEvents.find(e =>
-        e.category === 'huddle' &&
-        (e.huddle_task_id ?? null) === PROVIDER_HUDDLE_TASK_ID &&
-        e.start_time.slice(0, 10) === forDateKey &&
-        e.assigned_to.includes(providerId)
-      )
-      if (providerEvent) {
-        if (providerEvent.assigned_to.includes(medicId)) {
-          setDuplicateHuddle({ eventId: providerEvent.id, rowName, medicLabel })
-          return
-        }
-        const updated: CalendarEvent = {
-          ...providerEvent,
-          assigned_to: [...providerEvent.assigned_to, medicId],
-          updated_at: new Date().toISOString(),
-        }
-        await writeEvent(updated)
-        return
-      }
-      const now = new Date().toISOString()
-      const newEvent: CalendarEvent = {
-        id: generateId(),
-        clinic_id: activeClinicId,
-        title: rowName,
-        description: null,
-        category: 'huddle',
-        status: 'pending',
-        start_time: `${forDateKey}T00:00`,
-        end_time: `${forDateKey}T23:59`,
-        all_day: true,
-        location: null,
-        opord_notes: null,
-        uniform: null,
-        report_time: null,
-        assigned_to: providerId === medicId ? [providerId] : [providerId, medicId],
-        property_item_ids: [],
-        structured_location: null,
-        room_id: null,
-        huddle_task_id: PROVIDER_HUDDLE_TASK_ID,
-        created_by: user?.id ?? '',
-        created_at: now,
-        updated_at: now,
-      }
-      await writeEvent(newEvent)
-      return
-    }
-
-    // Task rows: same medic, same task, same date is a duplicate.
-    const existing = allEvents.find(e =>
-      e.category === 'huddle' &&
-      (e.huddle_task_id ?? null) === taskId &&
-      e.start_time.slice(0, 10) === forDateKey &&
-      e.assigned_to.includes(medicId)
-    )
-    if (existing) {
-      setDuplicateHuddle({ eventId: existing.id, rowName, medicLabel })
-      return
-    }
-
-    const now = new Date().toISOString()
-    const newEvent: CalendarEvent = {
-      id: generateId(),
-      clinic_id: activeClinicId,
-      title: rowName,
-      description: null,
-      category: 'huddle',
-      status: 'pending',
-      start_time: `${forDateKey}T00:00`,
-      end_time: `${forDateKey}T23:59`,
-      all_day: true,
-      location: null,
-      opord_notes: null,
-      uniform: null,
-      report_time: null,
-      assigned_to: [medicId],
-      property_item_ids: [],
-      structured_location: null,
-      room_id: null,
-      huddle_task_id: taskId,
-      created_by: user?.id ?? '',
-      created_at: now,
-      updated_at: now,
-    }
-    await writeEvent(newEvent)
-  }, [activeClinicId, ownClinicMedics, sortedHuddleTasks, user, writeEvent])
-
-  /** Initial form data for a NEW event — pre-populates category/task when launched from the huddle band.
+  /** Initial form data for a NEW event.
    *  clinic_id defaults to the active (operating-as) clinic so a supervisor or
    *  loaned medic creating an event lands it in the cluster they're currently
    *  viewing. EventForm picker may override per-event on dual-membership users. */
@@ -863,11 +621,8 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
         base = { ...base, all_day: true, start_time: `${day}T00:00`, end_time: `${day}T23:59` }
       }
     }
-    if (newEventHuddleTaskId !== null) {
-      return { ...base, category: 'huddle' as const, huddle_task_id: newEventHuddleTaskId, room_id: defaultRoomId }
-    }
     return base
-  }, [newEventDateKey, newEventHuddleTaskId, newEventPrefill, activeClinicId, clinicId, defaultRoomId, profile.subClusterId])
+  }, [newEventDateKey, newEventPrefill, activeClinicId, clinicId, profile.subClusterId])
 
   // Sub-cluster (platoon/squad) picker applies only when the event lives in the
   // user's PRIMARY clinic (sub-clusters are primary-clinic-scoped). For a new
@@ -883,7 +638,7 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   // changes when a new session opens, so it never clobbers in-progress edits.
   const formKey = editingEvent
     ? `edit-${editingEvent.id}`
-    : `new-${newEventDateKey ?? ''}-${newEventHuddleTaskId ?? ''}-${newEventPrefill?.startISO ?? ''}-${newEventPrefill?.title ?? ''}-${newEventPrefill?.encounterAlgorithmId ?? ''}-${newEventPrefill?.trainingItemId ?? ''}`
+    : `new-${newEventDateKey ?? ''}-${newEventPrefill?.startISO ?? ''}-${newEventPrefill?.title ?? ''}-${newEventPrefill?.encounterAlgorithmId ?? ''}-${newEventPrefill?.trainingItemId ?? ''}`
 
   const handleEditEvent = useCallback((id: string) => {
     const event = events.find(e => e.id === id)
@@ -931,8 +686,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
           linked_overlays: data.linked_overlays ?? null,
           linked_features: data.linked_features ?? null,
           room_id: data.room_id ?? null,
-          huddle_task_id: data.category === 'huddle' ? (data.huddle_task_id ?? null) : null,
-          subtasks: data.subtasks ?? [],
           sub_cluster_id: data.sub_cluster_id ?? null,
           updated_at: now,
         }
@@ -964,8 +717,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
           linked_overlays: data.linked_overlays ?? null,
           linked_features: data.linked_features ?? null,
           room_id: data.room_id ?? null,
-          huddle_task_id: data.category === 'huddle' ? (data.huddle_task_id ?? null) : null,
-          subtasks: data.subtasks ?? [],
           encounter_algorithm_id: data.encounter_algorithm_id ?? null,
           created_by: user?.id ?? '',
           created_at: now,
@@ -1071,38 +822,12 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   moveToDateRef.current = handleMoveEventToDate
 
   const handleDeleteEvent = useCallback(async (id: string) => {
-    const event = useCalendarStore.getState().events.find(e => e.id === id)
-    if (event && !isTemplateStructureMutable(event, isSupervisor)) return
     await calendarDeleteEvent(id)
     setPanelView('calendar')
     setShowDayDrawer(false)
     setDayDrawerEventId(null)
     setDayDrawerView('detail')
-  }, [calendarDeleteEvent, isSupervisor])
-
-  /**
-   * Cancel a scheduled templated slot without deleting it: revert the title back to the
-   * matching appointment-type name so the slot reads as "unscheduled" again. We pick the
-   * apptType whose duration matches the event's slot length; if none match (type was
-   * deleted/edited after generation), fall back to the first apptType so the slot still
-   * recovers a valid open state. Available to all auth users.
-   */
-  const handleCancelTemplate = useCallback(async (id: string) => {
-    const event = useCalendarStore.getState().events.find(e => e.id === id)
-    if (!event || event.category !== 'templated') return
-    if (apptTypes.length === 0) return
-    const durationMs = new Date(event.end_time).getTime() - new Date(event.start_time).getTime()
-    const durationMin = Math.round(durationMs / 60000)
-    const match = apptTypes.find(t => t.duration_min === durationMin) ?? apptTypes[0]
-    if (event.title === match.name) return
-    const reverted: CalendarEvent = {
-      ...event,
-      title: match.name,
-      status: 'pending',
-      updated_at: new Date().toISOString(),
-    }
-    await writeEvent(reverted)
-  }, [apptTypes, writeEvent])
+  }, [calendarDeleteEvent])
 
   const handleFormCancel = useCallback(() => {
     setEditingEvent(null)
@@ -1127,12 +852,7 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
   }, [vaultUpdate, isSupervisor])
 
   const handleEventContextMenu = useCallback((eventId: string, rect: DOMRect, html: string) => {
-    const ev = useCalendarStore.getState().events.find(e => e.id === eventId)
-    // Faithful clone of the tapped row. Extend the anchor for the appended live
-    // checklist only when this user is assigned (the tickable case).
-    const uid = useAuthStore.getState().user?.id ?? null
-    const tickRows = ev && uid && ev.assigned_to.includes(uid) ? (ev.subtasks?.length ?? 0) : 0
-    setContextMenu({ eventId, rect: eventLiftAnchor(rect, tickRows), html })
+    setContextMenu({ eventId, rect: eventLiftAnchor(rect), html })
   }, [])
 
   const handleDayContextMenu = useCallback((dateKey: string, rect: DOMRect) => {
@@ -1186,7 +906,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
       structured_location: data.structured_location ?? null,
       linked_overlays: data.linked_overlays ?? null,
       linked_features: data.linked_features ?? null,
-      subtasks: data.subtasks ?? [],
       updated_at: now,
     }
     setIsFormPending(true)
@@ -1239,8 +958,7 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
     const ev = isMobile ? dayDrawerEvent : (panelView === 'detail' ? selectedEvent : null)
     if (!ev) return null
     const editable = isEventEditable(ev, isSupervisor)
-    const anchor = roomAnchorFor(ev.room_id)
-    const canConop = gatherLinkedGeometry(ev, overlaysCache, anchor).features.length > 0
+    const canConop = gatherLinkedGeometry(ev, overlaysCache).features.length > 0
     const reactions = buildEventStatusReactions(
       ev,
       editable ? (status: EventStatus) => handleEventStatusChange(ev.id, status) : undefined,
@@ -1258,15 +976,10 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
           event: ev,
           assignedNames: resolveAssigned(ev.assigned_to).map(a => a.name),
           overlays: overlaysCache,
-          roomAnchor: anchor,
           tileTheme: getTileTheme(themeName, theme),
-          subtaskLabel,
         }).catch(() => {})
       } : undefined,
-      onCancelTemplate: ev.category === 'templated' && !isUnscheduledTemplate(ev, apptTypeNames)
-        ? () => handleCancelTemplate(ev.id)
-        : undefined,
-      onDelete: isTemplateStructureMutable(ev, isSupervisor) ? () => setConfirmDeleteEvent(ev.id) : undefined,
+      onDelete: () => setConfirmDeleteEvent(ev.id),
     })
     return { reactions, items, hasMenu: items.length > 0 || reactions.length > 0 }
   })()
@@ -1301,14 +1014,12 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
 
   // ── Calendar views ──
 
-  const showTemplateDrawer = isMobile && panelView === 'template'
-  const showBlockDrawer = isMobile && panelView === 'block'
   const showImportDrawer = isMobile && panelView === 'import'
-  const showDesktopPanel = !isMobile && (panelView === 'detail' || panelView === 'form' || panelView === 'template' || panelView === 'block' || panelView === 'import' || (panelView === 'dispatch' && !!dispatchDetail))
+  const showDesktopPanel = !isMobile && (panelView === 'detail' || panelView === 'form' || panelView === 'import' || (panelView === 'dispatch' && !!dispatchDetail))
 
   // ── Edit/create surface = a MOUNT-PRESERVING drill stack (mobile Sheet + desktop card) ──
   // The host surface holds EventForm as the stack's ROOT frame; its selectors
-  // (category, cluster, sub-unit, times, room, huddle task) drill IN-PLACE via the
+  // (category, cluster, sub-unit, times, room) drill IN-PLACE via the
   // shared morph engine instead of stacking their own nested overlays. The form
   // frame stays MOUNTED under a drilled selector (LayeredStackBody), so in-progress
   // edits survive the drill — the reason this uses the layered body, not StackBody.
@@ -1331,8 +1042,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
               medics={medicList}
               propertyItems={propertyItems}
               overlayOptions={overlayOptions}
-              roomOptions={roomFormOptions}
-              huddleTaskOptions={huddleTaskFormOptions}
               clinicOptions={clinicFormOptions}
               onCreateOverlay={handleCreateOverlayForEvent}
               onTitleChange={setFormTitle}
@@ -1347,8 +1056,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
               medics={medicList}
               propertyItems={propertyItems}
               overlayOptions={overlayOptions}
-              roomOptions={roomFormOptions}
-              huddleTaskOptions={huddleTaskFormOptions}
               clinicOptions={clinicFormOptions}
               onCreateOverlay={handleCreateOverlayForEvent}
               onTitleChange={setFormTitle}
@@ -1366,8 +1073,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
               medics={medicList}
               propertyItems={propertyItems}
               overlayOptions={overlayOptions}
-              roomOptions={roomFormOptions}
-              huddleTaskOptions={huddleTaskFormOptions}
               clinicOptions={clinicFormOptions}
               onCreateOverlay={handleCreateOverlayForEvent}
               onTitleChange={setFormTitle}
@@ -1423,14 +1128,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
           </div>
         </HeaderPill>
       ) : undefined,
-    } : panelView === 'template' ? {
-      title: 'Provider Template',
-      onClose: closeToCalendar,
-      actions: <PillButton icon={Check} iconSize={18} accent="success" onClick={() => templatePanelRef.current?.submit()} label="Generate" />,
-    } : panelView === 'block' ? {
-      title: 'Clear Templates',
-      onClose: closeToCalendar,
-      actions: <PillButton icon={Trash2} iconSize={18} accent="danger" onClick={() => blockPanelRef.current?.submit()} label="Clear" variant="danger" />,
     } : panelView === 'import' ? {
       title: 'Import Calendar CSV',
       onClose: closeToCalendar,
@@ -1545,16 +1242,12 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
                 date={selectedDate}
                 events={filteredEvents}
                 medics={scopedMedics}
-                huddleTasks={sortedHuddleTasks}
                 zoom={t2tZoom}
-                huddleOnly={t2tHuddleOnly}
                 onSelectEvent={handleSelectEvent}
                 onEventContextMenu={handleEventContextMenu}
                 onAssign={assignPersonnel}
                 onUnassign={unassignPersonnel}
                 onDateChange={setSelectedDate}
-                onNewHuddleEvent={handleNewHuddleEvent}
-                onAssignMedicToHuddle={handleAssignMedicToHuddle}
               />
             )}
           </div>
@@ -1585,34 +1278,23 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
                       options={[
                         { value: 1, icon: Square, ariaLabel: 'Single day', text: 'Single day' },
                         { value: 3, icon: Columns3, ariaLabel: 'Triple day', text: 'Triple day' },
-                        { value: 'summary', icon: ListChecks, ariaLabel: 'Summary (huddle read-out)', text: 'Summary' },
+                        { value: 'summary', icon: ListChecks, ariaLabel: 'Summary', text: 'Summary' },
                       ]}
                       current={daySpan}
                       onPick={setDaySpan}
                     />
                   )}
                   {viewMode === 'troops' && (
-                    <>
-                      <ConfigRow<typeof t2tZoom>
-                        label="Cells"
-                        options={[
-                          { value: 'hour', icon: Clock, ariaLabel: 'Hourly cells', text: 'Hourly' },
-                          { value: 'expanded', icon: Grid2x2, ariaLabel: '20-minute cells', text: '20-minute' },
-                          { value: 'day', icon: CalendarRange, ariaLabel: 'Daily cells', text: 'Daily' },
-                        ]}
-                        current={t2tZoom}
-                        onPick={setT2TZoom}
-                      />
-                      <ConfigRow<boolean>
-                        label="Rows"
-                        options={[
-                          { value: false, icon: Rows3, ariaLabel: 'All personnel rows', text: 'All personnel' },
-                          { value: true, icon: Megaphone, ariaLabel: 'Huddle band only', text: 'Huddle only' },
-                        ]}
-                        current={t2tHuddleOnly}
-                        onPick={setT2THuddleOnly}
-                      />
-                    </>
+                    <ConfigRow<typeof t2tZoom>
+                      label="Cells"
+                      options={[
+                        { value: 'hour', icon: Clock, ariaLabel: 'Hourly cells', text: 'Hourly' },
+                        { value: 'expanded', icon: Grid2x2, ariaLabel: '20-minute cells', text: '20-minute' },
+                        { value: 'day', icon: CalendarRange, ariaLabel: 'Daily cells', text: 'Daily' },
+                      ]}
+                      current={t2tZoom}
+                      onPick={setT2TZoom}
+                    />
                   )}
                 </div>
               </div>
@@ -1639,130 +1321,34 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
               { id: 'troops', title: 'Troops to Task', icon: <Users2 className="w-5 h-5" /> },
               { id: 'options', title: 'View options', icon: <SlidersHorizontal className="w-5 h-5" />, momentary: true, dividerBefore: true },
             ]}
-            fab={
+            fab={isMobile ? (
               <AddFab
                 label="Add event"
-                items={[
-                  { key: 'new', label: 'New Event', onAction: () => handleNewEvent() },
-                  ...(isSupervisor ? [
-                    { key: 'templates', label: 'Templates', submenu: [
-                      { key: 'template', label: 'Provider Template…', onAction: () => { setTemplateNonce(n => n + 1); setPanelView('template') } },
-                      { key: 'clear-templates', label: 'Clear Templates…', onAction: () => { setBlockNonce(n => n + 1); setPanelView('block') } },
-                    ] },
-                  ] : []),
-                  { key: 'data', label: 'Data', submenu: [
-                    { key: 'import', label: 'Import CSV', onAction: () => setPanelView('import') },
-                    { key: 'export', label: 'Export .ics', onAction: () => shareCalendar(events).catch(() => {}) },
-                    { key: 'export-t2t', label: 'Export Troops-to-Task .csv', onAction: () => shareTroopsToTaskCsv(events, { medics: ownClinicMedics, huddleTasks: sortedHuddleTasks }).catch(() => {}) },
-                  ] },
-                ]}
+                onClick={() => handleNewEvent()}
                 className="absolute right-4"
               />
-            }
+            ) : undefined}
           />
 
           {/* Mobile create/edit now live in the day-drawer Sheet below (the edit
               PRIMITIVE) — the old fullscreen create BaseDrawer was removed. */}
 
-          {/* Mobile template drawer — supervisor provider-template generator */}
-          {activeClinicId && user && isSupervisor && (
-            <BaseDrawer
-              isVisible={showTemplateDrawer}
+          {/* Mobile CSV import drawer */}
+          {activeClinicId && user && (
+            <Sheet
+              isOpen={showImportDrawer}
               onClose={() => setPanelView('calendar')}
-              mobileOnly
-              fullHeight="85dvh"
-              zIndex="z-50"
-              header={{
-                title: 'Provider Template',
-                rightContent: (
-                  <HeaderPill>
-                    <PillButton icon={X} iconSize={18} onClick={() => setPanelView('calendar')} label="Cancel" />
-                    <PillButton
-                      icon={Check}
-                      iconSize={18}
-                      accent="success"
-                      onClick={() => templatePanelRef.current?.submit()}
-                      label="Generate"
-                    />
-                  </HeaderPill>
-                ),
-                hideDefaultClose: true,
-              }}
+              title="Import Calendar CSV"
+              maxHeight={85}
             >
-              <div className="relative h-full">
-                <TemplateGeneratorPanel
-                  key={templateNonce}
-                  ref={templatePanelRef}
+              <div className="px-4 pt-1 pb-6">
+                <CalendarCSVImport
                   clinicId={activeClinicId}
                   userId={user.id}
-                  onDone={() => setPanelView('calendar')}
+                  onClose={() => setPanelView('calendar')}
                 />
               </div>
-            </BaseDrawer>
-          )}
-
-          {/* Mobile block-templates drawer — supervisor bulk-clear */}
-          {activeClinicId && isSupervisor && (
-            <BaseDrawer
-              isVisible={showBlockDrawer}
-              onClose={() => setPanelView('calendar')}
-              mobileOnly
-              fullHeight="85dvh"
-              zIndex="z-50"
-              header={{
-                title: 'Clear Templates',
-                rightContent: (
-                  <HeaderPill>
-                    <PillButton icon={X} iconSize={18} onClick={() => setPanelView('calendar')} label="Cancel" />
-                    <PillButton
-                      icon={Trash2}
-                      iconSize={18}
-                      accent="danger"
-                      onClick={() => blockPanelRef.current?.submit()}
-                      label="Clear"
-                      variant="danger"
-                    />
-                  </HeaderPill>
-                ),
-                hideDefaultClose: true,
-              }}
-            >
-              <div className="relative h-full">
-                <BlockTemplatedPanel
-                  key={blockNonce}
-                  ref={blockPanelRef}
-                  clinicId={activeClinicId}
-                  onDone={() => setPanelView('calendar')}
-                />
-              </div>
-            </BaseDrawer>
-          )}
-
-          {/* Mobile CSV import drawer — mirrors the template/block sub-view drawers */}
-          {activeClinicId && user && (
-            <BaseDrawer
-              isVisible={showImportDrawer}
-              onClose={() => setPanelView('calendar')}
-              mobileOnly
-              fullHeight="85dvh"
-              zIndex="z-50"
-              header={{
-                title: 'Import Calendar CSV',
-                rightContent: (
-                  <HeaderPill>
-                    <PillButton icon={X} iconSize={18} onClick={() => setPanelView('calendar')} label="Close" />
-                  </HeaderPill>
-                ),
-                hideDefaultClose: true,
-              }}
-              contentPadding="standard"
-            >
-              <CalendarCSVImport
-                clinicId={activeClinicId}
-                userId={user.id}
-                onClose={() => setPanelView('calendar')}
-              />
-            </BaseDrawer>
+            </Sheet>
           )}
 
           {/* Mobile event detail + edit — ONE Sheet, mirroring the map feature
@@ -1891,15 +1477,10 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
                 onEdit={handleDayDrawerEdit}
                 onMove={(id) => { handleDayDrawerClose(); enterMoveMode(id) }}
                 onDelete={(id) => setConfirmDeleteEvent(id)}
-                onCancelTemplate={handleCancelTemplate}
-                apptTypeNames={apptTypeNames}
-                canDeleteTemplate={isSupervisor}
                 onStatusChange={handleEventStatusChange}
-                onUpdateSubtasks={handleUpdateEventSubtasks}
                 assignedNames={resolveAssigned(dayDrawerEvent.assigned_to)}
                 linkedPropertyItems={resolvePropertyItems(dayDrawerEvent.property_item_ids ?? [])}
                 overlayOptions={overlayOptions}
-                roomAnchor={roomAnchorFor(dayDrawerEvent.room_id)}
                 inSheet
               />
             )}
@@ -1984,15 +1565,10 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
                 onEdit={handleEditEvent}
                 onMove={enterMoveMode}
                 onDelete={(id) => setConfirmDeleteEvent(id)}
-                onCancelTemplate={handleCancelTemplate}
-                apptTypeNames={apptTypeNames}
-                canDeleteTemplate={isSupervisor}
                 onStatusChange={handleEventStatusChange}
-                onUpdateSubtasks={handleUpdateEventSubtasks}
                 assignedNames={resolveAssigned(selectedEvent.assigned_to)}
                 linkedPropertyItems={resolvePropertyItems(selectedEvent.property_item_ids ?? [])}
                 overlayOptions={overlayOptions}
-                roomAnchor={roomAnchorFor(selectedEvent.room_id)}
                 inSheet
               />
             ) : panelView === 'dispatch' && dispatchDetail && clinicId ? (
@@ -2002,21 +1578,6 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
                 subjectId={dispatchDetail.subjectId}
                 clinicId={clinicId}
                 onClose={handleCloseDispatchDetail}
-              />
-            ) : panelView === 'template' && activeClinicId && user && isSupervisor ? (
-              <TemplateGeneratorPanel
-                key={templateNonce}
-                ref={templatePanelRef}
-                clinicId={activeClinicId}
-                userId={user.id}
-                onDone={() => setPanelView('calendar')}
-              />
-            ) : panelView === 'block' && activeClinicId && isSupervisor ? (
-              <BlockTemplatedPanel
-                key={blockNonce}
-                ref={blockPanelRef}
-                clinicId={activeClinicId}
-                onDone={() => setPanelView('calendar')}
               />
             ) : panelView === 'import' && activeClinicId && user ? (
               <div className="px-4 py-4 pb-8">
@@ -2031,37 +1592,16 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
       </div>
 
       {deleteConfirmDialog}
-      <ConfirmDialog
-        visible={!!duplicateHuddle}
-        title="Already assigned"
-        subtitle={duplicateHuddle ? `${duplicateHuddle.medicLabel} is already on ${duplicateHuddle.rowName} for this day. Remove the existing assignment?` : ''}
-        confirmLabel="Remove"
-        cancelLabel="Keep"
-        variant="danger"
-        onConfirm={async () => {
-          const id = duplicateHuddle?.eventId
-          setDuplicateHuddle(null)
-          if (id) await calendarDeleteEvent(id)
-        }}
-        onCancel={() => setDuplicateHuddle(null)}
-      />
-
       {contextMenu && (() => {
         const ctxEvent = events.find(e => e.id === contextMenu.eventId)
         if (!ctxEvent) return null
         const ctxEditable = isEventEditable(ctxEvent, isSupervisor)
-        const ctxDeletable = isTemplateStructureMutable(ctxEvent, isSupervisor)
-        // A status change fans out the WHOLE event (incl. any pending subtask
-        // ticks), so clear the dirty flag — its fanout already covers the batched
-        // subtasks (no double send).
-        const applyCloneStatus = (status: EventStatus) => { handleStatusChange(contextMenu.eventId, status); dirtyCloneEventRef.current = null }
+        const applyCloneStatus = (status: EventStatus) => handleStatusChange(contextMenu.eventId, status)
         // SHARED event-menu builder — same source of truth as EventDetailPanel's
         // ellipsis (eventMenu.tsx) so the lifted-row peek offers the SAME actions:
         // status strip · Edit · Move · Share to chat · Add to phone calendar ·
-        // CONOP PDF · Cancel appointment · Delete, gated by this event's caps.
-        const ctxRoomAnchor = roomAnchorFor(ctxEvent.room_id)
-        const ctxCanExportConop = gatherLinkedGeometry(ctxEvent, overlaysCache, ctxRoomAnchor).features.length > 0
-        const ctxShowCancelTemplate = ctxEvent.category === 'templated' && !isUnscheduledTemplate(ctxEvent, apptTypeNames)
+        // CONOP PDF · Delete, gated by this event's caps.
+        const ctxCanExportConop = gatherLinkedGeometry(ctxEvent, overlaysCache).features.length > 0
         const statusReactions = buildEventStatusReactions(
           ctxEvent,
           ctxEditable ? applyCloneStatus : undefined,
@@ -2081,44 +1621,27 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls }: CalendarP
               event: ctxEvent,
               assignedNames: resolveAssigned(ctxEvent.assigned_to).map(a => a.name),
               overlays: overlaysCache,
-              roomAnchor: ctxRoomAnchor,
               tileTheme: getTileTheme(themeName, theme),
-              subtaskLabel,
             }).catch(() => {})
           } : undefined,
-          onCancelTemplate: ctxShowCancelTemplate ? () => handleCancelTemplate(contextMenu.eventId) : undefined,
-          // Delete fans out 'd' on its own — drop any pending subtask flush.
-          onDelete: ctxDeletable ? () => { dirtyCloneEventRef.current = null; setConfirmDeleteEvent(contextMenu.eventId) } : undefined,
+          onDelete: () => setConfirmDeleteEvent(contextMenu.eventId),
         })
-        const ctxSubLines = [...(ctxEvent.subtasks ?? [])]
-          .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-          .map(s => ({ id: s.id, label: subtaskLabel(s), done: !!s.done_at }))
-        const canTickClone = !!userId && ctxEvent.assigned_to.includes(userId)
-        const cloneEventId = ctxEvent.id
         return (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             anchorRect={contextMenu.rect}
-            // Faithful clone of the tapped row (its own markup), with the live
-            // tickable checklist appended only when this user is assigned.
-            row={(
-              <>
-                <div dangerouslySetInnerHTML={{ __html: contextMenu.html }} />
-                {canTickClone && ctxSubLines.length > 0 && (
-                  <CloneSubtasks lines={ctxSubLines} onToggle={(sid) => handleToggleCloneSubtask(cloneEventId, sid)} />
-                )}
-              </>
-            )}
+            // Faithful clone of the tapped row (its own markup).
+            row={<div dangerouslySetInnerHTML={{ __html: contextMenu.html }} />}
             layout="list"
             reactions={statusReactions}
             items={editItems}
-            onClose={() => { flushCloneSubtasks(); setContextMenu(null) }}
+            onClose={() => setContextMenu(null)}
           />
         )
       })()}
 
       {dayContextMenu && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={dayContextMenu.rect}
           row={<DayClone dateKey={dayContextMenu.dateKey} />}

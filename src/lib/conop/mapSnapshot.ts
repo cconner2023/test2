@@ -5,7 +5,7 @@
  * labels into a single PNG, with NO Leaflet instance, NO html2canvas, and NO
  * new dependency. Fully offline: tiles come from the per-overlay IDB cache
  * (getTileFromCache) or an imported source's getBlob, with a network fetch
- * fallback for any CORS-clean source (OSM / Esri imagery / USGS topo). Every
+ * fallback for any CORS-clean source (OSM / Esri imagery). Every
  * drawn pixel originates from a same-origin blob / data URL — a cross-origin
  * server that omits CORS makes fetch() THROW (we skip the tile), so the output
  * canvas is never tainted and toBlob('image/png') always succeeds.
@@ -148,8 +148,8 @@ async function resolveTileUrl(
   // 3. Network fallback for ANY CORS-clean source — not just street. fetch()→
   //    blob can NEVER taint the export canvas: a server that omits CORS makes
   //    fetch() THROW (we fall through to theme-background fill), and any blob we
-  //    DO get is wrapped in a same-origin object URL. esri-imagery / usgs-topo
-  //    serve CORS-clean tiles — the same fetch path their bulk download already
+  //    DO get is wrapped in a same-origin object URL. esri-imagery
+  //    serves CORS-clean tiles — the same fetch path their bulk download already
   //    relies on. (The earlier street-only gate conflated this with the <img
   //    crossOrigin> taint risk in ThemedTileLayer, which fetch() doesn't share.)
   try {

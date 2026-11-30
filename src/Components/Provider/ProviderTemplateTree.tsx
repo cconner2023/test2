@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Eye, Pencil, Trash2, MoreHorizontal, FileInput } from 'lucide-react'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { liftPressHandlers, type LiftPressState } from '../liftPress'
 import type { ProviderNoteTemplate } from '../../Data/User'
@@ -117,7 +117,7 @@ export function ProviderTemplateTree({
           ...(onDelete ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDelete(t) }] : []),
         ]
         return (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             layout="list"
             anchorRect={menu.rect}

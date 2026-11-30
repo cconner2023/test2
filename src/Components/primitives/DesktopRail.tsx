@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 /** The one desktop left-rail width. Every split view uses it. */
-export const DESKTOP_RAIL_W = 280
+const DESKTOP_RAIL_W = 280
 
 /**
  * THE desktop left rail container (Calendar, Map, Property, Tracking Board,

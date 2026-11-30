@@ -19,14 +19,6 @@ interface CertOverlayFieldsProps {
   hidePrimary?: boolean
 }
 
-/**
- * Overlay-style cert form fields — used inside PreviewOverlay popovers in the
- * personal ProfilePage and the supervisor's per-soldier lens. Renders the
- * canonical 5-row stack (title, cert #, issued, expires, primary toggle).
- *
- * For the standalone bg-tertiary/5 card layout used elsewhere, use
- * `CertificationForm` instead.
- */
 export function CertOverlayFields({ form, setForm, isMobile, datalistId, hidePrimary }: CertOverlayFieldsProps) {
   const rowCx = `flex items-center justify-between border-b border-primary/6 last:border-0 ${
     isMobile ? 'px-4 py-3' : 'px-3 py-2.5'

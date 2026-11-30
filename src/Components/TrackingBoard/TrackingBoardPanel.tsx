@@ -5,9 +5,9 @@ import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
 import { ROW_META } from '@/Components/primitives/rowDensity'
 import { PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
 import { BrnPinInput, BRN_PATTERN } from '@/Components/DomainInputs'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { ContextMenu, type ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { SwipeActionRow, type SwipeSide } from '@/Components/primitives/SwipeActionRow'
 import { SwipeBindingPicker, type SwipeBindingDisplay } from '@/Components/Settings/SwipeActionsSection'
 import { useIsTouch } from '@/Hooks/useIsMobile'
@@ -338,19 +338,20 @@ function useBrnFoot(entry: TrackingEntry) {
   return { left, right }
 }
 
-
-export function BrnSheetHead({ entry, reserveRight = false }: { entry: TrackingEntry; reserveRight?: boolean }) {
+export function BrnSheetHead({ entry, reserveRight = false, only }: { entry: TrackingEntry; reserveRight?: boolean; only?: 'title' | 'place' }) {
   const { net } = useBoardScope()
   const { left } = useBrnFoot(entry)
   const uic = originUic(net.clusters, entry)
   const pad = reserveRight ? 'pr-32' : ''
   return (
     <>
-      <p className={`min-w-0 truncate leading-tight ${pad}`}>
-        <span className="text-[17pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
-        {uic && <span className="text-[17pt] font-mono font-bold tracking-wide text-primary"> · {uic}</span>}
-      </p>
-      <p className={`mt-0.5 min-w-0 truncate text-[9.5pt] text-tertiary ${pad}`}>{left}</p>
+      {only !== 'place' && (
+        <p className={`min-w-0 truncate leading-tight ${pad}`}>
+          <span className="text-[17pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
+          {uic && <span className="text-[17pt] font-mono font-bold tracking-wide text-primary"> · {uic}</span>}
+        </p>
+      )}
+      {only !== 'title' && <p className={`${only ? '' : 'mt-0.5 '}min-w-0 truncate text-[9.5pt] text-tertiary ${pad}`}>{left}</p>}
     </>
   )
 }
@@ -367,7 +368,7 @@ function BrnCard({ entry, onMore }: { entry: TrackingEntry; onMore?: (rect: DOMR
         <span className="text-[14pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
         {uic && <span className="ml-1.5 text-[9pt] font-mono font-medium text-tertiary">{uic}</span>}
       </p>
-      {onMore ? <span data-morph-fade className="-my-1.5 -mr-1.5"><MoreButton onMore={onMore} compact={false} /></span> : <span />}
+      {onMore ? <span data-morph-fade className="justify-self-end -my-1.5 -mr-[7px]"><MoreButton onMore={onMore} compact={false} /></span> : <span />}
       <p className="mt-0.5 min-w-0 text-[9.5pt] text-tertiary truncate">{left}</p>
       <p data-morph-fade className="mt-0.5 text-[9pt] font-mono text-tertiary text-right">{fmtDateTime(at)}</p>
     </div>
@@ -469,11 +470,6 @@ export function buildTrackingMenuItems(e: TrackingEntry, h: {
   ]
 }
 
-/**
- * Right-click / long-press card menu: the LiftedRowMenu over a clone of the card
- * plus its delete confirm. Shared by the mobile cards and the desktop rail.
- * `row` = the lifted clone.
- */
 function useBrnCardMenu(
   { onSelect, onMove, onTransit, onDelete }: CardActions,
   row: (entry: TrackingEntry) => ReactNode,
@@ -489,7 +485,7 @@ function useBrnCardMenu(
 
   const surfaces = (
     <>
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!menu}
         anchorRect={menu?.rect ?? null}
         row={menu && row(menu.entry)}
@@ -512,12 +508,6 @@ function useBrnCardMenu(
   return { open, setMenu, setPendingDelete, surfaces }
 }
 
-/**
- * BRN cards with the chat gesture set (SwipeActionRow): tap opens, long-press /
- * right-click lifts the card into the LiftedRowMenu (Move to… /
- * Delete); swipe left/right fire the user's Tracking swipe bindings (same set,
- * picked in board settings via Messaging's picker).
- */
 export function TrackingCardList({ entries, onSelect, onMove, onTransit, onDelete }: CardListProps) {
   const swipe = useTrackingSwipeActions()
   const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete }, e => <BrnCard entry={e} />)
@@ -665,7 +655,6 @@ function CommentThread({ items, onLongPress, editingKey, editText, onEditTextCha
   )
 }
 
-
 // ── Form (check-in create + ellipsis Edit; Calendar EventForm idiom) ──
 
 export const emptyDraft = (): TrackingEditDraft => ({ brn: '', comments: [], newComment: '' })
@@ -686,8 +675,6 @@ export const draftIsDirty = (d: TrackingEditDraft, e: TrackingEntry) =>
   d.brn !== e.brn || (d.added?.length ?? 0) > 0 || !!d.staged || !!d.newComment.trim()
   || d.comments.some(c => c.removed || c.text !== e.comments.find(x => x.id === c.id)?.text)
 
-/** Check-in — self-rowing primitives straight in the PreviewOverlay card
- *  (no section chrome); Check in rides the surface header. */
 export function TrackingCheckInFields({ draft, onChange }: {
   draft: TrackingEditDraft
   onChange: (d: TrackingEditDraft) => void
@@ -983,27 +970,21 @@ function DraftConversation({ entry, draft, onChange, composer = true }: {
             <CommentComposer draft={draft} onChange={onChange} />
           </div>
         )}
-        {/* The chat's message menu: lifted bubble clone with the list beneath;
-            cursor pill when no rect was captured. */}
-        {menu && (menu.rect && menu.cloneHtml ? (
-          <LiftedRowMenu
+        {menu && (
+          <AnchoredMenu
             isOpen
-            anchorRect={menu.rect}
-            row={<div dangerouslySetInnerHTML={{ __html: menu.cloneHtml }} />}
+            anchorRect={menu.rect ?? new DOMRect(menu.x, menu.y, 0, 0)}
+            row={menu.rect && menu.cloneHtml ? <div dangerouslySetInnerHTML={{ __html: menu.cloneHtml }} /> : undefined}
             items={menuItems}
             onClose={() => setMenu(null)}
-            bare
+            bare={!!(menu.rect && menu.cloneHtml)}
             align={menuOwn ? 'right' : 'left'}
             layout="list"
           />
-        ) : (
-          <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
-        ))}
+        )}
     </>
   )
 }
-
-// ── Settings (mirrors Messaging settings: section header + card, in Sheet / PreviewOverlay) ──
 
 export interface TrackingSettingsHandlers {
   /** Hierarchy neighbours with both sides' link flags. null = hidden (not a

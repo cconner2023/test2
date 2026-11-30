@@ -1,8 +1,9 @@
 import { memo, useState } from 'react'
 import { Trash2, UserPlus, RotateCcw, FileText, Download } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
-import { PreviewOverlay } from '../PreviewOverlay'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import type { TC3Card } from '../../Types/TC3Types'
@@ -95,19 +96,26 @@ export const CasualtyQueue = memo(function CasualtyQueue({ isOpen, onClose }: Ca
       ]
     : []
 
-  const actions = [
-    ...(all.length > 1 ? [{ key: 'export-all', label: 'Export All', icon: Download, onAction: () => openExportForCards(all.map(({ card: c }) => c)), closesOnAction: true as const }] : []),
-    { key: 'new', label: 'New Casualty', icon: UserPlus, onAction: pushToQueue, closesOnAction: true as const },
-  ]
+  const actions = (
+    <>
+      {all.length > 1 && (
+        <PillButton
+          icon={Download}
+          label="Export All"
+          onClick={() => { onClose(); openExportForCards(all.map(({ card: c }) => c)) }}
+        />
+      )}
+      <PillButton icon={UserPlus} label="New Casualty" onClick={() => { onClose(); pushToQueue() }} />
+    </>
+  )
 
   return (
-    <PreviewOverlay
+    <PaneSurface
       isOpen={isOpen}
       onClose={onClose}
-      anchorRect={null}
       title="Casualties"
-      maxWidth={320}
-      previewMaxHeight="50dvh"
+      width={320}
+      maxHeight={50}
       actions={actions}
     >
       {all.map(({ card: c, isActive }) => (
@@ -130,6 +138,6 @@ export const CasualtyQueue = memo(function CasualtyQueue({ isOpen, onClose }: Ca
           items={menuItems}
         />
       )}
-    </PreviewOverlay>
+    </PaneSurface>
   )
 })

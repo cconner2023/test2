@@ -1,30 +1,16 @@
 import { useState, useEffect } from 'react'
-import { Check, RefreshCw, CheckCircle } from 'lucide-react'
+import { Check, CheckCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../stores/useAuthStore'
 import { deriveAndStoreBackupKey, createBackup } from '../lib/signal/backupService'
 import { reEncryptVaultKeysWithCachedKey } from '../lib/signal/vaultDevice'
 import { storePasswordHash } from '../lib/authService'
 import { clearPinPermanentLock, resetLockout } from '../lib/pinService'
-import { PreviewOverlay } from './PreviewOverlay'
-import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PasswordInput } from '@/Components/primitives/FormInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 
-/**
- * Non-blocking password reset surfaced after a recovery OTP login.
- *
- * A recovery OTP is now treated as a real login (see useAuthStore.handleSignedIn),
- * so the user is already in the app. This centered PreviewOverlay rides on top to
- * let them set a new password without the old blocking SetPasswordScreen (which
- * got buried under the acknowledgment/loader gates). Identity is proven by the
- * email + OTP, so there is no current-password check and the new password may
- * match the previous one.
- *
- * Driven by useAuthStore.isPasswordRecovery, which is persisted (PW_RESET_PENDING_KEY)
- * so it survives a refresh until the user actually resets.
- */
 export default function PasswordResetOverlay() {
   const isPasswordRecovery = useAuthStore((s) => s.isPasswordRecovery)
   const setPasswordRecovery = useAuthStore((s) => s.setPasswordRecovery)
@@ -106,24 +92,16 @@ export default function PasswordResetOverlay() {
   const isOpen = ((isPasswordRecovery && !dismissed) || success) && !!user && !lockActive
 
   return (
-    <PreviewOverlay
+    <PaneSurface
       isOpen={isOpen}
       onClose={() => setDismissed(true)}
-      anchorRect={null}
       title="Set a new password"
-      maxWidth={360}
-      rightFooter={
-        !success ? (
-          <FooterPill side="right">
-            <ActionButton
-              icon={submitting ? RefreshCw : Check}
-              label={submitting ? 'Updating…' : 'Update password'}
-              variant={!isValid || submitting ? 'disabled' : 'confirm'}
-              onClick={handleSubmit}
-            />
-          </FooterPill>
-        ) : undefined
-      }
+      width={360}
+      desktopZIndex={70}
+      loading={submitting}
+      actions={!success && isValid && !submitting ? (
+        <PillButton icon={Check} label="Update password" accent="success" onClick={handleSubmit} />
+      ) : undefined}
     >
       {success ? (
         <div className="px-5 py-8 flex flex-col items-center justify-center">
@@ -163,6 +141,6 @@ export default function PasswordResetOverlay() {
           />
         </div>
       )}
-    </PreviewOverlay>
+    </PaneSurface>
   )
 }

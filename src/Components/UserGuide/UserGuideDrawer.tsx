@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { X, List } from 'lucide-react';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { SearchInput } from '@/Components/primitives/SearchInput';
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
@@ -41,7 +40,7 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
 
     // ── Header ───────────────────────────────────────────────────────────────
     // Desktop: plain title + close — the search lives at the top of the left pane
-    // (matches the Property primitive). Mobile: [TOC pill] · search · close.
+    // (matches the Property primitive). Mobile: [TOC pill] · close.
     const headerConfig = useMemo(() => {
         if (!isMobile) {
             return {
@@ -56,23 +55,19 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
         }
         return {
             title: '',
-            rightContentFill: true,
             hideDefaultClose: true,
             rightContent: (
-                <div className="flex items-center w-full gap-2">
+                <div className="flex items-center gap-2">
                     <HeaderPill>
                         <PillButton icon={List} onClick={() => setTocOpen(true)} label="Contents" />
                     </HeaderPill>
-                    <div className="flex-1 min-w-0">
-                        <SearchInput value={query} onChange={setQuery} placeholder="Search the guide" />
-                    </div>
                     <HeaderPill>
                         <PillButton icon={X} onClick={handleClose} label="Close" />
                     </HeaderPill>
                 </div>
             ),
         };
-    }, [isMobile, query, setQuery, handleClose]);
+    }, [isMobile, handleClose]);
 
     const emptyState = visibleChapters.length === 0 && (
         <p className="text-[10pt] text-tertiary text-center py-16">No sections match “{query}”.</p>
@@ -118,13 +113,14 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
                                 />
                             </div>
                         </DesktopRail>
-                        <div ref={bodyScrollRef} className="flex-1 min-w-0 overflow-y-auto">
-                            {emptyState || <UserGuideBody chapters={visibleChapters} isMobile={false} />}
-                            <p className="text-[9pt] text-tertiary text-center pb-10">User Guide · v{USER_GUIDE_VERSION}</p>
+                        <div className="relative flex-1 min-w-0">
+                            <div ref={bodyScrollRef} className="h-full overflow-y-auto">
+                                {emptyState || <UserGuideBody chapters={visibleChapters} isMobile={false} />}
+                                <p className="text-[9pt] text-tertiary text-center pb-10">User Guide · v{USER_GUIDE_VERSION}</p>
+                            </div>
                         </div>
                     </div>
                 )}
-            </BaseDrawer>
 
             {/* Mobile TOC — content-hugging sheet capped at 70dvh, opened by the
                 header Contents pill. Portals to body so it escapes the drawer's
@@ -154,6 +150,7 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
                     </div>
                 </Sheet>
             )}
+            </BaseDrawer>
         </>
     );
 }

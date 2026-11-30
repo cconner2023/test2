@@ -13,11 +13,9 @@ import {
   buildTestableTaskMap,
   buildCompetencyMatrix,
   computeTeamMetrics,
-  rollupEncounterReads,
   type FlatTask,
   type TeamMetrics,
   type SoldierCompetency,
-  type EncounterRollup,
 } from './supervisorHelpers'
 import { getExpirationStatus } from '../../Certifications/certHelpers'
 import type { ClinicMedic } from '../../../Types/SupervisorTestTypes'
@@ -37,16 +35,12 @@ export interface SupervisorData {
   clinicName: string | null
   /** Clinic unit name — for exports / official outputs */
   clinicUnitName: string | null
-  /** Current user's profile as a ClinicMedic (for name resolution) */
-  currentUserProfile: ClinicMedic | null
   /** Clinic medics, including self */
   medics: ClinicMedic[]
   /** All certifications for clinic members */
   certs: Certification[]
   /** All test history for clinic members */
   tests: TrainingCompletionUI[]
-  /** Get certifications for a specific soldier */
-  certsForSoldier: (userId: string) => Certification[]
   /** Get test history for a specific soldier */
   testsForSoldier: (userId: string) => TrainingCompletionUI[]
   /** Get `read` completions for a soldier — includes algorithm-id reads (a medic
@@ -58,26 +52,12 @@ export interface SupervisorData {
   runCountsForSoldier: (userId: string) => Map<string, number>
   /** Get assignments for a specific soldier */
   assignmentsForSoldier: (userId: string) => TrainingCompletionUI[]
-  /** Get overdue items: expired/expiring certs + NO_GO tests */
-  overdueItems: (userId: string) => { expiredCerts: Certification[]; failedTests: TrainingCompletionUI[] }
   /** Resolve a userId to a display name */
   resolveName: (id: string | null) => string
-  /** Update a cert in local state (after verify/unverify) */
-  updateCert: (certId: string, updates: Partial<Certification>) => void
-  /** Remove a test from local state (after delete) */
-  removeTest: (testId: string) => void
-  /** Add a cert to local state (after server insert) */
-  addCert: (cert: Certification) => void
-  /** Remove a cert from local state (after server delete) */
-  removeCert: (certId: string) => void
-  /** Add an assignment to local state (optimistic after assign) */
-  addAssignment: (assignment: TrainingCompletionUI) => void
   /** Refresh certs + tests from server */
   refreshData: () => void
   /** Aggregate team metrics */
   teamMetrics: TeamMetrics
-  /** teamMetrics recomputed over a subset of the roster (sub-cluster scope) */
-  metricsFor: (subset: ClinicMedic[]) => TeamMetrics
   /** One ICTL competency row per medic. Scope-INDEPENDENT — the rail's subject
    *  is a slice of this, not a separate fold, so the cluster rows and a soldier's
    *  rows cannot drift apart. */
@@ -88,9 +68,6 @@ export interface SupervisorData {
    *  and a deleted record must not keep counting on the surfaces that never
    *  see the fold. */
   trainingEvents: AuditEvent[]
-  /** Clinic-wide algorithm-encounter roll-up by body-system category (occurrence
-   *  counts from the raw event stream, not the fold). */
-  encounterRollup: EncounterRollup
   /** Map of subject area -> testable tasks (only tasks with gradedSteps) */
   testableTaskMap: Map<string, FlatTask[]>
 }
@@ -219,10 +196,6 @@ export function useSupervisorData(): SupervisorData {
   }, [medicsLoading, currentUserId, fetchCertsAndTests])
 
   // Derived helpers
-  const certsForSoldier = useCallback((userId: string) => {
-    return certs.filter(c => c.user_id === userId)
-  }, [certs])
-
   const testsForSoldier = useCallback((userId: string) => {
     return tests.filter(t => t.userId === userId)
   }, [tests])
@@ -249,27 +222,6 @@ export function useSupervisorData(): SupervisorData {
     return { expiredCerts, failedTests }
   }, [certs, tests])
 
-  // Local state mutators (avoid re-fetching after verify/unverify/delete)
-  const updateCert = useCallback((certId: string, updates: Partial<Certification>) => {
-    setCerts(prev => prev.map(c => c.id === certId ? { ...c, ...updates } : c))
-  }, [])
-
-  const removeTest = useCallback((testId: string) => {
-    setTests(prev => prev.filter(t => t.id !== testId))
-  }, [])
-
-  const addCert = useCallback((cert: Certification) => {
-    setCerts(prev => [cert, ...prev])
-  }, [])
-
-  const removeCert = useCallback((certId: string) => {
-    setCerts(prev => prev.filter(c => c.id !== certId))
-  }, [])
-
-  const addAssignment = useCallback((assignment: TrainingCompletionUI) => {
-    setAssignments(prev => [assignment, ...prev])
-  }, [])
-
   // ─── Team Insights Computations ──────────────────────────────────────
   const testableTaskMapRef = useRef<Map<string, FlatTask[]> | null>(null)
   if (!testableTaskMapRef.current) {
@@ -290,53 +242,24 @@ export function useSupervisorData(): SupervisorData {
     [medics, tests, certs, testableTaskMap, overdueItems, runCountsForSoldier, competencyMatrix]
   )
 
-  /** The same rollup over an arbitrary subset — the supervisor rail scopes the
-   *  center pane to a sub-cluster, which needs its own coverage numbers rather
-   *  than the clinic-wide ones. */
-  const metricsFor = useCallback(
-    (subset: ClinicMedic[]) => {
-      const ids = new Set(subset.map(m => m.id))
-      return computeTeamMetrics(
-        subset, tests, certs, testableTaskMap, overdueItems, runCountsForSoldier,
-        competencyMatrix.filter(s => ids.has(s.soldierId)),
-      )
-    },
-    [tests, certs, testableTaskMap, overdueItems, runCountsForSoldier, competencyMatrix]
-  )
-
-  const encounterRollup = useMemo(
-    () => rollupEncounterReads(trainingEvents),
-    [trainingEvents]
-  )
-
   return {
     loading: loading || medicsLoading,
     isSupervisor,
     currentUserId,
     clinicName,
     clinicUnitName,
-    currentUserProfile,
     medics,
     certs,
     tests,
-    certsForSoldier,
     testsForSoldier,
     readsForSoldier,
     runCountsForSoldier,
     assignmentsForSoldier,
-    overdueItems,
     resolveName,
-    updateCert,
-    removeTest,
-    addCert,
-    removeCert,
-    addAssignment,
     refreshData: fetchCertsAndTests,
     teamMetrics,
-    metricsFor,
     competencyMatrix,
     trainingEvents,
-    encounterRollup,
     testableTaskMap,
   }
 }

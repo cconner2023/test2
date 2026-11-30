@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useCallback } from 'react'
+import { memo, useState, useCallback } from 'react'
 import { Plus, Check, RotateCcw, User, ChevronRight } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3EditorSurface } from './TC3EditorSurface'
@@ -67,14 +67,12 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
   const setExpectant = useTC3Store((s) => s.setExpectant)
 
   const [popoverVisible, setPopoverVisible] = useState(false)
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
-  const cardRef = useRef<HTMLDivElement>(null)
 
   const [draft, setDraft] = useState({ ...EMPTY_CASUALTY })
   const [draftEvac, setDraftEvac] = useState<EvacPriority>('Urgent')
   const [draftExpectant, setDraftExpectant] = useState(false)
 
-  const openPopover = useCallback((ref: React.RefObject<HTMLElement | null>) => {
+  const openPopover = useCallback(() => {
     const { battleRosterNo, lastName, firstName, unit, sex, bloodType, service, allergies, dateTimeOfInjury, dateTimeOfTreatment } = casualty
     const now = nowLocalISO()
     setDraft({
@@ -84,7 +82,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
     })
     setDraftEvac(evacuation.priority)
     setDraftExpectant(expectant)
-    setAnchorRect(ref.current?.getBoundingClientRect() ?? null)
     setPopoverVisible(true)
   }, [casualty, evacuation.priority, expectant])
 
@@ -121,9 +118,8 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
       {/* ── Section card ── */}
       {populated ? (
         <button
-          ref={cardRef}
           type="button"
-          onClick={() => openPopover(cardRef)}
+          onClick={() => openPopover()}
           className="w-full rounded-2xl bg-themewhite2 overflow-hidden text-left active:scale-95 transition-all hover:bg-themeblue2/5"
         >
           <div className="flex items-center gap-3 px-4 py-3">
@@ -169,7 +165,7 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
           action={{
             icon: Plus,
             label: 'Add casualty details',
-            onClick: (anchor) => openPopover({ current: anchor }),
+            onClick: () => openPopover(),
           }}
         />
       )}
@@ -178,8 +174,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
       <TC3EditorSurface
         isOpen={popoverVisible}
         onClose={() => setPopoverVisible(false)}
-        anchorRect={anchorRect}
-        maxWidth={380}
         title="Casualty Info"
         preview={
           <div>

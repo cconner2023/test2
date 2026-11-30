@@ -1,20 +1,18 @@
 import { useEffect, useState, useRef, useMemo, type ElementType } from 'react'
-import { X, Map as MapIcon, Copy, Printer, Image, MoreHorizontal } from 'lucide-react'
+import { X, Copy, Printer, Image, MoreHorizontal } from 'lucide-react'
 import { reverseGeocode } from '../MapOverlay/searchResolver'
 import { latLngToUTM } from '../MapOverlay/utmProjection'
 import { OverlayTilePreview } from '../MapOverlay/OverlayTilePreview'
 import { useMapOverlaysStore } from '../../stores/useMapOverlaysStore'
 import { useTheme } from '../../Utilities/ThemeContext'
 import { getTileTheme } from '../MapOverlay/ThemedTileLayer'
-import { usePropertyStore } from '../../stores/usePropertyStore'
 import { exportEventConop, gatherLinkedGeometry } from '../../lib/conop/exportEventConop'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
-import type { CalendarEvent, EventStatus, EventSubtask } from '../../Types/CalendarTypes'
-import { EventTasksCard } from './EventTasksCard'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import type { CalendarEvent, EventStatus } from '../../Types/CalendarTypes'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { buildEventMenuItems, buildEventStatusReactions } from './eventMenu'
 import { SectionHeader, SectionCard } from '@/Components/primitives/Section'
-import { formatShortDayLabel, isEventEditable, isTemplateStructureMutable, isUnscheduledTemplate } from '../../Types/CalendarTypes'
+import { formatShortDayLabel, isEventEditable } from '../../Types/CalendarTypes'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useNavigationStore } from '../../stores/useNavigationStore'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
@@ -49,16 +47,8 @@ interface EventDetailPanelProps {
   onDelete: (id: string) => void
   /** Enter move-mode for this event (drop to month grid, next day tap relocates). Surfaced from CalendarPanel. */
   onMove?: (id: string) => void
-  /** Revert a templated event's title back to its appointment-type name (cancel without deleting). */
-  onCancelTemplate?: (id: string) => void
-  /** Names of the clinic's appointment types — drives unscheduled-vs-scheduled detection. */
-  apptTypeNames?: readonly string[]
-  /** Supervisor flag forwarded from CalendarPanel — gates the Delete affordance for templated events. */
-  canDeleteTemplate?: boolean
   /** Tap-to-cycle status writer — wired in CalendarPanel. Renders the header status pill for any event when provided. */
   onStatusChange?: (id: string, next: EventStatus) => void
-  /** Subtask writer. Receives the full next list to persist on the event. */
-  onUpdateSubtasks?: (id: string, next: EventSubtask[]) => void
   assignedNames?: AssignedPerson[]
   linkedPropertyItems?: LinkedPropertyItem[]
   /** Active clinic overlays — used to resolve names + coords for linked_overlays / linked_features. */
@@ -68,10 +58,6 @@ interface EventDetailPanelProps {
     center?: [number, number]
     features?: { id: string; label: string; type: 'waypoint' | 'route' | 'area'; lat?: number; lng?: number }[]
   }[]
-  /** Map anchor of the event's scheduling zone (room_id), when that zone is
-   *  linked to an overlay (Phase 2 zone↔overlay link). Surfaces the zone's map
-   *  in Where alongside any event-specific linked overlays/features. */
-  roomAnchor?: { name: string; overlay_id: string; overlay_feature_id: string | null }
   /** Rendered inside the mobile event Sheet (mirrors the map feature editor):
    *  the SHEET owns the header (title + ellipsis + close) so it survives the
    *  detail↔edit swap unchanged, content sits flat on the sheet background (no
@@ -88,7 +74,7 @@ function formatDateTime(iso: string, allDay: boolean): string {
     ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 }
 
-export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onCancelTemplate, apptTypeNames = [], canDeleteTemplate, onStatusChange, onUpdateSubtasks, assignedNames = [], linkedPropertyItems = [], overlayOptions, roomAnchor, inSheet }: EventDetailPanelProps) {
+export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onStatusChange, assignedNames = [], linkedPropertyItems = [], overlayOptions, inSheet }: EventDetailPanelProps) {
   const isMobile = useIsMobile()
   const txt = isMobile ? 'text-sm' : 'text-[10pt]'
   const rowPad = isMobile ? 'px-4 py-3' : 'px-3 py-2.5'
@@ -97,26 +83,15 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
   const openPropertyItem = useNavigationStore(s => s.setShowPropertyDrawer)
   const overlaysCache = useMapOverlaysStore(s => s.overlays)
   const { theme, themeName } = useTheme()
-  const propertyItems = usePropertyStore(s => s.items)
-  const propertyLocations = usePropertyStore(s => s.locations)
   const [exportingConop, setExportingConop] = useState(false)
   const editable = isEventEditable(event, isSupervisor)
 
   // Linked geometry for the CONOP map snapshot (deduped union of all links).
   const conopGeometry = useMemo(
-    () => gatherLinkedGeometry(event, overlaysCache, roomAnchor),
-    [event, overlaysCache, roomAnchor],
+    () => gatherLinkedGeometry(event, overlaysCache),
+    [event, overlaysCache],
   )
   const canExportConop = conopGeometry.features.length > 0
-
-  // Mirrors EventTasksCard.labelFor — resolves property refs to display names.
-  const subtaskLabel = (sub: EventSubtask): string => {
-    switch (sub.kind) {
-      case 'task':              return sub.label
-      case 'property_item':     return sub.label_override ?? propertyItems.find(p => p.id === sub.ref)?.name ?? '(deleted item)'
-      case 'property_location': return propertyLocations.find(p => p.id === sub.ref)?.name ?? '(deleted location)'
-    }
-  }
 
   const handleExportConop = async () => {
     if (exportingConop) return
@@ -126,17 +101,12 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
         event,
         assignedNames: assignedNames.map(a => a.name),
         overlays: overlaysCache,
-        roomAnchor,
         tileTheme: getTileTheme(themeName, theme),
-        subtaskLabel,
       })
     } finally {
       setExportingConop(false)
     }
   }
-  const showCancelTemplate = event.category === 'templated' && !!onCancelTemplate && !isUnscheduledTemplate(event, apptTypeNames)
-  // Same delete gate as the main-view lifted menu — structure must be mutable.
-  const deletable = isTemplateStructureMutable(event, isSupervisor)
   const [moreMenu, setMoreMenu] = useState<{ rect: DOMRect } | null>(null)
   const moreBtnRef = useRef<HTMLDivElement>(null)
   const openMoreMenu = () => {
@@ -144,7 +114,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
     if (!rect) return
     setMoreMenu({ rect })
   }
-  void canDeleteTemplate
   const barcodeRef = useRef<HTMLDivElement>(null)
 
   const { share: shareToChat, picker: shareToChatPicker } = useShareToChat()
@@ -194,8 +163,7 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
     onShareToChat: handleShareToChat,
     onAddToPhoneCalendar: () => { shareSingleEvent(event).catch(() => {}) },
     onExportConop: canExportConop ? handleExportConop : undefined,
-    onCancelTemplate: showCancelTemplate ? () => onCancelTemplate?.(event.id) : undefined,
-    onDelete: deletable ? () => onDelete(event.id) : undefined,
+    onDelete: () => onDelete(event.id),
   })
   const hasMenu = moreItems.length > 0 || statusReactions.length > 0
 
@@ -270,16 +238,7 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
               const fullIds = event.linked_overlays ?? []
               const featureAnchors = (event.linked_features ?? []).filter(f => !fullIds.includes(f.overlay_id))
               const hasLocation = !!event.location
-              // The scheduling zone's own map anchor (Phase 2) — shown unless the
-              // same overlay/feature is already an explicit event link.
-              const roomDup = roomAnchor && (
-                fullIds.includes(roomAnchor.overlay_id) ||
-                (roomAnchor.overlay_feature_id
-                  ? featureAnchors.some(f => f.overlay_id === roomAnchor.overlay_id && f.feature_id === roomAnchor.overlay_feature_id)
-                  : false)
-              )
-              const showRoom = !!overlayOptions && !!roomAnchor && !roomDup
-              const hasMaps = !!overlayOptions && (fullIds.length > 0 || featureAnchors.length > 0 || showRoom)
+              const hasMaps = !!overlayOptions && (fullIds.length > 0 || featureAnchors.length > 0)
               if (!hasLocation && !hasMaps) return null
               const overlayFor = (id: string) => overlayOptions?.find(o => o.id === id)
               const cachedOverlay = (id: string) => overlaysCache.find(o => o.id === id)
@@ -317,20 +276,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
                   onClick: () => openMapOverlay(true, f.overlay_id, f.feature_id),
                   overlayId: f.overlay_id,
                   features: cachedFeat ? [cachedFeat] : [],
-                })
-              }
-              if (showRoom && roomAnchor) {
-                const fid = roomAnchor.overlay_feature_id
-                const cached = cachedOverlay(roomAnchor.overlay_id)
-                const cachedFeat = fid ? cached?.features.find(x => x.id === fid) : undefined
-                rows.push({
-                  key: `room-${roomAnchor.overlay_id}-${fid ?? 'all'}`,
-                  name: roomAnchor.name,
-                  lat: fid ? cachedFeat?.geometry?.[0]?.[0] : overlayFor(roomAnchor.overlay_id)?.center?.[0],
-                  lng: fid ? cachedFeat?.geometry?.[0]?.[1] : overlayFor(roomAnchor.overlay_id)?.center?.[1],
-                  onClick: () => openMapOverlay(true, roomAnchor.overlay_id, fid ?? undefined),
-                  overlayId: roomAnchor.overlay_id,
-                  features: fid ? (cachedFeat ? [cachedFeat] : []) : (cached?.features ?? []),
                 })
               }
               return (
@@ -371,19 +316,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onC
               <div className={rowPad}>
                 <SectionHeader>Notes</SectionHeader>
                 <p className={`text-primary whitespace-pre-wrap ${txt}`}>{event.description}</p>
-              </div>
-            )}
-
-            {/* Tasks */}
-            {onUpdateSubtasks && (event.subtasks?.length ?? 0) > 0 && (
-              <div className={rowPad}>
-                <EventTasksCard
-                  subtasks={event.subtasks ?? []}
-                  assignedIds={event.assigned_to ?? []}
-                  canEdit={false}
-                  onChange={(next) => onUpdateSubtasks(event.id, next)}
-                  isMobile={isMobile}
-                />
               </div>
             )}
 

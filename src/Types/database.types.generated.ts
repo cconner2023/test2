@@ -338,14 +338,12 @@ export type Database = {
       clinics: {
         Row: {
           app_content_version: number
-          appointment_types: Json
           associated_clinic_ids: string[]
           calendar_category_colors: Json
           child_clinic_ids: string[]
           created_at: string
           encryption_key: string
           exercises: Json
-          huddle_tasks: Json
           id: string
           location: string | null
           location_id: string | null
@@ -369,14 +367,12 @@ export type Database = {
         }
         Insert: {
           app_content_version?: number
-          appointment_types?: Json
           associated_clinic_ids?: string[]
           calendar_category_colors?: Json
           child_clinic_ids?: string[]
           created_at?: string
           encryption_key?: string
           exercises?: Json
-          huddle_tasks?: Json
           id?: string
           location?: string | null
           location_id?: string | null
@@ -400,14 +396,12 @@ export type Database = {
         }
         Update: {
           app_content_version?: number
-          appointment_types?: Json
           associated_clinic_ids?: string[]
           calendar_category_colors?: Json
           child_clinic_ids?: string[]
           created_at?: string
           encryption_key?: string
           exercises?: Json
-          huddle_tasks?: Json
           id?: string
           location?: string | null
           location_id?: string | null
@@ -3218,20 +3212,12 @@ export type Database = {
         }
         Returns: Json
       }
-      supervisor_update_clinic_appointment_types: {
-        Args: { p_clinic_id: string; p_types: Json }
-        Returns: undefined
-      }
       supervisor_update_clinic_calendar_colors: {
         Args: { p_clinic_id: string; p_colors: Json }
         Returns: undefined
       }
       supervisor_update_clinic_exercises: {
         Args: { p_clinic_id: string; p_exercises: Json }
-        Returns: undefined
-      }
-      supervisor_update_clinic_huddle_tasks: {
-        Args: { p_clinic_id: string; p_tasks: Json }
         Returns: undefined
       }
       supervisor_update_clinic_location_id: {

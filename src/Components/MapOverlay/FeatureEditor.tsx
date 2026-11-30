@@ -1,7 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
-import { Copy, ChevronDown, Spline, Hexagon, Navigation, Plus, ClipboardList } from 'lucide-react';
+import { Copy, Spline, Hexagon, Navigation } from 'lucide-react';
 import { ToggleSwitch } from '../Settings/ToggleSwitch';
-import { floorLabel } from './FloorSelector';
 import { latLngToMgrs } from '../../lib/mgrsFormat';
 import { latLngToUTM } from './utmProjection';
 import type { OverlayFeature, WaypointType } from '../../Types/MapOverlayTypes';
@@ -13,39 +12,23 @@ import { copyText } from '../../Utilities/clipboardUtils';
 import { useMedevacStore } from '../../stores/useMedevacStore';
 import { buildMedevacFromPin } from '../../lib/medevacFromPin';
 import { MedevacForm } from '../Medevac/MedevacForm';
-import { Modal } from '@/Components/primitives/Modal';
+import { Sheet } from '@/Components/primitives/Sheet';
+import { Z } from '@/Components/primitives/BaseOverlay';
 import { Siren, FileDown as FileDownStripMap } from 'lucide-react';
 import { computeLegs, type Pace } from '../../lib/stripMap/computeLegs';
 import { generateStripMapPdf } from '../../lib/stripMap/generatePdf';
 import { downloadPdfBytes } from '../../Utilities/downloadUtils';
 import { TextInput, TextArea } from '@/Components/primitives/FormInputs';
 
-
 interface FeatureEditorProps {
   feature: OverlayFeature;
   onUpdate: (updated: OverlayFeature) => void;
-  /** Other waypoints in the same overlay — used to label route legs that end on a waypoint. */
   waypoints?: OverlayFeature[];
-  /** Called when a route leg row is tapped — receives bbox `[west, south, east, north]` of that leg's two endpoints. */
   onFocusLeg?: (bbox: [number, number, number, number]) => void;
-  /** Count of CalendarEvents linked to this feature (explicit + parent-overlay implied). Hidden when undefined. */
-  linkedEventCount?: number;
-  /** Open the per-feature event multi-pick popover anchored to the supplied element. */
-  onOpenLinksEditor?: (anchor: HTMLElement) => void;
-  /** When true, swap the body into form-edit chrome: TextInput for label,
-   *  a PickerInput-style row for linked events. Read mode shows
-   *  informational rows and action affordances only. */
   isEditMode?: boolean;
-  /** Distinct floor levels available in the overlay, ascending. When more than
-   *  one floor exists (or onChangeFloor is given) a floor-reassign row shows in
-   *  edit mode. */
-  floors?: number[];
-  /** Reassign this feature to a floor (0 = base). The parent also switches the
-   *  active floor so the moved feature stays visible after the move. */
-  onChangeFloor?: (level: number) => void;
 }
 
-const WAYPOINT_SNAP_M = 15; // legs that end within this distance of a waypoint borrow its label
+const WAYPOINT_SNAP_M = 15;
 
 function computeMgrs(geometry: [number, number][], precision = 5): string {
   if (geometry.length === 0) return '';
@@ -90,11 +73,8 @@ function nearestWaypointLabel(
   return best ? best.label : null;
 }
 
-export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, linkedEventCount, onOpenLinksEditor, isEditMode = false, floors = [], onChangeFloor }: FeatureEditorProps) {
+export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, isEditMode = false }: FeatureEditorProps) {
   const bearingReference = useMapPrefsStore(s => s.bearingReference);
-  // Phase 4.2 — Build MEDEVAC from this pin. Pre-populates the MEDEVAC store
-  // with line 1 (pickup grid in MGRS) and the cross-domain link fields.
-  // Editor opens in a Modal.
   const medevacReq = useMedevacStore(s => s.req);
   const setMedevacReq = useMedevacStore(s => s.setReq);
   const [medevacOpen, setMedevacOpen] = useState(false);
@@ -119,10 +99,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
     setMedevacReq(next);
   }, [setMedevacReq]);
 
-  // Phase 4.4 — Strip-map PDF export. Pace selector lives next to the
-  // export button so the user can produce different timing variants
-  // (commander wants 100m/min; foot element wants 80m/min) without re-
-  // visiting any global setting.
   const [stripPace, setStripPace] = useState<Pace>('100');
   const [stripExporting, setStripExporting] = useState(false);
 
@@ -147,9 +123,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
 
   const mgrs = useMemo(() => computeMgrs(feature.geometry), [feature.geometry]);
 
-  // Info block (read mode) — UTM derived from the first vertex, same format as
-  // MapView's detail overlay (`<zone><N|S> <easting> <northing>`, 7-digit zero
-  // padded). For routes/areas this is the route/area's anchor point.
   const utm = useMemo(() => {
     if (feature.geometry.length === 0) return '';
     const [lat, lng] = feature.geometry[0];
@@ -161,9 +134,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
     } catch { return ''; }
   }, [feature.geometry]);
 
-  // Reverse-geocoded address for the read-mode info block. Fires only when
-  // out of edit mode so vertex drags don't burn Nominatim hits; cleared and
-  // re-fetched on feature/geometry change. Debounced 300ms.
   const [address, setAddress] = useState('');
   const [addressLoading, setAddressLoading] = useState(false);
   useEffect(() => {
@@ -188,17 +158,12 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
     return () => { cancelled = true; clearTimeout(t); };
   }, [feature.id, feature.geometry, isEditMode]);
 
-  // Resolve a route vertex to either a snapped waypoint label or its 8-digit
-  // MGRS grid. 8-digit (~10 m precision) is the readable middle ground for
-  // tactical comms — short enough to read aloud, accurate enough to navigate.
   const labelForPoint = useCallback((lat: number, lng: number): { label: string; isWaypoint: boolean } => {
     const wpt = nearestWaypointLabel(lat, lng, waypoints, feature.id);
     if (wpt) return { label: wpt, isWaypoint: true };
     return { label: computeMgrs([[lat, lng]], 4), isWaypoint: false };
   }, [waypoints, feature.id]);
 
-  // Turn-by-turn legs for routes — each segment carries its endpoints so a
-  // tap can fitBounds back into the parent map.
   const legs = useMemo(() => {
     if (feature.type !== 'route' || feature.geometry.length < 2) return [];
     const out: {
@@ -250,7 +215,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
     });
   }, [feature, onUpdate]);
 
-  // Station on/off. Clusters receiving this cluster's stations see it too.
   const handleTrackingToggle = useCallback(() => {
     const on = !feature.tracking;
     onUpdate({ ...feature, tracking: on || undefined, updated_at: new Date().toISOString() });
@@ -273,9 +237,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
     void copyText(mgrs, 'MGRS copied');
   }, [mgrs]);
 
-  // Directions deep-link for the feature anchor. The api=1 universal-link form
-  // opens the Google Maps app when installed (iOS/Android) and otherwise falls
-  // back to web Google Maps — works as a plain tappable <a> on iOS Safari.
   const mapsDirUrl = useMemo(() => {
     if (feature.geometry.length === 0) return '';
     const [lat, lng] = feature.geometry[0];
@@ -284,15 +245,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
 
   return (
     <div className="flex flex-col pb-[calc(env(safe-area-inset-bottom)+3rem)]">
-      {/* Save/Cancel for the draft now live in the drawer/pane header pill
-          cluster (see MapOverlayPanel) — the Pencil toggle swaps to Check + X
-          while in edit mode. No in-body banner. */}
-      {/* ─────────────────────────── EDIT MODE ───────────────────────────
-          Form-field chrome: label TextInput, glyph picker, color picker,
-          linked-events selector, notes textarea.
-          The title is hidden from the BaseDrawer header while in this mode
-          (driven by the parent panel) so the input is the single source of
-          truth for the feature name. */}
       {isEditMode && (
         <div className="rounded-2xl overflow-hidden">
           <TextInput
@@ -307,10 +259,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
         </div>
       )}
 
-      {/* INFO BLOCK — READ mode. Compact identity card: feature glyph in the
-          feature's color, MGRS (tap to copy), UTM, and reverse-geocoded
-          address. Replaces the per-row action stack from the prior read view;
-          actions (Navigate / Build MEDEVAC) now live in edit mode. */}
       {!isEditMode && (
         <div className="px-3 py-3 border-b border-primary/6 flex gap-3">
           <div className="shrink-0 w-9 h-9 rounded-full bg-themewhite flex items-center justify-center">
@@ -351,9 +299,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
         </div>
       )}
 
-      {/* Waypoint glyph picker — EDIT mode only. Flat list mirroring the
-          creation toolbar; not surfaced in read mode (the pin itself shows
-          the current glyph on the map). */}
       {isEditMode && feature.type === 'waypoint' && (
         <div className="px-3 py-2 border-b border-primary/6 flex items-center gap-1.5 flex-wrap">
           {PIN_GLYPHS.map(wt => {
@@ -374,26 +319,18 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
         </div>
       )}
 
-      {/* Tracking Board station — EDIT mode, any feature. On = a station on this
-          cluster's tracking board, and on the board + view-only map of every
-          cluster receiving from it. Off = plain feature; patients there read as Pending. */}
       {isEditMode && (
         <button
           type="button"
           onClick={handleTrackingToggle}
-          className="w-full px-3 py-2 border-b border-primary/6 flex items-center gap-3 text-left active:scale-[0.99] transition-all"
+          className="w-full px-3 py-3 border-b border-primary/6 flex items-center gap-3 text-left active:scale-[0.99] transition-all"
           aria-pressed={!!feature.tracking}
         >
-          <div className="w-9 h-9 rounded-full bg-themewhite flex items-center justify-center text-themeblue3 shrink-0">
-            <ClipboardList size={15} />
-          </div>
           <span className="flex-1 min-w-0 text-[10pt] font-medium text-primary truncate">Add to tracking board</span>
           <ToggleSwitch checked={!!feature.tracking} />
         </button>
       )}
 
-      {/* Build MEDEVAC — EDIT mode action (relocated from read view).
-          Surfaced for PZ/LZ pins. */}
       {isEditMode && showMedevacAction && (
         <div className="px-3 py-2 border-b border-primary/6 flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-themewhite flex items-center justify-center text-themeredred shrink-0">
@@ -418,37 +355,17 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
         </div>
       )}
 
-      <Modal
+      <Sheet
         isOpen={medevacOpen}
         onClose={() => setMedevacOpen(false)}
         title="9-line MEDEVAC"
-        maxWidth={760}
+        zIndex={Z.MODAL}
       >
         <div className="p-2">
           <MedevacForm value={medevacReq} onChange={handleMedevacChange} />
         </div>
-      </Modal>
+      </Sheet>
 
-      {/* Linked calendar events (N:N free-form). EDIT mode only — opens the
-          existing OverlayEventPicker multi-pick via PickerInput-shaped row.
-          Read mode hides this entirely. */}
-      {onOpenLinksEditor && isEditMode && (
-        <div className="block border-b border-primary/6 last:border-b-0">
-          <button
-            type="button"
-            onClick={(e) => onOpenLinksEditor(e.currentTarget)}
-            className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${linkedEventCount && linkedEventCount > 0 ? 'text-primary' : 'text-tertiary'}`}
-          >
-            <span className="truncate">
-              {linkedEventCount && linkedEventCount > 0
-                ? `Linked to ${linkedEventCount} event${linkedEventCount === 1 ? '' : 's'}`
-                : 'Linked events'}
-            </span>
-            <ChevronDown size={16} className="shrink-0 text-tertiary" />
-          </button>
-        </div>
-      )}
-      {/* Color Picker — EDIT mode only. */}
       {isEditMode && (
         <div className="px-3 py-2 border-b border-primary/6 flex items-center gap-2">
           {TACTICAL_COLORS.map((tc) => {
@@ -467,44 +384,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
         </div>
       )}
 
-      {/* Floor reassign — EDIT mode. Move this feature to another depth level.
-          Shown only when the overlay actually has depth (>1 floor) so flat
-          overlays stay uncluttered. "+" moves it to a brand-new floor. */}
-      {isEditMode && onChangeFloor && floors.length > 1 && (
-        <div className="px-3 py-2 border-b border-primary/6 flex items-center gap-2">
-          <span className="text-[9pt] font-medium text-tertiary uppercase tracking-widest shrink-0">Floor</span>
-          <div className="flex items-center gap-1 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-            {floors.map((level) => {
-              const active = (feature.level ?? 0) === level;
-              return (
-                <button
-                  key={level}
-                  type="button"
-                  onClick={() => onChangeFloor(level)}
-                  className={`shrink-0 w-8 h-8 rounded-md flex items-center justify-center text-[10pt] font-semibold transition-all active:scale-95 ${active ? 'bg-themeblue3 text-white' : 'bg-themewhite text-tertiary hover:text-primary'}`}
-                  aria-label={`Floor ${floorLabel(level)}`}
-                  title={`Floor ${floorLabel(level)}`}
-                >
-                  {floorLabel(level)}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => onChangeFloor(Math.max(0, ...floors) + 1)}
-              className="shrink-0 px-2 h-8 rounded-md flex items-center justify-center bg-themewhite text-tertiary hover:text-primary transition-all active:scale-95"
-              aria-label="Move to new floor"
-              title="Move to new floor"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Directions — READ mode, routes only. Start point at top, one row per
-          leg (distance · bearing · 8-digit grid or waypoint name), end point
-          and total at the bottom. Tapping a leg fits the map to that segment. */}
       {!isEditMode && feature.type === 'route' && legs.length > 0 && startLabel && endLabel && (
         <div className="px-3 py-2 border-b border-primary/6 flex flex-col gap-1.5">
           <div className={`text-[10pt] ${startLabel.isWaypoint ? 'text-themeblue2 font-medium' : 'font-mono text-primary'}`}>
@@ -536,7 +415,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
             </span>
           </div>
 
-          {/* Phase 4.4 — Export strip map PDF */}
           <div className="pt-2 mt-1 border-t border-primary/6 flex items-center gap-2">
             <span className="text-[9pt] font-medium text-tertiary uppercase tracking-widest shrink-0">Pace</span>
             <div className="flex rounded-md bg-themewhite p-0.5">
@@ -572,8 +450,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, l
         </div>
       )}
 
-      {/* Notes — editable in EDIT mode, read-only display in READ mode
-          (hidden entirely when no notes exist and the user isn't editing). */}
       {isEditMode ? (
         <TextArea
           bare

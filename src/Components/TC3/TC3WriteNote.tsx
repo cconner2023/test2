@@ -43,9 +43,10 @@ interface TC3CardSectionProps {
   activeContext?: boolean
   /** MASCAL 9-line scope, owned by the drawer's BottomIsland. Active card only. */
   scope?: 'this' | 'rollup'
+  paneEl?: HTMLElement | null
 }
 
-function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeContext, scope }: TC3CardSectionProps) {
+function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeContext, scope, paneEl }: TC3CardSectionProps) {
   const [encodedText, setEncodedText] = useState('')
 
   const noteText = useMemo(() => formatTC3Note(card, profile), [card, profile])
@@ -131,7 +132,7 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeC
 
       {/* Auto-derived 9-line MEDEVAC */}
       <Section title="9-Line MEDEVAC" className="">
-        <TC3NineLine card={card} scope={activeContext ? scope : undefined} />
+        <TC3NineLine card={card} scope={activeContext ? scope : undefined} paneEl={paneEl} />
       </Section>
 
       {/* Encoded barcode */}
@@ -173,6 +174,7 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
   const isAuthenticated = useAuthStore(selectIsAuthenticated)
   const [scope, setScope] = useState<'this' | 'rollup'>('rollup')
   const [queueOpen, setQueueOpen] = useState(false)
+  const [paneEl, setPaneEl] = useState<HTMLDivElement | null>(null)
 
   const isBulk = cards && cards.length > 1
   const effectiveCards = isBulk ? cards : [cardProp ?? storeCard]
@@ -220,8 +222,8 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
       header={{ title, titleNode }}
       scrollDisabled
     >
-      {isLiveActive && <CasualtyQueue isOpen={queueOpen} onClose={() => setQueueOpen(false)} />}
-      <div className="h-full relative flex flex-col">
+      <div ref={setPaneEl} className="h-full relative flex flex-col">
+        {isLiveActive && <CasualtyQueue isOpen={queueOpen} onClose={() => setQueueOpen(false)} />}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 py-3 md:p-5 pb-28">
           <div className="space-y-8">
             {effectiveCards.map((c, i) => {
@@ -237,6 +239,7 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
                     label={isBulk ? name : undefined}
                     activeContext={!isBulk && c.id === storeCard.id}
                     scope={scope}
+                    paneEl={paneEl}
                   />
                 </div>
               )

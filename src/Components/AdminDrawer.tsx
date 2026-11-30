@@ -4,7 +4,7 @@ import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { PaneCard } from '@/Components/primitives/PaneCard'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, type PaneHost } from '@/Components/primitives/paneHost'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
@@ -18,9 +18,10 @@ import { useHeldWhileOpen } from '../Hooks/useHeldWhileOpen'
 import { usePageVisibility } from '../Hooks/usePageVisibility'
 import { useAdminInbox } from '../Hooks/useAdminInbox'
 import { useAdminSystemConversations } from '../Hooks/useAdminSystemConversations'
-import { listClinics, listLocations } from '../lib/adminService'
+import { listAllUsers, listClinics, listLocations } from '../lib/adminService'
 import { drainSystemInbox } from '../lib/signal/systemIdentity'
 import { useAuthStore } from '../stores/useAuthStore'
+import { useNavigationStore, type AdminDrawerTarget } from '../stores/useNavigationStore'
 import { useMessagingStore } from '../stores/useMessagingStore'
 import { invalidate } from '../stores/useInvalidationStore'
 import { getDisplayName } from '../Utilities/nameUtils'
@@ -148,6 +149,23 @@ function userFromRequest(id: string, r: AccountRequest, roles: string[], clinicI
     }
 }
 
+async function resolveTarget(target: AdminDrawerTarget): Promise<Detail | null> {
+    switch (target.kind) {
+        case 'user': {
+            const user = (await listAllUsers()).find(u => u.id === target.id)
+            return user ? { kind: 'user', user } : null
+        }
+        case 'clinic': {
+            const clinic = (await listClinics()).find(c => c.id === target.id)
+            return clinic ? { kind: 'clinic', clinic } : null
+        }
+        case 'location': {
+            const location = (await listLocations()).find(l => l.id === target.id)
+            return location ? { kind: 'location', location } : null
+        }
+    }
+}
+
 interface AdminDrawerProps {
     isVisible: boolean
     onClose: () => void
@@ -158,6 +176,8 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const isPageVisible = usePageVisibility()
     const isDevRole = useAuthStore(s => s.isDevRole)
     const peerProfiles = useMessagingStore(s => s.peerProfiles)
+    const adminDrawerTarget = useNavigationStore(s => s.adminDrawerTarget)
+    const clearAdminDrawerTarget = useNavigationStore(s => s.clearAdminDrawerTarget)
 
     const [section, setSection] = useState<Section>('directory')
     const [queries, setQueries] = useState<Partial<Record<Section, string>>>({})
@@ -239,6 +259,23 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         setPeopleFilter(EMPTY_PEOPLE_FILTER)
         onClose()
     }), [guard, show, onClose])
+
+    const openTargetRef = useRef<(target: AdminDrawerTarget, next: Detail) => void>(() => {})
+    useEffect(() => {
+        openTargetRef.current = (target, next) => guard(() => {
+            setSection(target.kind === 'location' ? 'locations' : 'directory')
+            setScopeClinicId(null)
+            show(next)
+        })
+    }, [guard, show])
+
+    useEffect(() => {
+        if (!isVisible || !adminDrawerTarget) return
+        const target = adminDrawerTarget
+        clearAdminDrawerTarget()
+        if (!isDevRole) return
+        void resolveTarget(target).then(next => { if (next) openTargetRef.current(target, next) })
+    }, [isVisible, isDevRole, adminDrawerTarget, clearAdminDrawerTarget])
 
     useEscBackout(!isMobile && !!detail && !detailCovered, back)
     const isMobileThread = isMobile && detail?.kind === 'thread'
@@ -352,7 +389,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     }
 
     // ── Section list ─────────────────────────────────────────────────────────
-    const query = queries[section] ?? ''
+    const query = isMobile ? '' : queries[section] ?? ''
     const activeKey = detail ? detailKey(detail) : null
 
     const renderList = () => {
@@ -436,16 +473,9 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
 
     const searchPlaceholder = SECTIONS.find(s => s.id === section)?.search
     const listPane = (
-        <div className={`relative h-full flex flex-col ${isMobile ? 'pt-[var(--drawer-header-h,3.5rem)]' : ''}`}>
-            {searchPlaceholder && (
-                <RailSearchRow
-                    value={query}
-                    onChange={q => setQueries(prev => ({ ...prev, [section]: q }))}
-                    placeholder={searchPlaceholder}
-                />
-            )}
+        <div className="relative h-full flex flex-col">
             {/* pb clears the floating island. */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-24">{renderList()}</div>
+            <div className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-24 ${isMobile ? 'pt-[var(--drawer-header-h,3.5rem)]' : ''}`}>{renderList()}</div>
             {!(isMobile && detail) && island}
         </div>
     )
@@ -611,7 +641,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                 header={header}
                 scrollDisabled
                 glassHeader={isMobile}
-            >
+                >
                 {!isMobile ? (
                     <div className="flex h-full">
                         {rail}

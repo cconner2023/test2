@@ -18,11 +18,13 @@ import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard'
  * again. Only HostedPaneCard subscribes, and it is not an ancestor of a publisher.
  */
 
-export interface PaneHostView {
+interface PaneHostView {
   title: string
   /** Present only when there is somewhere to go back to (drilled). */
   onBack?: () => void
   leading?: ReactNode
+  rightContent?: ReactNode
+  loading?: boolean
   /** Folded into the close pill. */
   actions?: ReactNode
   footer?: ReactNode
@@ -30,7 +32,7 @@ export interface PaneHostView {
   onClose: () => void
 }
 
-export interface PaneHostStore {
+interface PaneHostStore {
   get: () => PaneHostView | null
   set: (view: PaneHostView | null) => void
   subscribe: (fn: () => void) => () => void
@@ -82,6 +84,8 @@ export function HostedPaneCard({ store, fallback, zIndex, hidden }: { store: Pan
         title={view.title}
         onBack={view.onBack}
         leading={view.leading}
+        rightContent={view.rightContent}
+        loading={view.loading}
         actions={view.actions}
         footer={view.footer}
         zIndex={zIndex}

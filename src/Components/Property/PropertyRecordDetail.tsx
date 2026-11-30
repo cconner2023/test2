@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useState } from 'react'
 import { Trash2, Pencil, type LucideIcon } from 'lucide-react'
 import { RecordReviewBody, RecordPreview } from './RecordPreview'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { usePropertyStore } from '../../stores/usePropertyStore'
@@ -100,7 +100,7 @@ export const PropertyRecordDetail = forwardRef<PropertyRecordDetailHandle, Prope
         />
 
         {menuAnchor && (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             anchorRect={menuAnchor.rect}
             onClose={() => setMenuAnchor(null)}

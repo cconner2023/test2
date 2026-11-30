@@ -7,10 +7,12 @@ import { FooterPill } from '@/Components/primitives/FooterPill'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { AddFab } from '@/Components/primitives/AddFab'
-import { ActionSheet, type ActionSheetOption } from '@/Components/primitives/ActionSheet'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard } from '@/Components/primitives/PaneCard'
 import { useStack } from '@/Components/primitives/useStack'
@@ -60,39 +62,25 @@ import { SAVED_NOTES_CAP } from '../lib/savedNotesDb'
 import { emitCopied } from '../lib/copyFeedback'
 import { logError } from '../Utilities/ErrorHandler'
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 type ProviderView = 'note' | 'output'
 
-// Output is the terminal page — NoteWizardFooter renders its Done (Check) FAB.
 const OUTPUT_PAGES = [{ id: 'note', label: 'Provider' }, { id: 'output', label: 'Note Output' }]
 
-/** Which screen the desktop detail card shows (null = closed). The
- *  key indexes the pane's useStack `screens` map; `detail` reads selectedTemplateId
- *  live, `editor` reads templateEditState. */
 type PaneScreen = { key: string; params?: unknown }
 
 export interface ImportedMedicNote {
   medicHpi: string
-  /** Formatted medic histories. Read-only here: amendMedicBarcode never touches the M segment. */
   medicPe: string
-  /** Assembled ASSESSMENT section (narrative + algorithm + DDx + decision making). */
   medicAssessment: string
-  /** The medic's free-text narrative alone — the editable part of the assessment. */
   medicAssessmentNarrative: string
   medicPlan: string
-  /** The medic's exam as structured state (template mode) — amended through the
-   *  same exam blocks + vitals editors. Null for a legacy text exam (text editor). */
   medicPeState: PEState | null
   medicSymptomCode: string
   medicName: string
   medicSignature: string
-  /** A provider amended the medic's sections. */
   amended: boolean
 }
 
-/** Medic sections as the medic's note renders them; ASSESSMENT is narrative,
- *  algorithm, differentials, decision making (disposition). */
 function buildImportedMedicNote(parsed: ParsedNote, algorithmOptions: AlgorithmOptions[]): ImportedMedicNote {
   const authorLabel = parsed.user ? formatSignature(parsed.user) || 'Unknown Medic' : 'Unknown Medic'
   const { cardStates, disposition } = reconstructCardStates(algorithmOptions, parsed)
@@ -127,10 +115,8 @@ interface ProviderDrawerProps {
   onClose: () => void
 }
 
-// ─── ProviderDrawer ───────────────────────────────────────────────────────────
-
 export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
-  const [view, setView] = useState<ProviderView>('note') // mobile output view-swap only
+  const [view, setView] = useState<ProviderView>('note')
   const [slideDirection, setSlideDirection] = useState<'left' | 'right' | ''>('')
 
   const [hpiNote, setHpiNote] = useState('')
@@ -140,47 +126,33 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const [selectedBlockKeys, setSelectedBlockKeys] = useState<string[]>([])
   const [assessmentNote, setAssessmentNote] = useState('')
   const [planNote, setPlanNote] = useState('')
-  // One histories block per note: seeded from the medic's on import, the provider's
-  // copy is what encodes (m segment) and prints.
   const [history, setHistory] = useState<NoteHistory>(EMPTY_HISTORY)
   const [importedMedicNote, setImportedMedicNote] = useState<ImportedMedicNote | null>(null)
   const [medicBarcode, setMedicBarcode] = useState('')
-  // Medic plan editor state (the pane editor commits PlanState → text).
   const [medicPlanState, setMedicPlanState] = useState<PlanState | null>(null)
 
-  // ── Import bar state ──────────────────────────────────────────────────────
   const [importExpanded, setImportExpanded] = useState(false)
-  // My Notes entry this session writes to — the reopened one, or the first save.
   const savedIdRef = useRef<string | undefined>(undefined)
 
   const isMobile = useIsMobile()
-  // Portal target for the desktop Note Output drawer. Resolved after mount: this
-  // drawer renders INSIDE #app-drawer-root, so on App's first render the element
-  // isn't in the DOM yet and createPortal(null) throws.
   const [drawerRoot, setDrawerRoot] = useState<HTMLElement | null>(null)
   useEffect(() => { setDrawerRoot(document.getElementById('app-drawer-root')) }, [])
   const { profile, updateProfile, syncProfileField } = useUserProfile()
-  // Merged (personal + subscribed clinic) plan tags/order sets — the same source the
-  // mobile Plan reads, so the desktop center + pane flow stay consistent with it.
   const { orderTags: planOrderTags, instructionTags: planInstructionTags, orderSets: planOrderSets } = useMergedNoteContent()
   const templates = profile.providerNoteTemplates ?? []
   const orderSetsForExport = profile.planOrderSets ?? []
 
-  // ── Mobile template drawer ─────────────────────────────────────────────────
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false)
 
-  // ── Template rail search + selection (desktop rail) ──────────────────
   const [templateSearch, setTemplateSearch] = useState('')
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null)
   const selectedTemplate = selectedTemplateId
     ? templates.find(t => t.id === selectedTemplateId) ?? null
     : null
 
-  // ── Desktop detail card (Case A/B/C) ────────────────────────────────────────
   const [paneScreen, setPaneScreen] = useState<PaneScreen | null>(null)
   const paneOpen = paneScreen !== null
 
-  // ── Template edit state (mobile popover + desktop pane editor share this) ──
   const [templateEditState, setTemplateEditState] = useState<TemplateEditState | null>(null)
 
   const persistTemplates = useCallback((next: ProviderNoteTemplate[]) => {
@@ -192,7 +164,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setPaneScreen(null)
     setTemplateEditState(null)
   }, [])
-  // Desktop Esc: close the right editor pane first; a second Esc closes the drawer.
   useEscBackout(!isMobile && paneOpen, closePane)
 
   const handleTemplateSave = useCallback((entry: ProviderNoteTemplate, isNew: boolean) => {
@@ -200,7 +171,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     const next = isNew ? [...current, entry] : current.map(t => t.id === entry.id ? entry : t)
     persistTemplates(next)
     setTemplateEditState(null)
-    setPaneScreen(null) // desktop: leave the editor; no-op on mobile
+    setPaneScreen(null)
   }, [profile.providerNoteTemplates, persistTemplates])
 
   const handleTemplateDelete = useCallback((id: string) => {
@@ -215,15 +186,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setTemplateEditState({ mode: 'edit', anchor, template })
   }, [])
 
-  // ── Template apply (overwrites all sections with template content) ─────────
-
   const expandTemplateText = useCallback((text: string | undefined, abbrs: string[] | undefined, legacyAbbr: string | undefined, expanders: TextExpander[]): string => {
-    // Unified model: abbreviations are embedded in text, expand tokens in-place
     if (text?.trim()) {
       const abbrMap = new Map(expanders.map(e => [e.abbr, e.expansion]));
       return text.split(/(\s+)/).map(token => abbrMap.get(token) ?? token).join('');
     }
-    // Legacy model: separate abbreviation fields
     const list = abbrs?.length ? abbrs : legacyAbbr ? [legacyAbbr] : [];
     if (!list.length) return '';
     return list
@@ -243,15 +210,12 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     return lines.join('\n')
   }, [])
 
-  // Overwrites all sections with template content (empty fields cleared too).
   const handleApplyTemplate = useCallback((template: ProviderNoteTemplate) => {
     const expanders = profile.textExpanders ?? []
 
     setHpiNote(expandTemplateText(template.hpiText, template.hpiExpanderAbbrs, template.hpiExpanderAbbr, expanders))
 
     if (template.peBlockKeys?.length) {
-      // Use the template's saved per-system findings when present; legacy templates
-      // (no peItems for a block) fall back to all-normal defaults.
       const items: Record<string, PEItemState> = {}
       for (const key of template.peBlockKeys) {
         const saved = template.peItems?.[key]
@@ -298,9 +262,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setPlanState(planText ? parsePlanState(planText, planOrderTags, planInstructionTags) : null)
   }, [profile.textExpanders, profile.planOrderSets, expandTemplateText, generatePlanFromOrderSet, planOrderTags, planInstructionTags])
 
-  // ── Import decode logic ────────────────────────────────────────────────────
-
-  // Imported PE: structured state wins; text-only PE is parsed into blocks.
   const seedPe = useCallback((restored: PEState | null, text: string | undefined) => {
     const next = restored ?? (text ? parsePEText(text, 'A') : null)
     if (!next) return
@@ -308,7 +269,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setSelectedBlockKeys(next.blockKeys ?? Object.keys(next.items))
   }, [])
 
-  // Throws on unusable payloads — useBarcodeImport surfaces the message.
   const handleProviderDecoded = useCallback(({ payload }: { payload: string; encodedText: string }) => {
     const parsed = parseNoteEncoding(payload)
     if (!parsed) throw new Error('Could not decode note.')
@@ -318,7 +278,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       if (parsed.providerPe) setPeNote(parsed.providerPe)
       let restored: PEState | null = null
       if (parsed.providerPeRaw) {
-        // A PE codec mismatch must not abort the rest of the import.
         try {
           restored = decodePEState(parsed.providerPeRaw, 'PRV')
         } catch (e) {
@@ -338,7 +297,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       return
     }
 
-    // Medic note — TC3 / 9-Line payloads land here too and have no algorithm.
     const algorithmOptions = findAlgorithmByCode(parsed.symptomCode)
     if (!algorithmOptions?.length) throw new Error('Not a medic note — provider import takes ADTMC notes only.')
 
@@ -363,12 +321,9 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
 
   const barcodeImport = useBarcodeImport({ onDecoded: handleProviderDecoded })
 
-  // Fix a medic section in place instead of having the medic resend: rewrites the
-  // bundled medic segments (flagged amended) and re-derives the medic cards.
   const amendMedic = useCallback((edits: MedicAmendment, raw?: Partial<ImportedMedicNote>) => {
     if (!medicBarcode) return
     const next = amendMedicBarcode(medicBarcode, edits)
-    // Trailing space/newline trims to the same bundle — still keep the raw text.
     if (next === medicBarcode) {
       if (raw) setImportedMedicNote(prev => prev && { ...prev, ...raw })
       return
@@ -380,18 +335,14 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setImportedMedicNote({ ...buildImportedMedicNote(parsed, algorithmOptions), ...raw })
   }, [medicBarcode])
 
-  // Text sections. The codec trims; keep the edited field raw so live typing keeps
-  // trailing space/newlines.
   const handleEditMedic = useCallback((field: MedicField, text: string) => {
     amendMedic({ [field]: text }, { [MEDIC_FIELD_KEYS[field]]: text })
   }, [amendMedic])
 
-  // Structured exam (blocks + vitals) — stays structured in the bundle.
   const handleEditMedicPe = useCallback((state: PEState) => {
     amendMedic({ peState: state })
   }, [amendMedic])
 
-  // Collapse import bar when popover takes over (scan/staged image)
   useEffect(() => {
     if (barcodeImport.stagedImage || barcodeImport.scanRequested) {
       setImportExpanded(false)
@@ -407,16 +358,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     barcodeImport.reset()
   }, [barcodeImport.reset])
 
-  // ── Slide Animation (mobile output view-swap) ──────────────────────────────
-
   const handleSlideAnimation = useCallback((direction: 'left' | 'right') => {
     setSlideDirection(direction)
     setTimeout(() => setSlideDirection(''), UI_TIMING.SLIDE_ANIMATION)
   }, [])
 
-  // ── Navigation ──────────────────────────────────────────────────────────────
-
-  // Output: desktop → half drawer pushing this one; mobile → center view-swap.
   const goToOutput = useCallback(() => {
     if (isMobile) {
       handleSlideAnimation('left')
@@ -433,17 +379,14 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     }
   }, [view, handleSlideAnimation])
 
-  // Open a section editor in the pane / sheet (Case B).
   const openSection = useCallback((s: ProviderSection) => {
     setPaneScreen({ key: `s-${s}` })
   }, [])
 
-  // Amend a medic text section; plan opens the plan editor.
   const openMedic = useCallback((field: MedicField) => {
     setPaneScreen(field === 'plan' ? { key: 'm-s-plan' } : { key: 'm-edit', params: { field } })
   }, [])
 
-  // Desktop: New template → pane editor (Case A). Mobile: New → lifted popover.
   const handleNewTemplate = useCallback((anchor: DOMRect) => {
     setTemplateEditState({ mode: 'new', anchor })
     if (!isMobile) setPaneScreen({ key: 'editor' })
@@ -473,8 +416,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     onClose()
   }, [onClose, barcodeImport.reset])
 
-  // ── My Notes (save from output Done; reopen via providerRestore) ──────────
-
   const encodedValue = useProviderEncoded({
     hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
   })
@@ -486,8 +427,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const [finishOpen, setFinishOpen] = useState(false)
   const [finishAnchor, setFinishAnchor] = useState<DOMRect | null>(null)
 
-  // Reopened entry: re-import its payload (same path as a scanned note) and
-  // remember the id so a re-save overwrites it. Opens on the editing view.
   useEffect(() => {
     if (!isVisible || !providerRestore) return
     clearProviderRestore()
@@ -500,8 +439,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     }
   }, [isVisible, providerRestore, clearProviderRestore, handleProviderDecoded])
 
-  // Stores only the encoded string (enc: token when signed in), like the medic save.
-  // A bundled medic note lends its symptom label to the My Notes row.
   const handleSave = useCallback(async (): Promise<boolean> => {
     if (!encodedValue) return false
     const medicCode = medicBarcode ? parseNoteEncoding(medicBarcode)?.symptomCode : undefined
@@ -524,14 +461,13 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, encodedValue,
   })
 
-  const finishOptions = useMemo<ActionSheetOption[]>(() => {
+  const finishOptions = useMemo<ContextMenuItem[]>(() => {
     const isUpdate = !!savedIdRef.current && savedNotes.some(n => n.id === savedIdRef.current)
     const saveLabel = isUpdate
       ? 'Update My Notes'
       : savedNotes.length >= SAVED_NOTES_CAP ? 'Save (replaces oldest)' : 'Save to My Notes'
-    const opts: ActionSheetOption[] = []
+    const opts: ContextMenuItem[] = []
     if (encodedValue) {
-      // Failed save keeps the drawer open (store already showed why) so the note isn't lost.
       opts.push({ key: 'save', label: saveLabel, icon: Save, onAction: async () => {
         if (!await handleSave()) return
         emitCopied('Saved to My Notes')
@@ -547,8 +483,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setFinishOpen(true)
   }
 
-  // ── Swipe Back (mobile output) ──────────────────────────────────────────────
-
   const canSwipeBack = view === 'output'
   const swipeHandlers = useSwipeBack(
     useMemo(() => {
@@ -558,18 +492,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     canSwipeBack,
   )
 
-  // No auto-focus on expand — iOS keyboard open shifts the viewport
-
-  // ── Detail-card stack: detail · template editor · sections (desktop card / mobile sheet) ─
-  // No onDelete → the editor hides its footer Delete; deletion lives on the template
-  // tree's ellipsis (desktop rail + mobile Sheet) via handleTemplateDelete.
   const { screens: templateEditorScreens } = useProviderTemplateEditorScreens({
     state: templateEditState,
     onSave: handleTemplateSave,
   })
 
-  // PE pane screens: s-pe (select systems + drill rows) → s-pe-block
-  // (per-system findings). Drives the lifted peState + keeps peNote synced.
   const { screens: pePaneScreens, reorder: reorderPe } = usePEPaneScreens({
     peState,
     selectedBlockKeys,
@@ -579,8 +506,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     onClose: closePane,
   })
 
-  // Medic exam pane screens (`m-` prefixed): the same system selector /
-  // findings / vitals editors, amending the bundled medic exam.
   const medicPeState = importedMedicNote?.medicPeState ?? null
   const medicPeKeys = useMemo(() => {
     if (!medicPeState?.blockKeys) return []
@@ -598,7 +523,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     keyPrefix: 'm-',
   })
 
-  // Imported medic's exam: structured → exam rows edited in place; legacy text → text card.
   const medicPeCard = importedMedicNote && (
     medicPeState ? (
       <MedicSectionFrame note={importedMedicNote}>
@@ -619,8 +543,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     )
   )
 
-  // PE section for the note center — movable cards once systems are
-  // selected; tap a card → findings in the detail card; dashed + → the selector.
   const peCenter = (
     <PECenter
       selectedBlockKeys={selectedBlockKeys}
@@ -636,9 +558,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     />
   )
 
-  // Plan pane screen: a single s-plan editor modeled on order-set creation
-  // (order-set chips + Selected list + search + all-category picker). Drives the
-  // lifted planState + keeps planNote synced. The center is a plain summary (below).
   const { screens: planPaneScreens } = usePlanPaneScreens({
     planState,
     orderTags: planOrderTags,
@@ -649,7 +568,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     onClose: closePane,
   })
 
-  // Medic plan (`m-s-plan`): the same plan editor, amending the medic plan.
   const { screens: medicPlanPaneScreens } = usePlanPaneScreens({
     planState: medicPlanState,
     orderTags: planOrderTags,
@@ -661,8 +579,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     keyPrefix: 'm-',
   })
 
-  // Section-editor submit — a Check that rides the pane header beside Close (the
-  // calendar edit-event pattern). Edits bind live, so "Done" just closes the pane.
   const doneHeaderAction = (
     <PillButton icon={Check} iconSize={18} accent="success" onClick={closePane} label="Done" />
   )
@@ -675,7 +591,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     ...medicPlanPaneScreens,
     detail: {
       title: selectedTemplate?.name ?? 'Template',
-      // Bare PillButton — the pane chrome supplies the shared HeaderPill (Edit + Close).
       headerActions: (_p: unknown, nav: StackNav) => selectedTemplate ? (
         <PillButton
           icon={Pencil}
@@ -730,9 +645,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     screens: paneScreens,
   })
 
-  // ── Desktop header ────────────────────────────────────────────────────────
-  // Import opens the ImportResultPopover pane (entry stage), not an inline bar.
-
   const desktopHeaderRight = (
     <HeaderPill>
       <PillButton icon={ScanLine} iconSize={20} onClick={handleExpandImport} label="Import Medic Note" />
@@ -740,7 +652,10 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     </HeaderPill>
   )
 
-  // ── Header config ─────────────────────────────────────────────────────────
+  const mobileHeaderItems = useMemo<ContextMenuItem[]>(() => [
+    { key: 'templates', label: 'Templates', icon: LayoutTemplate, onAction: () => setTemplateDrawerOpen(true) },
+    { key: 'import', label: 'Import Medic Note', icon: ScanLine, onAction: handleExpandImport },
+  ], [handleExpandImport])
 
   const headerConfig = useMemo(() => {
     if (isMobile && view === 'output') {
@@ -748,26 +663,15 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         title: 'Note Output',
         showBack: true,
         onBack: handleBack,
-        rightContent: (
-          <HeaderPill>
-            <PillButton icon={X} onClick={handleClose} label="Close" />
-          </HeaderPill>
-        ),
         hideDefaultClose: true,
       }
     }
     if (isMobile) {
       return {
         title: 'Provider',
-        leftContent: (
-          <HeaderPill>
-            <PillButton icon={LayoutTemplate} iconSize={20} onClick={() => setTemplateDrawerOpen(true)} label="Templates" />
-          </HeaderPill>
-        ),
         rightContent: (
           <HeaderPill>
-            <PillButton icon={ScanLine} iconSize={20} onClick={handleExpandImport} label="Import Medic Note" />
-            <PillButton icon={X} onClick={handleClose} label="Close" />
+            <HeaderMenuPill items={mobileHeaderItems} />
           </HeaderPill>
         ),
         hideDefaultClose: true,
@@ -778,7 +682,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       rightContent: desktopHeaderRight,
       hideDefaultClose: true,
     }
-  }, [view, handleBack, isMobile, desktopHeaderRight, handleClose, handleExpandImport])
+  }, [view, handleBack, isMobile, desktopHeaderRight, mobileHeaderItems])
 
   const providerNote = (
     <ProviderNote
@@ -795,8 +699,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     />
   )
 
-  // ── Render ──────────────────────────────────────────────────────────────────
-
   return (
     <BaseDrawer
       desktopPosition="left"
@@ -810,8 +712,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       <div className="relative h-full">
         {!isMobile ? (
           <div className="flex h-full">
-            {/* Left rail — template search + tree. Always open; details float in
-                the lifted card over the center (Calendar / Property / Map idiom). */}
             <DesktopRail>
               <div className="shrink-0 px-3 pt-2 pb-1 flex items-center gap-2">
                 <SearchInput
@@ -840,7 +740,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
               </div>
             </DesktopRail>
 
-            {/* Center — note summary (editing routes into the detail card) */}
             <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
               <div className="flex-1 min-h-0 overflow-y-auto">
                 <ContentWrapper slideDirection="" swipeHandlers={undefined}>
@@ -854,21 +753,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
                   </div>
                 </ContentWrapper>
               </div>
-              {/* Next → note output (detail card). The canonical bottom-right add FAB
-                  (Property/Calendar), with the glyph swapped to a forward chevron. */}
               <div className="absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
                 <AddFab icon={ChevronRight} label="Next" onClick={goToOutput} />
               </div>
             </div>
 
-            {/* Detail card — detail / template editor / section editor float in a
-                PaneCard top-right over the center (no right pane). ONE card instance
-                for the whole open: screens swap inside it through paneStack's
-                StackBody morph, so a drill / screen change never remounts or
-                re-animates the card. A screen's submit/action pill folds into the
-                close pill. Esc is the drawer's (closePane). z-40: above the Next FAB
-                (z-30), matching Calendar's card; menus, confirms and pickers portal
-                far above it. */}
             <PaneCard
               isOpen={paneOpen && !outputOpen && paneStack.hasScreen}
               onClose={closePane}
@@ -912,8 +801,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             </ContentWrapper>
         )}
 
-        {/* Mobile Next → note output. Same canonical add FAB (forward chevron),
-            floating bottom-right over the note view only. */}
         {isMobile && view === 'note' && (
           <div className="absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
             <AddFab icon={ChevronRight} label="Next" onClick={goToOutput} />
@@ -924,7 +811,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
           </StackSheet>
         )}
-        {/* Mobile output: Done (save) FAB over the glass footer — WriteNote's Full Note. */}
         {isMobile && view === 'output' && (
           <NoteWizardFooter
             currentPage={1} visiblePages={OUTPUT_PAGES} slideDirection={slideDirection}
@@ -933,7 +819,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           />
         )}
 
-        {/* Import popover for scan + staged image preview */}
         <ImportResultPopover
           entry={{
             isOpen: importExpanded,
@@ -959,16 +844,19 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           onClose={barcodeImport.reset}
         />
 
-        <ActionSheet
-          visible={finishOpen}
-          title="Finish note"
-          options={finishOptions}
-          onClose={() => setFinishOpen(false)}
+        <AnchoredMenu
+          isOpen={finishOpen}
           anchorRect={finishAnchor}
+          centered={!finishAnchor}
+          header={finishAnchor ? undefined : 'Finish note'}
+          align="right"
+          direction={finishAnchor ? 'auto' : 'down'}
+          layout="list"
+          items={finishOptions}
+          onClose={() => setFinishOpen(false)}
         />
         {isMobile && outputOverlays}
 
-        {/* Note output — portaled out of this panel so it can push it. */}
         {!isMobile && drawerRoot && createPortal(
           <BaseDrawer
             isVisible={outputOpen}
@@ -985,7 +873,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
               ),
             }}
           >
-            {/* WriteNote Full Note shell: own scroller + Done FAB over the glass footer. */}
             <div className="h-full relative flex flex-col">
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
                 <div className="px-4 pt-4 pb-32">
@@ -1003,8 +890,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           drawerRoot,
         )}
 
-        {/* Mobile template picker — Sheet (not a nested BaseDrawer, which
-            would be trapped under this drawer's glass header) */}
         {isMobile && (
           <Sheet
             isOpen={templateDrawerOpen}
@@ -1012,8 +897,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             title="Templates"
             height="fit"
             maxHeight={60}
-            // Opens nested over this BaseDrawer (~z-1010); fit's default
-            // Z.SHEET(50) would trap it underneath.
+            backdrop="none"
             zIndex={1200}
             leftContent={
               <ProviderTemplateMenu
@@ -1042,16 +926,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           </Sheet>
         )}
 
-        {/* Mobile only: the lifted editor popover. On desktop the same editor
-            (useProviderTemplateEditorScreens) mounts in the desktop detail card instead. */}
         {isMobile && (
           <ProviderTemplateEditPopover
             state={templateEditState}
             onClose={() => setTemplateEditState(null)}
             onSave={handleTemplateSave}
-            // No onDelete → no footer Delete; the template Sheet's tree ellipsis deletes.
-            // The editor opens while the Templates Sheet (z-[1200]) is still
-            // mounted, so it must sit above the sheet.
             zIndex={1300}
           />
         )}

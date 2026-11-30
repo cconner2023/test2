@@ -1,5 +1,5 @@
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { clusterLabel } from '../../../Utilities/clusterLabel'
 import { Plus } from 'lucide-react'
 import { Sheet } from '@/Components/primitives/Sheet'
@@ -69,7 +69,7 @@ export function ChildClinicRosterBody({
   const [loading, setLoading] = useState(true)
   const [removeTarget, setRemoveTarget] = useState<ClinicMember | null>(null)
   const [removing, setRemoving] = useState(false)
-  const [editTarget, setEditTarget] = useState<{ member: ClinicMember; anchor: DOMRect } | null>(null)
+  const [editTarget, setEditTarget] = useState<ClinicMember | null>(null)
 
   const refresh = useCallback(async () => {
     const res = await listClinicMembers(clinicId)
@@ -106,7 +106,7 @@ export function ChildClinicRosterBody({
         >
           <button
             type="button"
-            onClick={(e) => setEditTarget({ member: m, anchor: e.currentTarget.getBoundingClientRect() })}
+            onClick={() => setEditTarget(m)}
             className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-secondary/5 active:scale-[0.99] transition-all"
           >
             <div className="flex-1 min-w-0">
@@ -138,10 +138,9 @@ export function ChildClinicRosterBody({
           edit RPCs are echelon-subtree authorized (see supervisorService). */}
       <MemberEditPopover
         isOpen={!!editTarget}
-        anchorRect={editTarget?.anchor ?? null}
-        memberId={editTarget?.member.id ?? null}
+        memberId={editTarget?.id ?? null}
         clinicId={clinicId}
-        fallbackProfile={editTarget ? toFallbackProfile(editTarget.member) : undefined}
+        fallbackProfile={editTarget ? toFallbackProfile(editTarget) : undefined}
         hideClusterActions
         onClose={() => setEditTarget(null)}
         onChanged={refresh}
@@ -172,14 +171,8 @@ export function ChildClinicRosterSheet({
   currentUserId: string | null
   onClose: () => void
 }) {
-  const [addAnchor, setAddAnchor] = useState<DOMRect | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
-  const addBtnRef = useRef<HTMLDivElement>(null)
-
-  const openAdd = () => {
-    if (addBtnRef.current) setAddAnchor(addBtnRef.current.getBoundingClientRect())
-  }
-
   return (
     <Sheet
       isOpen
@@ -189,9 +182,7 @@ export function ChildClinicRosterSheet({
       backdrop="dismiss"
       zIndex={1250}
       actions={
-        <div ref={addBtnRef}>
-          <PillButton icon={Plus} onClick={openAdd} label="Add member" />
-        </div>
+        <PillButton icon={Plus} onClick={() => setAddOpen(true)} label="Add member" />
       }
     >
       <ChildClinicRosterBody
@@ -202,12 +193,11 @@ export function ChildClinicRosterSheet({
       {/* Rendered inside the Sheet so it inherits the sheet's OverlayStackContext
           ceiling and stacks above it (the header trigger lives outside the body). */}
       <AddMemberPopover
-        isOpen={!!addAnchor}
-        anchorRect={addAnchor}
+        isOpen={addOpen}
         clinicId={clinicId}
-        onClose={() => setAddAnchor(null)}
+        onClose={() => setAddOpen(false)}
         onAdded={() => {
-          setAddAnchor(null)
+          setAddOpen(false)
           setReloadToken((t) => t + 1)
         }}
       />
@@ -231,23 +221,15 @@ export function ChildClinicRosterCard({
   currentUserId: string | null
   onClose: () => void
 }) {
-  const [addAnchor, setAddAnchor] = useState<DOMRect | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
-  const addBtnRef = useRef<HTMLDivElement>(null)
-
-  const openAdd = () => {
-    if (addBtnRef.current) setAddAnchor(addBtnRef.current.getBoundingClientRect())
-  }
-
   return (
     <PaneCard
       isOpen={isOpen}
       onClose={onClose}
       title={clusterLabel(clinicId, clinicName)}
       actions={
-        <div ref={addBtnRef}>
-          <PillButton icon={Plus} iconSize={18} onClick={openAdd} label="Add member" />
-        </div>
+        <PillButton icon={Plus} iconSize={18} onClick={() => setAddOpen(true)} label="Add member" />
       }
     >
       <ChildClinicRosterBody
@@ -257,12 +239,11 @@ export function ChildClinicRosterCard({
         reloadToken={reloadToken}
       />
       <AddMemberPopover
-        isOpen={!!addAnchor}
-        anchorRect={addAnchor}
+        isOpen={addOpen}
         clinicId={clinicId}
-        onClose={() => setAddAnchor(null)}
+        onClose={() => setAddOpen(false)}
         onAdded={() => {
-          setAddAnchor(null)
+          setAddOpen(false)
           setReloadToken((t) => t + 1)
         }}
       />

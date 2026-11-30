@@ -31,6 +31,8 @@ interface NavigationActions {
   onKnowledgeBaseClick?: () => void
   onInfoClick?: () => void
   onMessagesClick?: () => void
+  onSearchClick?: () => void
+  onSearchClose?: () => void
 }
 
 /**
@@ -46,6 +48,8 @@ interface UIState {
   rightSlot?: React.ReactNode
   /** Desktop: lifted results card anchored under the search pill. */
   searchDropdown?: React.ReactNode
+  shell?: { title: string; onClose: () => void } | null
+  mobileSearchOpen?: boolean
 }
 
 /**

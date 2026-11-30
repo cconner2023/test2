@@ -65,9 +65,16 @@ export interface differential {
     text?: string
 }
 
+export interface MapPlaceRequest {
+    query: string;
+    lat?: number;
+    lng?: number;
+    label?: string;
+}
+
 // Types/CatTypes.ts - Update SearchResultType
 export type SearchResultType = {
-    type: 'category' | 'CC' | 'training' | 'DDX' | 'medication' | 'screener' | 'calculator' | 'chat-contact' | 'chat-group' | 'chat-message' | 'calendar-event' | 'map-overlay' | 'map-feature' | 'property-item' | 'property-zone' | 'da2062';
+    type: 'category' | 'CC' | 'training' | 'DDX' | 'medication' | 'screener' | 'calculator' | 'chat-contact' | 'chat-group' | 'chat-message' | 'calendar-event' | 'map-overlay' | 'map-feature' | 'property-item' | 'property-zone' | 'da2062' | 'tracking-entry' | 'admin-user' | 'admin-clinic' | 'admin-location' | 'guide-section' | 'call' | 'roster-member' | 'kb-entry' | 'map-place';
     id: number | string;
     icon: string;
     text: string;
@@ -102,6 +109,14 @@ export type SearchResultType = {
         zoneId?: string;
         handReceiptId?: string;
         propertySubtitle?: string;
+        trackingEntryId?: string;
+        adminId?: string;
+        guideSectionId?: string;
+        memberId?: string;
+        kbView?: string;
+        kbTargetId?: string;
+        subtitle?: string;
+        mapPlace?: MapPlaceRequest;
     };
 }
 

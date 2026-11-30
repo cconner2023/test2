@@ -26,9 +26,9 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { Z } from '@/Components/primitives/BaseOverlay'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { formatLastActive, RoleBadge, SupervisorCreatedBadge } from './adminUtils'
 import { HudLoader } from '@/Components/primitives/HudLoader'
@@ -162,8 +162,6 @@ export function AdminUserDetail({
   const [deleting, setDeleting] = useState(false)
 
   // Header ellipsis — Edit, then the action set shared with the Directory tree.
-  // The reset-password popover anchors to it.
-  const menuAnchorRef = useRef<HTMLSpanElement>(null)
   const { buildItems, overlays: userActionOverlays } = useUserActions({ currentUserId, onOpenConversation })
   // Clusters "+ Add loan" FAB anchor
   const addLoanFabRef = useRef<HTMLDivElement>(null)
@@ -607,15 +605,12 @@ export function AdminUserDetail({
       )
       : user ? (
         <HeaderPill>
-          <span ref={menuAnchorRef} className="inline-flex">
-            <OverlayHeaderMenu items={[
-              { key: 'edit', label: 'Edit', icon: Pencil, onAction: startEdit },
-              ...buildItems(user, {
-                resetAnchor: () => menuAnchorRef.current?.getBoundingClientRect() ?? null,
-                onDelete: onDeleted && currentUserId !== user.id ? () => setConfirmDelete(true) : undefined,
-              }),
-            ]} />
-          </span>
+          <OverlayHeaderMenu items={[
+            { key: 'edit', label: 'Edit', icon: Pencil, onAction: startEdit },
+            ...buildItems(user, {
+              onDelete: onDeleted && currentUserId !== user.id ? () => setConfirmDelete(true) : undefined,
+            }),
+          ]} />
         </HeaderPill>
       ) : null)
     return () => onHeaderActions?.(null)
@@ -932,38 +927,46 @@ export function AdminUserDetail({
 
       {/* Home picker — tap home row → pick a new home cluster. Changing home
           clears all loans via the DB trigger. */}
-      <PreviewOverlay
+      <PaneStack
         isOpen={clusterAction?.kind === 'pick-home'}
         onClose={() => setClusterAction(null)}
-        anchorRect={clusterAction?.kind === 'pick-home' ? clusterAction.rect : null}
-        maxWidth={320}
-        title="Set home cluster"
-        searchPlaceholder="Search by name or UIC..."
-        preview={(filter) => clusterPickList(
-          filter,
-          new Set(user?.clinic_id ? [user.clinic_id] : []),
-          swapHome,
-          ArrowRightLeft,
-          'No clusters match.',
-        )}
+        initial={{ key: 'pick' }}
+        width={320}
+        screens={{
+          pick: {
+            title: 'Set home cluster',
+            searchPlaceholder: 'Search by name or UIC...',
+            render: (_p, _nav, filter) => clusterPickList(
+              filter,
+              new Set(user?.clinic_id ? [user.clinic_id] : []),
+              swapHome,
+              ArrowRightLeft,
+              'No clusters match.',
+            ),
+          },
+        }}
       />
 
       {/* Add-loan picker — section "+" → pick a clinic to loan to. Excludes
           the current home and existing loans. */}
-      <PreviewOverlay
+      <PaneStack
         isOpen={clusterAction?.kind === 'add-loan'}
         onClose={() => setClusterAction(null)}
-        anchorRect={clusterAction?.kind === 'add-loan' ? clusterAction.rect : null}
-        maxWidth={320}
-        title="Add loan cluster"
-        searchPlaceholder="Search by name or UIC..."
-        preview={(filter) => clusterPickList(
-          filter,
-          new Set([...(user?.clinic_id ? [user.clinic_id] : []), ...viewLoanClinicIds]),
-          handleAddLoan,
-          Plus,
-          'No clusters available.',
-        )}
+        initial={{ key: 'pick' }}
+        width={320}
+        screens={{
+          pick: {
+            title: 'Add loan cluster',
+            searchPlaceholder: 'Search by name or UIC...',
+            render: (_p, _nav, filter) => clusterPickList(
+              filter,
+              new Set([...(user?.clinic_id ? [user.clinic_id] : []), ...viewLoanClinicIds]),
+              handleAddLoan,
+              Plus,
+              'No clusters available.',
+            ),
+          },
+        }}
       />
 
       {!isCreateMode && !editing && !busy && (

@@ -357,22 +357,6 @@ export interface ClinicDetails {
   location: string | null
   location_id: string | null
   associatedClinicIds: string[]
-  huddleTasks: ClinicHuddleTask[]
-}
-
-/** Supervisor-defined huddle station (e.g. "Front Desk", "Triage"). */
-export interface ClinicHuddleTask {
-  id: string
-  name: string
-  sort_order: number
-}
-
-/** Supervisor-defined provider appointment type (e.g. "20-min in-person"). Drives templated-slot generation. */
-export interface ClinicAppointmentType {
-  id: string
-  name: string
-  duration_min: number
-  sort_order: number
 }
 
 // SupervisorDrawer calls getClinicDetails for the home clinic AND every nearby/
@@ -403,11 +387,11 @@ export async function getClinicDetails(
     try {
       const { data } = await supabase
         .from('clinics')
-        .select('name, uics, location, location_id, encryption_key, associated_clinic_ids, huddle_tasks')
+        .select('name, uics, location, location_id, encryption_key, associated_clinic_ids')
         .eq('id', clinicId)
         .single()
 
-      if (!data) return { name: null, uics: [], location: null, location_id: null, associatedClinicIds: [], huddleTasks: [] }
+      if (!data) return { name: null, uics: [], location: null, location_id: null, associatedClinicIds: [] }
 
       let location: string | null = data.location ?? null
       if (location && data.encryption_key) {
@@ -424,14 +408,13 @@ export async function getClinicDetails(
         location,
         location_id: (data as { location_id?: string | null }).location_id ?? null,
         associatedClinicIds: data.associated_clinic_ids ?? [],
-        huddleTasks: ((data as { huddle_tasks?: ClinicHuddleTask[] }).huddle_tasks as ClinicHuddleTask[]) ?? [],
       }
       // Only cache a real row — leave the empty/error fallback uncached so a
       // transient failure retries on the next read.
       clinicDetailsCache.set(clinicId, { at: Date.now(), data: details })
       return details
     } catch {
-      return { name: null, uics: [], location: null, location_id: null, associatedClinicIds: [], huddleTasks: [] }
+      return { name: null, uics: [], location: null, location_id: null, associatedClinicIds: [] }
     } finally {
       clinicDetailsInflight.delete(clinicId)
     }
@@ -504,45 +487,6 @@ export async function listColocatedClinics(
   }
 }
 
-
-// ─── Update Clinic Huddle Tasks (dedicated RPC) ────────────────────────────
-
-export async function updateSupervisorClinicHuddleTasks(
-  clinicId: string,
-  tasks: ClinicHuddleTask[],
-): Promise<ServiceResult> {
-  try {
-    const { error } = await supabase.rpc('supervisor_update_clinic_huddle_tasks', {
-      p_clinic_id: clinicId,
-      p_tasks: tasks,
-    })
-    if (error) return fail(error.message)
-    bustClinicDetails(clinicId)
-    return succeed()
-  } catch (error) {
-    logger.error('Failed to update clinic huddle tasks:', error)
-    return fail(getErrorMessage(error))
-  }
-}
-
-// ─── Update Clinic Appointment Types (dedicated RPC) ───────────────────────
-
-export async function updateSupervisorClinicAppointmentTypes(
-  clinicId: string,
-  types: ClinicAppointmentType[],
-): Promise<ServiceResult> {
-  try {
-    const { error } = await supabase.rpc('supervisor_update_clinic_appointment_types', {
-      p_clinic_id: clinicId,
-      p_types: types,
-    })
-    if (error) return fail(error.message)
-    return succeed()
-  } catch (error) {
-    logger.error('Failed to update clinic appointment types:', error)
-    return fail(getErrorMessage(error))
-  }
-}
 
 // ─── Update Clinic Calendar Category Colors (dedicated RPC) ────────────────
 

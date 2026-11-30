@@ -7,9 +7,9 @@ import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
  * Upload progress: a ring around a file badge. 'preparing' covers encrypt + sign,
  * which report no bytes, so it sweeps instead of lying with a frozen 0%.
  */
-export type UploadPhase = 'preparing' | 'uploading' | 'done' | 'error'
+type UploadPhase = 'preparing' | 'uploading' | 'done' | 'error'
 
-export interface UploadTask {
+interface UploadTask {
   name: string
   size: number
   phase: UploadPhase
@@ -27,7 +27,7 @@ export interface UploadTask {
 }
 
 type RunResult<T> = { ok: true; data: T } | { ok: false; error: string }
-export interface UploadRunCtx {
+interface UploadRunCtx {
   onProgress: (fraction: number) => void
   signal: AbortSignal
 }
@@ -125,7 +125,7 @@ function statusLine(t: UploadTask): string {
  * The ring. Progress eases along the stroke; on completion the arc turns green,
  * the badge flips to a check and one sonar ping goes out from the rim.
  */
-export function UploadRing({ task, size = 96 }: { task: UploadTask; size?: number }) {
+function UploadRing({ task, size = 96 }: { task: UploadTask; size?: number }) {
   const stroke = Math.max(3, Math.round(size / 14))
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
@@ -237,42 +237,6 @@ interface UploadViewProps {
   /** Cancels while in flight; removes once done or failed. */
   onDismiss: () => void
   onRetry?: () => void
-}
-
-/** Stacked card for forms and record panes. */
-export function UploadCard({ task: live, onDismiss, onRetry }: UploadViewProps) {
-  const task = useHeldWhileOpen(!!live, live)
-  return (
-    <Presence show={!!live}>
-      {task && (
-        <div className="relative rounded-2xl bg-themewhite2 px-4 pt-4 pb-5 flex flex-col items-center text-center">
-          <button
-            onClick={onDismiss}
-            aria-label={task.phase === 'uploading' || task.phase === 'preparing' ? 'Cancel upload' : 'Dismiss'}
-            className="absolute top-2.5 right-2.5 p-1.5 rounded-full hover:bg-primary/5 active:scale-95 transition-all"
-          >
-            <X size={16} className="text-tertiary" />
-          </button>
-          <p className="text-[11pt] font-semibold text-primary">
-            {task.phase === 'done' ? 'Upload complete' : task.phase === 'error' ? 'Upload failed' : 'Uploading 1 item'}
-          </p>
-          <p aria-live="polite" className={`text-[9.5pt] mt-0.5 ${task.phase === 'error' ? 'text-themeredred' : 'text-tertiary'} tabular-nums`}>
-            {statusLine(task)}
-          </p>
-          <div className="my-4"><UploadRing task={task} size={96} /></div>
-          <p className="text-[10pt] text-primary max-w-full truncate">{task.name}</p>
-          {task.phase === 'error' && onRetry && (
-            <button
-              onClick={onRetry}
-              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-themeblue3 text-white text-[9.5pt] font-medium active:scale-95 transition-all"
-            >
-              <RotateCw size={13} /> Retry
-            </button>
-          )}
-        </div>
-      )}
-    </Presence>
-  )
 }
 
 /** One-line chip that rests above a composer (or heads an import review).

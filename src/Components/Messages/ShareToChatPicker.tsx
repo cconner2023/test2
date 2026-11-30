@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Send, MessageSquare, X } from 'lucide-react'
-import { OverlayStack, type StackNav, type StackScreen } from '@/Components/primitives/OverlayStack'
+import { OverlayStack } from '@/Components/primitives/OverlayStack'
+import type { StackNav, StackScreen } from '@/Components/stackNav'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { HudLoader } from '@/Components/primitives/HudLoader'
@@ -277,7 +278,6 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
       initial={{ key: 'main' }}
       screens={{ ...picker.screens, main: phase === 'pick' ? pickScreen : phaseScreen }}
       navRef={navRef}
-      anchorRect={null}
       maxWidth={360}
       previewMaxHeight="55dvh"
       {...(zIndex !== undefined ? { zIndex } : {})}

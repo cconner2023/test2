@@ -1,22 +1,17 @@
 import type { ReactNode } from 'react';
 import { Copy, Share2, FileDown, Stethoscope } from 'lucide-react';
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
-import type { ActionSheetOption } from '@/Components/primitives/ActionSheet';
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 
 const SECTION_HEADER_CLASS = 'text-[9pt] font-semibold text-tertiary tracking-widest uppercase';
 
-/**
- * Export rows for a note's Finish (Check FAB) ActionSheet, after its save /
- * log rows: SF600, DD689, share image, and — for providers — Edit in Provider.
- * Copy stays on each section's corner button for quick reach.
- */
 export function noteExportOptions(a: {
     onExportSF600: () => void;
     onExportDD689: () => void;
     onShare: () => void;
     /** Provider role only — reopens the note in the Provider drawer. */
     onEditInProvider?: () => void;
-}): ActionSheetOption[] {
+}): ContextMenuItem[] {
     return [
         { key: 'sf600', label: 'Export SF600 PDF', icon: FileDown, onAction: a.onExportSF600 },
         { key: 'dd689', label: 'Export DD689 PDF', icon: FileDown, onAction: a.onExportDD689 },

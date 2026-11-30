@@ -3,11 +3,13 @@ import { clusterLabel } from '../../Utilities/clusterLabel'
 import { rankForComponent } from '../../Utilities/rank'
 import { type SupervisorAssignableRole } from '../../Utilities/roles'
 import { Building2, Check, Pencil, Trash2, Camera, Send, ArrowRightLeft, KeyRound, AlertCircle, Home } from 'lucide-react'
-import { OverlayStack, type StackNav } from '@/Components/primitives/OverlayStack'
+import { OverlayStack } from '@/Components/primitives/OverlayStack'
+import type { StackNav } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { buildOverlayActionRail, type OverlayRailAction } from '@/Components/primitives/OverlayActionRail'
+import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
 import { PickerInput } from '@/Components/primitives/FormInputs'
@@ -41,13 +43,6 @@ type Role = SupervisorAssignableRole
 
 interface MemberEditPopoverProps {
   isOpen: boolean
-  /** Overlay surface only — the PreviewOverlay anchor. Ignored for 'pane'. */
-  anchorRect?: DOMRect | null
-  /**
-   * 'overlay' (default): anchored PreviewOverlay morph stack — for hosts already
-   * inside a Sheet/PaneCard (child-cluster roster). 'pane': PaneStack — Sheet on
-   * mobile, PaneCard (or the host's pane-host card) on desktop.
-   */
   surface?: 'overlay' | 'pane'
   memberId: string | null
   clinicId: string | null
@@ -86,7 +81,6 @@ interface MemberEditPopoverProps {
 
 export function MemberEditPopover({
   isOpen,
-  anchorRect = null,
   surface = 'overlay',
   memberId,
   clinicId,
@@ -569,30 +563,20 @@ export function MemberEditPopover({
     return `${profile.rank ? profile.rank + ' ' : ''}${last}, ${first}${mi}`
   })()
 
-  // Detail root + three drill screens (loans / transfer / reset) on ONE morph
-  // stack — were four sibling z-stacked PreviewOverlays. Each screen's destructive
-  // ConfirmDialog stays a z-stacked INTERRUPT, rendered inside its screen body so
-  // OverlayStackContext floors it above the card. Back clears the screen's flag and
-  // pops; the header X closes the whole stack (handleClose resets all flags).
-  //
-  // Every detail action (Edit · Loans · Transfer · Reset password · Remove) lives in
-  // the header's left ellipsis — none are `reserved`, so the footer stays empty and
-  // the only footer action is Save while editing. Edit mode empties the menu (the
-  // rail then yields no ellipsis), leaving just Save.
-  const detailActions: OverlayRailAction[] = []
+  const detailActions: ContextMenuItem[] = []
   if (profile && !editMode) {
     detailActions.push({
       key: 'edit',
       icon: Pencil,
       label: 'Edit',
-      onClick: () => setEditMode(true),
+      onAction: () => setEditMode(true),
     })
     if (!hideClusterActions) {
       detailActions.push({
         key: 'loans',
         icon: Send,
         label: activeLoans.length > 0 ? `Loans (${activeLoans.length}/4)` : 'Loans',
-        onClick: () => { setLoansMode(true); navRef.current?.push('loans') },
+        onAction: () => { setLoansMode(true); navRef.current?.push('loans') },
       })
     }
     if (!hideClusterActions && loanState !== 'loaned-in') {
@@ -600,14 +584,14 @@ export function MemberEditPopover({
         key: 'transfer',
         icon: ArrowRightLeft,
         label: 'Transfer',
-        onClick: () => { setMoveMode('transfer'); navRef.current?.push('transfer') },
+        onAction: () => { setMoveMode('transfer'); navRef.current?.push('transfer') },
       })
     }
     detailActions.push({
       key: 'reset',
       icon: KeyRound,
       label: 'Reset password',
-      onClick: () => {
+      onAction: () => {
         resetPw.reset()
         setResetError(null)
         setResetMode(true)
@@ -619,12 +603,14 @@ export function MemberEditPopover({
         key: 'remove',
         icon: Trash2,
         label: removeLabel,
-        variant: 'danger',
-        onClick: () => setConfirmDelete(true),
+        destructive: true,
+        onAction: () => setConfirmDelete(true),
       })
     }
   }
-  const detailRail = buildOverlayActionRail(detailActions)
+  const detailHeaderLeft = detailActions.length > 0
+    ? <OverlayHeaderMenu items={detailActions} align="left" />
+    : undefined
 
   const detailRightFooter = profile && editMode ? (
     <FooterPill side="right">
@@ -996,8 +982,7 @@ export function MemberEditPopover({
   const screens = {
     detail: {
       title,
-      footer: detailRail.footer,
-      headerLeft: detailRail.headerLeft,
+      headerLeft: detailHeaderLeft,
       rightFooter: detailRightFooter,
       render: () => (
         <>
@@ -1119,7 +1104,6 @@ export function MemberEditPopover({
     <OverlayStack
       isOpen={isOpen}
       onClose={handleClose}
-      anchorRect={anchorRect}
       navRef={navRef}
       initial={{ key: 'detail' }}
       screens={screens}

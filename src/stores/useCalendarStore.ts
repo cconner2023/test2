@@ -1,5 +1,5 @@
 import { create, type StateCreator } from 'zustand'
-import { isTrackingEvent, type CalendarEvent, type EventCategory, type CategoryColorMap } from '../Types/CalendarTypes'
+import { isTrackingEvent, type CalendarEvent, type CategoryColorMap } from '../Types/CalendarTypes'
 import type { SubClusterFilter } from '../Utilities/subCluster'
 import { putCalendarEvent, deleteCalendarEvent, addCalendarTombstone } from '../lib/calendarEventStore'
 import { createLogger } from '../Utilities/Logger'
@@ -12,7 +12,7 @@ type CalendarViewMode = 'month' | 'day' | 'troops'
  * Day-view layout — how the Day pill renders:
  *   1         — single timeline (default)
  *   3         — triple-day timeline
- *   'summary' — flat chronological agenda list (the huddle read-out)
+ *   'summary' — flat chronological agenda list
  */
 export type CalendarDaySpan = 1 | 3 | 'summary'
 /**
@@ -30,10 +30,9 @@ interface CalendarPrefs {
   daySpan: CalendarDaySpan
   hideWeekends: boolean
   t2tZoom: CalendarT2TZoom
-  t2tHuddleOnly: boolean
 }
 
-const DEFAULT_PREFS: CalendarPrefs = { daySpan: 1, hideWeekends: false, t2tZoom: 'hour', t2tHuddleOnly: false }
+const DEFAULT_PREFS: CalendarPrefs = { daySpan: 1, hideWeekends: false, t2tZoom: 'hour' }
 
 function loadPrefs(): CalendarPrefs {
   if (typeof window === 'undefined') return DEFAULT_PREFS
@@ -45,7 +44,6 @@ function loadPrefs(): CalendarPrefs {
       daySpan: parsed.daySpan === 3 ? 3 : parsed.daySpan === 'summary' ? 'summary' : 1,
       hideWeekends: !!parsed.hideWeekends,
       t2tZoom: parsed.t2tZoom === 'expanded' || parsed.t2tZoom === 'day' ? parsed.t2tZoom : 'hour',
-      t2tHuddleOnly: !!parsed.t2tHuddleOnly,
     }
   } catch {
     return DEFAULT_PREFS
@@ -67,7 +65,6 @@ interface CalendarState {
   selectedEventId: string | null
   editingEventId: string | null
   showEventForm: boolean
-  categoryFilter: EventCategory[] | null
   // Render-only cluster filter (loaned users). null = all reachable clusters.
   // Distinct from supervisingClinicId (operating-as) — this never changes
   // derived scope, it only narrows which events the calendar shows.
@@ -97,8 +94,6 @@ interface CalendarState {
   hideWeekends: boolean
   /** Troops-to-Task timeline cell granularity. Persisted to localStorage. */
   t2tZoom: CalendarT2TZoom
-  /** Troops-to-Task: collapse to the huddle band only (hide personnel lanes). Persisted. */
-  t2tHuddleOnly: boolean
   /**
    * Clinic-default per-category colors (shared layer). NOT persisted — synced
    * from clinics.calendar_category_colors by useClinicCategoryColorsSync, mounted
@@ -127,7 +122,6 @@ interface CalendarActions {
   selectEvent: (id: string | null) => void
   setEditingEvent: (id: string | null) => void
   setShowEventForm: (show: boolean) => void
-  setCategoryFilter: (categories: EventCategory[] | null) => void
   setClusterFilter: (clinicIds: string[] | null) => void
   setTrackingClusterFilter: (clinicIds: string[] | null) => void
   setSubClusterFilter: (filter: SubClusterFilter) => void
@@ -156,7 +150,6 @@ interface CalendarActions {
   setDaySpan: (span: CalendarDaySpan) => void
   setHideWeekends: (hide: boolean) => void
   setT2TZoom: (zoom: CalendarT2TZoom) => void
-  setT2THuddleOnly: (only: boolean) => void
   /** Replace the synced clinic-default color map (called by useClinicCategoryColorsSync). */
   setClinicCategoryColors: (colors: CategoryColorMap) => void
 }
@@ -224,7 +217,6 @@ export const useCalendarStore = create<CalendarStore>()(calendarPersist((set) =>
   selectedEventId: null,
   editingEventId: null,
   showEventForm: false,
-  categoryFilter: null,
   clusterFilter: null,
   trackingClusterFilter: null,
   subClusterFilter: null,
@@ -237,7 +229,6 @@ export const useCalendarStore = create<CalendarStore>()(calendarPersist((set) =>
   daySpan: loadPrefs().daySpan,
   hideWeekends: loadPrefs().hideWeekends,
   t2tZoom: loadPrefs().t2tZoom,
-  t2tHuddleOnly: loadPrefs().t2tHuddleOnly,
   clinicCategoryColors: {},
   hydrated: false,
   vaultReplayDone: false,
@@ -249,7 +240,6 @@ export const useCalendarStore = create<CalendarStore>()(calendarPersist((set) =>
   selectEvent: (id) => set({ selectedEventId: id }),
   setEditingEvent: (id) => set({ editingEventId: id, showEventForm: !!id }),
   setShowEventForm: (show) => set({ showEventForm: show, editingEventId: show ? undefined : null }),
-  setCategoryFilter: (categories) => set({ categoryFilter: categories }),
   setClusterFilter: (clinicIds) => set({ clusterFilter: clinicIds }),
   setTrackingClusterFilter: (clinicIds) => set({ trackingClusterFilter: clinicIds }),
   setSubClusterFilter: (filter) => set({ subClusterFilter: filter }),
@@ -333,20 +323,16 @@ export const useCalendarStore = create<CalendarStore>()(calendarPersist((set) =>
     s.fullReplayLiveIds === null ? {} : { fullReplayLiveIds: [...s.fullReplayLiveIds, ...ids] }
   )),
   setDaySpan: (span) => set((s) => {
-    savePrefs({ daySpan: span, hideWeekends: s.hideWeekends, t2tZoom: s.t2tZoom, t2tHuddleOnly: s.t2tHuddleOnly })
+    savePrefs({ daySpan: span, hideWeekends: s.hideWeekends, t2tZoom: s.t2tZoom })
     return { daySpan: span }
   }),
   setHideWeekends: (hide) => set((s) => {
-    savePrefs({ daySpan: s.daySpan, hideWeekends: hide, t2tZoom: s.t2tZoom, t2tHuddleOnly: s.t2tHuddleOnly })
+    savePrefs({ daySpan: s.daySpan, hideWeekends: hide, t2tZoom: s.t2tZoom })
     return { hideWeekends: hide }
   }),
   setT2TZoom: (zoom) => set((s) => {
-    savePrefs({ daySpan: s.daySpan, hideWeekends: s.hideWeekends, t2tZoom: zoom, t2tHuddleOnly: s.t2tHuddleOnly })
+    savePrefs({ daySpan: s.daySpan, hideWeekends: s.hideWeekends, t2tZoom: zoom })
     return { t2tZoom: zoom }
-  }),
-  setT2THuddleOnly: (only) => set((s) => {
-    savePrefs({ daySpan: s.daySpan, hideWeekends: s.hideWeekends, t2tZoom: s.t2tZoom, t2tHuddleOnly: only })
-    return { t2tHuddleOnly: only }
   }),
   setClinicCategoryColors: (colors) => set({ clinicCategoryColors: colors }),
 })))

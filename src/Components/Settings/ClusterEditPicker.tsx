@@ -11,13 +11,13 @@
  * wrapped in its own ActionPill for standalone use).
  */
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import { ArrowRightLeft, Check } from 'lucide-react'
 import { useAuth } from '../../Hooks/useAuth'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ActionPill } from '@/Components/primitives/ActionPill'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
 interface ClusterEditPickerProps {
@@ -60,8 +60,7 @@ export function useClusterEditItem({ selectedClinicId, onSelect }: ClusterEditPi
 }
 
 export function ClusterEditButton({ selectedClinicId, onSelect }: ClusterEditPickerProps) {
-  const buttonRef = useRef<HTMLSpanElement>(null)
-  const [anchor, setAnchor] = useState<DOMRect | null>(null)
+  const [open, setOpen] = useState(false)
   const { profile, clinicId, surrogateClinicIds } = useAuth()
   useClusterDirectoryVersion()
 
@@ -80,19 +79,16 @@ export function ClusterEditButton({ selectedClinicId, onSelect }: ClusterEditPic
 
   return (
     <>
-      <span ref={buttonRef} className="contents">
-        <ActionButton
-          icon={ArrowRightLeft}
-          label={`Editing: ${current.name}`}
-          onClick={() => setAnchor(buttonRef.current?.getBoundingClientRect() ?? null)}
-        />
-      </span>
-      <PreviewOverlay
-        isOpen={!!anchor}
-        onClose={() => setAnchor(null)}
-        anchorRect={anchor}
+      <ActionButton
+        icon={ArrowRightLeft}
+        label={`Editing: ${current.name}`}
+        onClick={() => setOpen(true)}
+      />
+      <PaneSurface
+        isOpen={open}
+        onClose={() => setOpen(false)}
         title="Edit cluster"
-        maxWidth={300}
+        width={300}
       >
         <div>
           {options.map(c => {
@@ -101,7 +97,7 @@ export function ClusterEditButton({ selectedClinicId, onSelect }: ClusterEditPic
               <button
                 key={c.id}
                 type="button"
-                onClick={() => { onSelect(c.id); setAnchor(null) }}
+                onClick={() => { onSelect(c.id); setOpen(false) }}
                 className={`w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors ${
                   active
                     ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3'
@@ -114,7 +110,7 @@ export function ClusterEditButton({ selectedClinicId, onSelect }: ClusterEditPic
             )
           })}
         </div>
-      </PreviewOverlay>
+      </PaneSurface>
     </>
   )
 }

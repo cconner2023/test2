@@ -2,35 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useSpring, type SpringValue } from '@react-spring/web'
 import { DRAWER_TIMING } from '@/Utilities/constants'
 
-/**
- * useLoadingMorph — the ONE loading-morph engine shared by every opt-in surface.
- *
- * The "HUD puck grows into the surface" morph used to be forked: Sheet.tsx carried
- * the canonical 5-phase machine (vessel slides up → collapses to a HUD puck that
- * holds through the load → expands into the settled content), while PreviewOverlay
- * had an older, diverged 2-state (`settled` bool) copy. Same idea, two feels. This
- * hook is the single implementation — the phase machine, the three springs, and the
- * HUD ↔ content crossfade timing all live here so both shells morph identically.
- *
- * The ONLY per-surface difference is the entrance (`hasVessel`):
- *  - Sheet (bottom-anchored): plays SHAPE 1 — a blank full-width vessel slides up on
- *    the CSS slide, THEN collapses inward to the puck. Pass hasVessel=true + vesselH.
- *  - PreviewOverlay (scales in from its anchor): has no "slide up" moment, so it opens
- *    STRAIGHT as the puck (no vessel/collapse). Pass hasVessel=false.
- *
- * Phases: enter (vessel, hasVessel only) → collapse → hud (puck rests) → expand → done.
- * A no-vessel surface starts at `hud` when it opens loading and skips enter/collapse.
- *
- * The consumer owns measurement (its full width/height, and the vessel height) and
- * renders the returned springs; the hook owns state + transitions only. Uses only
- * width/height/opacity/transform springs — the iOS-Safari-safe set.
- *
- * A future `check` dwell (HUD morphing to a checkmark) slots in at the hud→expand seam.
- */
+type MorphPhase = 'enter' | 'collapse' | 'hud' | 'expand' | 'done'
 
-export type MorphPhase = 'enter' | 'collapse' | 'hud' | 'expand' | 'done'
-
-export interface LoadingMorph {
+interface LoadingMorph {
   /** Whether the consumer opted in (loading prop present + enabled). */
   opted: boolean
   /** Current phase of the shared machine. */
@@ -79,8 +53,6 @@ export function useLoadingMorph({
   puckW?: number
   /** Puck (HUD) height. */
   puckH: number
-  /** Plays the shape-1 vessel entrance (Sheet=true). A surface that scales in from
-   *  its anchor (PreviewOverlay) passes false and opens straight as the puck. */
   hasVessel: boolean
   config?: { tension: number; friction: number }
 }): LoadingMorph {

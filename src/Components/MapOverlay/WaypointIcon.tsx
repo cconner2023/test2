@@ -1,4 +1,5 @@
 import type { WaypointType } from '../../Types/MapOverlayTypes';
+import { resolveColor } from '../../Types/MapOverlayTypes';
 
 interface WaypointIconProps {
   type: WaypointType;
@@ -30,144 +31,57 @@ export function safeCssColor(color: unknown): string {
   return typeof color === 'string' && SAFE_COLOR.test(color.trim()) ? color.trim() : 'var(--color-themeblue2)';
 }
 
-function glyphMarkup(type: WaypointType, size: number, rawColor: string): string {
-  const color = safeCssColor(rawColor);
-  const c = size / 2;
-  const fill = `style="fill: ${color}"`;
-  const stroke = `style="stroke: ${color}"`;
-  const strokeFill = `style="stroke: ${color}; fill: none"`;
-  const txt = `style="fill: ${color}; font: 700 ${Math.round(size * 0.36)}px ui-monospace,monospace; user-select: none"`;
+const RING = 'M12 4.5a7.5 7.5 0 100 15 7.5 7.5 0 100-15z';
 
-  switch (type) {
-    case 'circle':
-      return `<circle cx="${c}" cy="${c}" r="${size * 0.32}" ${fill}/>`;
-    case 'cross': {
-      const armW = size * 0.22, armL = size * 0.78, r = armW * 0.25;
-      return (
-        `<rect x="${(size - armL) / 2}" y="${(size - armW) / 2}" width="${armL}" height="${armW}" rx="${r}" ${fill}/>` +
-        `<rect x="${(size - armW) / 2}" y="${(size - armL) / 2}" width="${armW}" height="${armL}" rx="${r}" ${fill}/>`
-      );
-    }
-    case 'triangle': {
-      const half = size * 0.36, top = size * 0.16, bot = size * 0.82;
-      return `<path d="M ${c} ${top} L ${c + half} ${bot} L ${c - half} ${bot} Z" ${fill}/>`;
-    }
-    case 'friendly': {
-      // Blue rectangle, MIL-STD-2525-style friendly frame.
-      const w = size * 0.66, h = size * 0.50;
-      return `<rect x="${(size - w) / 2}" y="${(size - h) / 2}" width="${w}" height="${h}" rx="2" ${fill}/>`;
-    }
-    case 'enemy': {
-      // Red diamond.
-      const r = size * 0.36;
-      return `<path d="M ${c} ${c - r} L ${c + r} ${c} L ${c} ${c + r} L ${c - r} ${c} Z" ${fill}/>`;
-    }
-    case 'neutral': {
-      // Green square (rotated 0°).
-      const s = size * 0.50;
-      return `<rect x="${(size - s) / 2}" y="${(size - s) / 2}" width="${s}" height="${s}" ${fill}/>`;
-    }
-    case 'lz':
-      // Bold "H" inside a roundel — helicopter LZ.
-      return (
-        `<circle cx="${c}" cy="${c}" r="${size * 0.42}" ${strokeFill} stroke-width="2"/>` +
-        `<text x="${c}" y="${c + size * 0.13}" text-anchor="middle" ${txt}>H</text>`
-      );
-    case 'pz':
-      return (
-        `<circle cx="${c}" cy="${c}" r="${size * 0.42}" ${strokeFill} stroke-width="2"/>` +
-        `<text x="${c}" y="${c + size * 0.13}" text-anchor="middle" ${txt}>P</text>`
-      );
-    case 'dz':
-      return (
-        `<circle cx="${c}" cy="${c}" r="${size * 0.42}" ${strokeFill} stroke-width="2" stroke-dasharray="3 2"/>` +
-        `<text x="${c}" y="${c + size * 0.13}" text-anchor="middle" ${txt}>D</text>`
-      );
-    case 'ccp':
-      // Casualty Collection Point — white-on-color cross inside a square.
-      return (
-        `<rect x="${size * 0.18}" y="${size * 0.18}" width="${size * 0.64}" height="${size * 0.64}" rx="2" ${fill}/>` +
-        `<rect x="${size * 0.30}" y="${size * 0.46}" width="${size * 0.40}" height="${size * 0.08}" fill="#fff"/>` +
-        `<rect x="${size * 0.46}" y="${size * 0.30}" width="${size * 0.08}" height="${size * 0.40}" fill="#fff"/>`
-      );
-    case 'axp':
-      // Ambulance Exchange Point — square with "X".
-      return (
-        `<rect x="${size * 0.18}" y="${size * 0.18}" width="${size * 0.64}" height="${size * 0.64}" rx="2" ${strokeFill} stroke-width="2"/>` +
-        `<text x="${c}" y="${c + size * 0.13}" text-anchor="middle" ${txt}>X</text>`
-      );
-    case 'obj':
-      // Objective — outlined circle with "OBJ".
-      return (
-        `<circle cx="${c}" cy="${c}" r="${size * 0.42}" ${strokeFill} stroke-width="2.5"/>`
-      );
-    case 'rally':
-      // Rally point — concentric rings.
-      return (
-        `<circle cx="${c}" cy="${c}" r="${size * 0.42}" ${strokeFill} stroke-width="1.5"/>` +
-        `<circle cx="${c}" cy="${c}" r="${size * 0.22}" ${fill}/>`
-      );
-    case 'hazard': {
-      // Yellow triangle with "!" (color overrides via prop, glyph is exclamation).
-      const half = size * 0.40, top = size * 0.12, bot = size * 0.86;
-      return (
-        `<path d="M ${c} ${top} L ${c + half} ${bot} L ${c - half} ${bot} Z" ${fill}/>` +
-        `<rect x="${c - size * 0.04}" y="${size * 0.36}" width="${size * 0.08}" height="${size * 0.30}" fill="#fff"/>` +
-        `<rect x="${c - size * 0.04}" y="${size * 0.70}" width="${size * 0.08}" height="${size * 0.08}" fill="#fff"/>`
-      );
-    }
-    case 'target':
-      // Crosshair.
-      return (
-        `<circle cx="${c}" cy="${c}" r="${size * 0.40}" ${strokeFill} stroke-width="2"/>` +
-        `<line x1="${c}" y1="${size * 0.10}" x2="${c}" y2="${size * 0.30}" ${stroke} stroke-width="2"/>` +
-        `<line x1="${c}" y1="${size * 0.70}" x2="${c}" y2="${size * 0.90}" ${stroke} stroke-width="2"/>` +
-        `<line x1="${size * 0.10}" y1="${c}" x2="${size * 0.30}" y2="${c}" ${stroke} stroke-width="2"/>` +
-        `<line x1="${size * 0.70}" y1="${c}" x2="${size * 0.90}" y2="${c}" ${stroke} stroke-width="2"/>` +
-        `<circle cx="${c}" cy="${c}" r="${size * 0.06}" ${fill}/>`
-      );
-    case 'supply':
-      // Stack of three rectangles — supply cache.
-      return (
-        `<rect x="${size * 0.20}" y="${size * 0.62}" width="${size * 0.60}" height="${size * 0.18}" rx="1" ${fill}/>` +
-        `<rect x="${size * 0.24}" y="${size * 0.42}" width="${size * 0.52}" height="${size * 0.18}" rx="1" ${fill} fill-opacity="0.75"/>` +
-        `<rect x="${size * 0.28}" y="${size * 0.22}" width="${size * 0.44}" height="${size * 0.18}" rx="1" ${fill} fill-opacity="0.50"/>`
-      );
-    case 'vehicle':
-      // Simplified vehicle silhouette.
-      return (
-        `<rect x="${size * 0.16}" y="${size * 0.42}" width="${size * 0.68}" height="${size * 0.26}" rx="3" ${fill}/>` +
-        `<rect x="${size * 0.28}" y="${size * 0.30}" width="${size * 0.44}" height="${size * 0.18}" rx="2" ${fill}/>` +
-        `<circle cx="${size * 0.30}" cy="${size * 0.74}" r="${size * 0.08}" fill="#fff" ${stroke} stroke-width="1.5"/>` +
-        `<circle cx="${size * 0.70}" cy="${size * 0.74}" r="${size * 0.08}" fill="#fff" ${stroke} stroke-width="1.5"/>`
-      );
-    case 'medic':
-      // Red cross on white — combat medic.
-      return (
-        `<rect x="${size * 0.16}" y="${size * 0.16}" width="${size * 0.68}" height="${size * 0.68}" rx="3" fill="#fff" ${stroke} stroke-width="1.5"/>` +
-        `<rect x="${size * 0.28}" y="${size * 0.46}" width="${size * 0.44}" height="${size * 0.08}" ${fill}/>` +
-        `<rect x="${size * 0.46}" y="${size * 0.28}" width="${size * 0.08}" height="${size * 0.44}" ${fill}/>`
-      );
-    case 'comms':
-      // Antenna with broadcast arcs.
-      return (
-        `<line x1="${c}" y1="${size * 0.30}" x2="${c}" y2="${size * 0.84}" ${stroke} stroke-width="2.5"/>` +
-        `<circle cx="${c}" cy="${size * 0.26}" r="${size * 0.05}" ${fill}/>` +
-        `<path d="M ${c - size * 0.18} ${size * 0.36} A ${size * 0.18} ${size * 0.18} 0 0 1 ${c + size * 0.18} ${size * 0.36}" ${strokeFill} stroke-width="2"/>` +
-        `<path d="M ${c - size * 0.30} ${size * 0.30} A ${size * 0.30} ${size * 0.30} 0 0 1 ${c + size * 0.30} ${size * 0.30}" ${strokeFill} stroke-width="2"/>`
-      );
+const GLYPHS: Record<WaypointType, { d: string; t?: string; dash?: boolean }> = {
+  circle: { d: 'M12 7a5 5 0 100 10 5 5 0 100-10z M12 11.4v1.2' },
+  cross: { d: 'M12 5v14 M5 12h14' },
+  triangle: { d: 'M12 4.5l8 14H4z' },
+  friendly: { d: 'M3.5 7h17v10h-17z' },
+  enemy: { d: 'M12 3.5l8.5 8.5-8.5 8.5L3.5 12z' },
+  neutral: { d: 'M5.5 5.5h13v13h-13z' },
+  lz: { d: RING, t: 'H' },
+  pz: { d: RING, t: 'P' },
+  dz: { d: RING, t: 'D', dash: true },
+  ccp: { d: 'M5 5h14v14H5z M12 8.5v7 M8.5 12h7' },
+  axp: { d: 'M7.5 4.5h9l4.5 7.5-4.5 7.5h-9L3 12z', t: 'X' },
+  obj: { d: `${RING} M12 9a3 3 0 100 6 3 3 0 100-6z` },
+  rally: { d: 'M6.5 21V4 M6.5 4.5h11l-3 4 3 4h-11' },
+  hazard: { d: 'M12 4l9 16H3z M12 10v4.5 M12 17.2v.3' },
+  target: { d: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M12 7a5 5 0 100 10 5 5 0 100-10z' },
+  supply: { d: 'M3 7.5l9-4.5 9 4.5v9l-9 4.5-9-4.5z M3 7.5l9 4.5 9-4.5 M12 12v9' },
+  vehicle: { d: 'M2 7h12v9H2z M14 10h4l3 3v3h-7z M6 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z M17 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z' },
+  medic: { d: 'M10 4.5h4v5.5h5.5v4H14v5.5h-4V14H4.5v-4H10z' },
+  comms: { d: 'M12 21V11 M8.5 7.5a5 5 0 017 0 M5.5 4.5a9.5 9.5 0 0113 0 M12 11a1.5 1.5 0 100-3 1.5 1.5 0 000 3z' },
+};
+
+function glyphMarkup(type: WaypointType, x: number, y: number, size: number, color: string): string {
+  const g = GLYPHS[type];
+  const k = size / 24;
+  let s = `<path transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${k.toFixed(4)})" d="${g.d}" fill="none" style="stroke: ${color}" stroke-width="${(1.9 / k > 2.6 ? 2.6 : 1.9 / k).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${g.dash ? ' stroke-dasharray="3 2.4"' : ''}/>`;
+  if (g.t) {
+    s += `<text x="${(x + size / 2).toFixed(2)}" y="${(y + size * 0.64).toFixed(2)}" text-anchor="middle" style="fill: ${color}; font: 700 ${(size * 0.38).toFixed(1)}px ui-monospace,monospace; user-select: none">${g.t}</text>`;
   }
+  return s;
 }
 
-function selectionRingMarkup(size: number, rawColor: string): string {
-  const color = safeCssColor(rawColor);
+function framedMarkup(type: WaypointType, color: string, size: number, surface: string, selected: boolean): string {
   const c = size / 2;
-  return `<circle cx="${c}" cy="${c}" r="${size * 0.46}" fill="none" style="stroke: ${color}" stroke-width="1.5" opacity="0.4"/>`;
+  const r = selected ? size * 0.4 : size * 0.46;
+  const g = r * 1.24;
+  let s = '';
+  if (selected) s += `<circle cx="${c}" cy="${c}" r="${(size * 0.48).toFixed(2)}" fill="none" style="stroke: ${color}" stroke-width="1.2" opacity="0.45"/>`;
+  s += `<circle cx="${c}" cy="${c}" r="${r.toFixed(2)}" style="fill: ${surface}; stroke: ${color}" fill-opacity="0.94" stroke-width="1.4"/>`;
+  s += glyphMarkup(type, c - g / 2, c - g / 2, g, color);
+  return s;
 }
 
 export function WaypointIcon({ type, color, size = 28, selected = false }: WaypointIconProps) {
   const normalized = normalize(type);
-  const html = (selected ? selectionRingMarkup(size, color) : '') + glyphMarkup(normalized, size, color);
+  const c = safeCssColor(color);
+  const html = selected
+    ? framedMarkup(normalized, c, size, 'var(--color-themewhite)', true)
+    : glyphMarkup(normalized, size * 0.08, size * 0.08, size * 0.84, c);
   return (
     <svg
       width={size}
@@ -179,11 +93,6 @@ export function WaypointIcon({ type, color, size = 28, selected = false }: Waypo
   );
 }
 
-/**
- * SVG string for Leaflet's L.divIcon. Transparent background — only the glyph
- * is painted, in the feature's color. Unknown legacy waypoint_type values
- * from existing overlays fall back to 'circle'.
- */
 export function waypointIconSvg(
   type: string | undefined,
   color: string,
@@ -191,6 +100,93 @@ export function waypointIconSvg(
   selected = false,
 ): string {
   const normalized = normalize(type);
-  const ring = selected ? selectionRingMarkup(size, color) : '';
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg">${ring}${glyphMarkup(normalized, size, color)}</svg>`;
+  const surface = safeCssColor(resolveColor('var(--color-themewhite)'));
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg">${framedMarkup(normalized, safeCssColor(color), size, surface, selected)}</svg>`;
+}
+
+export interface PinElement {
+  el: HTMLDivElement;
+  anchorX: number;
+  anchorY: number;
+  topY: number;
+}
+
+export function createPinElement(
+  type: string | undefined,
+  rawColor: string,
+  opts: { selected?: boolean; tracking?: boolean; tall?: boolean; label?: string | null; dim?: boolean } = {},
+): PinElement {
+  const normalized = normalize(type);
+  const color = safeCssColor(rawColor);
+  const selected = !!opts.selected;
+  const D = selected ? 30 : 26;
+  const stem = (opts.tall ? 30 : 10) + (selected ? 6 : 0);
+  const width = D + 6;
+  const height = D + stem + 8;
+  const cx = width / 2;
+  const cy = D / 2 + 3;
+  const gy = height - 3;
+  const g = D * 0.62;
+  let s = '';
+  s += `<line x1="${cx}" y1="${cy + D / 2 - 1}" x2="${cx}" y2="${gy}" style="stroke: ${color}" stroke-width="1.2"/>`;
+  s += `<ellipse cx="${cx}" cy="${gy}" rx="3.2" ry="1.7" style="fill: ${color}"/>`;
+  if (selected) s += `<circle cx="${cx}" cy="${cy}" r="${D / 2 + 2}" fill="none" style="stroke: ${color}" stroke-width="1" opacity="0.5"/>`;
+  s += `<circle cx="${cx}" cy="${cy}" r="${D / 2 - 1}" style="fill: var(--color-themewhite); stroke: ${color}" fill-opacity="0.92" stroke-width="${selected ? 1.8 : 1.3}"/>`;
+  s += glyphMarkup(normalized, cx - g / 2, cy - g / 2, g, color);
+  if (opts.tracking) {
+    s += `<circle cx="${(cx + D * 0.36).toFixed(1)}" cy="${(cy - D * 0.36).toFixed(1)}" r="3.4" style="fill: ${color}; stroke: var(--color-themewhite)" stroke-width="1.5"/>`;
+  }
+  const el = document.createElement('div');
+  el.className = `map-pin${selected ? ' is-selected' : ''}${opts.dim ? ' is-dim' : ''}`;
+  el.style.width = `${width}px`;
+  el.style.height = `${height}px`;
+  el.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" style="overflow: visible">${s}</svg>`;
+  if (opts.label) {
+    const lab = document.createElement('span');
+    lab.className = 'map-pin-label';
+    lab.style.left = `${cx + D / 2 + 4}px`;
+    lab.style.top = `${cy}px`;
+    lab.style.color = color;
+    lab.textContent = opts.label;
+    el.appendChild(lab);
+  }
+  return { el, anchorX: cx, anchorY: gy, topY: cy - D / 2 };
+}
+
+export function createReticleElement(rawColor: string): HTMLDivElement {
+  const color = safeCssColor(rawColor);
+  const el = document.createElement('div');
+  el.className = 'map-reticle';
+  el.innerHTML = `<svg width="72" height="72" viewBox="-36 -36 72 72" xmlns="http://www.w3.org/2000/svg">
+    <circle r="7" fill="none" style="stroke: ${color}" stroke-width="1.6"/>
+    <circle r="17" fill="none" style="stroke: ${color}" stroke-width="1" opacity="0.45"/>
+    <circle r="28" fill="none" style="stroke: ${color}" stroke-width="1" stroke-dasharray="1.5 4" opacity="0.4"/>
+    <g class="map-reticle-spin"><path d="M17 0A17 17 0 0 1 4.4 16.4 M-8.5 14.7A17 17 0 0 1 -15.9 -6 M-4.4 -16.4A17 17 0 0 1 13 -11" fill="none" style="stroke: ${color}" stroke-width="2.4" stroke-linecap="round"/></g>
+    <g class="map-reticle-ticks" style="stroke: ${color}" stroke-width="1.2"><path d="M21 0h8 M-21 0h-8 M0 21v8 M0 -21v-8"/></g>
+  </svg>`;
+  return el;
+}
+
+export function createCalloutElement(
+  lines: { text: string; tone?: 'title' | 'muted' }[],
+  side: 'left' | 'right',
+  rawColor: string,
+): HTMLDivElement {
+  const color = safeCssColor(rawColor);
+  const el = document.createElement('div');
+  el.className = `map-callout is-${side}`;
+  const leader = side === 'right'
+    ? `<path d="M0 0 L34 -34 H156" fill="none" style="stroke: ${color}" stroke-width="1"/><circle cx="156" cy="-34" r="2.5" style="fill: ${color}"/>`
+    : `<path d="M0 0 L-34 -34 H-156" fill="none" style="stroke: ${color}" stroke-width="1"/><circle cx="-156" cy="-34" r="2.5" style="fill: ${color}"/>`;
+  el.innerHTML = `<svg class="map-callout-leader" width="1" height="1" style="overflow: visible">${leader}</svg>`;
+  const box = document.createElement('div');
+  box.className = 'map-callout-text';
+  for (const l of lines) {
+    const d = document.createElement('div');
+    d.className = l.tone === 'title' ? 'is-title' : 'is-muted';
+    d.textContent = l.text;
+    box.appendChild(d);
+  }
+  el.appendChild(box);
+  return el;
 }

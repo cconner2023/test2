@@ -61,12 +61,6 @@ export type GuideBlock =
     | { kind: 'steps'; items: GuideInline[] }
     /** Highlighted callout / tip / caveat. */
     | { kind: 'note'; text: GuideInline }
-    /**
-     * Inline figure. Desktop floats it into the paragraph flow on the given side
-     * (default right) using `src`. Mobile can't afford the width, so it renders as
-     * an "Image" link that opens the figure full-size in a PreviewOverlay, using
-     * `srcMobile` when set (else `src`). Both are bare filenames in public/userGuide/.
-     */
     | { kind: 'image'; src: string; srcMobile?: string; alt: string; caption?: string; side?: 'left' | 'right' };
 
 export interface GuideSubsection {
@@ -101,7 +95,7 @@ export interface GuideChapter {
 /** Keep in step with APP_VERSION in vite.config. The User Guide replaced guided
  *  tours (removed 2026-07-05): a request for a "tour" means a guide section.
  *  Image blocks take a bare filename in public/userGuide/. */
-export const USER_GUIDE_VERSION = '2.8.0';
+export const USER_GUIDE_VERSION = '2.8.1';
 
 export const UserGuide: GuideChapter[] = [
     {
@@ -818,7 +812,7 @@ export const UserGuide: GuideChapter[] = [
                     { kind: 'sub', text: 'Create an event' },
                     { kind: 'steps', items: [
                         ['Tap the round ', { btn: 'plus' }, ' ("Add event") on the bottom island, then tap New Event. (Or long-press a day to get a quick "Add Event" that pre-fills that date.)'],
-                        'Enter an Event title (required) and pick a Category — Training, Duty, Range, Appointment, Mission, MEDEVAC, Huddle, Leave, or Other.',
+                        'Enter an Event title (required) and pick a Category — Training, Duty, Range, Appointment, Mission, MEDEVAC, Leave, or Other.',
                         'Set the time: toggle All day, or set Start date / time and End date / time. Pick a color swatch if you want to code it.',
                         'Optionally add a Location (links a map overlay), Description / OPORD notes, Equipment (property items), and Personnel (who is assigned).',
                         ['Save with the ', { btn: 'check' }, ' check pill in the header. The event syncs to everyone in your cluster.'],
@@ -843,7 +837,7 @@ export const UserGuide: GuideChapter[] = [
                                 'Day — a single day; the layout can switch to a three-day span or a flat Summary read-out.',
                                 'Troops to Task — the day\'s positions with personnel matched to them.',
                             ] },
-                            { kind: 'p', text: ['The ', { btn: 'sliders' }, ' sliders icon on the island opens View options, which change with the active view: Month toggles weekends shown/hidden; Day switches between Single day, Triple day, and Summary; Troops to Task sets the time cells (Hourly / 20-minute / Daily) and rows (All personnel / Huddle only).'] },
+                            { kind: 'p', text: ['The ', { btn: 'sliders' }, ' sliders icon on the island opens View options, which change with the active view: Month toggles weekends shown/hidden; Day switches between Single day, Triple day, and Summary; Troops to Task sets the time cells (Hourly / 20-minute / Daily).'] },
                         ],
                     },
                     {
@@ -861,55 +855,18 @@ export const UserGuide: GuideChapter[] = [
                 ],
             },
             {
-                id: 'event-subtasks',
-                title: 'Sub-tasks',
-                summary: 'Break an event into a shared checklist of sub-tasks.',
-                blocks: [
-                    { kind: 'image', src: 'event-subtasks.png', srcMobile: 'event-subtasks-mobile.png', alt: 'Event tasks card', caption: 'Tasks on an event.', side: 'left' },
-                    { kind: 'p', text: 'The Tasks card on an event is a checklist that rides along with it — the concrete things that have to happen. Add items one at a time as the event takes shape.' },
-                    { kind: 'steps', items: [
-                        'Open or create an event and find the Tasks card.',
-                        ['Tap the ', { btn: 'plus' }, ' (Add task), then choose Add equipment, Add location, or Add free text.'],
-                        'Assignees check items off as they\'re completed — status is shared with the cluster.',
-                    ] },
-                ],
-            },
-            {
                 id: 'troops-to-task',
-                title: 'Troops to Task & the Huddle',
-                summary: 'Daily positions and matching people to assignments.',
+                title: 'Troops to Task',
+                summary: 'Personnel lanes across a multi-day timeline.',
                 blocks: [
                     { kind: 'image', src: 'troops-to-task.png', srcMobile: 'troops-to-task-mobile.png', alt: 'Troops to Task view', caption: 'Matching people to the day.', side: 'right' },
-                    { kind: 'p', text: 'Troops to Task is where you match your people to the day\'s work. A Huddle band across the top holds the Provider row plus one row per station your cluster defines; personnel lanes and an Unassigned row sit below it.' },
+                    { kind: 'p', text: 'Troops to Task lays every person in your cluster out as a lane across the timeline, with their events stacked in it. Events with no one assigned sit in an Unassigned row at the bottom, so gaps are obvious before they bite you.' },
                     { kind: 'steps', items: [
                         'Switch to Troops to Task on the island.',
-                        'Tap a person in the left name column to "arm" them — the row highlights.',
-                        'Tap a station row (or the Provider row) to assign that person there. If they\'re already placed, you\'re asked to remove the existing assignment first.',
-                        'Tap an empty station row to open a new Huddle event pre-set to that station.',
+                        'Scroll sideways to move through days; tap the date to jump.',
+                        'Tap an event to open it; long-press for the action menu.',
                     ] },
-                    { kind: 'note', text: 'The station rows come from your cluster\'s Huddle Tasks, defined by a supervisor in Calendar Settings. Review coverage at a glance so gaps are obvious before they bite you.' },
-                ],
-            },
-            {
-                id: 'provider-templates',
-                title: 'Appointment templates',
-                summary: 'Generate provider appointment slots across a date range.',
-                tier: 'supervisor',
-                blocks: [
-                    { kind: 'image', src: 'appointment-templates.png', srcMobile: 'appointment-templates-mobile.png', alt: 'Appointment template generator', caption: 'Generating appointment slots.', side: 'left' },
-                    { kind: 'p', text: 'Supervisors can generate provider appointment slots in bulk — a template that lays down open appointment blocks across the days you choose — and clear them back out when plans change.' },
-                    { kind: 'sub', text: 'Define appointment types first' },
-                    { kind: 'steps', items: [
-                        ['Open the calendar\'s Settings ', { btn: 'settings' }, ' (gear) → the Appointment Types section.'],
-                        'Tap New appointment type, enter a Type name (e.g. "20-min in-person") and a Duration in minutes, then Save.',
-                    ] },
-                    { kind: 'sub', text: 'Generate the slots' },
-                    { kind: 'steps', items: [
-                        ['Tap ', { btn: 'plus' }, ' → Templates → Provider Template.'],
-                        'Pick the Provider and the Appointment type, then set the Start date / time and End date / time.',
-                        'Review the preview of generated slots (tap a slot to Remove it), then tap Generate in the header.',
-                        ['To pull slots back out, use ', { btn: 'plus' }, ' → Templates → Clear Templates, pick the provider(s) and a date range, and Clear.'],
-                    ] },
+                    { kind: 'note', text: 'When your cluster defines sub-units, people are grouped under collapsible headers. A collapsed group rolls its members\' events into one summary lane.' },
                 ],
             },
         ],
@@ -942,7 +899,6 @@ export const UserGuide: GuideChapter[] = [
                     { kind: 'p', text: 'The map speaks the coordinate systems you work in and helps you get from where you are to a point.' },
                     { kind: 'list', items: [
                         'Open Map Settings to switch the Coordinate display between MGRS, UTM, and Lat/Lng, and the Bearing reference between True, Grid, and Magnetic (declination is handled for you).',
-                        'Open the MGRS Converter to type a grid and Go to map, or copy a converted coordinate.',
                         'Tap any point to see its MGRS / UTM / Lat / Lng and Save as waypoint or Navigate from here.',
                         'Use Measure to get distance and bearing between two points.',
                         'A saved route\'s read view lists per-leg distance and bearing and exports a strip map.',

@@ -1,7 +1,7 @@
-import L from 'leaflet';
+import { addProtocol } from 'maplibre-gl';
 import type { ThemeName, ThemeMode } from '../../Utilities/ThemeContext';
 import type { TileSource } from '../../lib/mapTileService';
-import { getTileSource } from '../../lib/mapTileService';
+import { getTileFromCache, getTileSource } from '../../lib/mapTileService';
 
 type RGB = [number, number, number];
 
@@ -42,108 +42,6 @@ export function getTileTheme(name: ThemeName, mode: ThemeMode): TileTheme {
 export const TILE_THEME_LIGHT: TileTheme = TILE_THEMES['default-light'];
 export const TILE_THEME_DARK: TileTheme  = TILE_THEMES['default-dark'];
 
-type TileCacheFn = (z: number, x: number, y: number) => Promise<Blob | null>;
-
-const ThemedGridLayer = L.GridLayer.extend({
-  options: {
-    attribution: '',
-    maxZoom: 19,
-    minZoom: 0,
-    tileTheme: TILE_THEME_LIGHT as TileTheme,
-    tileCache: null as TileCacheFn | null,
-    tileSource: null as TileSource | null,
-  },
-
-  createTile(coords: L.Coords, done: L.DoneCallback): HTMLCanvasElement {
-    const tile = document.createElement('canvas');
-    const size = this.getTileSize();
-    tile.width = size.x;
-    tile.height = size.y;
-
-    const ctx = tile.getContext('2d');
-    if (!ctx) {
-      done(new Error('Canvas context unavailable'), tile);
-      return tile;
-    }
-
-    const colors = this.options.tileTheme as TileTheme;
-    const tileCache = this.options.tileCache as TileCacheFn | null;
-    const source = (this.options.tileSource as TileSource | null) ?? getTileSource();
-
-    const networkUrl = source.url(coords.z, coords.x, coords.y);
-
-    // Resolution priority for a tile blob:
-    //   1. Imported source's getBlob (IDB-backed — MBTiles / geo-PDF / GeoTIFF)
-    //   2. Per-overlay tileCache (bulk-downloaded network tiles, by sourceId)
-    //   3. Network URL (live fetch from the source's origin)
-    // Imported sources NEVER fall back to network — they have no remote.
-    const sourceBlobFn = typeof source.getBlob === 'function' ? source.getBlob.bind(source) : null;
-
-    const recolor = source.category === 'street';
-
-    const renderFromSource = (src: string, isObjectUrl: boolean) => {
-      const img = new Image();
-      // Only request CORS when we'll read pixels back for recoloring.
-      // iOS Safari fails the image load if the tile server omits ACAO
-      // (esri/usgs/opentopo do this), so for imagery/topo we let it load
-      // as a tainted cross-origin image and just drawImage it.
-      if (recolor && !isObjectUrl) img.crossOrigin = 'anonymous';
-      img.src = src;
-
-      img.onload = () => {
-        if (isObjectUrl) URL.revokeObjectURL(src);
-        ctx.drawImage(img, 0, 0, size.x, size.y);
-        if (recolor) {
-          try {
-            const imageData = ctx.getImageData(0, 0, size.x, size.y);
-            recolorPixels(imageData.data, colors);
-            ctx.putImageData(imageData, 0, 0);
-          } catch {
-            // CORS tainted canvas — show the uncolored tile rather than blank
-          }
-        }
-        done(undefined, tile);
-      };
-
-      img.onerror = () => {
-        if (isObjectUrl) URL.revokeObjectURL(src);
-        ctx.fillStyle = `rgb(${colors.background[0]},${colors.background[1]},${colors.background[2]})`;
-        ctx.fillRect(0, 0, size.x, size.y);
-        done(undefined, tile);
-      };
-    };
-
-    const renderBlank = () => {
-      ctx.fillStyle = `rgb(${colors.background[0]},${colors.background[1]},${colors.background[2]})`;
-      ctx.fillRect(0, 0, size.x, size.y);
-      done(undefined, tile);
-    };
-
-    if (sourceBlobFn) {
-      // Imported basemap — IDB only, never fall back to network.
-      sourceBlobFn(coords.z, coords.x, coords.y)
-        .then((blob) => {
-          if (blob) renderFromSource(URL.createObjectURL(blob), true);
-          else renderBlank();
-        })
-        .catch(renderBlank);
-    } else if (tileCache) {
-      tileCache(coords.z, coords.x, coords.y)
-        .then((blob) => {
-          if (blob) {
-            renderFromSource(URL.createObjectURL(blob), true);
-          } else {
-            renderFromSource(networkUrl, false);
-          }
-        })
-        .catch(() => renderFromSource(networkUrl, false));
-    } else {
-      renderFromSource(networkUrl, false);
-    }
-
-    return tile;
-  },
-});
 
 export function recolorPixels(data: Uint8ClampedArray, colors: TileTheme): void {
   const { background: bg, foreground: fg, accent: ac } = colors;
@@ -181,18 +79,120 @@ export function recolorPixels(data: Uint8ClampedArray, colors: TileTheme): void 
   }
 }
 
-export function createThemedTileLayer(
-  tileTheme: TileTheme,
-  tileCache?: TileCacheFn | null,
-  tileSource?: TileSource | null,
-): L.GridLayer {
-  const source = tileSource ?? getTileSource();
-  return new ThemedGridLayer({
-    tileTheme,
-    tileCache: tileCache ?? null,
-    tileSource: source,
-    attribution: source.attribution,
-    minZoom: source.minZoom,
-    maxZoom: source.maxZoom,
-  });
+export type TileCacheFn = (z: number, x: number, y: number) => Promise<Blob | null>;
+
+interface ThemedTileConfig {
+  source: TileSource;
+  theme: TileTheme;
+  cache: TileCacheFn | null;
+}
+
+const configs = new Map<string, ThemedTileConfig>();
+let protocolReady = false;
+
+function blankTile(theme: TileTheme): Promise<ImageBitmap> {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = `rgb(${theme.background[0]},${theme.background[1]},${theme.background[2]})`;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  return createImageBitmap(c);
+}
+
+async function themedBitmap(blob: Blob, cfg: ThemedTileConfig): Promise<ImageBitmap> {
+  const bmp = await createImageBitmap(blob);
+  if (cfg.source.category !== 'street') return bmp;
+  const c = document.createElement('canvas');
+  c.width = bmp.width;
+  c.height = bmp.height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return bmp;
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  try {
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    recolorPixels(data.data, cfg.theme);
+    ctx.putImageData(data, 0, 0);
+  } catch {
+    return createImageBitmap(c);
+  }
+  return createImageBitmap(c);
+}
+
+export const TILE_FETCH_TIMEOUT_MS = 12000
+
+type SignalStatics = { any?: (signals: AbortSignal[]) => AbortSignal; timeout?: (ms: number) => AbortSignal }
+
+export async function fetchTileBlob(url: string, signal: AbortSignal, ms = TILE_FETCH_TIMEOUT_MS): Promise<Blob | null> {
+  const S = AbortSignal as unknown as SignalStatics
+  let combined: AbortSignal
+  let cleanup = () => {}
+  if (typeof S.any === 'function' && typeof S.timeout === 'function') {
+    combined = S.any([signal, S.timeout(ms)])
+  } else {
+    const ctrl = new AbortController()
+    const onAbort = () => ctrl.abort()
+    if (signal.aborted) ctrl.abort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+    const timer = setTimeout(() => ctrl.abort(), ms)
+    combined = ctrl.signal
+    cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', onAbort) }
+  }
+  try {
+    const res = await fetch(url, { signal: combined })
+    return res.ok ? await res.blob() : null
+  } finally {
+    cleanup()
+  }
+}
+
+async function loadThemedTile(url: string, signal: AbortSignal): Promise<ImageBitmap> {
+  const m = url.match(/^themed:\/\/([^/]+)\/(\d+)\/(\d+)\/(\d+)/);
+  const cfg = m ? configs.get(m[1]) : undefined;
+  if (!m || !cfg) throw new Error('unknown themed tile');
+  const z = +m[2], x = +m[3], y = +m[4];
+  let blob: Blob | null = null;
+  if (cfg.source.getBlob) {
+    blob = await cfg.source.getBlob(z, x, y).catch(() => null);
+    if (!blob) return blankTile(cfg.theme);
+  } else if (cfg.cache) {
+    blob = await cfg.cache(z, x, y).catch(() => null);
+  }
+  if (!blob) blob = await fetchTileBlob(cfg.source.url(z, x, y), signal);
+  if (!blob) return blankTile(cfg.theme);
+  try {
+    return await themedBitmap(blob, cfg);
+  } catch {
+    return blankTile(cfg.theme);
+  }
+}
+
+export function ensureThemedProtocol(): void {
+  if (protocolReady) return;
+  protocolReady = true;
+  addProtocol('themed', async (params, abort) => ({ data: await loadThemedTile(params.url, abort.signal) }));
+}
+
+export function themedTileUrl(opts: {
+  basemapId?: string;
+  theme: TileTheme;
+  overlayId?: string | null;
+  useCache?: boolean;
+}): string {
+  ensureThemedProtocol();
+  const source = getTileSource(opts.basemapId);
+  const overlayId = opts.useCache ? opts.overlayId ?? null : null;
+  const key = [source.id, opts.theme.background.join('.'), opts.theme.foreground.join('.'), opts.theme.accent.join('.'), overlayId ?? '']
+    .join('_').replace(/[^a-zA-Z0-9_.-]/g, '-');
+  if (!configs.has(key)) {
+    configs.set(key, {
+      source,
+      theme: opts.theme,
+      cache: overlayId ? (z, x, y) => getTileFromCache(overlayId, z, x, y, source.id) : null,
+    });
+  }
+  return `themed://${key}/{z}/{x}/{y}`;
 }

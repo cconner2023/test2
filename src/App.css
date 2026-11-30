@@ -304,43 +304,9 @@
     --color-glass-tint: rgba(30, 38, 47, 0.98);
   }
 }
-/* ELEVATION — themewhite3 IS the raised surface. Every surface that floats over
-   the scrim (BaseDrawer, Sheet, Modal, Menu, LiftedRowMenu, BottomIsland) is
-   `bg-themewhite3`. There is no separate surface token: the primitives were
-   consolidated onto themewhite/themewhite2 for in-content chrome, which freed
-   themewhite3 to mean exactly one thing.
 
-   Dark themewhite3 must order ABOVE themewhite2, not between it and the canvas.
-   It used to sit below (void/slipstream/topo had it IDENTICAL to the canvas), so
-   a raised surface read darker than the in-content panels it was floating over.
-   Current values clear themewhite2 by ~1.07:1 and the SCRIMMED canvas (canvas
-   composited with black/45) by 1.22–1.31:1:
-     default-dark    35,44,54   ironclad-dark 42,42,42   void-dark  38,43,55
-     slipstream-dark 31,46,51   topo-dark     39,46,35   violet-dark 44,41,53
-   That band is deliberately about half the lift tried on 2026-07-24, which went
-   to ~1.36:1 and washed the dark themes out — a soft surface edge was mostly the
-   scrim compositing wrong (see Scrim.tsx), not a token-contrast shortfall. Check
-   the scrim composite before reaching for more lift here.
-
-   ADD-A-THEME: solve dark themewhite3 against BOTH its canvas and its
-   themewhite2. Light themes need no lift: themewhite3 == themewhite. */
-
-/* The one card shadow. Floating cards share it so elevation reads the same
-   everywhere. Two deliberate exceptions, both directional rather than drift:
-   BaseDrawer's bottom-flush variant casts UPWARD (its top edge is the only
-   visible boundary), and LiftedRowMenu keeps its heavier lift shadow because
-   that shadow IS the lift animation's payload. */
 .surface-shadow { box-shadow: 0 4px 30px rgba(0, 0, 0, 0.12); }
 
-/* The rail shadow. Every glass track (SliderRail, BottomIsland bar, AddFab tray,
-   FloorSelector's delete chip, the property canvas controls) carries this instead
-   of a hairline border: with the stroke gone the shadow is the only thing
-   separating the track from the content scrolling under it.
-   Contact layer only. It used to pair that with a diffuse `0 6px 20px -4px` lift,
-   but a canvas carries several of these at once — a rail, a FAB, the loose
-   controls — and at that strength each one claims the same altitude, so none of
-   them reads as raised. Separation is the job; lift is not.
-   Dark canvases swallow a black shadow, so they get a deeper one. */
 .rail-shadow { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10); }
 @media (prefers-color-scheme: dark) {
   .rail-shadow { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
@@ -384,38 +350,28 @@ display: none;
   -webkit-user-select: none !important;
   user-select: none !important;
   touch-action: pan-y;
-  /* Hint the browser to optimize for touch transforms */
   -webkit-overflow-scrolling: touch;
 }
 
-/* Restore text selection in fields where users need to type/select */
 input, textarea, [contenteditable="true"] {
   -webkit-user-select: text !important;
   user-select: text !important;
 }
 
-/* Gesture-active surfaces: promote to compositor layer during active touch */
 .swipe-layer-active {
   will-change: transform, opacity;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
 
-/* Scrollable regions that need both horizontal and vertical panning.
-   Overrides the global pan-y on * for this subtree so touch-action
-   intersection doesn't collapse to vertical-only. */
 .touch-pan-xy,
 .touch-pan-xy * {
   touch-action: manipulation;
 }
 
-/* Opt back in to a visible, thin horizontal scrollbar on desktop for wide
-   scroll regions (e.g. the CSV import review table). Overrides the global
-   `*::-webkit-scrollbar { display: none }` for this element only. On touch,
-   pair with .touch-pan-xy so a horizontal swipe can actually pan it. */
+
 .x-scrollbar {
   scrollbar-width: thin;                 /* Firefox */
-  /* Themed via --color-tertiary so the bar tracks every palette. */
   scrollbar-color: color-mix(in srgb, var(--color-tertiary) 45%, transparent) transparent;
 }
 .x-scrollbar::-webkit-scrollbar {
@@ -433,7 +389,6 @@ input, textarea, [contenteditable="true"] {
   background-color: color-mix(in srgb, var(--color-tertiary) 70%, transparent);
 }
 
-/* Drag handle areas: disable all default touch behaviors */
 [data-drag-zone] {
   touch-action: none;
   -webkit-user-select: none;
@@ -453,8 +408,7 @@ html {
   -webkit-overflow-scrolling: auto !important;
 }
 
-/* Minimum 16px prevents zoom on iOS. Touch only: on desktop it made inputs larger
-   than the text around them. */
+
 @media (hover: none), (pointer: coarse) {
   input, select, textarea {
     font-size: 16px !important;
@@ -468,20 +422,12 @@ html {
   }
 }
 
-/* Desktop density. Touch sizing is the default, so this keys on the input device, not
-   width: tablets keep full tap targets. The root size scales everything in rem (spacing,
-   w-9 buttons, text-sm, radii). pt text is left alone on purpose: it is already 12-13px,
-   and scaling it would drop below comfortable reading size. To tune density, change this
-   one font-size. */
 @media (hover: hover) and (pointer: fine) {
   html {
     font-size: 14px;
   }
 }
 
-/* Lucide icons take fixed px sizes, so without this they would stay large inside the
-   rem-scaled buttons. Same size at a 16px root. In the base layer so an explicit w-5 h-5
-   on an icon still wins. Sizes under 12 and illustrations over 28 stay fixed. */
 @layer base {
   @media (hover: hover) and (pointer: fine) {
     svg.lucide[width="12"] { width: 0.75rem; height: 0.75rem; }
@@ -499,7 +445,7 @@ html {
   }
 }
 
-/* Mobile search animations */
+
 @keyframes expandSearch {
   from {
     width: 2.75rem; /* Width of search icon */
@@ -533,7 +479,7 @@ html {
     opacity: 1;
   }
 }
-/* Import Note animation */
+
 @keyframes AppearIn {
   from {
     display: hidden;
@@ -577,7 +523,7 @@ html {
 
 
 
-/* Hide scrollbar for mobile search overlay */
+
 .mobile-search-results-overlay {
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
@@ -634,10 +580,6 @@ html {
     animation: cardAppearIn 0.3s ease-out 0.5s both;
 }
 
-/* Shared surface entrance — one motion language for cards, the copy card,
-   banners and modal panels. Travel (not just opacity) is what separates a new
-   surface from a scrim fading underneath it. `-down` mirrors it for
-   top-anchored surfaces. Modal scrims stay a plain fade — never these. */
 :root {
     --surface-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -720,11 +662,6 @@ html {
     animation: surfaceOut 0.15s ease-in both;
 }
 
-/* Same motion as transitions, for surfaces that stay mounted and toggle a
-   visible flag (Modal via BaseOverlay, toasts, banners). Toggle the
-   `surface-hidden-*` class off to enter, on to exit — the exit picks up the
-   hidden class's shorter ease-in. Transitions (unlike fill-mode animations)
-   yield to inline transforms, so swipe-to-dismiss drags still work. */
 .surface-motion {
     transition: opacity 0.3s var(--surface-ease), transform 0.3s var(--surface-ease);
 }
@@ -744,10 +681,6 @@ html {
     transform: translateY(-16px);
 }
 
-/* Algorithm card fade-up — the shared entrance at reveal pace. No built-in
-   delay. While the parent carries data-reveal-hold="true" the animation is
-   paused on its `from` frame, so new cards stay hidden through the trace
-   draw + scroll, then fade up. */
 .animate-cardFadeUp {
     animation: surfaceIn 0.45s var(--surface-ease) both;
 }
@@ -756,20 +689,7 @@ html {
     animation-play-state: paused;
 }
 
-@keyframes fogDrift {
-    from { transform: translate3d(-4%, 0, 0); }
-    to { transform: translate3d(4%, 0, 0); }
-}
 
-.login-fog-a { animation: fogDrift 38s ease-in-out infinite alternate; }
-.login-fog-b { animation: fogDrift 52s ease-in-out infinite alternate-reverse; }
-.login-fog-c { animation: fogDrift 70s ease-in-out infinite alternate; }
-
-@media (prefers-reduced-motion: reduce) {
-    .login-fog-a, .login-fog-b, .login-fog-c { animation: none; }
-}
-
-/* Desktop grid content transition — triggered by key change on right column */
 @keyframes desktopContentIn {
     from {
         opacity: 0;
@@ -1161,49 +1081,201 @@ html {
   .hud-breathe { animation: none; opacity: 1; }
 }
 
-/* ── Leaflet Map Overlay — fix Tailwind 4 preflight conflicts ── */
-
-.leaflet-container {
+.maplibregl-canvas-container.maplibregl-interactive,
+.maplibregl-canvas-container.maplibregl-interactive .maplibregl-canvas {
   touch-action: none;
 }
 
-.leaflet-tile-pane img,
-.leaflet-marker-icon,
-.leaflet-marker-shadow {
-  max-width: none !important;
-  max-height: none !important;
+.maplibregl-marker svg,
+.maplibregl-marker img {
+  max-width: none;
+  max-height: none;
 }
 
-.leaflet-tooltip-tactical {
+.map-pin {
+  position: relative;
+  cursor: pointer;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+}
+
+.map-pin.is-dim {
+  opacity: 0.4;
+}
+
+.map-pin-label {
+  position: absolute;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 700 9pt/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 0 3px var(--color-themewhite), 0 0 2px var(--color-themewhite), 0 0 1px var(--color-themewhite);
+  pointer-events: none;
+}
+
+.map-reticle {
+  width: 72px;
+  height: 72px;
+  pointer-events: none;
+}
+
+.map-reticle-spin,
+.map-reticle-ticks {
+  transform-origin: 0 0;
+  animation: mapReticleSpin 6s linear infinite;
+}
+
+.map-reticle-ticks {
+  animation-duration: 18s;
+  animation-direction: reverse;
+}
+
+@keyframes mapReticleSpin {
+  to { transform: rotate(360deg); }
+}
+
+.map-callout {
+  position: relative;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.map-callout-leader {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.map-callout-text {
+  position: absolute;
+  bottom: 40px;
+  white-space: nowrap;
+  font: 600 9pt/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  color: var(--color-primary);
+  text-shadow: 0 0 3px var(--color-themewhite), 0 0 2px var(--color-themewhite), 0 0 1px var(--color-themewhite);
+}
+
+.map-callout.is-right .map-callout-text {
+  right: -156px;
+  text-align: right;
+}
+
+.map-callout.is-left .map-callout-text {
+  left: -156px;
+  text-align: left;
+}
+
+.map-callout-text .is-title {
+  font-weight: 700;
+  font-size: 10pt;
+}
+
+.map-callout-text .is-muted {
+  color: var(--color-tertiary);
+}
+
+.map-chip,
+.map-tip {
   background: rgba(10, 20, 30, 0.82);
   color: #fff;
-  border: none;
   border-radius: 4px;
   padding: 2px 6px;
-  font-size: 9pt;
-  font-weight: 600;
+  font: 600 9pt/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.025em;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.4);
-}
-
-.leaflet-tooltip-tactical::before {
-  border-top-color: rgba(10, 20, 30, 0.82);
-}
-
-.leaflet-tooltip-measure {
-  background: rgba(15, 25, 35, 0.85);
-  color: #fff;
-  border: none;
-  border-radius: 4px;
-  padding: 3px 8px;
-  font-size: 9pt;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.4);
   white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
 }
 
-.leaflet-tooltip-measure::before {
+.map-chip.is-leg {
+  font-weight: 500;
+  font-size: 10px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.map-chip.is-measure {
+  padding: 3px 8px;
+  font-weight: 500;
+}
+
+.map-chip.is-ring {
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-tertiary);
+  font-size: 8pt;
+  text-shadow: 0 0 3px var(--color-themewhite);
+}
+
+.map-callout.is-area .is-title {
+  font: 300 17pt/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.12em;
+}
+
+.map-presence {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  cursor: default;
+}
+
+.map-presence-dot {
+  position: absolute;
+  inset: 1px;
+  transform: rotate(45deg);
+  background: #22C55E;
+  border: 2px solid #15803D;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.map-presence.is-selected .map-presence-dot {
+  inset: -1px;
+  border: 3px solid #065F46;
+}
+
+.map-presence-label {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 700 8pt/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  color: #15803D;
+  text-shadow: 0 0 3px var(--color-themewhite), 0 0 2px var(--color-themewhite);
+  pointer-events: none;
+}
+
+.map-temp-point {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px dashed var(--temp-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-tip-popup .maplibregl-popup-content {
+  background: rgba(10, 20, 30, 0.82);
+  color: #fff;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font: 600 9pt/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.025em;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.map-tip-popup .maplibregl-popup-tip {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-reticle-spin,
+  .map-reticle-ticks {
+    animation: none;
+  }
 }
 

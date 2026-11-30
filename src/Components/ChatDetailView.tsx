@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
-import { ArrowUp, X, Plus, Mic, Copy, Pencil, Download, Reply, Trash2, Forward, SmilePlus, CalendarPlus, ScanLine, Calendar, Package, Map as MapIcon, Building2, FileText, type LucideIcon } from 'lucide-react'
+import { ArrowUp, X, Plus, Mic, Copy, Pencil, Download, Reply, Trash2, Forward, CalendarPlus, ScanLine, Calendar, Package, Map as MapIcon, Building2, FileText, type LucideIcon } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { GlassBand } from '@/Components/primitives/GlassBand'
 import { MessageBubble } from './Settings/MessageBubble'
@@ -10,8 +10,8 @@ import { UploadChip, useUploadTask } from '@/Components/primitives/UploadProgres
 import { emitErrorToast } from '../lib/errorFeedback'
 import { ErrorDisplay } from './primitives/ErrorDisplay'
 import { packBundle, bundleSourceToBundle, type BundleSource } from '../lib/objectBundle'
-import { ContextMenu, type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ReactionGlyph, REACTION_CODES, REACTION_LABELS } from './Messages/ReactionGlyphs'
 import { useMessagesContext } from '../Hooks/MessagesContext'
 import { RecipientPicker } from './Messages/RecipientPicker'
@@ -232,7 +232,6 @@ export function ChatDetailView({
     setStaged(null)
     setStagedContent(null)
   }, [fileUpload.clear, setStaged, setStagedContent])
-  const conversationRef = useRef<HTMLDivElement>(null)
   const [attachOpen, setAttachOpen] = useState(false)
   // The share menu anchors to this live button ref (not a captured rect) so an iOS
   // keyboard collapse — the input was focused when + was tapped — re-pins it.
@@ -519,7 +518,6 @@ export function ChatDetailView({
     enabled: canUploadImage && !sending,
     onImage: handleEditedImage,
     onFile: stageDoc,
-    containerRef: conversationRef,
   })
 
   // Text pastes force text/plain: iOS Safari's text/html flavor mangles line breaks.
@@ -855,7 +853,7 @@ export function ChatDetailView({
   const showThread = !!activeThreadId
 
   return (
-    <div ref={conversationRef} className="flex flex-col h-full relative" {...mainSwipeBack}>
+    <div className="flex flex-col h-full relative" {...mainSwipeBack}>
       {renderMessageList(mainViewMessages, emptyText, true)}
 
       {sendStructured && (
@@ -879,10 +877,6 @@ export function ChatDetailView({
           </p>
         </div>
       )}
-      {/* Message context menu — portals to body, so a single render covers both
-          the main list and the thread overlay. Lifts a clone of the bubble with
-          the menu beneath it (iOS peek) when we captured a rect; falls back to a
-          cursor-anchored pill for cards that didn't supply one. */}
       {contextMenu && contextMsg && (() => {
         const isOwn = contextMsg.senderId === userId
         const isMedia = contextMsg.content?.type === 'image' || contextMsg.content?.type === 'voice' || contextMsg.content?.type === 'file'
@@ -890,8 +884,6 @@ export function ChatDetailView({
         const isClearableCard = cardType === 'outside_message' || cardType === 'oncall_call' || cardType === 'outside_session'
         // Dedicated cards render without a chip row, so skip the React action there.
         const isCard = cardType === 'intake_request' || cardType === 'oncall_call' || cardType === 'outside_message' || cardType === 'outside_session'
-        // Reaction glyphs — the horizontal icon strip in the lifted menu; folded
-        // into a React submenu for the cursor-pill fallback.
         const reactionItems: ContextMenuItem[] = reactionsEnabled && !isCard
           ? REACTION_CODES.map(code => ({
               key: `react-${code}`,
@@ -942,25 +934,18 @@ export function ChatDetailView({
           { key: 'forward', label: 'Forward', icon: Forward, onAction: handleContextForward },
           ...(isOwn || isClearableCard ? [{ key: 'delete', label: 'Delete', icon: Trash2, onAction: handleContextDelete, destructive: true }] : []),
         ]
-        return contextMenu.rect && contextMenu.cloneHtml ? (
-          <LiftedRowMenu
+        const lifted = !!(contextMenu.rect && contextMenu.cloneHtml)
+        return (
+          <AnchoredMenu
             isOpen
-            anchorRect={contextMenu.rect}
-            row={<div dangerouslySetInnerHTML={{ __html: contextMenu.cloneHtml }} />}
+            anchorRect={contextMenu.rect ?? new DOMRect(contextMenu.x, contextMenu.y, 0, 0)}
+            row={lifted ? <div dangerouslySetInnerHTML={{ __html: contextMenu.cloneHtml! }} /> : undefined}
             items={actionItems}
             reactions={reactionItems.length ? reactionItems : undefined}
             onClose={closeContextMenu}
-            bare
+            bare={lifted}
             align={isOwn ? 'right' : 'left'}
             layout="list"
-          />
-        ) : (
-          <ContextMenu
-            x={contextMenu.x} y={contextMenu.y}
-            onClose={closeContextMenu}
-            items={reactionItems.length
-              ? [{ key: 'react', label: 'React', icon: SmilePlus, submenu: reactionItems }, ...actionItems]
-              : actionItems}
           />
         )
       })()}

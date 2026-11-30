@@ -2,7 +2,7 @@
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { clientsClaim } from 'workbox-core';
 import { registerRoute, NavigationRoute } from 'workbox-routing';
-import { CacheFirst } from 'workbox-strategies';
+import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { createHandlerBoundToURL } from 'workbox-precaching';
@@ -63,6 +63,37 @@ registerRoute(
     plugins: [
       new ExpirationPlugin({ maxEntries: 2000, maxAgeSeconds: 30 * 24 * 60 * 60 }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
+    ],
+  })
+);
+
+registerRoute(
+  ({ url }) => url.hostname === 'elevation-tiles-prod.s3.amazonaws.com',
+  new CacheFirst({
+    cacheName: 'dem-tiles',
+    plugins: [
+      new ExpirationPlugin({ maxEntries: 2000, maxAgeSeconds: 30 * 24 * 60 * 60 }),
+      new CacheableResponsePlugin({ statuses: [200] }),
+    ],
+  })
+);
+
+registerRoute(
+  ({ url }) => url.hostname === 'tiles.openfreemap.org' && url.pathname === '/planet',
+  new NetworkFirst({
+    cacheName: 'ofm-tilejson',
+    networkTimeoutSeconds: 4,
+    plugins: [new CacheableResponsePlugin({ statuses: [200] })],
+  })
+);
+
+registerRoute(
+  ({ url }) => url.hostname === 'tiles.openfreemap.org' && url.pathname !== '/planet',
+  new CacheFirst({
+    cacheName: 'ofm-tiles',
+    plugins: [
+      new ExpirationPlugin({ maxEntries: 4000, maxAgeSeconds: 30 * 24 * 60 * 60 }),
+      new CacheableResponsePlugin({ statuses: [200] }),
     ],
   })
 );

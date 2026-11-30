@@ -18,11 +18,11 @@ const logger = createLogger('CategoryColorSettings')
 
 /**
  * Supervisor-set per-category color DEFAULTS, rendered as a section inside the
- * calendar settings (CalendarClinicEditor). Writes the clinic-shared map
+ * calendar settings (CalendarDrawer). Writes the clinic-shared map
  * (clinics.calendar_category_colors). Individual users override per event in the
  * event form — that override wins at resolve time (see useCategoryColors).
  *
- * Self-contained + clinic-scoped (mirrors persistRooms/persistApptTypes) so the
+ * Self-contained + clinic-scoped so the
  * supervisor operating-as toggle edits the right clinic. Non-supervisors see the
  * defaults read-only.
  */
@@ -47,7 +47,7 @@ export function CategoryColorSettings() {
     return () => { cancelled = true }
   }, [clinicId, clinicsGen])
 
-  const categories = EVENT_CATEGORIES.filter(c => !c.hidden)
+  const categories = EVENT_CATEGORIES
 
   const persist = async (next: CategoryColorMap) => {
     if (!clinicId) return

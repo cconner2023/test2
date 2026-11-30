@@ -1,20 +1,5 @@
 import { Children, type ReactNode } from 'react'
 
-/**
- * Fills one slot of an overlay's action footer: `footer` (left) or `rightFooter`
- * (right).
- *
- * Left takes destructive and secondary actions, danger first, capped at two —
- * past that, overflow to the header ellipsis via `buildOverlayActionRail`. Right
- * takes the single non-destructive primary, or the dismiss X.
- *
- * Uses `bg-themewhite3` where the visually similar `ActionPill` uses
- * `bg-themewhite`. The two are not interchangeable: a footer pill hangs on the
- * scrim as a peer of the card, so it takes the raised-surface token and matches
- * it; `ActionPill` sits on a surface and reads as a well. Light themes alias the
- * two tokens, so swapping them only shows up in dark.
- */
-
 interface FooterPillProps {
   side?: 'left' | 'right'
   className?: string

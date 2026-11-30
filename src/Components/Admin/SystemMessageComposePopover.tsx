@@ -8,10 +8,9 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Check, RefreshCw } from 'lucide-react'
-import { PreviewOverlay } from '../PreviewOverlay'
-import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { Check } from 'lucide-react'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
 
 interface Props {
@@ -45,33 +44,28 @@ export function SystemMessageComposePopover({ anchorRect, title, onClose, onSend
   }
 
   return (
-    <PreviewOverlay
+    <PaneStack
       isOpen={!!anchorRect}
       onClose={onClose}
-      anchorRect={anchorRect}
-      title={title}
-      maxWidth={360}
-      rightFooter={
-        anchorRect ? (
-          <FooterPill side="right">
-            <ActionButton
-              icon={sending ? RefreshCw : Check}
-              label={sending ? 'Sending…' : 'Send'}
-              variant={canSend ? 'confirm' : 'disabled'}
-              onClick={handleSend}
+      initial={{ key: 'compose' }}
+      width={360}
+      loading={sending}
+      screens={{
+        compose: {
+          title,
+          headerActions: canSend ? (
+            <PillButton icon={Check} label="Send" accent="success" onClick={handleSend} />
+          ) : undefined,
+          render: () => (
+            <TextInput
+              value={text}
+              onChange={setText}
+              placeholder="Type a system message…"
+              maxLength={500}
             />
-          </FooterPill>
-        ) : undefined
-      }
-    >
-      {anchorRect && (
-        <TextInput
-          value={text}
-          onChange={setText}
-          placeholder="Type a system message…"
-          maxLength={500}
-        />
-      )}
-    </PreviewOverlay>
+          ),
+        },
+      }}
+    />
   )
 }

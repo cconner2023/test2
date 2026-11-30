@@ -2,13 +2,6 @@ import { useState, useCallback } from 'react'
 import { Check, Minus, Plus } from 'lucide-react'
 import type { LocalPropertyItem } from '../../Types/PropertyTypes'
 
-/**
- * The shared multi-select property-item picker body — one source for every surface that
- * picks 1..N items with a per-item count (the DA 2062 sign-out, the turn-in staging
- * editor). Hosts differ (desktop PreviewOverlay popover vs. the mobile stack drill), so
- * this stays purely presentational and the host owns the selection state.
- */
-
 /** Multi-select item rows with a per-item quantity stepper, filtered by the live
  *  search value. `showQuantity={false}` drops the whole right column for pickers whose
  *  verb is whole-line (turn-in stages the stack; the count is re-cut afterwards). */

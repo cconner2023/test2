@@ -43,7 +43,8 @@ import { createSubCluster, renameSubCluster, deleteSubCluster } from '../../lib/
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { UserAvatar } from './UserAvatar'
 import { IntakeMintSection } from './IntakeMintSection'
-import { PaneStack, type StackScreen } from '@/Components/primitives/PaneStack'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import type { StackScreen } from '@/Components/stackNav'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -1096,7 +1097,6 @@ export function ClinicPanel({
       {/* Clinic identity edit popover — shared with SupervisorDrawer */}
       <ClinicIdentityEditPopover
         isOpen={!!clinicEditAnchor}
-        anchorRect={clinicEditAnchor}
         clinicId={clinicId}
         initialName={clinicUnitName ?? ''}
         initialLocation={clinicLocation}

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ChangeEvent, type ClipboardEvent, type RefObject } from 'react'
+import { useCallback, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { ImageEditor } from '../Components/ImageEditor'
 import { useImagePaste } from './useImagePaste'
 import { resizeAndThumbnail } from './useMessages'
@@ -49,11 +49,10 @@ export async function uploadMedia(
 }
 
 /** Photo + file pickers, crop review, and file paste shared by every composer. */
-export function useMediaPickers({ enabled, onImage, onFile, containerRef }: {
+export function useMediaPickers({ enabled, onImage, onFile }: {
   enabled: boolean
   onImage: (file: File, original: boolean) => void
   onFile: (file: File) => void
-  containerRef?: RefObject<HTMLElement | null>
 }) {
   const photoRef = useRef<HTMLInputElement>(null)
   const docRef = useRef<HTMLInputElement>(null)
@@ -77,7 +76,10 @@ export function useMediaPickers({ enabled, onImage, onFile, containerRef }: {
   useImagePaste(enabled, setEditFile)
 
   const onPaste = useCallback((e: ClipboardEvent<HTMLElement>): boolean => {
-    const file = e.clipboardData.files?.[0]
+    const dt = e.clipboardData
+    const file = dt.files?.[0]
+      ?? Array.from(dt.items ?? []).find(i => i.kind === 'file')?.getAsFile()
+      ?? null
     if (!file) return false
     e.preventDefault()
     if (enabled) take(file)
@@ -107,7 +109,6 @@ export function useMediaPickers({ enabled, onImage, onFile, containerRef }: {
         setEditFile(null)
         latest.current.onImage(edited, original)
       }}
-      containerRef={containerRef}
     />
   )
 

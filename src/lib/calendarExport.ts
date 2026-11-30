@@ -8,9 +8,8 @@
  */
 
 import type { CalendarEvent, EventStatus } from '../Types/CalendarTypes'
-import { PROVIDER_HUDDLE_TASK_ID, eventFallsOnDate, toDateKey } from '../Types/CalendarTypes'
+import { eventFallsOnDate, toDateKey } from '../Types/CalendarTypes'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
-import type { ClinicHuddleTask } from './supervisorService'
 import { getDisplayName } from '../Utilities/nameUtils'
 import { downloadBlob } from '../Utilities/downloadUtils'
 import { csvCell } from '../Utilities/csvSafe'
@@ -180,22 +179,19 @@ function eventCellLabel(event: CalendarEvent): string {
 export interface T2TCsvOptions {
   /** Personnel rows, in display order. */
   medics: ClinicMedic[]
-  /** Supervisor-defined huddle stations, in sort order. One task row each. */
-  huddleTasks: ClinicHuddleTask[]
   /** Restrict columns to this inclusive ISO date range; otherwise every day with an event. */
   dateRange?: { start: string; end: string }
 }
 
 /**
- * Build a Troops-to-Task CSV: a person/station × day matrix.
+ * Build a Troops-to-Task CSV: a person × day matrix.
  *
  * Columns are the days that actually carry an event (within dateRange if given),
- * keeping the sheet tight. Personnel rows list each medic's non-huddle events;
- * a TASKS section lists the provider row + one row per huddle station with the
- * people assigned that day. Mirrors TroopsToTaskView's banding.
+ * keeping the sheet tight. Personnel rows list each medic's events. Mirrors
+ * TroopsToTaskView's lanes.
  */
 export function generateTroopsToTaskCsv(events: CalendarEvent[], options: T2TCsvOptions): string {
-  const { medics, huddleTasks, dateRange } = options
+  const { medics, dateRange } = options
 
   const inRange = (e: CalendarEvent): boolean => {
     if (!dateRange) return true
@@ -219,60 +215,29 @@ export function generateTroopsToTaskCsv(events: CalendarEvent[], options: T2TCsv
     weekday: 'short', month: 'numeric', day: 'numeric',
   }))
 
-  const isHuddle = (e: CalendarEvent): boolean => e.category === 'huddle' || e.category === 'templated'
-  const medicById = new Map(medics.map(m => [m.id, m]))
-  const assigneeNames = (e: CalendarEvent): string =>
-    e.assigned_to.map(id => medicById.get(id)).filter((m): m is ClinicMedic => !!m).map(getDisplayName).join(' + ')
-      || 'unassigned'
-
   const rows: string[][] = []
   rows.push(['Name', 'Role', ...dayLabels])
 
-  // ── Personnel section — non-huddle events per medic ──
   for (const medic of medics) {
     const role = medic.credential ?? ((medic.roles ?? []).includes('provider') ? 'Provider' : '')
     const cells = dayKeys.map(key =>
       scoped
-        .filter(e => !isHuddle(e) && e.assigned_to.includes(medic.id) && eventFallsOnDate(e, key))
+        .filter(e => e.assigned_to.includes(medic.id) && eventFallsOnDate(e, key))
         .map(eventCellLabel)
         .join(' | '),
     )
     rows.push([getDisplayName(medic), role, ...cells])
   }
 
-  // Unassigned non-huddle events.
   const unassignedCells = dayKeys.map(key =>
     scoped
-      .filter(e => !isHuddle(e) && e.assigned_to.length === 0 && eventFallsOnDate(e, key))
+      .filter(e => e.assigned_to.length === 0 && eventFallsOnDate(e, key))
       .map(eventCellLabel)
       .join(' | '),
   )
   if (unassignedCells.some(c => c)) rows.push(['UNASSIGNED', '', ...unassignedCells])
 
-  // ── Tasks section — huddle band: provider row + one row per station ──
-  rows.push([])
-  const tasksSeparator = ['--- TASKS ---']
-  rows.push(tasksSeparator)
-
-  const providerCells = dayKeys.map(key =>
-    scoped
-      .filter(e => isHuddle(e) && e.huddle_task_id === PROVIDER_HUDDLE_TASK_ID && eventFallsOnDate(e, key))
-      .map(assigneeNames)
-      .join(' | '),
-  )
-  rows.push(['Provider', '', ...providerCells])
-
-  for (const task of huddleTasks) {
-    const cells = dayKeys.map(key =>
-      scoped
-        .filter(e => isHuddle(e) && e.huddle_task_id === task.id && eventFallsOnDate(e, key))
-        .map(assigneeNames)
-        .join(' | '),
-    )
-    rows.push([task.name, '', ...cells])
-  }
-
-  return rows.map(cols => cols === tasksSeparator ? cols.join(',') : cols.map(csvCell).join(',')).join('\r\n')
+  return rows.map(cols => cols.map(csvCell).join(',')).join('\r\n')
 }
 
 /**

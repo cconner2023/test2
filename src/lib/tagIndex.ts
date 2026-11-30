@@ -88,7 +88,7 @@ export function findLCA(index: TagIndex, idA: string, idB: string): string | nul
 }
 
 /** Extract contour polygons from the union of axis-aligned rectangles (grid-based approach). */
-function traceContourPolygons(rects: ZoneRect[]): [number, number][][] {
+export function traceContourPolygons(rects: ZoneRect[]): [number, number][][] {
   if (rects.length === 0) return []
 
   const xSet = new Set<number>()

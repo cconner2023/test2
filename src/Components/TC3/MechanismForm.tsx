@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useCallback } from 'react'
+import { memo, useState, useCallback } from 'react'
 import { Plus, Check, RotateCcw, Crosshair, ChevronRight } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3EditorSurface } from './TC3EditorSurface'
@@ -27,16 +27,13 @@ export const MechanismForm = memo(function MechanismForm() {
   const setMechanismOther = useTC3Store((s) => s.setMechanismOther)
 
   const [popoverVisible, setPopoverVisible] = useState(false)
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
-  const cardRef = useRef<HTMLButtonElement>(null)
 
   const [draftTypes, setDraftTypes] = useState<MechanismType[]>([])
   const [draftOther, setDraftOther] = useState('')
 
-  const openPopover = useCallback((ref: React.RefObject<HTMLElement | null>) => {
+  const openPopover = useCallback(() => {
     setDraftTypes([...mechanism.types])
     setDraftOther(mechanism.otherDescription)
-    setAnchorRect(ref.current?.getBoundingClientRect() ?? null)
     setPopoverVisible(true)
   }, [mechanism.types, mechanism.otherDescription])
 
@@ -81,9 +78,8 @@ export const MechanismForm = memo(function MechanismForm() {
           (chevron affordance), no overlaid add pill. */}
       {populated ? (
         <button
-          ref={cardRef}
           type="button"
-          onClick={() => openPopover(cardRef)}
+          onClick={() => openPopover()}
           className="w-full rounded-2xl bg-themewhite2 overflow-hidden text-left active:scale-95 transition-all hover:bg-themeblue2/5"
         >
           <div className="flex items-center gap-3 px-4 py-3">
@@ -111,7 +107,7 @@ export const MechanismForm = memo(function MechanismForm() {
           action={{
             icon: Plus,
             label: 'Add mechanism',
-            onClick: (anchor) => openPopover({ current: anchor }),
+            onClick: () => openPopover(),
           }}
         />
       )}
@@ -120,8 +116,6 @@ export const MechanismForm = memo(function MechanismForm() {
       <TC3EditorSurface
         isOpen={popoverVisible}
         onClose={() => setPopoverVisible(false)}
-        anchorRect={anchorRect}
-        maxWidth={380}
         title="Mechanism"
         preview={
           <div>

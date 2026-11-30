@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useCallback } from 'react'
+import { memo, useState, useCallback } from 'react'
 import { Trash2, Check, ChevronRight, Syringe, Pill, Droplet, HeartPulse } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3EditorSurface } from './TC3EditorSurface'
@@ -102,7 +102,6 @@ export const MedicationsForm = memo(function MedicationsForm() {
   const [editingType, setEditingType] = useState<EditingType>(null)
   const [editingId, setEditingId] = useState<string | number | null>(null)
   const [addingType, setAddingType] = useState<AddingType>(null)
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
 
   // --- Draft state for add/edit popovers ---
   const [draftMed, setDraftMed] = useState<TC3Medication>({ id: '', name: '', dose: '', route: 'IV', time: '', category: 'Other' })
@@ -110,80 +109,59 @@ export const MedicationsForm = memo(function MedicationsForm() {
   const [draftBlood, setDraftBlood] = useState({ type: '', volume: '', route: 'IV' as MedRoute, time: '' })
   const [draftIV, setDraftIV] = useState<TC3IVAccess>({ id: '', type: 'IV', site: '', gauge: '18g' })
 
-  // --- Single top-of-card ActionPill ref (used for both empty + populated FAB) ---
-  const topPillRef = useRef<HTMLDivElement>(null)
-
-  // --- Helpers to capture anchor rect from any HTMLElement ---
-  const captureRectFromEl = useCallback((el: HTMLElement | null) => {
-    setAnchorRect(el?.getBoundingClientRect() ?? null)
-  }, [])
-
-  const captureRect = useCallback((e: React.MouseEvent) => {
-    captureRectFromEl(e.currentTarget as HTMLElement)
-  }, [captureRectFromEl])
-
   // --- Close popover ---
   const closePopover = useCallback(() => {
     setEditingType(null)
     setEditingId(null)
     setAddingType(null)
-    setAnchorRect(null)
   }, [])
 
   // --- Add handlers ---
-  const handleAddIV = useCallback((anchor: HTMLElement | null) => {
-    captureRectFromEl(anchor)
+  const handleAddIV = useCallback(() => {
     const iv: TC3IVAccess = { id: crypto.randomUUID(), type: 'IV', site: '', gauge: '18g', time: nowHHMM() }
     setDraftIV(iv)
     setAddingType('iv')
-  }, [captureRectFromEl])
+  }, [])
 
-  const handleAddMed = useCallback((anchor: HTMLElement | null) => {
-    captureRectFromEl(anchor)
+  const handleAddMed = useCallback(() => {
     setDraftMed({ id: '', name: '', dose: '', route: 'IV', time: nowHHMM(), category: 'Other' })
     setAddingType('med')
-  }, [captureRectFromEl])
+  }, [])
 
-  const handleAddFluid = useCallback((anchor: HTMLElement | null) => {
-    captureRectFromEl(anchor)
+  const handleAddFluid = useCallback(() => {
     setDraftFluid({ type: '', volume: '', route: 'IV', time: nowHHMM() })
     setAddingType('fluid')
-  }, [captureRectFromEl])
+  }, [])
 
-  const handleAddBlood = useCallback((anchor: HTMLElement | null) => {
-    captureRectFromEl(anchor)
+  const handleAddBlood = useCallback(() => {
     setDraftBlood({ type: '', volume: '', route: 'IV', time: nowHHMM() })
     setAddingType('blood')
-  }, [captureRectFromEl])
+  }, [])
 
   // --- Edit handlers (tap existing chip) ---
-  const handleEditIV = useCallback((iv: TC3IVAccess, e: React.MouseEvent) => {
-    captureRect(e)
+  const handleEditIV = useCallback((iv: TC3IVAccess) => {
     setDraftIV({ ...iv })
     setEditingType('iv')
     setEditingId(iv.id)
-  }, [captureRect])
+  }, [])
 
-  const handleEditMed = useCallback((med: TC3Medication, e: React.MouseEvent) => {
-    captureRect(e)
+  const handleEditMed = useCallback((med: TC3Medication) => {
     setDraftMed({ ...med })
     setEditingType('med')
     setEditingId(med.id)
-  }, [captureRect])
+  }, [])
 
-  const handleEditFluid = useCallback((fluid: typeof fluids[0], index: number, e: React.MouseEvent) => {
-    captureRect(e)
+  const handleEditFluid = useCallback((fluid: typeof fluids[0], index: number) => {
     setDraftFluid({ ...fluid })
     setEditingType('fluid')
     setEditingId(index)
-  }, [captureRect])
+  }, [])
 
-  const handleEditBlood = useCallback((blood: typeof bloodProducts[0], index: number, e: React.MouseEvent) => {
-    captureRect(e)
+  const handleEditBlood = useCallback((blood: typeof bloodProducts[0], index: number) => {
     setDraftBlood({ ...blood })
     setEditingType('blood')
     setEditingId(index)
-  }, [captureRect])
+  }, [])
 
   // --- Done handlers (save from popover) ---
   const handleDoneIV = useCallback(() => {
@@ -582,11 +560,11 @@ export const MedicationsForm = memo(function MedicationsForm() {
     hasIV ? 'iv' : hasMeds ? 'meds' : hasFluids ? 'fluids' : hasBlood ? 'blood' : null
 
   const topFAB = (
-    <ActionPill ref={topPillRef} shadow="sm" placement="overlay">
-      <ActionButton icon={Syringe} label="Add IV/IO" onClick={() => handleAddIV(topPillRef.current)} />
-      <ActionButton icon={Pill} label="Add medication" onClick={() => handleAddMed(topPillRef.current)} />
-      <ActionButton icon={Droplet} label="Add fluid" onClick={() => handleAddFluid(topPillRef.current)} />
-      <ActionButton icon={HeartPulse} label="Add blood product" onClick={() => handleAddBlood(topPillRef.current)} />
+    <ActionPill shadow="sm" placement="overlay">
+      <ActionButton icon={Syringe} label="Add IV/IO" onClick={() => handleAddIV()} />
+      <ActionButton icon={Pill} label="Add medication" onClick={() => handleAddMed()} />
+      <ActionButton icon={Droplet} label="Add fluid" onClick={() => handleAddFluid()} />
+      <ActionButton icon={HeartPulse} label="Add blood product" onClick={() => handleAddBlood()} />
     </ActionPill>
   )
 
@@ -608,7 +586,7 @@ export const MedicationsForm = memo(function MedicationsForm() {
             {ivAccess.map((iv) => (
               <button
                 key={iv.id}
-                onClick={(e) => handleEditIV(iv, e)}
+                onClick={() => handleEditIV(iv)}
                 className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-themeblue2/5 active:scale-95 transition-colors"
               >
                 <span className="w-2 h-2 rounded-full bg-themegreen shrink-0" />
@@ -641,7 +619,7 @@ export const MedicationsForm = memo(function MedicationsForm() {
                     {meds.map((med) => (
                       <button
                         key={med.id}
-                        onClick={(e) => handleEditMed(med, e)}
+                        onClick={() => handleEditMed(med)}
                         className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-themeblue2/5 active:scale-95 transition-colors"
                       >
                         <span className="w-2 h-2 rounded-full bg-themeblue2 shrink-0" />
@@ -671,7 +649,7 @@ export const MedicationsForm = memo(function MedicationsForm() {
             {fluids.map((f, i) => (
               <button
                 key={i}
-                onClick={(e) => handleEditFluid(f, i, e)}
+                onClick={() => handleEditFluid(f, i)}
                 className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-themeblue2/5 active:scale-95 transition-colors"
               >
                 <span className="w-2 h-2 rounded-full bg-teal-400 shrink-0" />
@@ -697,7 +675,7 @@ export const MedicationsForm = memo(function MedicationsForm() {
             {bloodProducts.map((b, i) => (
               <button
                 key={i}
-                onClick={(e) => handleEditBlood(b, i, e)}
+                onClick={() => handleEditBlood(b, i)}
                 className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-themeblue2/5 active:scale-95 transition-colors"
               >
                 <span className="w-2 h-2 rounded-full bg-themeredred shrink-0" />
@@ -721,11 +699,11 @@ export const MedicationsForm = memo(function MedicationsForm() {
               <p className="text-[10pt] text-tertiary flex-1 text-center">No items added yet</p>
             </div>
           </div>
-          <ActionPill ref={topPillRef} shadow="sm" placement="overlay">
-            <ActionButton icon={Syringe} label="Add IV/IO" onClick={() => handleAddIV(topPillRef.current)} />
-            <ActionButton icon={Pill} label="Add medication" onClick={() => handleAddMed(topPillRef.current)} />
-            <ActionButton icon={Droplet} label="Add fluid" onClick={() => handleAddFluid(topPillRef.current)} />
-            <ActionButton icon={HeartPulse} label="Add blood product" onClick={() => handleAddBlood(topPillRef.current)} />
+          <ActionPill shadow="sm" placement="overlay">
+            <ActionButton icon={Syringe} label="Add IV/IO" onClick={() => handleAddIV()} />
+            <ActionButton icon={Pill} label="Add medication" onClick={() => handleAddMed()} />
+            <ActionButton icon={Droplet} label="Add fluid" onClick={() => handleAddFluid()} />
+            <ActionButton icon={HeartPulse} label="Add blood product" onClick={() => handleAddBlood()} />
           </ActionPill>
         </div>
       )}
@@ -734,7 +712,6 @@ export const MedicationsForm = memo(function MedicationsForm() {
       <TC3EditorSurface
         isOpen={popoverType !== null}
         onClose={closePopover}
-        anchorRect={anchorRect}
         title={popoverType === 'iv' ? 'IV Access' : popoverType === 'med' ? 'Medication' : popoverType === 'fluid' ? 'Fluid' : popoverType === 'blood' ? 'Blood Product' : ''}
         preview={currentPreview}
         actions={currentLeftActions}

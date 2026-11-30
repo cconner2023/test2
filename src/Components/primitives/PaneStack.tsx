@@ -10,29 +10,6 @@ import { StackNavContext, type StackNav, type StackScreen } from '@/Components/s
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 
-export type { StackNav, StackScreen } from '@/Components/stackNav'
-
-/**
- * PaneStack — the ADAPTIVE drill-down ("morph") surface: a fit bottom Sheet on
- * mobile, a PaneCard over the host's `relative` main pane on desktop. Same useStack
- * engine and same `screens` map as OverlayStack, so a form that used to be an
- * anchored PreviewOverlay swaps shells without touching its screens.
- *
- * Desktop inside a PaneHostContext: publishes into the host's one card (last opened
- * wins — no second card stacked over a sibling detail). Without a host: its own
- * PaneCard.
- *
- * Chrome is uniform at every depth (unlike SheetStack's root* props): title,
- * headerLeft (or a Back chevron once drilled), headerActions folded into the close
- * pill, and the screen's footer / rightFooter. On the Sheet the rightFooter (the
- * screen's one primary action) rides the header and the left footer pins under the
- * body; on the PaneCard both sit in the footer row.
- *
- * LOADING — a skeleton over the body, never the HUD puck / LoadingOverlay (the
- * surface stays live; 2026-11-20). Covers the first fetch and in-flight writes. The
- * body stays mounted (invisible) underneath, so form state and card height hold.
- */
-
 interface PaneStackProps {
   isOpen: boolean
   onClose: () => void

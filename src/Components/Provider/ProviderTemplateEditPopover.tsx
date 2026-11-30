@@ -11,7 +11,8 @@ import { usePlanPaneScreens } from './ProviderPlanSections';
 import { TextSectionEditor } from './ProviderPaneSections';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { PillButton } from '@/Components/primitives/HeaderPill';
-import { OverlayStack, type StackNav, type StackScreen, type CardMorphHost } from '@/Components/primitives/OverlayStack';
+import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack';
+import type { StackNav, StackScreen } from '@/Components/stackNav';
 import { TextInput } from '@/Components/primitives/FormInputs';
 import { FooterPill } from '@/Components/primitives/FooterPill'
 

@@ -2,39 +2,6 @@ import { useState, useRef, useMemo, useLayoutEffect, type ReactNode } from 'reac
 import { StackBody } from '@/Components/primitives/StackBody'
 import { StackNavContext, type StackNav, type StackScreen } from '@/Components/stackNav'
 
-export { StackNavContext } from '@/Components/stackNav'
-export type { StackNav, StackScreen } from '@/Components/stackNav'
-
-/**
- * useStack — the container-agnostic drill-down ("morph") ENGINE.
- *
- * The stack logic (frame list, push/pop/replace/pushScreen nav, direction-aware
- * body morph, reset-on-open) used to live welded inside OverlayStack, which also
- * owns a PreviewOverlay card shell. That coupling meant only overlay-shaped
- * surfaces could morph; a bottom Sheet couldn't host a drill stack without
- * re-implementing it.
- *
- * This hook is the shell-free half. It owns ONLY the navigation state + the
- * resolved chrome of the current (top) screen, and hands back a `body(filter)`
- * renderer (the StackBody morph layer) plus the live `nav`. Any shell — the
- * PreviewOverlay card (OverlayStack) OR the bottom Sheet (SheetStack) — feeds the
- * returned title / onBack / footer / rightFooter into its own header and renders
- * `body()` where its content goes. Same engine → identical morph in both.
- *
- * Dependency-light on purpose (StackBody + stackNav only, like stackNav.ts) so it
- * can be consumed by leaf-adjacent shells without the FormInputs → OverlayStack →
- * PreviewOverlay → FormInputs cycle.
- *
- * Host contract:
- *  1. Wrap the shell subtree in `<StackNavContext.Provider value={nav}>` so
- *     drill-capable leaves (the FormInputs pickers) morph in place instead of
- *     opening their own nested overlay.
- *  2. At the root (`canBack === false`) the shell may render its OWN chrome (e.g.
- *     a Sheet's mode pills); once drilled (`canBack === true`) it should surface
- *     the stack's `title` + a Back button wired to `onBack`.
- *  3. Render `body(filter)` as the shell's scrollable content.
- */
-
 /** A frame may carry its OWN screen (ad-hoc, via nav.pushScreen) — when present it
  *  wins over the host-declared `screens[key]` lookup so leaves can drill without the
  *  host pre-declaring them. */

@@ -2,7 +2,7 @@ import { useState, useRef, useMemo, useCallback, useEffect, forwardRef, useImper
 import { Upload, AlertTriangle, CheckCircle2, X, Plus, Download } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { Section } from '@/Components/primitives/Section'
-import { ActionSheet } from '@/Components/primitives/ActionSheet'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { PickerInput, DatePickerInput } from '@/Components/primitives/FormInputs'
 import { LoadingSpinner } from '@/Components/primitives/LoadingSpinner'
 import { EmptyState } from '@/Components/primitives/EmptyState'
@@ -330,12 +330,15 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
         onChange={e => handleFileChange(e.target.files?.[0])}
       />
 
-      <ActionSheet
-        visible={menuOpen}
-        title="Import"
+      <AnchoredMenu
+        isOpen={menuOpen}
+        anchorRect={null}
+        centered
+        header="Import"
+        direction="down"
+        layout="list"
         onClose={() => setMenuOpen(false)}
-        zIndex={1500}
-        options={[
+        items={[
           // Edit mode has no CSV path (importing would replace the id-carrying edit rows with
           // fresh creates) — only the template stays. Add/CSV modes offer Import/Replace.
           ...(editMode

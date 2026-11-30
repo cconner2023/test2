@@ -13,7 +13,8 @@ import { TextInput } from '@/Components/primitives/FormInputs'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { PartyPicker, partyLabel, type Party } from './PartyPicker'
 import { FuelMeter } from '@/Components/DomainInputs'
-import { OverlayStack, type CardMorphHost, type StackNav } from '@/Components/primitives/OverlayStack'
+import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
+import type { StackNav } from '@/Components/stackNav'
 import { useRecordPreview } from './RecordPreview'
 import { DocScanner } from './DocScanner'
 import { ensurePdfFile } from '../../lib/docScan'
@@ -62,9 +63,6 @@ interface PmcsSheetProps {
   subjectType?: 'item' | 'location'
   subjectId: string
   clinicId: string
-  /** Scopes the PreviewOverlay to the property drawer (desktop). Null on mobile
-   *  → the overlay floats fixed, auto-stacked above the detail sheet. */
-  containerRef?: React.RefObject<HTMLElement | null>
   /** Explicit z-tier — needed when this is launched from the shared ItemActionMenu,
    *  which mounts OUTSIDE any sheet (so there's no sheet context to inherit a ceiling
    *  from). Pass a value above the host sheet on mobile; omit when scoped (desktop). */
@@ -73,7 +71,7 @@ interface PmcsSheetProps {
   cardHost?: CardMorphHost
 }
 
-export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, clinicId, containerRef, zIndex, cardHost }: PmcsSheetProps) {
+export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, clinicId, zIndex, cardHost }: PmcsSheetProps) {
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [desc, setDesc] = useState('')
@@ -420,7 +418,6 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     detail: previewEvent ? summarizePmcs(previewEvent).readings : undefined,
     Icon: previewMeta.Icon,
     tint: previewMeta.tint,
-    containerRef,
   })
 
   // Three morph screens (check ⇄ history → record) — one card whose body morphs
@@ -463,7 +460,6 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
             onClose={() => setScannerOpen(false)}
             onComplete={(f) => { setDocFile(f); setDocError(null) }}
             formLabel="5988E"
-            containerRef={containerRef}
           />
           {/* Correct-a-fault confirm — staged (commits with the check), z-stacked
               INTERRUPT like the record-screen delete. */}
@@ -498,7 +494,6 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     <OverlayStack
       isOpen={isOpen}
       onClose={onClose}
-      containerRef={containerRef}
       zIndex={zIndex}
       navRef={navRef}
       cardHost={cardHost}

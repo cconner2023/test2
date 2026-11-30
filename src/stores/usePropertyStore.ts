@@ -653,14 +653,9 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     const allLocs = get().locations
 
-    // The default cluster zone (BAS) is a standing concept, not user-owned —
-    // un-deletable by definition. Refuse the request outright (the explicit
-    // target) and never let it ride along as a descendant of another delete.
-    // This is the single chokepoint for every delete path (row menus + the
-    // canvas editor's merge/delete), so the guard belongs here.
-    // The turn-in staging zone is likewise a standing, auto-provisioned concept — never deletable.
-    if (allLocs.find(l => l.id === id)?.is_default_zone || allLocs.find(l => l.id === id)?.is_turn_in_zone) return
-    const defaultZoneIds = new Set(allLocs.filter(l => l.is_default_zone || l.is_turn_in_zone).map(l => l.id))
+    // The turn-in staging zone is a standing, auto-provisioned concept — never deletable.
+    if (allLocs.find(l => l.id === id)?.is_turn_in_zone) return
+    const defaultZoneIds = new Set(allLocs.filter(l => l.is_turn_in_zone).map(l => l.id))
 
     const descendantIds = collectDescendants(id, allLocs)
     const allRemovedIds = new Set([id, ...descendantIds])

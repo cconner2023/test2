@@ -26,7 +26,8 @@ import type { CategoryLetter } from '../Data/PhysicalExamData';
 import { composeAlgorithmNoteRouting } from '../Utilities/algorithmNoteRouting';
 import type { PEState } from '../Types/PETypes';
 import { useBetaFlag } from '../lib/betaFeatures';
-import { ActionSheet, type ActionSheetOption } from '@/Components/primitives/ActionSheet';
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { useSavedNotesStore } from '../stores/useSavedNotesStore';
 import { SAVED_NOTES_CAP } from '../lib/savedNotesDb';
 import { emitCopied } from '../lib/copyFeedback';
@@ -483,13 +484,13 @@ export const WriteNotePage = ({
         return !!id;
     }, [encodedValue, saveNote, authUserId, selectedSymptom.icon, selectedSymptom.text, disposition.type, disposition.text]);
 
-    const finishOptions = useMemo<ActionSheetOption[]>(() => {
+    const finishOptions = useMemo<ContextMenuItem[]>(() => {
         const isUpdate = !!savedIdRef.current && savedNotes.some(n => n.id === savedIdRef.current);
         const saveLabel = isUpdate
             ? 'Update My Notes'
             : savedNotes.length >= SAVED_NOTES_CAP ? 'Save (replaces oldest)' : 'Save to My Notes';
         const close = () => onExpansionChange(false);
-        const opts: ActionSheetOption[] = [];
+        const opts: ContextMenuItem[] = [];
         if (encodedValue) {
             // Save and Log stay on the page (no combo row) so either can follow the other.
             opts.push({ key: 'save', label: saveLabel, icon: Save, onAction: async () => {
@@ -736,12 +737,16 @@ export const WriteNotePage = ({
                     onConfirm={() => { setIncludeDecisionMaking(true); setDmConfirmOpen(false); handleNext(); }}
                     onCancel={() => { setIncludeDecisionMaking(false); setDmConfirmOpen(false); handleNext(); }}
                 />
-                <ActionSheet
-                    visible={finishOpen}
-                    title="Finish note"
-                    options={finishOptions}
-                    onClose={() => setFinishOpen(false)}
+                <AnchoredMenu
+                    isOpen={finishOpen}
                     anchorRect={finishAnchor}
+                    centered={!finishAnchor}
+                    header={finishAnchor ? undefined : 'Finish note'}
+                    align="right"
+                    direction={finishAnchor ? 'auto' : 'down'}
+                    layout="list"
+                    items={finishOptions}
+                    onClose={() => setFinishOpen(false)}
                 />
             </div>
         </BaseDrawer>

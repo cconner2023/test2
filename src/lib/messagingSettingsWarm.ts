@@ -1,18 +1,3 @@
-/**
- * Messaging-settings warm cache.
- *
- * The messaging settings popover (Outside-contact card + on-call roster) lives
- * inside PreviewOverlay, which UNMOUNTS its subtree when closed. So every time
- * the gear is tapped the settings components mount fresh and fire their reads —
- * `listIntakeLines` and `listLineOncallRosters` — leaving the card blank (`if (loading) return null`) for a frame.
- *
- * This module pre-fetches those values the moment the messaging drawer
- * mounts (well before the gear is reachable) into a per-clinic module cache.
- * The settings components seed their initial state from the cache (sync read),
- * so a warm open paints immediately and the on-mount fetch merely reconciles in
- * the background. Mirrors the module-cache-by-clinic-id pattern in
- * useLoanClinicContent.
- */
 import { listIntakeLines, type IntakeLine } from './eventIntakeService'
 import { listLineOncallRosters, type LineOncallSummary } from './oncallService'
 

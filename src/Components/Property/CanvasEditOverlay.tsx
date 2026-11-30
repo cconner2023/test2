@@ -39,7 +39,7 @@ interface CanvasEditOverlayProps {
   moveMode?: boolean
   /** Canvas scale — edit overlay matches the view-mode canvas size */
   scale?: number
-  onSave: (tags: (Omit<LocationTag, 'id'> & { id?: string })[], removedTargetIds: string[]) => void
+  onSave: (tags: (Omit<LocationTag, 'id'> & { id?: string })[], lineage: (string[] | null)[]) => void
   onCancel: () => void
   /** Called when an existing zone is deleted — triggers cascade delete of the location + children */
   onDeleteZone?: (targetId: string, label: string) => void
@@ -80,6 +80,7 @@ interface EditableTag {
   height: number
   label: string
   rects: ZoneRect[] | null
+  _from?: string[]
 }
 
 const MIN_ZONE_SIZE = 0.03
@@ -114,6 +115,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         height: t.height ?? 0.2,
         label: t.label,
         rects: t.rects ?? null,
+        _from: t.target_type === 'location' ? [t.target_id] : undefined,
       })),
   )
 
@@ -122,8 +124,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   const [namingIndex, setNamingIndex] = useState<number | null>(null)
   const [nameInput, setNameInput] = useState('')
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set())
-  // Track target_ids removed by merge (so save handler can transfer items)
-  const [mergedAwayIds, setMergedAwayIds] = useState<string[]>([])
   const containerRef = useRef<HTMLDivElement>(null)
   // Records an empty-canvas press (not on a zone/handle) while NOT drawing, so a
   // stationary tap on blank canvas deselects — the "deselect" gesture that was
@@ -389,33 +389,29 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
 
     setEditTags((prev) => {
       const original = prev[idx]
-      const halfW = original.width / 2
+      const pieces = original.rects && original.rects.length > 1
+        ? original.rects.map((r) => ({
+            x: original.x + r.x * original.width,
+            y: original.y + r.y * original.height,
+            width: r.w * original.width,
+            height: r.h * original.height,
+          }))
+        : [
+            { x: original.x, y: original.y, width: original.width / 2, height: original.height },
+            { x: original.x + original.width / 2, y: original.y, width: original.width / 2, height: original.height },
+          ]
 
-      // Left half keeps original target_id + name so items stay assigned
-      const left: EditableTag = {
+      const parts: EditableTag[] = pieces.map((piece, i) => ({
         target_type: 'location',
-        target_id: original.target_id,
-        x: original.x,
-        y: original.y,
-        width: halfW,
-        height: original.height,
-        label: original.label,
+        target_id: i === 0 ? original.target_id : crypto.randomUUID(),
+        ...piece,
+        label: i === 0 ? original.label : `${original.label} (${i + 1})`,
         rects: null,
-      }
-      // Right half gets a new id — will create a new location on save
-      const right: EditableTag = {
-        target_type: 'location',
-        target_id: crypto.randomUUID(),
-        x: original.x + halfW,
-        y: original.y,
-        width: halfW,
-        height: original.height,
-        label: `${original.label} (2)`,
-        rects: null,
-      }
+        _from: original._from ? [...original._from] : undefined,
+      }))
 
       const next = [...prev]
-      next.splice(idx, 1, left, right)
+      next.splice(idx, 1, ...parts)
       return next
     })
     setSelectedIndices(new Set())
@@ -430,12 +426,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     setEditTags((prev) => {
       const selected = sortedAsc.map((i) => prev[i])
       const survivor = selected[0] // lowest index keeps identity
-
-      // Track merged-away IDs for item transfer on save
-      const awayIds = selected.slice(1)
-        .filter((z) => existingTargetIds.has(z.target_id))
-        .map((z) => z.target_id)
-      if (awayIds.length > 0) setMergedAwayIds((ids) => [...ids, ...awayIds])
+      const from = [...new Set(selected.flatMap((z) => z._from ?? []))]
 
       // Compute bounding box across all N zones
       const bbX = Math.min(...selected.map((z) => z.x))
@@ -472,6 +463,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         height: bbH,
         label: survivor.label,
         rects,
+        _from: from.length > 0 ? from : undefined,
       }
 
       // Remove all selected (descending order to preserve indices)
@@ -482,7 +474,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     })
     setSelectedIndices(new Set())
     onSelectionChange?.(0)
-  }, [selectedIndices, onSelectionChange, existingTargetIds])
+  }, [selectedIndices, onSelectionChange])
 
   const handleSave = useCallback(() => {
     const validTags = editTags.filter((t) => t.label.trim() !== '')
@@ -499,9 +491,9 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         label: t.label,
         rects: t.rects,
       })),
-      mergedAwayIds,
+      validTags.map((t) => t._from ?? null),
     )
-  }, [editTags, canvasId, onSave, mergedAwayIds])
+  }, [editTags, canvasId, onSave])
 
   const handleDuplicateSelected = useCallback(() => {
     if (selectedIndices.size !== 1) return
@@ -620,24 +612,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-        {/* Grid lines */}
-        <svg className="absolute inset-0 w-full h-full pointer-events-none" preserveAspectRatio="none">
-          {[0.25, 0.5, 0.75].map((p) => (
-            <g key={p}>
-              <line
-                x1={`${p * 100}%`} y1="0" x2={`${p * 100}%`} y2="100%"
-                stroke="currentColor" strokeWidth="1" className="text-tertiary"
-                strokeDasharray="4 4"
-              />
-              <line
-                x1="0" y1={`${p * 100}%`} x2="100%" y2={`${p * 100}%`}
-                stroke="currentColor" strokeWidth="1" className="text-tertiary"
-                strokeDasharray="4 4"
-              />
-            </g>
-          ))}
-        </svg>
-
         {/* SVG defs for composite zone clip paths */}
         {editTags.some((t) => t.rects && t.rects.length > 0) && (
           <svg className="absolute" width="0" height="0">
@@ -666,19 +640,17 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
             key={idx}
             data-zone
             className={[
-              'absolute overflow-hidden',
+              'absolute',
+              isSel ? 'overflow-visible' : 'overflow-hidden',
               drawMode ? 'pointer-events-none' : moveMode ? 'cursor-move' : resizeMode ? 'cursor-default' : 'cursor-pointer',
               isComposite
                 ? ''
                 : [
-                    'rounded-lg border-2',
-                    isSel
-                      ? 'border-themeyellow ring-2 ring-themeyellow'
-                      : 'border-themeblue3/40',
-                    !photo && (isSel ? 'bg-themeyellow/20' : 'bg-themeblue3/15'),
-                  ].filter(Boolean).join(' '),
+                    isSel ? 'border-[1.6px] border-themeyellow/95 bg-themeyellow/16' : 'border border-zone-accent/70 bg-zone-accent/7',
+                  ].join(' '),
             ].join(' ')}
             style={{
+              containerType: 'size',
               left: `${tag.x * 100}%`,
               top: `${tag.y * 100}%`,
               width: `${tag.width * 100}%`,
@@ -692,7 +664,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
           >
             {/* Zone background image */}
             {photo && !isComposite && (
-              <img src={photo} alt={tag.label} className="absolute inset-0 w-full h-full object-cover pointer-events-none" draggable={false} />
+              <img src={photo} alt={tag.label} className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${isSel ? 'opacity-[0.32]' : 'opacity-[0.16]'}`} draggable={false} />
             )}
             {/* Composite SVG for merged zones */}
             {isComposite && (() => {
@@ -708,22 +680,34 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
                     </clipPath>
                   </defs>
                   <rect x="0" y="0" width="1" height="1" clipPath={`url(#${clipId})`}
-                    className={isSel ? 'fill-themeyellow/20' : 'fill-themeblue3/15'} />
+                    className={isSel ? 'fill-themeyellow/16' : 'fill-zone-accent/7'} />
                   {outline && (
                     <path d={outline} fill="none"
-                      className={isSel ? 'stroke-themeyellow/50' : 'stroke-themeblue3/40'}
-                      strokeWidth={isSel ? 2.5 : 2} vectorEffect="non-scaling-stroke" />
+                      className={isSel ? 'stroke-themeyellow/95' : 'stroke-zone-accent/70'}
+                      strokeWidth={isSel ? 1.6 : 1.1} vectorEffect="non-scaling-stroke" />
                   )}
                 </svg>
               )
             })()}
 
-            {/* Label */}
-            <div className="absolute inset-0 flex items-center justify-center p-1 overflow-hidden pointer-events-none">
-              <span className="text-[10pt] font-medium text-themeblue1 text-center leading-tight line-clamp-2">
-                {tag.label || 'Unnamed'}
-              </span>
-            </div>
+            <span
+              className={`absolute left-2 bottom-1.5 right-1 truncate pointer-events-none font-mono font-semibold uppercase tracking-[1.1px] text-primary/65 ${isSel ? 'text-[10.5px]' : 'text-[9px]'}`}
+            >
+              {tag.label || 'Unnamed'}
+            </span>
+            {isSel && !isComposite && (['tl', 'tr', 'br', 'bl'] as const).map((c) => (
+              <span
+                key={c}
+                className={[
+                  'absolute pointer-events-none border-themeyellow',
+                  c === 'tl' ? 'top-0 left-0 border-t-[2.4px] border-l-[2.4px]' : '',
+                  c === 'tr' ? 'top-0 right-0 border-t-[2.4px] border-r-[2.4px]' : '',
+                  c === 'br' ? 'bottom-0 right-0 border-b-[2.4px] border-r-[2.4px]' : '',
+                  c === 'bl' ? 'bottom-0 left-0 border-b-[2.4px] border-l-[2.4px]' : '',
+                ].join(' ')}
+                style={{ width: 'calc(min(100cqw, 100cqh) * 0.18)', height: 'calc(min(100cqw, 100cqh) * 0.18)' }}
+              />
+            ))}
 
             {/* Resize handles — only on selected zones */}
             {isSel && (['nw', 'ne', 'sw', 'se'] as ResizeHandle[]).map((handle) => (
@@ -755,7 +739,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         {/* Draw preview */}
         {drawPreview && drawPreview.w >= MIN_ZONE_SIZE && drawPreview.h >= MIN_ZONE_SIZE && (
           <div
-            className="absolute rounded-lg border-2 border-dashed border-themeblue3/60 bg-themeblue3/10 pointer-events-none"
+            className="absolute border border-dashed border-zone-accent/70 bg-zone-accent/7 pointer-events-none"
             style={{
               left: `${drawPreview.x * 100}%`,
               top: `${drawPreview.y * 100}%`,

@@ -3,7 +3,7 @@
  */
 
 import { create } from 'zustand'
-import type { catDataTypes, subCatDataTypes, SearchResultType, GuidelineType } from '../Types/CatTypes'
+import type { catDataTypes, subCatDataTypes, SearchResultType, GuidelineType, MapPlaceRequest } from '../Types/CatTypes'
 import { catData } from '../Data/CatData'
 import type { medListTypes } from '../Data/MedData'
 import type { MedevacRequest } from '../Types/MedevacTypes'
@@ -100,6 +100,7 @@ const CLOSE_ALL_DRAWERS = {
     kbInitialMedication: null as medListTypes | null,
     kbInitialScreenerId: null as string | null,
     kbInitialMedevacReq: null as MedevacRequest | null,
+    kbInitialTargetId: null as string | null,
     showSymptomInfo: false,
     showTrainingDrawer: false,
     trainingDrawerTaskId: null as string | null,
@@ -129,7 +130,10 @@ const CLOSE_ALL_DRAWERS = {
     calendarPrefill: null as CalendarPrefill | null,
     calendarReturnTo: null as CalendarReturn | null,
     showAdminDrawer: false,
+    adminDrawerTarget: null as AdminDrawerTarget | null,
     showSupervisorDrawer: false,
+    supervisorDrawerMemberId: null as string | null,
+    messagesInitialLens: null as 'chat' | 'calls' | null,
     showProviderDrawer: false,
     showUserGuideDrawer: false,
     userGuideDrawerSectionId: null as string | null,
@@ -156,6 +160,9 @@ interface NavigationState {
     kbInitialMedication: medListTypes | null
     kbInitialScreenerId: string | null
     kbInitialMedevacReq: MedevacRequest | null
+    kbInitialTargetId: string | null
+    kbOpenSeq: number
+    mapPlaceRequest: (MapPlaceRequest & { seq: number }) | null
     isWriteNoteVisible: boolean
     writeNoteData: WriteNoteData | null
     showTrainingDrawer: boolean
@@ -188,7 +195,10 @@ interface NavigationState {
     calendarPrefill: CalendarPrefill | null
     calendarReturnTo: CalendarReturn | null
     showAdminDrawer: boolean
+    adminDrawerTarget: AdminDrawerTarget | null
     showSupervisorDrawer: boolean
+    supervisorDrawerMemberId: string | null
+    messagesInitialLens: 'chat' | 'calls' | null
     showProviderDrawer: boolean
     /** Consumed once by ProviderDrawer on open, then cleared. */
     providerRestore: ProviderRestore | null
@@ -223,6 +233,10 @@ interface NavigationActions {
     setShowSymptomInfo: (show: boolean) => void
     setShowKnowledgeBase: (show: boolean, initialView?: string | null, initialMedication?: medListTypes | null, initialScreenerId?: string | null, initialMedevacReq?: MedevacRequest | null) => void
     setShowTrainingDrawer: (taskId: string | null) => void
+    openKnowledgeBaseTarget: (view: string, targetId: string | null) => void
+    clearKbInitialTargetId: () => void
+    openMapPlace: (req: MapPlaceRequest) => void
+    clearMapPlaceRequest: () => void
     setShowMessagesDrawer: (show: boolean) => void
     openMessagesConversation: (peerId: string | null, groupId: string | null, peerName: string | null) => void
     clearMessagesConversation: () => void
@@ -256,7 +270,13 @@ interface NavigationActions {
      *  conversation scrolled to its message. No-op when no return target. */
     returnFromCalendar: () => void
     setShowAdminDrawer: (show: boolean) => void
+    openAdminTarget: (target: AdminDrawerTarget) => void
+    clearAdminDrawerTarget: () => void
     setShowSupervisorDrawer: (show: boolean) => void
+    openSupervisorMember: (memberId: string) => void
+    clearSupervisorDrawerMember: () => void
+    openMessagesLens: (lens: 'chat' | 'calls') => void
+    clearMessagesInitialLens: () => void
     setShowProviderDrawer: (show: boolean) => void
     openProviderNote: (restore: ProviderRestore) => void
     clearProviderRestore: () => void
@@ -268,6 +288,8 @@ interface NavigationActions {
     closeWriteNote: () => void
     resetToMain: () => void
 }
+
+export type AdminDrawerTarget = { kind: 'user' | 'clinic' | 'location'; id: string }
 
 export type NavigationStore = NavigationState & NavigationActions
 
@@ -289,6 +311,9 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     kbInitialMedication: null,
     kbInitialScreenerId: null,
     kbInitialMedevacReq: null,
+    kbInitialTargetId: null,
+    kbOpenSeq: 0,
+    mapPlaceRequest: null,
     isWriteNoteVisible: false,
     writeNoteData: null,
     showTrainingDrawer: false,
@@ -319,7 +344,10 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     calendarPrefill: null,
     calendarReturnTo: null,
     showAdminDrawer: false,
+    adminDrawerTarget: null,
     showSupervisorDrawer: false,
+    supervisorDrawerMemberId: null,
+    messagesInitialLens: null,
     showProviderDrawer: false,
     providerRestore: null,
     showUserGuideDrawer: false,
@@ -479,6 +507,28 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     },
 
     toggleSymptomInfo: () => set((s) => ({ showSymptomInfo: !s.showSymptomInfo })),
+
+    openKnowledgeBaseTarget: (view, targetId) => set((s) => ({
+        ...CLOSE_ALL_DRAWERS,
+        ...PRESERVED_FIELDS(s),
+        showKnowledgeBase: true,
+        kbInitialView: view,
+        kbInitialTargetId: targetId,
+        kbOpenSeq: s.kbOpenSeq + 1,
+    })),
+
+    clearKbInitialTargetId: () => set({ kbInitialTargetId: null }),
+
+    openMapPlace: (req) => set((s) => ({
+        ...CLOSE_ALL_DRAWERS,
+        ...PRESERVED_FIELDS(s),
+        showMapOverlayDrawer: true,
+        mapOverlayDrawerOverlayId: s.showMapOverlayDrawer ? s.mapOverlayDrawerOverlayId : null,
+        mapOverlayDrawerFeatureId: null,
+        mapPlaceRequest: { ...req, seq: (s.mapPlaceRequest?.seq ?? 0) + 1 },
+    })),
+
+    clearMapPlaceRequest: () => set({ mapPlaceRequest: null }),
 
     setShowSymptomInfo: (show) => set((s) => ({
         ...(show ? CLOSE_ALL_DRAWERS : {}),
@@ -682,6 +732,33 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         ...PRESERVED_FIELDS(s),
         showSupervisorDrawer: show,
     })),
+
+    openAdminTarget: (target) => set((s) => ({
+        ...CLOSE_ALL_DRAWERS,
+        ...PRESERVED_FIELDS(s),
+        showAdminDrawer: true,
+        adminDrawerTarget: target,
+    })),
+
+    clearAdminDrawerTarget: () => set({ adminDrawerTarget: null }),
+
+    openSupervisorMember: (memberId) => set((s) => ({
+        ...CLOSE_ALL_DRAWERS,
+        ...PRESERVED_FIELDS(s),
+        showSupervisorDrawer: true,
+        supervisorDrawerMemberId: memberId,
+    })),
+
+    clearSupervisorDrawerMember: () => set({ supervisorDrawerMemberId: null }),
+
+    openMessagesLens: (lens) => set((s) => ({
+        ...CLOSE_ALL_DRAWERS,
+        ...PRESERVED_FIELDS(s),
+        showMessagesDrawer: true,
+        messagesInitialLens: lens,
+    })),
+
+    clearMessagesInitialLens: () => set({ messagesInitialLens: null }),
 
     setShowProviderDrawer: (show) => set((s) => ({
         ...(show ? CLOSE_ALL_DRAWERS : {}),

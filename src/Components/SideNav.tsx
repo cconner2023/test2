@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
-import { Eye, Pin, ChevronUp, ChevronDown, EyeOff, FileText, MoreHorizontal, PanelLeftClose } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
+import { Eye, Pin, ChevronUp, ChevronDown, EyeOff, FileText, MoreHorizontal, PanelLeftClose, LogOut, Workflow } from 'lucide-react'
 import { NavIcon, DESKTOP_HIDDEN_ACTIONS, NAV_OPEN_STATE } from './navIcons'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigationStore } from '../stores/useNavigationStore'
@@ -11,18 +11,21 @@ import { useFeatureVotesStore, selectHasUnvotedActiveCycle } from '../stores/use
 import { getInitials } from '../Utilities/nameUtils'
 import { useNavItems } from '../Hooks/useNavItems'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { AnchoredMenu, LiftedRowMenu, MenuListRow } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu, MenuListRow } from '@/Components/primitives/AnchoredMenu'
 import { liftPressHandlers, type LiftPressState, type LiftSnapshot } from './liftPress'
 import { useSavedNotesStore } from '../stores/useSavedNotesStore'
 import { useOpenSavedNote, useSavedNoteActions } from '../Hooks/useOpenSavedNote'
 import { useSafeTriangle } from '../Hooks/useSafeTriangle'
 import { hotkeyKeys } from '../Hooks/useDesktopHotkeys'
 import { PaneCard } from './primitives/PaneCard'
+import { ConfirmDialog } from './primitives/ConfirmDialog'
+import { clearServiceWorkerCaches } from '../lib/cacheService'
 import type { SavedNote } from '../lib/savedNotesDb'
 
 const BETA_ACTIONS = new Set(['lora'])
 /** Pinned to the foot of the desktop rail and exempt from reorder / hide. */
 const SYSTEM_ACTIONS = new Set(['userGuide', 'settings'])
+const MOBILE_MAIN_ACTIONS = new Set(['tc3'])
 
 const subscribeOnline = (cb: () => void) => {
   window.addEventListener('online', cb)
@@ -48,6 +51,9 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
   const totalUnread = useTotalUnread()
   const hasUnvotedCycle = useFeatureVotesStore(selectHasUnvotedActiveCycle)
   const isConnected = useSyncExternalStore(subscribeOnline, getOnline)
+  const deviceRole = useAuthStore(s => s.deviceRole)
+  const signOut = useAuthStore(s => s.signOut)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
 
 
   const {
@@ -113,7 +119,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
   const overlays = (
     <>
       {liftedNote && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={liftedNote.rect}
           row={<div dangerouslySetInnerHTML={{ __html: liftedNote.html }} />}
@@ -170,7 +176,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
           },
         ]
         return (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             anchorRect={lifted.rect}
             row={<div dangerouslySetInnerHTML={{ __html: lifted.html }} />}
@@ -407,22 +413,98 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
     )
   }
 
+  const mobileActive = Object.keys(openFlags).find(a => openFlags[a]) ?? null
+  const mainItems = visibleItems.filter(i => !SYSTEM_ACTIONS.has(i.action))
+  const systemItems = visibleItems.filter(i => SYSTEM_ACTIONS.has(i.action))
+  const handleBaseClick = () => {
+    const st = useNavigationStore.getState()
+    Object.values(NAV_OPEN_STATE).forEach(([flag, close]) => { if (st[flag]) close(st) })
+    onClose()
+  }
+
+  const handleMobileItemClick = (action: string) => {
+    if (pressRef.current?.fired) return
+    if (openFlags[action]) { onClose(); return }
+    handleItemClick(action)
+  }
+
+  const handleSignOut = async () => {
+    setConfirmSignOut(false)
+    onClose()
+    await clearServiceWorkerCaches()
+    await signOut()
+  }
+
+  const mobileRow = (key: string, icon: ReactNode, label: ReactNode, active: boolean, onClick: () => void, tail?: ReactNode, handlers?: object) => (
+    <li key={key}>
+      <button
+        onClick={onClick}
+        {...handlers}
+        aria-current={active ? 'page' : undefined}
+        className={`w-full flex items-center gap-3.5 py-2.5 text-left text-[10.5pt] active:scale-95 transition-transform ${active ? 'text-primary font-semibold' : 'text-secondary'}`}
+      >
+        <span className={`relative w-5 h-5 shrink-0 flex items-center justify-center ${active ? '' : 'opacity-75'}`}>{icon}</span>
+        <span className="flex-1 min-w-0 truncate">{label}</span>
+        {tail}
+      </button>
+    </li>
+  )
+
+  const itemTail = (action: string, badge?: boolean) => {
+    if (badge && totalUnread > 0) {
+      return (
+        <span className="ml-auto min-w-[18px] h-[18px] px-1.5 flex items-center justify-center rounded-full bg-themeredred text-white text-[8pt] font-bold leading-none">
+          {totalUnread > 99 ? '99+' : totalUnread}
+        </span>
+      )
+    }
+    if (BETA_ACTIONS.has(action)) {
+      return <span className="ml-auto text-[7.5pt] font-semibold tracking-widest uppercase text-tertiary border border-tertiary/30 rounded-md px-1.5 py-0.5">Beta</span>
+    }
+    if (action === 'settings' && hasUnvotedCycle) {
+      return <span className="ml-auto w-2 h-2 rounded-full bg-themeredred" aria-label="Unvoted feature cycle" />
+    }
+    return null
+  }
+
+  const separator = (key: string) => (
+    <div key={key} className="h-px bg-tertiary/15 my-3.5" />
+  )
+
+  const mobileItemRow = (item: (typeof mainItems)[number]) => mobileRow(
+    item.action,
+    <NavIcon action={item.action} size={18} className="text-current" />,
+    item.text,
+    mobileActive === item.action,
+    () => handleMobileItemClick(item.action),
+    itemTail(item.action, item.badge),
+    item.group === 'utility' ? undefined : makeHandlers(item.action, item.text),
+  )
+  const mobileSections = [
+    { key: 'utility', rows: mainItems.filter(i => i.group === 'utility' && !MOBILE_MAIN_ACTIONS.has(i.action)).map(mobileItemRow) },
+    { key: 'roles', rows: mainItems.filter(i => i.group === 'roles').map(mobileItemRow) },
+    { key: 'main', rows: [
+      mobileRow('adtmc', <Workflow size={18} />, 'ADTMC', !mobileActive, handleBaseClick),
+      ...mainItems.filter(i => MOBILE_MAIN_ACTIONS.has(i.action)).map(mobileItemRow),
+    ] },
+    { key: 'modules', rows: mainItems.filter(i => i.group === 'modules').map(mobileItemRow) },
+  ].filter(s => s.rows.length > 0)
+
   return (
     <div
-      className="h-full w-full bg-themewhite2 flex flex-col"
-      style={{ paddingTop: 'var(--sat)' }}
+      className="h-full w-full flex flex-col px-6"
+      style={{ paddingTop: 'calc(var(--sat, 0px) + 3rem)', paddingBottom: 'calc(var(--sab, 0px) + 1rem)' }}
     >
-      {/* User profile card */}
       <button
         onClick={handleProfileClick}
-        className={`flex items-center gap-3 mx-3 mt-3 mb-2 px-4 py-3.5 rounded-xl hover:bg-secondary/5 active:scale-95 transition-all text-left`}
+        className="flex items-center gap-3 mb-7 text-left active:scale-95 transition-transform"
       >
-        <div className={`w-11 h-11 rounded-full overflow-hidden shrink-0`}>
+        <div className="w-[42px] h-[42px] rounded-full overflow-hidden shrink-0 ring-2 ring-tertiary/15">
           {isCustom && customImage ? (
             <img src={customImage} alt="Profile" className="w-full h-full object-cover rounded-full" />
           ) : isInitials ? (
             <div className="w-full h-full rounded-full bg-themeblue2/15 flex items-center justify-center">
-              <span className="text-sm font-semibold text-themeblue2">
+              <span className="text-[10pt] font-semibold text-themeblue2">
                 {getInitials(profile.firstName, profile.lastName)}
               </span>
             </div>
@@ -433,67 +515,27 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-primary truncate">
+          <div className="text-[10.5pt] font-semibold text-primary truncate">
             {profile.firstName || profile.lastName
               ? `${profile.rank ? profile.rank + ' ' : ''}${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim()
               : 'Guest'}
           </div>
-          {profile.credential && (
-            <div className="text-[10pt] text-secondary truncate">{profile.credential}</div>
-          )}
+          <div className="text-[9pt] text-tertiary truncate">{isAuthenticated ? 'View profile' : 'Exit guest mode'}</div>
         </div>
       </button>
 
-      <div className="mx-4 border-t border-tertiary/10" />
-
-      {/* Menu items */}
-      <div className="flex-1 overflow-y-auto px-3 pt-2">
-        <div className="space-y-1">
-          {visibleItems.map((item, i, filtered) => {
-            const showGroupDivider = i > 0 && filtered[i - 1].group !== item.group
-            const isPinned = SYSTEM_ACTIONS.has(item.action) || item.group === 'utility'
-
-            return (
-              <div key={item.action}>
-                {showGroupDivider && (
-                  <div className="mx-4 my-1.5 border-t border-tertiary/10" />
-                )}
-                <button
-                  onClick={() => handleClick(item.action)}
-                  {...(isPinned ? {} : makeHandlers(item.action, item.text))}
-                  className={`w-full text-left flex items-center pl-7 pr-4 py-3.5 rounded-xl cursor-pointer hover:bg-secondary/5 active:scale-95 transition-all`}
-                >
-                  <div className="mr-4 relative">
-                    <NavIcon action={item.action} size={20} />
-                    {item.badge && totalUnread > 0 && (
-                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full bg-themeredred text-white text-[9pt] font-bold leading-none">
-                        {totalUnread > 99 ? '99+' : totalUnread}
-                      </span>
-                    )}
-                    {item.action === 'settings' && hasUnvotedCycle && (
-                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-themeredred" aria-label="Unvoted feature cycle" />
-                    )}
-                  </div>
-                  <span className={`tracking-wide text-[11pt] text-primary font-medium flex-1`}>
-                    {item.text}
-                    {BETA_ACTIONS.has(item.action) && (
-                      <span className="ml-2 text-[9pt] font-semibold text-themeyellow bg-themeyellow/15 px-2 py-0.5 rounded-full align-middle tracking-wide">
-                        BETA
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </div>
-            )
-          })}
-        </div>
+      <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
+        <ul className="flex flex-col gap-0.5">
+          {mobileSections.map((section, i) => [
+            i > 0 ? separator(`sep-${section.key}`) : null,
+            ...section.rows,
+          ])}
+        </ul>
 
         {hiddenCount > 0 && (
           <button
-            onClick={() => {
-              hidden.forEach(a => toggleHide(a))
-            }}
-            className="flex items-center justify-center gap-1.5 w-full py-2.5 mt-2 text-[10pt] text-tertiary hover:text-primary active:scale-95 transition-all"
+            onClick={() => hidden.forEach(a => toggleHide(a))}
+            className="flex items-center gap-1.5 py-2.5 mt-1 text-[9pt] text-tertiary hover:text-primary active:scale-95 transition-all"
           >
             <Eye size={12} />
             <span>{hiddenCount} hidden — tap to restore</span>
@@ -501,52 +543,74 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
         )}
 
         {savedNotes.length > 0 && (
-          <div className="mt-2 mb-2">
-            <div className="mx-4 mb-1.5 border-t border-tertiary/10" />
-            <p className={`pl-7 pt-1 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-wider`}>My Notes</p>
-            <div className="space-y-1">
+          <>
+            {separator('sep-notes')}
+            <p className="pb-1 text-[8pt] font-semibold text-tertiary uppercase tracking-wider">My Notes</p>
+            <ul className="flex flex-col gap-0.5">
               {savedNotes.map(note => (
-                <div key={note.id} className="flex items-center rounded-xl hover:bg-secondary/5 transition-colors">
-                <button
-                  onClick={() => handleNoteClick(note)}
-                  {...liftPressHandlers((snap) => setLiftedNote({ note, ...snap }), pressRef)}
-                  className={`flex-1 min-w-0 text-left flex items-center pl-7 pr-2 py-3 rounded-xl cursor-pointer active:scale-95 transition-all`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className={`text-[11pt] text-primary font-medium truncate`}>
+                <li key={note.id} className="flex items-center">
+                  <button
+                    onClick={() => handleNoteClick(note)}
+                    {...liftPressHandlers((snap) => setLiftedNote({ note, ...snap }), pressRef)}
+                    className="flex-1 min-w-0 text-left py-2 active:scale-95 transition-transform"
+                  >
+                    <div className="text-[10pt] text-primary font-medium truncate">
                       {note.symptomIcon ? `${note.symptomIcon} ` : ''}{note.symptomText}
                     </div>
-                    <div className="text-[9pt] text-tertiary truncate">
+                    <div className="text-[8.5pt] text-tertiary truncate">
                       {[note.kind === 'provider' ? 'Provider' : note.dispositionType, new Date(note.savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })].filter(Boolean).join(' · ')}
                     </div>
-                  </div>
-                </button>
-                <button
-                  onClick={(e) => setNoteMenu({ note, rect: e.currentTarget.getBoundingClientRect() })}
-                  aria-label="Note actions"
-                  className="w-9 h-9 mr-2 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-                </div>
+                  </button>
+                  <button
+                    onClick={(e) => setNoteMenu({ note, rect: e.currentTarget.getBoundingClientRect() })}
+                    aria-label="Note actions"
+                    className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
+                  >
+                    <MoreHorizontal size={16} />
+                  </button>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          </>
         )}
+
+        {separator('sep-system')}
+        <ul className="flex flex-col gap-0.5">
+          {systemItems.map(item => mobileRow(
+            item.action,
+            <NavIcon action={item.action} size={18} className="text-current" />,
+            item.text,
+            mobileActive === item.action,
+            () => handleMobileItemClick(item.action),
+            itemTail(item.action, item.badge),
+          ))}
+          {isAuthenticated && mobileRow(
+            'logout',
+            <LogOut size={18} />,
+            'Log out',
+            false,
+            () => (deviceRole === 'primary' ? setConfirmSignOut(true) : void handleSignOut()),
+          )}
+        </ul>
       </div>
 
-      {/* Footer */}
-      <div className="border-t border-tertiary/10" style={{ paddingBottom: 'calc(var(--sab, 0px) + 0.5rem)' }}>
-        <div className="px-4 py-3 text-center">
-          <p className="text-[10pt] text-tertiary">Version {__APP_VERSION__}</p>
-          <div className="flex items-center justify-center gap-1.5 mt-2">
-            <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-themegreen' : 'bg-tertiary/40'}`} />
-            <span className={`text-[9pt] font-medium ${isConnected ? 'text-themegreen' : 'text-tertiary'}`}>
-              {isConnected ? 'Connected' : 'Offline'}
-            </span>
-          </div>
-        </div>
+      <div className="flex items-center gap-1.5 pt-3 text-[8.5pt]">
+        <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-themegreen' : 'bg-tertiary/40'}`} />
+        <span className={`font-medium ${isConnected ? 'text-themegreen' : 'text-tertiary'}`}>
+          {isConnected ? 'Connected' : 'Offline'}
+        </span>
+        <span className="text-tertiary ml-auto">v{__APP_VERSION__}</span>
       </div>
+
+      <ConfirmDialog
+        visible={confirmSignOut}
+        title="Sign Out"
+        subtitle="Signs out all linked devices. Conversations backed up, restored on next login."
+        confirmLabel="Sign Out"
+        variant="danger"
+        onConfirm={() => void handleSignOut()}
+        onCancel={() => setConfirmSignOut(false)}
+      />
 
       {overlays}
     </div>

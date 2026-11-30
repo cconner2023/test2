@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { useClusterLabel } from '../../Utilities/clusterLabel';
-import { LogOut, ChevronRight, Trash2, Check, Copy, QrCode, Share2, Pencil, RefreshCw, CheckCircle, Plus, KeyRound, Mail, DoorOpen } from 'lucide-react';
+import { LogOut, ChevronRight, Trash2, Check, Copy, QrCode, Share2, Pencil, CheckCircle, Plus, KeyRound, Mail, DoorOpen } from 'lucide-react';
 import bwipjs from 'bwip-js';
 import { useAuth } from '../../Hooks/useAuth';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -16,9 +16,9 @@ import { PinKeypad } from '@/Components/primitives/PinKeypad';
 import { isPinEnabled, verifyPin } from '../../lib/pinService';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
-import { PreviewOverlay } from '../PreviewOverlay';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { ActionPill } from '@/Components/primitives/ActionPill'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { SkeletonRows } from '@/Components/primitives/Skeleton';
 import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section';
 import { CARD_EMPTY } from '@/Components/primitives/rowDensity';
@@ -429,7 +429,7 @@ export const ProfilePage = ({
     };
 
     return (
-        <div className="flex flex-col h-full">
+        <div className="relative flex flex-col h-full">
             {/* Identity and account actions in the aside; certifications and
                 readiness, which grow with the user's record, in the main column. */}
             <SettingsPage className="flex-1 min-h-0">
@@ -685,19 +685,12 @@ export const ProfilePage = ({
             />
 
             {/* Share ID QR popover */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!sharePopoverAnchor}
                 onClose={() => setSharePopoverAnchor(null)}
-                anchorRect={sharePopoverAnchor}
                 title="Share ID"
-                maxWidth={320}
-                rightFooter={
-                    sharePopoverAnchor ? (
-                        <FooterPill side="right">
-                            <ActionButton icon={Share2} label="Share image" onClick={handleShareImage} />
-                        </FooterPill>
-                    ) : undefined
-                }
+                width={320}
+                actions={<PillButton icon={Share2} label="Share image" onClick={handleShareImage} />}
             >
                 {sharePopoverAnchor && user?.id && (
                     <div className="px-4 py-3 flex flex-col items-center gap-3">
@@ -709,26 +702,19 @@ export const ProfilePage = ({
                         </p>
                     </div>
                 )}
-            </PreviewOverlay>
+            </PaneSurface>
 
             {/* Profile change-request popover — flat row stack matching cert overlay */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!profileEdit}
                 onClose={closeProfileEdit}
-                anchorRect={profileEdit?.anchor ?? null}
                 title="Request profile change"
-                maxWidth={360}
-                previewMaxHeight="70dvh"
-                rightFooter={
-                    profileEdit && !profileSubmitted ? (
-                        <FooterPill side="right">
-                            <ActionButton
-                                icon={profileSubmitting ? RefreshCw : Check}
-                                label={profileSubmitting ? 'Submitting…' : 'Submit'}
-                                variant={profileSubmitting || !profileHasChanges || !profileUicValid ? 'disabled' : 'confirm'}
-                                onClick={handleProfileSubmit}
-                            />
-                        </FooterPill>
+                width={360}
+                maxHeight={70}
+                loading={profileSubmitting}
+                actions={
+                    profileEdit && !profileSubmitted && profileHasChanges && profileUicValid ? (
+                        <PillButton icon={Check} label="Submit" accent="success" onClick={handleProfileSubmit} />
                     ) : undefined
                 }
             >
@@ -818,25 +804,17 @@ export const ProfilePage = ({
                         </div>
                     </div>
                 ) : null}
-            </PreviewOverlay>
+            </PaneSurface>
 
             {/* Email change popover — direct self-service, confirm-gated */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!emailAnchor}
                 onClose={closeEmailEdit}
-                anchorRect={emailAnchor}
                 title="Change email"
-                maxWidth={360}
-                rightFooter={
-                    emailAnchor ? (
-                        <FooterPill side="right">
-                            <ActionButton
-                                icon={Check}
-                                label="Save"
-                                variant={!emailChanged || !emailValid || emailSubmitting ? 'disabled' : 'confirm'}
-                                onClick={requestEmailConfirm}
-                            />
-                        </FooterPill>
+                width={360}
+                actions={
+                    emailAnchor && emailChanged && emailValid && !emailSubmitting ? (
+                        <PillButton icon={Check} label="Save" accent="success" onClick={requestEmailConfirm} />
                     ) : undefined
                 }
             >
@@ -864,7 +842,7 @@ export const ProfilePage = ({
                         </p>
                     </div>
                 )}
-            </PreviewOverlay>
+            </PaneSurface>
 
             <ConfirmDialog
                 visible={showEmailConfirm}
@@ -878,22 +856,15 @@ export const ProfilePage = ({
             />
 
             {/* Password reset popover — self-service, re-verifies current password */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!pwAnchor}
                 onClose={closePwEdit}
-                anchorRect={pwAnchor}
                 title="Reset password"
-                maxWidth={360}
-                rightFooter={
-                    pwAnchor && !pwSuccess ? (
-                        <FooterPill side="right">
-                            <ActionButton
-                                icon={pwSubmitting ? RefreshCw : Check}
-                                label={pwSubmitting ? 'Updating…' : 'Update password'}
-                                variant={!pwValid || pwSubmitting ? 'disabled' : 'confirm'}
-                                onClick={doPwChange}
-                            />
-                        </FooterPill>
+                width={360}
+                loading={pwSubmitting}
+                actions={
+                    pwAnchor && !pwSuccess && pwValid ? (
+                        <PillButton icon={Check} label="Update password" accent="success" onClick={doPwChange} />
                     ) : undefined
                 }
             >
@@ -936,44 +907,37 @@ export const ProfilePage = ({
                         />
                     </div>
                 ))}
-            </PreviewOverlay>
+            </PaneSurface>
 
             {/* Add certification popover */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!certAddAnchor}
                 onClose={closeCertPopovers}
-                anchorRect={certAddAnchor}
                 title="Add certification"
-                maxWidth={360}
-                previewMaxHeight="60dvh"
-                rightFooter={
-                    certAddAnchor ? (
-                        <FooterPill side="right">
-                            <ActionButton
-                                icon={certSaving ? RefreshCw : Check}
-                                label={certSaving ? 'Saving…' : 'Add'}
-                                variant={certSaving || !certForm.title.trim() ? 'disabled' : 'confirm'}
-                                onClick={handleCertAdd}
-                            />
-                        </FooterPill>
+                width={360}
+                maxHeight={60}
+                loading={certSaving}
+                actions={
+                    certAddAnchor && certForm.title.trim() ? (
+                        <PillButton icon={Check} label="Add" accent="success" onClick={handleCertAdd} />
                     ) : undefined
                 }
             >
                 {certAddAnchor && certFields}
-            </PreviewOverlay>
+            </PaneSurface>
 
             {/* Edit certification popover */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!certEdit}
                 onClose={closeCertPopovers}
-                anchorRect={certEdit?.anchor ?? null}
                 title="Edit certification"
-                maxWidth={360}
-                previewMaxHeight="60dvh"
-                footer={
-                    certEdit && editingCert ? (
-                        <FooterPill>
-                            <ActionButton
+                width={360}
+                maxHeight={60}
+                loading={certSaving}
+                rightContent={
+                    certEdit && editingCert && !certSaving ? (
+                        <HeaderPill>
+                            <PillButton
                                 icon={Trash2}
                                 label="Delete certification"
                                 variant="danger"
@@ -982,24 +946,17 @@ export const ProfilePage = ({
                                     setPendingDeletePrimary(editingCert.is_primary)
                                 }}
                             />
-                        </FooterPill>
+                        </HeaderPill>
                     ) : undefined
                 }
-                rightFooter={
-                    certEdit && editingCert ? (
-                        <FooterPill side="right">
-                            <ActionButton
-                                icon={certSaving ? RefreshCw : Check}
-                                label={certSaving ? 'Saving…' : 'Save'}
-                                variant={certSaving || !certForm.title.trim() ? 'disabled' : 'confirm'}
-                                onClick={handleCertEdit}
-                            />
-                        </FooterPill>
+                actions={
+                    certEdit && editingCert && certForm.title.trim() ? (
+                        <PillButton icon={Check} label="Save" accent="success" onClick={handleCertEdit} />
                     ) : undefined
                 }
             >
                 {certEdit && editingCert && certFields}
-            </PreviewOverlay>
+            </PaneSurface>
 
             <ConfirmDialog
                 visible={!!pendingDeleteCertId}

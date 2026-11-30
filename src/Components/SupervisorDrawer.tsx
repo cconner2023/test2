@@ -1,10 +1,10 @@
-import { useState, useCallback, useMemo, useRef, type ReactNode } from 'react'
+import { useState, useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../Utilities/clusterLabel'
 import { Activity, Ban, ChevronLeft, ChevronRight, ClipboardCheck, GraduationCap, ShieldCheck, Trash2, Users, X } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { AddFab } from '@/Components/primitives/AddFab'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import type { SliderStop } from '@/Components/primitives/SliderRail'
@@ -12,7 +12,8 @@ import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { Sheet } from '@/Components/primitives/Sheet'
-import { SlideRevealPane } from '@/Components/primitives/SlideRevealPane'
+import { DesktopRail } from '@/Components/primitives/DesktopRail'
+import { PaneCard } from '@/Components/primitives/PaneCard'
 import { PaneHeader } from '@/Components/primitives/PaneHeader'
 import { useSwipeBack } from '../Hooks/useSwipeBack'
 import { useIsMobile } from '../Hooks/useIsMobile'
@@ -259,14 +260,11 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
   // visible or has to yank the sheet open on focus, and a control that opens a
   // surface out from under your thumb is worse than no control.
   const [search, setSearch] = useState('')
-  const fabRef = useRef<HTMLDivElement>(null)
 
   const isMobile = useIsMobile()
 
   const center = centerStack[centerStack.length - 1] ?? null
   const pane = paneStack[paneStack.length - 1] ?? null
-  // The one thing that collapses the rail.
-  const railCollapsed = pane !== null
 
   // ── Data ───────────────────────────────────────────────────────────────────
 
@@ -568,6 +566,17 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
   }, [])
 
   const requestNewCalendarEvent = useNavigationStore(s => s.requestNewCalendarEvent)
+
+  const supervisorDrawerMemberId = useNavigationStore(s => s.supervisorDrawerMemberId)
+  const clearSupervisorDrawerMember = useNavigationStore(s => s.clearSupervisorDrawerMember)
+  useEffect(() => {
+    if (!isVisible || !supervisorDrawerMemberId || !isSupervisor) return
+    if (!medics.some(m => m.id === supervisorDrawerMemberId)) return
+    handleSelectSubject({ type: 'soldier', soldierId: supervisorDrawerMemberId })
+    setPaneStack([])
+    setPaneError(null)
+    clearSupervisorDrawerMember()
+  }, [isVisible, supervisorDrawerMemberId, isSupervisor, medics, handleSelectSubject, clearSupervisorDrawerMember])
 
   /** Assigning a task IS scheduling it, and the calendar owns scheduling — this
    *  hands off with the task prefilled rather than growing a second composer. */
@@ -1195,7 +1204,7 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
   // scope, where the parent holds no records to act on and the options really are
   // empty. It doubles as the export overlay's anchor.
   const islandFab = fabOptions.length > 0 ? (
-    <div ref={fabRef} className="absolute right-4">
+    <div className="absolute right-4">
       <AddFab label="Actions" items={fabOptions} menuHeader={subjectLabel} />
     </div>
   ) : undefined
@@ -1504,9 +1513,9 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
         />
       ) : (
         <div className="flex h-full">
-          <div className="w-[260px] shrink-0 border-r border-tertiary/10 bg-themewhite pt-3">
+          <DesktopRail className="pt-3">
             <SkeletonRows count={6} variant="avatar" divided={false} />
-          </div>
+          </DesktopRail>
           <SkeletonSections sections={[2, 3]} variant="icon" className="flex-1 min-w-0 pt-4" />
         </div>
       )
@@ -1547,52 +1556,38 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
                 <div className="h-full flex flex-col relative">{renderCenter()}</div>
               ) : (
                 <div className="flex h-full">
-                  {/* Left rail — the subject selector. Collapses only for a
-                      terminal, never for a selection. */}
-                  <SlideRevealPane
-                    open={!railCollapsed}
-                    side="left"
-                    width={260}
-                    keepMounted
-                    className="border-r border-tertiary/10 bg-themewhite"
-                  >
+                  <DesktopRail>
                     {renderRail(true, true, true)}
-                  </SlideRevealPane>
-
-                  {/* Center — the subject's contents and any drill within it. */}
+                  </DesktopRail>
                   <div className="flex-1 min-w-0 flex flex-col relative">
                     {renderCenter()}
+                    <PaneCard
+                      isOpen={!!pane}
+                      onClose={closePane}
+                      title={paneTitle}
+                      header={false}
+                      selfScroll
+                      closeOnEsc={false}
+                      width={380}
+                    >
+                      <PaneHeader
+                        eyebrow={paneEyebrow}
+                        title={paneTitle}
+                        subtitle={paneSubtitle}
+                        onBack={paneBack}
+                        backLabel="Back"
+                        actions={paneActions ? <HeaderPill>{paneActions}</HeaderPill> : undefined}
+                      />
+                      <div className="flex-1 min-h-0 overflow-y-auto">
+                        {renderPaneBody()}
+                      </div>
+                    </PaneCard>
                   </div>
-
-                  {/* Right pane — terminals only. */}
-                  <SlideRevealPane
-                    open={railCollapsed}
-                    side="right"
-                    width={380}
-                    className="border-l border-primary/10 bg-themewhite"
-                  >
-                    {pane && (
-                      <>
-                        <PaneHeader
-                          eyebrow={paneEyebrow}
-                          title={paneTitle}
-                          subtitle={paneSubtitle}
-                          onBack={paneBack}
-                          backLabel="Back"
-                          actions={paneActions ? <HeaderPill>{paneActions}</HeaderPill> : undefined}
-                        />
-                        <div className="flex-1 min-h-0 overflow-y-auto">
-                          {renderPaneBody()}
-                        </div>
-                      </>
-                    )}
-                  </SlideRevealPane>
                 </div>
               ),
             )}
           </div>
         </ContentWrapper>
-      </BaseDrawer>
 
       {/* Mobile: ONE morphing sheet. Root step is the rail — selecting a soldier
           there swaps the SubjectCard in place and re-scopes the full-screen
@@ -1648,6 +1643,7 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
           {pane ? renderPaneBody() : renderRail(false, false, false)}
         </Sheet>
       )}
+      </BaseDrawer>
 
       {/* A record row's menu — the same verbs the record's own terminal carries,
           reached without opening it. Open is one of them on purpose: the row IS
@@ -1714,7 +1710,6 @@ export function SupervisorDrawer({ isVisible, onClose }: SupervisorDrawerProps) 
       <TrainingExportOverlay
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
-        anchorRect={fabRef.current?.getBoundingClientRect() ?? null}
         scopeLabel={centerStack.length > 0 ? `${subjectLabel} · ${centerTitle}` : subjectLabel}
         filenameStem={exportStem}
         completions={exportCompletions}

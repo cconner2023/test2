@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { MoreHorizontal, MessageSquare, FileSpreadsheet } from 'lucide-react'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useNoteBlocksTransfer } from '../../Hooks/useNoteBlocksTransfer'
 import { NoteBlocksCSVImportDrawer } from './NoteBlocksCSVImportDrawer'

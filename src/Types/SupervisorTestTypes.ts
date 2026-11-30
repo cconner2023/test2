@@ -48,7 +48,7 @@ export interface ClinicMedic {
    *  useResolvedAvatar / avatarBlobService. Absent on light roster shapes. */
   avatarBlob?: AvatarBlob | null
   voicemailGreeting?: VoicemailGreeting | null
-  /** Profile roles array — 'medic' | 'supervisor' | 'dev' | 'provider'. Used to identify providers in clinic-scoped UIs (e.g. Huddle view). */
+  /** Profile roles array — 'medic' | 'supervisor' | 'dev' | 'provider'. */
   roles?: string[]
   clinicId?: string
   clinicName?: string

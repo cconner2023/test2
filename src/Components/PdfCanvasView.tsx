@@ -18,10 +18,6 @@ interface PdfCanvasViewProps {
   bytes: Uint8Array
   /** Extra classes for the scroll wrapper (e.g. a background fill for body-mode). */
   className?: string
-  /** Own the scroll (default). Pass false when nested inside a host that already
-   *  scrolls (PreviewOverlay): an `overflow-y-auto overscroll-contain` root that
-   *  never overflows still swallows desktop wheel chaining in Chrome, so the
-   *  overlay's real scroller never moved. */
   scroll?: boolean
 }
 

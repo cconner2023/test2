@@ -3,7 +3,7 @@ import { useClusterLabel } from '../../Utilities/clusterLabel';
 import { useSF600Export } from '../../Hooks/useSF600Export';
 import { useDD689Export } from '../../Hooks/useDD689Export';
 import { NoteOutputSections, noteExportOptions } from '../NoteOutputSections';
-import type { ActionSheetOption } from '@/Components/primitives/ActionSheet';
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { BarcodeDisplay } from '../Barcode';
 import { useUserProfile } from '../../Hooks/useUserProfile';
 import { useIsMobile } from '../../Hooks/useIsMobile';
@@ -42,7 +42,7 @@ export function useProviderNoteOutput({
     history,
     importedMedicNote,
     encodedValue,
-}: ProviderNoteInputs): { previewNote: string; exportOptions: ActionSheetOption[]; overlays: ReactNode } {
+}: ProviderNoteInputs): { previewNote: string; exportOptions: ContextMenuItem[]; overlays: ReactNode } {
     const { profile } = useUserProfile();
     const isMobile = useIsMobile();
     const { shareNote } = useNoteShare();

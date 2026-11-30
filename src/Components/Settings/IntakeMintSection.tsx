@@ -6,7 +6,9 @@ import { useSubClusters } from '../../Hooks/useSubClusters'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { PaneStack, type StackScreen } from '@/Components/primitives/PaneStack'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import type { StackScreen } from '@/Components/stackNav'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { validatePasswordComplexity } from '../../lib/constants'
 import { generatePassphrase } from '../../lib/intakePassphrase'
@@ -148,10 +150,8 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
           <ActionButton icon={Dices} label="Random" onClick={fillMint} />
         </FooterPill>
       ),
-      rightFooter: mintName.trim().length > 0 && !busy ? (
-        <FooterPill side="right">
-          <ActionButton icon={Check} label="Mint" variant="confirm" onClick={onMintConfirm} />
-        </FooterPill>
+      headerActions: mintName.trim().length > 0 && !busy ? (
+        <PillButton icon={Check} label="Mint" accent="success" onClick={onMintConfirm} />
       ) : undefined,
       render: () => (
         <div className="pb-2">

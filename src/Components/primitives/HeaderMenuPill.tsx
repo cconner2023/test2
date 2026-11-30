@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { MoreHorizontal, type LucideIcon } from 'lucide-react'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
 /**

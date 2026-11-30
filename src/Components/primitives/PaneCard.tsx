@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
 import { ChevronLeft, X } from 'lucide-react'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { PaneHeader } from '@/Components/primitives/PaneHeader'
@@ -8,6 +8,7 @@ import { useOverlay } from '../../Hooks/useOverlay'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
+import { createPaneHostStore, HostedPaneCard, PaneHostContext, usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
 
 /**
  * PaneCard — the desktop lifted card floated over a split panel's main pane
@@ -35,7 +36,7 @@ import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
  */
 export type PaneSide = 'left' | 'right'
 
-export interface PaneSlotProps {
+interface PaneSlotProps {
     children?: ReactNode
     /** Edge the slot hangs from. Default right. */
     side?: PaneSide
@@ -191,7 +192,13 @@ export function PaneCard({
     // (a headerless detail → none) leaves in the shape it had.
     const shown = useHeldWhileOpen<Held>(isOpen, { title, children, eyebrow, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
     const hint = shown.anchor
-    useEscBackout(closeOnEsc && !hint && isOpen && !loading && !hidden, onClose)
+    const outerHost = usePaneHost()
+    const [ownStore] = useState(createPaneHostStore)
+    const [covered, setCovered] = useState(false)
+    const ownHost = useMemo<PaneHost>(() => ({ store: ownStore, onActiveChange: setCovered }), [ownStore])
+    const hostsNested = !outerHost && !hint
+    const isHidden = hidden || (hostsNested && covered)
+    useEscBackout(closeOnEsc && !hint && isOpen && !loading && !isHidden, onClose)
     const drag = usePaneDrag(card.mounted)
     if (!card.mounted && !keepMounted) return null
 
@@ -215,6 +222,10 @@ export function PaneCard({
         />
     )
 
+    const body = hostsNested
+        ? <PaneHostContext.Provider value={ownHost}>{shown.children}</PaneHostContext.Provider>
+        : shown.children
+
     const surface = (
         <div
             role={hint ? (interactive ? 'menu' : 'tooltip') : 'dialog'}
@@ -230,10 +241,10 @@ export function PaneCard({
                 </div>
             ))}
             {fill
-                ? <div className="flex-1 min-h-0">{shown.children}</div>
+                ? <div className="flex-1 min-h-0">{body}</div>
                 : shown.selfScroll
-                    ? <div className="flex flex-col flex-1 min-h-0">{shown.children}</div>
-                    : <div className="min-h-0 overflow-y-auto overscroll-contain">{shown.children}</div>}
+                    ? <div className="flex flex-col flex-1 min-h-0">{body}</div>
+                    : <div className="min-h-0 overflow-y-auto overscroll-contain">{body}</div>}
             {shown.footer && <div className="shrink-0 border-t border-tertiary/10">{shown.footer}</div>}
             {loading !== undefined && <LoadingOverlay visible={loading} />}
         </div>
@@ -248,17 +259,22 @@ export function PaneCard({
     }
 
     return (
-        <PaneSlot side={side} inset={inset} width={width} zIndex={zIndex} hidden={hidden || !card.mounted}>
+        <>
+        <PaneSlot side={side} inset={inset} width={width} zIndex={zIndex} hidden={isHidden || !card.mounted}>
             {/* The drag offset lives on this wrapper, not the card: the card's
                 transform belongs to surface-motion and would fight it. */}
             <div ref={drag.boxRef} style={drag.style} className={`flex flex-col min-h-0 ${fill ? 'h-full' : 'max-h-full'}`}>
                 {surface}
             </div>
         </PaneSlot>
+        {hostsNested && covered && <HostedPaneCard store={ownStore} fallback={CLOSED_FALLBACK} zIndex={zIndex} hidden={hidden} />}
+        </>
     )
 }
 
-export interface PaneSurfaceProps extends Omit<PaneCardProps, 'fill' | 'selfScroll' | 'header' | 'footer' | 'keepMounted' | 'leading' | 'eyebrow' | 'hideClose'> {
+const CLOSED_FALLBACK = { isOpen: false, onClose: () => {}, title: '', children: null }
+
+interface PaneSurfaceProps extends Omit<PaneCardProps, 'fill' | 'selfScroll' | 'header' | 'footer' | 'keepMounted' | 'leading' | 'eyebrow' | 'hideClose'> {
     /** Mobile Sheet cap, % of dvh. Default 80. */
     maxHeight?: number
     /** Mobile Sheet z-index. Default 1200. */
@@ -275,7 +291,9 @@ export interface PaneSurfaceProps extends Omit<PaneCardProps, 'fill' | 'selfScro
  */
 export function PaneSurface({ maxHeight = 80, zIndex = 1200, desktopZIndex, ...card }: PaneSurfaceProps) {
     const isMobile = useIsMobile()
+    const host = usePaneHost()
     const shown = useHeldWhileOpen(card.isOpen, card)
+    if (!isMobile && host) return card.isOpen ? <PaneSurfacePublisher host={host} card={card} /> : null
     if (!isMobile) return <PaneCard {...card} zIndex={desktopZIndex} />
     return (
         <Sheet
@@ -297,4 +315,18 @@ export function PaneSurface({ maxHeight = 80, zIndex = 1200, desktopZIndex, ...c
             {shown.children}
         </Sheet>
     )
+}
+
+function PaneSurfacePublisher({ host, card }: { host: PaneHost; card: Omit<PaneSurfaceProps, 'maxHeight' | 'zIndex' | 'desktopZIndex'> }) {
+    useEscBackout(!card.loading, card.onBack ?? card.onClose)
+    usePublishToPaneHost(host, {
+        title: card.title,
+        onBack: card.onBack,
+        rightContent: card.rightContent,
+        actions: card.loading ? undefined : card.actions,
+        loading: card.loading,
+        onClose: card.onClose,
+        body: card.children,
+    })
+    return null
 }

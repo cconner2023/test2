@@ -7,22 +7,12 @@ import { PartyPicker, partyLabel, type Party } from './PartyPicker'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
 import { useAuthStore } from '../../stores/useAuthStore'
 
-/**
- * DD1750Sheet — the packed-by / reviewed-by picker for a zone's DD 1750 packing
- * list. Mirrors PmcsSheet/DispatchSheet: an OverlayStack scoped to the property
- * drawer (containerRef), launched from the zone ellipsis. Two roster pickers →
- * "Create" hands the chosen names back to the host, which runs the PDF export +
- * PdfPreview. Names are "RANK LAST FIRST" (the DD 1750 convention);
- * operational identity only, no PHI.
- */
-
 interface DD1750SheetProps {
   isOpen: boolean
   onClose: () => void
   /** Fires with the two chosen names; the host generates the PDF. */
   onCreate: (opts: { packedBy?: string; reviewedBy?: string }) => void
   /** Scopes the overlay to the property drawer (desktop); float+stack on mobile. */
-  containerRef?: React.RefObject<HTMLElement | null>
   zIndex?: number
   /** Morph into the host's detail card (desktop) or bottom sheet (mobile) instead of opening an overlay. */
   cardHost?: CardMorphHost
@@ -33,7 +23,7 @@ function memberName(m: { rank?: string; lastName?: string; firstName?: string })
   return [m.rank, m.lastName, m.firstName].filter(Boolean).join(' ').trim()
 }
 
-export function DD1750Sheet({ isOpen, onClose, onCreate, containerRef, zIndex, cardHost }: DD1750SheetProps) {
+export function DD1750Sheet({ isOpen, onClose, onCreate, zIndex, cardHost }: DD1750SheetProps) {
   const { medics } = useClinicMedics()
   const profile = useAuthStore((s) => s.profile)
   const selfName = memberName({ rank: profile.rank, lastName: profile.lastName, firstName: profile.firstName })
@@ -98,7 +88,6 @@ export function DD1750Sheet({ isOpen, onClose, onCreate, containerRef, zIndex, c
     <OverlayStack
       isOpen={isOpen}
       onClose={onClose}
-      containerRef={containerRef}
       zIndex={zIndex}
       cardHost={cardHost}
       initial={{ key: 'pick' }}

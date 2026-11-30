@@ -8,6 +8,7 @@ import { useMemo, memo } from 'react'
 import type { decisionMakingType } from '../Types/AlgorithmTypes'
 import type { medListTypes } from '../Data/MedData'
 import { SectionHeader } from '@/Components/primitives/Section'
+import { FieldLabel } from '@/Components/primitives/FieldCell'
 
 interface DecisionMakingItemProps {
     item: decisionMakingType;
@@ -54,14 +55,6 @@ function TypeHeading({ item }: {
         <h3 className="text-[10pt] font-semibold text-primary mb-1.5">
             {typeText}
         </h3>
-    );
-}
-
-function FieldLabel({ children }: { children: React.ReactNode }) {
-    return (
-        <p className="text-[10pt] font-semibold text-tertiary mt-4 mb-1.5">
-            {children}
-        </p>
     );
 }
 
@@ -130,7 +123,7 @@ function ContentSection({
                 if (values.length === 0) return null;
                 return (
                     <div key={type}>
-                        <FieldLabel>{getAncillaryLabel(type)}</FieldLabel>
+                        <FieldLabel className="block mt-4 mb-1.5">{getAncillaryLabel(type)}</FieldLabel>
                         <ValueList values={values} />
                     </div>
                 );
@@ -139,7 +132,7 @@ function ContentSection({
             {/* Medications */}
             {item.medFind && item.medFind.length > 0 && (
                 <div className="mb-2.5">
-                    <FieldLabel>Medications</FieldLabel>
+                    <FieldLabel className="block mt-4 mb-1.5">Medications</FieldLabel>
                     <div className="flex flex-wrap gap-1.5">
                         {item.medFind.map((med, medIndex) => (
                             <Pill
@@ -157,7 +150,7 @@ function ContentSection({
             {/* Special Limitations */}
             {item.specLim && item.specLim.length > 0 && (
                 <div>
-                    <FieldLabel>Limitations</FieldLabel>
+                    <FieldLabel className="block mt-4 mb-1.5">Limitations</FieldLabel>
                     <ValueList values={item.specLim} />
                 </div>
             )}

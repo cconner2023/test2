@@ -1,5 +1,4 @@
 import { useState, useEffect, type CSSProperties } from 'react'
-import { useSpring, animated } from '@react-spring/web'
 
 /**
  * Skeleton — the first-load treatment for any list, tree, board or canvas that is
@@ -34,7 +33,7 @@ function useDelayedShow(delay: number): boolean {
 /** Row shapes. `icon` = rounded-square glyph + two lines + trailing meta (timeline,
  *  history, tree rows). `avatar` = round avatar + two lines (contacts, personnel,
  *  search results). `text` = two lines only (settings-style lists). */
-export type SkeletonRowVariant = 'icon' | 'avatar' | 'text'
+type SkeletonRowVariant = 'icon' | 'avatar' | 'text'
 
 function SkeletonRow({ variant, index }: { variant: SkeletonRowVariant; index: number }) {
   // Vary line widths a little so a stack of rows doesn't read as a barcode.
@@ -108,56 +107,5 @@ export function SkeletonSections({
         </div>
       ))}
     </div>
-  )
-}
-
-// Fixed tile layout for the canvas placeholder: [col-span, row-span]. Reads as a
-// floor plan of zones without pretending to be any real layout.
-const CANVAS_TILES: [number, number][] = [[2, 2], [1, 1], [1, 2], [1, 1], [2, 1], [1, 1]]
-
-/**
- * SkeletonCanvas — opaque placeholder over a spatial surface (property zone canvas,
- * board) while it has nothing to draw. Always mounted and spring-faded like
- * LoadingOverlay, so it animates out as well as in and covers the surface's own
- * empty state ("no zones yet") during the fetch instead of letting it flash. Parent
- * must be `relative`. Pointer events pass through once hidden.
- */
-export function SkeletonCanvas({
-  visible,
-  delay = DEFAULT_DELAY,
-  className = '',
-}: {
-  visible: boolean
-  delay?: number
-  /** Extra padding / radius, e.g. top padding to clear a floating header. */
-  className?: string
-}) {
-  // Delay only the appearance; hiding is immediate so loaded content is never held back.
-  const [armed, setArmed] = useState(delay === 0)
-  useEffect(() => {
-    if (!visible) { setArmed(delay === 0); return }
-    if (delay === 0) return
-    const t = setTimeout(() => setArmed(true), delay)
-    return () => clearTimeout(t)
-  }, [visible, delay])
-  const on = visible && armed
-  const spring = useSpring({ opacity: on ? 1 : 0, config: { tension: 200, friction: 22 } })
-  return (
-    <animated.div
-      aria-hidden="true"
-      className={`absolute inset-0 z-40 bg-themewhite p-4 ${className}`}
-      style={{ opacity: spring.opacity, pointerEvents: visible ? 'auto' : 'none' }}
-    >
-      <div className="grid grid-cols-3 auto-rows-[5.5rem] gap-3 max-w-3xl mx-auto">
-        {CANVAS_TILES.map(([c, r], i) => (
-          <Skeleton
-            key={i}
-            className="rounded-2xl"
-            // Inline spans: Tailwind can't see dynamically built col-span classes.
-            style={{ gridColumn: `span ${c}`, gridRow: `span ${r}` }}
-          />
-        ))}
-      </div>
-    </animated.div>
   )
 }

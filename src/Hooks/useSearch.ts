@@ -19,6 +19,13 @@ import { useClinicMedics } from './useClinicMedics'
 import { useAuth } from './useAuth'
 import { getDisplayName } from '../Utilities/nameUtils'
 import { displayGroupName } from '../lib/signal/groupTypes'
+import { useCallSearchResults } from './search/useCallSearchResults'
+import { useTrackingSearchResults } from './search/useTrackingSearchResults'
+import { useGuideSearchResults } from './search/useGuideSearchResults'
+import { useAdminSearchResults } from './search/useAdminSearchResults'
+import { useRosterSearchResults } from './search/useRosterSearchResults'
+import { useKbSearchResults } from './search/useKbSearchResults'
+import { useMapPlaceSearchResults } from './search/useMapPlaceSearchResults'
 import type { SearchResultType } from '../Types/CatTypes'
 import type { LocalPropertyItem, LocalPropertyLocation } from '../Types/PropertyTypes'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
@@ -537,9 +544,17 @@ export function useSearch() {
         return out
     }, [searchInput, isAuthenticated, propItems, propLocs, receipts, receiptItemsById])
 
+    const callResults = useCallSearchResults(searchInput)
+    const trackingResults = useTrackingSearchResults(searchInput)
+    const guideResults = useGuideSearchResults(searchInput)
+    const adminResults = useAdminSearchResults(searchInput)
+    const rosterResults = useRosterSearchResults(searchInput)
+    const kbResults = useKbSearchResults(searchInput)
+    const mapPlaceResults = useMapPlaceSearchResults(searchInput)
+
     const searchResults = useMemo<SearchResultType[]>(
-        () => [...chatResults, ...calendarResults, ...mapResults, ...propertyResults, ...staticResults],
-        [chatResults, calendarResults, mapResults, propertyResults, staticResults],
+        () => [...chatResults, ...callResults, ...trackingResults, ...guideResults, ...rosterResults, ...adminResults, ...kbResults, ...calendarResults, ...mapResults, ...mapPlaceResults, ...propertyResults, ...staticResults],
+        [chatResults, callResults, trackingResults, guideResults, rosterResults, adminResults, kbResults, calendarResults, mapResults, mapPlaceResults, propertyResults, staticResults],
     )
 
     return {

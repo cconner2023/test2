@@ -1,12 +1,14 @@
 import { memo, useMemo, useState } from 'react'
-import { FileText, RotateCcw, Trash2 } from 'lucide-react'
+import { FileText, RotateCcw, Trash2, Check } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { SwipeActionRow } from '@/Components/primitives/SwipeActionRow'
 import { TintedCard } from '@/Components/primitives/TintedCard'
+import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
+import { ROW_META } from '@/Components/primitives/rowDensity'
 import { formatDtg } from '../../Utilities/propertyDates'
 import type { TC3Card } from '../../Types/TC3Types'
 import { orderByPriority, buildCasualtyStops, bandOf, BAND_META } from './casualtyOrder'
@@ -23,18 +25,21 @@ function fmtDtgTime(iso: string): string {
   return `${formatDtg(iso)} ${t}`
 }
 
-/** Roster card — the Tracking Board's TintedCard, tinted by triage band:
- *  triage code + BRN, name · mechanism, band · injury (or opened) time. */
-function CasualtyCard({ card, code, compact, selected, onMore }: { card: TC3Card; code: string; compact: boolean; selected: boolean; onMore?: (rect: DOMRect) => void }) {
+function casualtyFace(card: TC3Card) {
   const meta = BAND_META[bandOf(card)] ?? BAND_META['']
   const mech = card.mechanism.types
     .map((t) => (t === 'Other' && card.mechanism.otherDescription ? card.mechanism.otherDescription : t))
     .join(', ')
   const note = [casualtyName(card) || 'Unknown', mech].filter(Boolean).join(' · ')
   const inj = card.casualty.dateTimeOfInjury
+  const stamp = inj ? `Inj ${fmtDtgTime(inj)}` : `Since ${fmtDtgTime(card.createdAt)}`
+  return { meta, note, stamp }
+}
+
+function CasualtyCard({ card, code, selected, onMore }: { card: TC3Card; code: string; selected: boolean; onMore?: (rect: DOMRect) => void }) {
+  const { meta, note, stamp } = casualtyFace(card)
   return (
     <TintedCard
-      compact={compact}
       selected={selected}
       onMore={onMore}
       tint={meta.tint}
@@ -42,7 +47,34 @@ function CasualtyCard({ card, code, compact, selected, onMore }: { card: TC3Card
       subtitle={card.casualty.battleRosterNo || undefined}
       note={note}
       footLeft={meta.label}
-      footRight={inj ? `Inj ${fmtDtgTime(inj)}` : `Since ${fmtDtgTime(card.createdAt)}`}
+      footRight={stamp}
+    />
+  )
+}
+
+function CasualtyRailRow({ card, code, active = false, onMore }: { card: TC3Card; code: string; active?: boolean; onMore?: (rect: DOMRect) => void }) {
+  const { meta, note, stamp } = casualtyFace(card)
+  const top = 'text-[10pt] font-mono font-medium text-primary'
+  return (
+    <ListItemRow
+      as="div"
+      className={`px-4 py-2.5 cursor-pointer ${active ? 'bg-themeblue3/10' : 'hover:bg-primary/3'}`}
+      center={
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
+          <span className={`${top} truncate`}>{code}</span>
+          <span className={`${top} text-right`}>{card.casualty.battleRosterNo}</span>
+          <span className={`${ROW_META} truncate`}>{meta.label} · {note}</span>
+          <span className={`${ROW_META} font-mono text-right`}>{stamp}</span>
+        </div>
+      }
+      right={
+        (active || onMore) && (
+          <span className="flex items-center gap-1 shrink-0">
+            {active && <Check size={14} aria-label="Selected" className="text-themeblue2 shrink-0" />}
+            {onMore && <RowMoreButton onMore={onMore} />}
+          </span>
+        )
+      }
     />
   )
 }
@@ -50,18 +82,11 @@ function CasualtyCard({ card, code, compact, selected, onMore }: { card: TC3Card
 interface CasualtyListProps {
   /** Fired after a card is made active (mobile closes the sheet; desktop no-op). */
   onAfterSelect?: () => void
-  /** 'pane' = desktop rail (compact cards, fills height, own scroll); 'sheet' =
+  /** 'pane' = desktop rail (tracking-board rail rows, fills height, own scroll); 'sheet' =
    *  mobile bottom sheet (full cards, the Sheet scrolls). Default 'pane'. */
   variant?: 'pane' | 'sheet'
 }
 
-/**
- * Casualty roster — the desktop LEFT rail (compact cards) and the mobile roster
- * Sheet (full cards). Same card as the Tracking Board (TintedCard, shell tinted
- * by triage band) with its gesture set: tap makes the casualty active (the main
- * pane / wizard follows), long-press / right-click lifts the card into the
- * LiftedRowMenu (View note / Reset / Discard). Active card carries a check badge, top right.
- */
 export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant = 'pane' }: CasualtyListProps) {
   const card = useTC3Store((s) => s.card)
   const casualtyQueue = useTC3Store((s) => s.casualtyQueue)
@@ -132,15 +157,15 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
       ]
     : []
 
-  const compact = variant === 'pane'
+  const isPane = variant === 'pane'
   // Reveal surface under the swipe content — match the host so the tint reads the same.
-  const surface = variant === 'sheet' ? 'bg-themewhite3' : 'bg-themewhite'
+  const surface = isPane ? 'bg-themewhite' : 'rounded-2xl'
 
   // In a sheet the Sheet's own fit-body is the scroll region (it has the iOS
   // scroll-region fix) — nesting a second capped scroller here fights it: the
   // sheet's overflow-hidden card clips the inner region before its cap is hit,
   // so rows past what fits are unreachable. Let the rows flow and the Sheet
-  // scroll them; the search pins via sticky. The pane keeps its own flex scroll.
+  // scroll them. The pane keeps its own flex scroll.
   const bodyClass = variant === 'sheet' ? '' : 'flex-1 min-h-0 overflow-y-auto'
 
   return (
@@ -148,24 +173,30 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
       {variant === 'pane' ? (
         <RailSearchRow value={query} onChange={setQuery} placeholder="Search casualties…" />
       ) : (
-        <div className="shrink-0 px-3 pt-3 pb-2 sticky top-0 z-10 bg-themewhite3">
+        <div className="shrink-0 px-3 pt-3 pb-2">
           <SearchInput value={query} onChange={setQuery} placeholder="Search casualties…" />
         </div>
       )}
 
       <div className={bodyClass}>
-        <div className={compact ? 'px-3 pt-1 pb-4 space-y-2' : 'px-3 pt-1 pb-8 space-y-3'}>
-          {filtered.map(({ card: c, isActive }) => (
-            <SwipeActionRow
-              key={c.id}
-              className={compact ? 'rounded-xl' : 'rounded-2xl'}
-              surfaceClassName={surface}
-              onClick={() => handleSelect(c.id, isActive)}
-              onLongPress={(rect) => setMenu({ cardId: c.id, rect })}
-            >
-              <CasualtyCard card={c} code={labelById.get(c.id) ?? ''} compact={compact} selected={isActive} onMore={(rect) => setMenu({ cardId: c.id, rect })} />
-            </SwipeActionRow>
-          ))}
+        <div className={isPane ? 'py-1' : 'px-3 pt-1 pb-8 space-y-3'}>
+          {filtered.map(({ card: c, isActive }) => {
+            const code = labelById.get(c.id) ?? ''
+            const onMore = (rect: DOMRect) => setMenu({ cardId: c.id, rect })
+            return (
+              <SwipeActionRow
+                key={c.id}
+                className={isPane ? undefined : 'rounded-2xl'}
+                surfaceClassName={surface}
+                onClick={() => handleSelect(c.id, isActive)}
+                onLongPress={onMore}
+              >
+                {isPane
+                  ? <CasualtyRailRow card={c} code={code} active={isActive} onMore={onMore} />
+                  : <CasualtyCard card={c} code={code} selected={isActive} onMore={onMore} />}
+              </SwipeActionRow>
+            )
+          })}
           {filtered.length === 0 && (
             <p className="px-4 py-6 text-center text-[10pt] text-tertiary">No casualties match.</p>
           )}
@@ -173,15 +204,17 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
       </div>
 
       {menu && menuCard && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           layout="list"
           anchorRect={menu.rect}
           onClose={() => setMenu(null)}
           items={menuItems}
           row={
-            <div className={`${compact ? 'rounded-xl' : 'rounded-2xl'} ${surface} overflow-hidden`}>
-              <CasualtyCard card={menuCard.card} code={labelById.get(menuCard.card.id) ?? ''} compact={compact} selected={menuCard.isActive} />
+            <div className={`${isPane ? 'rounded-xl bg-themewhite' : 'rounded-2xl'} overflow-hidden`}>
+              {isPane
+                ? <CasualtyRailRow card={menuCard.card} code={labelById.get(menuCard.card.id) ?? ''} active={menuCard.isActive} />
+                : <CasualtyCard card={menuCard.card} code={labelById.get(menuCard.card.id) ?? ''} selected={menuCard.isActive} />}
             </div>
           }
         />

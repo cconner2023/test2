@@ -22,7 +22,7 @@ import { useLongPress } from '../../Hooks/useLongPress'
 import { summarizePmcs, pmcsOpened } from '../../lib/pmcsFold'
 import type { SelectedRecord } from './PropertyRecordDetail'
 import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { expiryStatus, type HandReceipt, type CustodyLedgerEntry, type TurnInDoc } from '../../Types/PropertyTypes'
 import { formatDtg as formatDate } from '../../Utilities/propertyDates'
@@ -273,6 +273,7 @@ interface CustodyPanelProps {
   /** Currently-open receipt / record — for the selected-row highlight (desktop). */
   selectedReceiptId?: string | null
   selectedRecordId?: string | null
+  inSheet?: boolean
 }
 
 /**
@@ -319,6 +320,7 @@ export function CustodyPanel({
   turnInZoneOpen,
   selectedReceiptId,
   selectedRecordId,
+  inSheet = false,
 }: CustodyPanelProps) {
   // The single object context menu shared by every card — opened from the trailing
   // ellipsis, a right-click, or a long-press. Clone-less list layout (the convention
@@ -691,10 +693,10 @@ export function CustodyPanel({
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className={inSheet ? 'flex flex-col' : 'flex flex-col h-full'}>
       {/* pb-24 clears the glass BottomIsland that floats over this panel (both the
           desktop center pane and the mobile custody overlay). */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-24 space-y-4">
+      <div className={inSheet ? 'px-4 pt-1 pb-4 space-y-4' : 'flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-24 space-y-4'}>
         {/* Section order (USR): Dispatch · PMCS · Signed Out · Turn-In · Expired · Usage. */}
 
         {/* Dispatch activity (this week). Always shown so an empty group reads as

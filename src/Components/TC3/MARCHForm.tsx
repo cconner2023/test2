@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useRef } from 'react'
+import { memo, useState, useCallback } from 'react'
 import { Plus, Trash2, Check, ChevronRight } from 'lucide-react'
 import type {
   TC3IVAccess, TC3Medication, NeedleDecompSide,
@@ -283,8 +283,6 @@ export const MARCHForm = memo(function MARCHForm() {
   const [editing, setEditing] = useState<RowKind | null>(null)
   const [showAddMenu, setShowAddMenu] = useState(false)
   const [addMenuPopover, setAddMenuPopover] = useState<string | null>(null) // for med/fluid/blood add popovers
-  const anchorRef = useRef<DOMRect | null>(null)
-  const fabRef = useRef<HTMLDivElement>(null)
 
   // --- Draft state for C items ---
   const [draftIV, setDraftIV] = useState<TC3IVAccess>({ id: '', type: 'IV', site: '', gauge: '18g', time: '' })
@@ -316,8 +314,7 @@ export const MARCHForm = memo(function MARCHForm() {
   bloodProducts.forEach((_, i) => rows.push({ cat: 'C', kind: 'blood', index: i }))
 
   // --- Row click opens edit popover ---
-  const openEdit = useCallback((row: RowKind, e: React.MouseEvent) => {
-    anchorRef.current = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const openEdit = useCallback((row: RowKind) => {
     setEditing(row)
     setShowAddMenu(false)
     setAddMenuPopover(null)
@@ -331,9 +328,7 @@ export const MARCHForm = memo(function MARCHForm() {
   }, [])
 
   // --- FAB opens add menu ---
-  const handleFab = useCallback((anchor?: HTMLElement) => {
-    const el = anchor ?? fabRef.current
-    if (el) anchorRef.current = el.getBoundingClientRect()
+  const handleFab = useCallback(() => {
     setShowAddMenu(true)
     setEditing(null)
     setAddMenuPopover(null)
@@ -356,12 +351,10 @@ export const MARCHForm = memo(function MARCHForm() {
         updateNeedleDecomp({ performed: true })
         setShowAddMenu(false)
         // Auto-open side picker
-        anchorRef.current = fabRef.current?.getBoundingClientRect() ?? null
         setEditing({ cat: 'B', kind: 'breathing', key: 'needleDecomp' })
       } else if (key === 'chestSeal') {
         updateChestSeal({ applied: true })
         setShowAddMenu(false)
-        anchorRef.current = fabRef.current?.getBoundingClientRect() ?? null
         setEditing({ cat: 'B', kind: 'breathing', key: 'chestSeal' })
       } else if (key === 'chestTube') {
         updateChestTube(true)
@@ -369,7 +362,6 @@ export const MARCHForm = memo(function MARCHForm() {
       } else if (key === 'o2') {
         updateRespirationO2(true)
         setShowAddMenu(false)
-        anchorRef.current = fabRef.current?.getBoundingClientRect() ?? null
         setEditing({ cat: 'B', kind: 'breathing', key: 'o2' })
       }
       return
@@ -382,7 +374,6 @@ export const MARCHForm = memo(function MARCHForm() {
         time: nowHHMM(),
       })
       setShowAddMenu(false)
-      anchorRef.current = fabRef.current?.getBoundingClientRect() ?? null
       setEditing({ cat: 'H', kind: 'tourniquet', id })
       return
     }
@@ -393,7 +384,6 @@ export const MARCHForm = memo(function MARCHForm() {
         id, applied: true, type: 'Combat Gauze', location: '', dressingType: 'Hemostatic',
       })
       setShowAddMenu(false)
-      anchorRef.current = fabRef.current?.getBoundingClientRect() ?? null
       setEditing({ cat: 'H', kind: 'dressing', id })
       return
     }
@@ -493,8 +483,7 @@ export const MARCHForm = memo(function MARCHForm() {
   }, [editing, draftBlood, removeBloodProduct, addBloodProduct])
 
   // --- Open edit for C items loads draft ---
-  const openEditC = useCallback((row: RowKind, e: React.MouseEvent) => {
-    anchorRef.current = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const openEditC = useCallback((row: RowKind) => {
     if (row.kind === 'iv') {
       const iv = ivAccess.find(v => v.id === row.id)
       if (iv) setDraftIV({ ...iv })
@@ -832,7 +821,7 @@ export const MARCHForm = memo(function MARCHForm() {
   // --- Render row ---
   function renderRow(row: RowKind, idx: number, isLast: boolean) {
     const isC = row.kind === 'iv' || row.kind === 'med' || row.kind === 'fluid' || row.kind === 'blood'
-    const onClick = isC ? (e: React.MouseEvent) => openEditC(row, e) : (e: React.MouseEvent) => openEdit(row, e)
+    const onClick = isC ? () => openEditC(row) : () => openEdit(row)
 
     let icon: MarchCat = 'H'
     let primary = ''
@@ -908,13 +897,12 @@ export const MARCHForm = memo(function MARCHForm() {
         {rows.length === 0 ? (
           <EmptyState
             title="No interventions added"
-            action={{ icon: Plus, label: 'Add intervention', onClick: (anchor) => handleFab(anchor) }}
+            action={{ icon: Plus, label: 'Add intervention', onClick: () => handleFab() }}
           />
         ) : (
           <div className="relative rounded-2xl bg-themewhite2 overflow-hidden">
             {rows.map((row, idx) => renderRow(row, idx, idx === rows.length - 1))}
             <div
-              ref={fabRef}
               onClick={() => handleFab()}
               className="absolute right-0 bottom-0 w-32 h-full flex items-center justify-end pr-2 pb-2 z-10 cursor-pointer"
               aria-hidden
@@ -931,7 +919,6 @@ export const MARCHForm = memo(function MARCHForm() {
       <TC3EditorSurface
         isOpen={showAddMenu}
         onClose={closeAll}
-        anchorRect={anchorRef.current}
         title="Add Intervention"
         preview={
           <div className="py-1">
@@ -970,7 +957,6 @@ export const MARCHForm = memo(function MARCHForm() {
       <TC3EditorSurface
         isOpen={isPopoverOpen}
         onClose={closeAll}
-        anchorRect={anchorRef.current}
         title="Intervention"
         preview={popoverPreview}
         actions={popoverLeftActions}
@@ -979,7 +965,6 @@ export const MARCHForm = memo(function MARCHForm() {
           label: popoverDoneAction.label,
           onAction: popoverDoneAction.onAction,
         } : undefined}
-        previewMaxHeight="65dvh"
       />
     </div>
   )

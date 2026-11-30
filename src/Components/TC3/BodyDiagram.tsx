@@ -79,9 +79,6 @@ export const BodyDiagram = memo(function BodyDiagram({
 
   const editedMarker = editing ? markers.find(m => m.id === editing) ?? null : null
 
-  // Anchor rect from the diagram container
-  const anchorRect = diagramRef.current?.getBoundingClientRect() ?? null
-
   const handleRemove = useCallback(() => {
     if (!editedMarker) return
     removeMarker(editedMarker.id)
@@ -113,7 +110,6 @@ export const BodyDiagram = memo(function BodyDiagram({
       <TC3EditorSurface
         isOpen={!!editedMarker}
         onClose={handleDone}
-        anchorRect={anchorRect}
         title="Injury Marker"
         searchPlaceholder="Search items..."
         preview={(filter, clearFilter) => (

@@ -1,9 +1,8 @@
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
-import { Pencil, X, Trash2, List } from 'lucide-react'
+import { useState, useCallback, useRef, useEffect } from 'react'
+import { Pencil, X, Trash2, List, Plus } from 'lucide-react'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import { Scrim } from '@/Components/primitives/Scrim'
-import { SearchInput } from '@/Components/primitives/SearchInput'
-import { SearchCancelButton } from '@/Components/primitives/SearchDropdown'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { PropertyPanel, type PropertyView } from './Property/PropertyPanel'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -11,7 +10,7 @@ import { PropertyNavSheet, type PropertyNavSheetHandle } from './Property/Proper
 import { EnrollScanStep } from './Property/EnrollScanStep'
 import { useIsMobile } from '../Hooks/useIsMobile'
 import type { LocalPropertyItem } from '../Types/PropertyTypes'
-import { ActionSheet } from '@/Components/primitives/ActionSheet'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { usePropertyStore } from '../stores/usePropertyStore'
 import { useAuthStore } from '../stores/useAuthStore'
@@ -56,14 +55,6 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
 
     const navSheetRef = useRef<PropertyNavSheetHandle>(null)
 
-    const [searchQuery, setSearchQuery] = useState('')
-    const [searchFocused, setSearchFocused] = useState(false)
-    const searchInputRef = useRef<HTMLInputElement>(null)
-    const cancelSearch = useCallback(() => {
-        setSearchQuery('')
-        setSearchFocused(false)
-        searchInputRef.current?.blur()
-    }, [])
     const [selectedItem, setSelectedItem] = useState<LocalPropertyItem | null>(null)
     const [pendingDeleteItem, setPendingDeleteItem] = useState<LocalPropertyItem | null>(null)
     const [enrollingItem, setEnrollingItem] = useState<LocalPropertyItem | null>(null)
@@ -81,8 +72,6 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
     const openShortagesTriggerRef = useRef<(() => void) | null>(null)
     const focusItemTriggerRef = useRef<((itemId: string) => void) | null>(null)
     const initRef = useRef(false)
-
-    useEffect(() => { setSearchQuery(''); setSearchFocused(false) }, [view])
 
     // Keep selectedItem fresh when store items update (e.g. after edit)
     useEffect(() => {
@@ -225,59 +214,51 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
 
     const handleClose = useCallback(() => {
         setView('property')
-        setSearchQuery('')
-        setSearchFocused(false)
         setSelectedItem(null)
         setEditingItem(null)
         navigateToPath([])
         onClose()
     }, [onClose, navigateToPath, setEditingItem])
 
-    const mainHeaderActions = useMemo(() => (
-        <HeaderPill>
-            <PillButton icon={X} onClick={handleClose} label="Close" />
-        </HeaderPill>
-    ), [handleClose])
+    const addItems: ContextMenuItem[] = [
+        { key: 'item', label: 'New Item', onAction: () => addItemTriggerRef.current?.() },
+        { key: 'location', label: 'New Location', onAction: () => addLocationTriggerRef.current?.() },
+        ...(showAccountability ? [{ key: 'da2062', label: 'New DA 2062', onAction: () => newDA2062TriggerRef.current?.() }] : []),
+    ]
 
-    const headerConfig = useMemo(() => {
+    const dataItems: ContextMenuItem[] = [
+        { key: 'import-csv', label: 'Import CSV', onAction: () => importTriggerRef.current?.() },
+        { key: 'export-csv', label: 'Export CSV', onAction: () => exportPropertyCSV(items, store.locations) },
+        { key: 'print-labels', label: 'Print labels', onAction: () => setShowLabelSheet(true) },
+    ]
+
+    const desktopHeader = {
+        title: 'Property Book',
+        rightContent: (
+            <HeaderPill>
+                <HeaderMenuPill icon={Plus} label="Add" items={addItems} />
+                <HeaderMenuPill items={dataItems} />
+                <PillButton icon={X} onClick={handleClose} label="Close" />
+            </HeaderPill>
+        ),
+        hideDefaultClose: true,
+    }
+
+    const headerConfig = (() => {
+        if (!isMobile) return desktopHeader
         switch (view) {
             case 'property':
-                if (!isMobile) return { title: 'Property Book', rightContent: mainHeaderActions, hideDefaultClose: true }
-                // Mobile mirrors the map overlay shell: left Locations pill · center
-                // search · right Close (cancel X while focused). Focusing the search
-                // drops the PropertySearchOverlay dropdown under the header.
                 return {
                     title: '',
-                    rightContentFill: true,
                     rightContent: (
-                        <div className="flex items-center w-full gap-2">
-                            <HeaderPill>
-                                <PillButton icon={List} onClick={() => { if (searchFocused) cancelSearch(); openLocationsTriggerRef.current?.() }} label="Locations" />
-                            </HeaderPill>
-                            <div className="flex-1 min-w-0">
-                                <SearchInput
-                                    ref={searchInputRef}
-                                    value={searchQuery}
-                                    onChange={setSearchQuery}
-                                    onFocus={() => setSearchFocused(true)}
-                                    placeholder="Search items..."
-                                    hideClear
-                                />
-                            </div>
-                            {/* Mobile search template: while focused, the cancel X takes over the right icons. */}
-                            {searchFocused ? (
-                                <SearchCancelButton onClick={cancelSearch} />
-                            ) : (
-                                <HeaderPill>
-                                    <PillButton icon={X} onClick={handleClose} label="Close" />
-                                </HeaderPill>
-                            )}
-                        </div>
+                        <HeaderPill>
+                            <HeaderMenuPill items={dataItems} />
+                            <PillButton icon={List} onClick={() => openLocationsTriggerRef.current?.()} label="Locations" />
+                        </HeaderPill>
                     ),
                     hideDefaultClose: true,
                 }
             case 'property-detail':
-                if (!isMobile) return { title: 'Property Book', rightContent: mainHeaderActions, hideDefaultClose: true }
                 return {
                     title: selectedItem?.name ?? 'Item Detail',
                     showBack: true,
@@ -290,31 +271,9 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
                     ),
                 }
             case 'property-form':
-                if (!isMobile) return { title: 'Property Book', rightContent: mainHeaderActions, hideDefaultClose: true }
                 return { title: selectedItem ? 'Edit Item' : 'Add Item', showBack: true, onBack: handleBack }
         }
-    }, [view, handleBack, isMobile, mainHeaderActions, selectedItem, handleEditItem, handleDeleteItem, isSupervisorRole, searchFocused, searchQuery, handleClose, cancelSearch])
-
-    // The add FAB's menu, shared by the mobile and desktop panels.
-    const addItems: ContextMenuItem[] = [
-        // Frequent creates stay top-level; the periodic book-management
-        // tools fold behind two gateway rows (drill-down w/ Back pill).
-        { key: 'item', label: 'New Item', onAction: () => addItemTriggerRef.current?.() },
-        { key: 'location', label: 'New Location', onAction: () => addLocationTriggerRef.current?.() },
-        // The FAB is create-only: only "New DA 2062" (a create) stays. The
-        // Hand Receipt + Shortages VIEWS moved to the left-pane "Accountability"
-        // nav (PropertyPanel accountabilityNav) — access points, not creates.
-        ...(showAccountability ? [{ key: 'da2062', label: 'New DA 2062', onAction: () => newDA2062TriggerRef.current?.() }] : []),
-        {
-            key: 'data-labels',
-            label: 'Data & labels',
-            submenu: [
-                { key: 'import-csv', label: 'Import CSV', onAction: () => importTriggerRef.current?.() },
-                { key: 'export-csv', label: 'Export CSV', onAction: () => exportPropertyCSV(items, store.locations) },
-                { key: 'print-labels', label: 'Print labels', onAction: () => setShowLabelSheet(true) },
-            ],
-        },
-    ]
+    })()
 
     return (
         <BaseDrawer
@@ -332,10 +291,6 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
                     <PropertyPanel
                         isMobile
                         view={view}
-                        searchQuery={searchQuery}
-                        onSearchChange={setSearchQuery}
-                        searchFocused={searchFocused}
-                        onSearchFocusChange={setSearchFocused}
                         selectedItem={selectedItem}
                         onSelectItem={(item) => navSheetRef.current?.openItem(item)}
                         addItems={addItems}
@@ -358,11 +313,8 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
                     <PropertyPanel
                         isMobile={false}
                         view={view}
-                        searchQuery={searchQuery}
                         selectedItem={selectedItem}
-                        onSearchChange={setSearchQuery}
                         onSelectItem={handleSelectItem}
-                        addItems={addItems}
                         onDeleteItem={handleDeleteItem}
                         onAddItem={handleAddItem}
                         onBack={handleBack}
@@ -391,10 +343,14 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
                 )}
             </div>
 
-            <ActionSheet
-                visible={showLabelSheet}
-                title="Print labels — choose stock"
-                options={[
+            <AnchoredMenu
+                isOpen={showLabelSheet}
+                anchorRect={null}
+                centered
+                header="Print labels — choose stock"
+                direction="down"
+                layout="list"
+                items={[
                     { key: 'standard', label: 'Address (1" × 2⅝")', onAction: () => { setShowLabelSheet(false); exportLabels({ items: items.map(i => ({ id: i.id, name: i.name, nsn: i.nsn })), geometry: 'standard' as LabelPresetKey }) } },
                     { key: 'fileFolder', label: 'File folder (⅔" × 3‑7/16")', onAction: () => { setShowLabelSheet(false); exportLabels({ items: items.map(i => ({ id: i.id, name: i.name, nsn: i.nsn })), geometry: 'fileFolder' as LabelPresetKey }) } },
                 ]}

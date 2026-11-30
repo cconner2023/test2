@@ -1,9 +1,10 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Check, Eye, Pencil, MessageSquare, FileSpreadsheet, Trash2 } from 'lucide-react'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { OverlayStack, type CardMorphHost, type StackNav } from '@/Components/primitives/OverlayStack'
-import { PaneStack, type StackScreen } from '@/Components/primitives/PaneStack'
+import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import type { StackNav, StackScreen } from '@/Components/stackNav'
 import { liftSnapshot, type LiftSnapshot } from '../liftPress'
 
 /**
@@ -38,7 +39,7 @@ export function useRowMenu() {
     setMenu({ ...liftSnapshot(el), items })
   }, [])
   const node: ReactNode = menu ? (
-    <LiftedRowMenu
+    <AnchoredMenu
       isOpen
       anchorRect={menu.rect}
       row={<div dangerouslySetInnerHTML={{ __html: menu.html }} />}

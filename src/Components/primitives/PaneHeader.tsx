@@ -1,26 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 
-/**
- * Header row for a desktop detail pane (the `side="right"` half of a
- * SlideRevealPane split, or a full-pane overlay inside one).
- *
- * WHY this exists: a detail pane owns its own chrome. The drawer header names
- * the DRAWER; hoisting a pane's title and back affordance up there retitles the
- * whole surface after a drill and strands the dismiss control a pane-width away
- * from the thing it dismisses. Calendar, Property and Map all reached the same
- * conclusion independently and hand-rolled this row 21 times between them, with
- * three different paddings and three different title treatments. This is that
- * row, once.
- *
- * The canonical treatment is Map's: `px-3 py-2`, `text-[10pt] font-semibold`.
- * The `text-sm` titles the other consumers drifted to are sub-`text-base` and so
- * violate the pt-notation font floor (v2/conventions).
- *
- * Actions stay a slot rather than a prop shape — every pane's action set is
- * genuinely different, and they are already expressed as `<HeaderPill>` +
- * `PillButton`. What repeats is the row, not its contents.
- */
 interface PaneHeaderProps {
     /** Primary label. Omit (with no eyebrow/subtitle) for a title-less row — an
      *  edit mode whose body input owns the name, e.g. the map FeatureEditor. */

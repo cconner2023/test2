@@ -46,11 +46,44 @@ function tryUtm(query: string): SearchResult | null {
   }
 }
 
+const COORD_PART_RE = /^([NSEW])?\s*(-?\d+(?:\.\d+)?)\s*(?:°|º|\s)?\s*(?:(\d+(?:\.\d+)?)\s*(?:'|′|’|\s)\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|”|''|’’)?\s*)?([NSEW])?$/i;
+
+function parseCoordPart(part: string): { value: number; hemi: string | null } | null {
+  const m = part.trim().match(COORD_PART_RE);
+  if (!m) return null;
+  if (m[1] && m[5]) return null;
+  const deg = parseFloat(m[2]);
+  const min = m[3] ? parseFloat(m[3]) : 0;
+  const sec = m[4] ? parseFloat(m[4]) : 0;
+  if (min >= 60 || sec >= 60) return null;
+  const hemi = (m[1] ?? m[5])?.toUpperCase() ?? null;
+  const abs = Math.abs(deg) + min / 60 + sec / 3600;
+  const negative = deg < 0 || Object.is(deg, -0) || hemi === 'S' || hemi === 'W';
+  return { value: negative ? -abs : abs, hemi };
+}
+
+function splitCoordPair(q: string): [string, string] | null {
+  if (q.includes(',')) {
+    const parts = q.split(',');
+    return parts.length === 2 ? [parts[0], parts[1]] : null;
+  }
+  const hemiSplit = q.match(/^(.*?[NS])\s*([EW]?\s*-?\d.*)$/i) ?? q.match(/^([NS]\s*.*?)\s+([EW].*)$/i);
+  if (hemiSplit) return [hemiSplit[1], hemiSplit[2]];
+  const plain = q.match(LATLNG_RE);
+  return plain ? [plain[1], plain[2]] : null;
+}
+
 function tryLatLng(query: string): SearchResult | null {
-  const match = query.trim().match(LATLNG_RE);
-  if (!match) return null;
-  const lat = parseFloat(match[1]);
-  const lng = parseFloat(match[2]);
+  const pair = splitCoordPair(query.trim());
+  if (!pair) return null;
+  const a = parseCoordPart(pair[0]);
+  const b = parseCoordPart(pair[1]);
+  if (!a || !b) return null;
+  const swapped = (a.hemi === 'E' || a.hemi === 'W') && (b.hemi === 'N' || b.hemi === 'S');
+  if (!swapped && ((a.hemi && a.hemi !== 'N' && a.hemi !== 'S') || (b.hemi && b.hemi !== 'E' && b.hemi !== 'W'))) return null;
+  const lat = swapped ? b.value : a.value;
+  const lng = swapped ? a.value : b.value;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return { lat, lng, label: `${lat.toFixed(5)}, ${lng.toFixed(5)}`, zoom: 15 };
 }
@@ -79,10 +112,16 @@ async function tryNominatim(query: string): Promise<SearchResult | null> {
   }
 }
 
+export function resolveExact(query: string): SearchResult | null {
+  const q = query.trim();
+  if (!q) return null;
+  return tryMgrs(q) ?? tryUtm(q) ?? tryLatLng(q);
+}
+
 export async function resolveSearch(query: string): Promise<SearchResult | null> {
   const q = query.trim();
   if (!q) return null;
-  return tryMgrs(q) ?? tryUtm(q) ?? tryLatLng(q) ?? await tryNominatim(q);
+  return resolveExact(q) ?? await tryNominatim(q);
 }
 
 /**

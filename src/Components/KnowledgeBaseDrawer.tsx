@@ -3,9 +3,7 @@ import { ChevronRight, RotateCcw, Pin, Pill, BookOpen, MoreHorizontal, Graduatio
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { SearchCancelButton, SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives/SearchDropdown'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
-import { ActionButton } from '@/Components/primitives/ActionButton'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { TrainingPanel, buildAllTasksByCategory, type TrainingView } from './Settings/TrainingPanel'
@@ -20,9 +18,10 @@ import { NineLineKB, NineLineExport, hasContent as nineLineHasContent } from './
 import { AddFab } from '@/Components/primitives/AddFab'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { DatePickerCalendar } from '@/Components/primitives/FormInputs'
-import { PreviewOverlay } from './PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import { createPaneHostStore, HostedPaneCard, PaneHostContext, type PaneHost } from '@/Components/primitives/paneHost'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { useNavPreferencesStore } from '../stores/useNavPreferencesStore'
 import { useShallow } from 'zustand/react/shallow'
 import { kbCategories, kbGroupLabels, kbGroupOrder, type KBCategory } from '../Data/KnowledgeBaseCategories'
@@ -36,7 +35,9 @@ import { TcccModulePanel, type TcccView } from './Settings/TcccModulePanel'
 import { getTcccModule, tcccModules } from '../Data/TcccModules'
 import { Check } from 'lucide-react'
 import { UI_TIMING } from '../Utilities/constants'
-import { BURN_CALCULATOR_ENABLED } from '../lib/featureFlags'
+import { BURN_CALCULATOR_ENABLED, KB_TC3_MODE } from '../lib/featureFlags'
+import { useIsMobile } from '../Hooks/useIsMobile'
+import { useNavigationStore } from '../stores/useNavigationStore'
 import type { subjectAreaArrayOptions } from '../Types/CatTypes'
 import { medList, type medListTypes } from '../Data/MedData'
 import { tc3MedList } from '../Data/TC3MedData'
@@ -71,6 +72,8 @@ interface KnowledgeBaseDrawerProps {
     initialMedevacReq?: MedevacRequest | null
 }
 
+const CLOSED_KB_PANE = { isOpen: false, title: '', onClose: () => {}, children: null }
+
 const screenerMap: Record<string, ScreenerConfig> = {
     gad7: GAD7,
     phq2: PHQ2,
@@ -90,7 +93,10 @@ export function KnowledgeBaseDrawer({
     // TC3-scoped KB options are parked until TC3's drawer refactor is fine-tuned;
     // the KB always uses the standard medication list for now. Re-wire to the TC3
     // drawer's active state when the TC3 KB surface is reintroduced.
-    const tc3Mode = false
+    const tc3Mode = KB_TC3_MODE
+    const isMobile = useIsMobile()
+    const kbTargetId = useNavigationStore(s => s.kbInitialTargetId)
+    const clearKbTargetId = useNavigationStore(s => s.clearKbInitialTargetId)
     const { pinnedKB, togglePinKB } = useNavPreferencesStore(
         useShallow(s => ({ pinnedKB: s.pinnedKB, togglePinKB: s.togglePinKB }))
     )
@@ -102,7 +108,8 @@ export function KnowledgeBaseDrawer({
     const [activeScreener, setActiveScreener] = useState<ScreenerConfig | null>(null)
     const [slideDirection, setSlideDirection] = useState<'left' | 'right' | ''>('')
     const [calculatorOpen, setCalculatorOpen] = useState(false)
-    const [lmpPicker, setLmpPicker] = useState(false)
+    const [kbPaneStore] = useState(createPaneHostStore)
+    const kbPaneHost = useMemo<PaneHost>(() => ({ store: kbPaneStore, onActiveChange: () => {} }), [kbPaneStore])
     const [vitals, setVitals] = useState<Record<string, string>>({})
     const vsRef = useRef<VitalSignsCalculatorHandle>(null)
     const [searchQuery, setSearchQuery] = useState('')
@@ -126,13 +133,13 @@ export function KnowledgeBaseDrawer({
     // Tap/click outside the search row (input + dropdown) dismisses the dropdown;
     // the query survives so re-focusing reopens it.
     useEffect(() => {
-        if (!searchOpen) return
+        if (!searchOpen || isMobile) return
         const onDown = (e: PointerEvent) => {
             if (!searchRowRef.current?.contains(e.target as Node)) setSearchOpen(false)
         }
         document.addEventListener('pointerdown', onDown)
         return () => document.removeEventListener('pointerdown', onDown)
-    }, [searchOpen])
+    }, [searchOpen, isMobile])
 
     // ── Deep-link / initial view handling ───────────────────────
     useEffect(() => {
@@ -171,11 +178,70 @@ export function KnowledgeBaseDrawer({
             setMedevacReq(initialMedevacReq)
             setView('report-9line')
             setSlideDirection('')
+        } else if (initialView === 'report-9line') {
+            setView('report-9line')
+            setSlideDirection('')
+        } else if (initialView === 'ictl') {
+            setView('ictl')
+            setSlideDirection('')
+        } else if (initialView === 'tccc') {
+            setView('tccc')
+            setSlideDirection('')
         } else {
             setView('home')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isVisible])
+
+    const kbOpenSeq = useNavigationStore(s => s.kbOpenSeq)
+    const lastInitialViewRef = useRef<{ visible: boolean; view: string | null | undefined; seq: number }>({ visible: false, view: undefined, seq: 0 })
+    useEffect(() => {
+        const prev = lastInitialViewRef.current
+        lastInitialViewRef.current = { visible: isVisible, view: initialView, seq: kbOpenSeq }
+        if (!isVisible || !prev.visible || (prev.view === initialView && prev.seq === kbOpenSeq)) return
+        const next = initialView === 'medications' || initialView === 'training' || initialView === 'ictl' || initialView === 'tccc' || initialView === 'report-9line'
+            ? initialView
+            : null
+        if (!next) return
+        setSelectedTask(null)
+        setSelectedIctlTaskId(null)
+        setSelectedTcccKey(null)
+        setSelectedMedication(null)
+        setActiveScreener(null)
+        setCalculatorOpen(false)
+        setSlideDirection('')
+        setView(next)
+    }, [isVisible, initialView, kbOpenSeq])
+
+    useEffect(() => {
+        if (!isVisible || !kbTargetId) return
+        if (initialView === 'ictl-detail') {
+            if (getIctlTaskData(kbTargetId)) {
+                setSelectedIctlTaskId(kbTargetId)
+                setView('ictl-detail')
+            } else {
+                setView('ictl')
+            }
+        } else if (initialView === 'tccc-detail') {
+            const mod = getTcccModule(kbTargetId)
+            if (mod && !mod.pending) {
+                setSelectedTcccKey(kbTargetId)
+                setView('tccc-detail')
+            } else {
+                setView('tccc')
+            }
+        } else if (initialView === 'medication-detail') {
+            const med = (tc3Mode ? tc3MedList : medList).find(m => m.icon === kbTargetId)
+            if (med) {
+                setSelectedMedication(med)
+                setView('medication-detail')
+            } else {
+                setView('medications')
+            }
+        }
+        setSlideDirection('')
+        clearKbTargetId()
+    }, [isVisible, kbTargetId, initialView, tc3Mode, clearKbTargetId])
 
     const handleSlideAnimation = useCallback((direction: 'left' | 'right') => {
         setSlideDirection(direction)
@@ -382,101 +448,104 @@ export function KnowledgeBaseDrawer({
             scrollResetKey={view}
             desktopSize="half"
         >
-            <ContentWrapper slideDirection={slideDirection} swipeHandlers={canSwipeBack ? swipeHandlers : undefined}>
-                {/* Search template (home + every browse list): results lift as a
-                    dropdown card under the row, scoped to the current view, and
-                    overlay the list — the list itself never swaps or filters. */}
-                {searchScope && (
-                        <div ref={searchRowRef} className="relative z-30 px-3 py-2">
-                            <div className="flex items-center gap-2">
-                                <div className="flex-1 min-w-0">
-                                    <SearchInput
-                                        ref={searchInputRef}
-                                        value={searchQuery}
-                                        onChange={(v) => { setSearchQuery(v); setSearchOpen(true) }}
-                                        onFocus={() => setSearchOpen(true)}
-                                        onKeyDown={(e) => { if (e.key === 'Escape') { setSearchOpen(false); searchInputRef.current?.blur() } }}
-                                        placeholder={SEARCH_PLACEHOLDER[searchScope]}
-                                        hideClear
-                                    />
+            <PaneHostContext.Provider value={kbPaneHost}>
+                <ContentWrapper slideDirection={slideDirection} swipeHandlers={canSwipeBack ? swipeHandlers : undefined}>
+                    {/* Search template (home + every browse list): results lift as a
+                        dropdown card under the row, scoped to the current view, and
+                        overlay the list — the list itself never swaps or filters. */}
+                    {searchScope && !isMobile && (
+                            <div ref={searchRowRef} className="relative z-30 px-3 py-2">
+                                <div className="flex items-center gap-2">
+                                    <div className="flex-1 min-w-0">
+                                        <SearchInput
+                                            ref={searchInputRef}
+                                            value={searchQuery}
+                                            onChange={(v) => { setSearchQuery(v); setSearchOpen(true) }}
+                                            onFocus={() => setSearchOpen(true)}
+                                            onKeyDown={(e) => { if (e.key === 'Escape') { setSearchOpen(false); searchInputRef.current?.blur() } }}
+                                            placeholder={SEARCH_PLACEHOLDER[searchScope]}
+                                            hideClear
+                                        />
+                                    </div>
+                                    {(searchOpen || searchQuery) && <SearchCancelButton onClick={cancelSearch} />}
                                 </div>
-                                {(searchOpen || searchQuery) && <SearchCancelButton onClick={cancelSearch} />}
+                                {searchOpen && searchQuery.trim() && (
+                                    <div className="absolute left-3 right-3 top-full z-40">
+                                        <KBSearchDropdown
+                                            scope={searchScope}
+                                            query={searchQuery}
+                                            tc3Mode={tc3Mode}
+                                            onCategoryClick={handleCategoryClick}
+                                            onSelectTask={handleSelectTask}
+                                            onSelectIctlTask={handleSelectIctlTask}
+                                            onSelectTcccModule={handleSelectTcccModule}
+                                            onMedicationSelect={handleMedicationSelect}
+                                        />
+                                    </div>
+                                )}
                             </div>
-                            {searchOpen && searchQuery.trim() && (
-                                <div className="absolute left-3 right-3 top-full z-40">
-                                    <KBSearchDropdown
-                                        scope={searchScope}
-                                        query={searchQuery}
-                                        tc3Mode={tc3Mode}
-                                        onCategoryClick={handleCategoryClick}
-                                        onSelectTask={handleSelectTask}
-                                        onSelectIctlTask={handleSelectIctlTask}
-                                        onSelectTcccModule={handleSelectTcccModule}
-                                        onMedicationSelect={handleMedicationSelect}
-                                    />
-                                </div>
-                            )}
-                        </div>
-                )}
-                {view === 'home' && (
-                    <KBHome
-                        onCategoryClick={handleCategoryClick}
-                        onSelectTask={handleSelectTask}
-                        onMedicationSelect={handleMedicationSelect}
-                        tc3Mode={tc3Mode}
-                    />
-                )}
-                {(view === 'training' || view === 'training-detail') && (
-                    <TrainingPanel
-                        view={view as TrainingView}
-                        selectedTask={selectedTask}
-                        onSelectTask={handleSelectTask}
-                    />
-                )}
-                {(view === 'ictl' || view === 'ictl-detail') && (
-                    <IctlPanel
-                        view={view as IctlView}
-                        selectedTaskId={selectedIctlTaskId}
-                        onSelectTask={handleSelectIctlTask}
-                        onOpenTccc={handleSelectTcccModule}
-                    />
-                )}
-                {(view === 'tccc' || view === 'tccc-detail') && (
-                    <TcccModulePanel
-                        view={view as TcccView}
-                        selectedModuleKey={selectedTcccKey}
-                        onSelectModule={handleSelectTcccModule}
-                    />
-                )}
-                {(view === 'medications' || view === 'medication-detail') && (
-                    <MedicationContent
-                        selectedMedication={selectedMedication}
-                        onMedicationSelect={handleMedicationSelect}
-                        tc3Mode={tc3Mode}
-                    />
-                )}
-                {view === 'screener' && activeScreener && (
-                    <StandaloneScreener screenerConfig={activeScreener} />
-                )}
-                {view === 'burn' && (
-                    <BurnCalculator />
-                )}
-                {view === 'heat-category' && (
-                    <HeatCategoryCalculator />
-                )}
-                {view === 'report-9line' && (
-                    <NineLineKB
-                        req={medevacReq}
-                        onChange={setMedevacReq}
-                    />
-                )}
-                {view === 'report-9line-review' && (
-                    <NineLineExport
-                        req={medevacReq}
-                        onClear={() => { resetMedevacReq(); handleSlideAnimation('right'); setView('report-9line') }}
-                    />
-                )}
-            </ContentWrapper>
+                    )}
+                    {view === 'home' && (
+                        <KBHome
+                            onCategoryClick={handleCategoryClick}
+                            onSelectTask={handleSelectTask}
+                            onMedicationSelect={handleMedicationSelect}
+                            tc3Mode={tc3Mode}
+                        />
+                    )}
+                    {(view === 'training' || view === 'training-detail') && (
+                        <TrainingPanel
+                            view={view as TrainingView}
+                            selectedTask={selectedTask}
+                            onSelectTask={handleSelectTask}
+                        />
+                    )}
+                    {(view === 'ictl' || view === 'ictl-detail') && (
+                        <IctlPanel
+                            view={view as IctlView}
+                            selectedTaskId={selectedIctlTaskId}
+                            onSelectTask={handleSelectIctlTask}
+                            onOpenTccc={handleSelectTcccModule}
+                        />
+                    )}
+                    {(view === 'tccc' || view === 'tccc-detail') && (
+                        <TcccModulePanel
+                            view={view as TcccView}
+                            selectedModuleKey={selectedTcccKey}
+                            onSelectModule={handleSelectTcccModule}
+                        />
+                    )}
+                    {(view === 'medications' || view === 'medication-detail') && (
+                        <MedicationContent
+                            selectedMedication={selectedMedication}
+                            onMedicationSelect={handleMedicationSelect}
+                            tc3Mode={tc3Mode}
+                        />
+                    )}
+                    {view === 'screener' && activeScreener && (
+                        <StandaloneScreener screenerConfig={activeScreener} />
+                    )}
+                    {view === 'burn' && (
+                        <BurnCalculator />
+                    )}
+                    {view === 'heat-category' && (
+                        <HeatCategoryCalculator />
+                    )}
+                    {view === 'report-9line' && (
+                        <NineLineKB
+                            req={medevacReq}
+                            onChange={setMedevacReq}
+                        />
+                    )}
+                    {view === 'report-9line-review' && (
+                        <NineLineExport
+                            req={medevacReq}
+                            onClear={() => { resetMedevacReq(); handleSlideAnimation('right'); setView('report-9line') }}
+                        />
+                    )}
+                </ContentWrapper>
+            </PaneHostContext.Provider>
+            <HostedPaneCard store={kbPaneStore} fallback={CLOSED_KB_PANE} />
 
             {/* 9-line BottomIsland — persistent W/P (wartime/peacetime) mode switcher,
                 with the "Review" FAB nested in the island's fab slot (calendar pattern).
@@ -505,39 +574,42 @@ export function KnowledgeBaseDrawer({
                 />
             )}
 
-            {/* Overlay calculators/references */}
-            <PreviewOverlay
+            <PaneStack
                 isOpen={calculatorOpen}
-                onClose={() => { setCalculatorOpen(false); setLmpPicker(false) }}
-                anchorRect={null}
-                title={lmpPicker ? 'LMP' : 'Conversions'}
-                onBack={lmpPicker ? () => setLmpPicker(false) : undefined}
-                maxWidth={390}
-                footer={lmpPicker ? undefined : (
-                    <FooterPill>
-                        <ActionButton icon={RotateCcw} label="Clear" onClick={() => vsRef.current?.reset()} />
-                    </FooterPill>
-                )}
-            >
-                {lmpPicker ? (
-                    <div className="py-1">
-                        <DatePickerCalendar
-                            value={vitals.lmp || ''}
-                            onChange={(v) => setVitals(prev => ({ ...prev, lmp: v }))}
-                            onClose={() => setLmpPicker(false)}
-                            maxDate={toDateKey(new Date())}
-                        />
-                    </div>
-                ) : (
-                    <VitalSignsCalculator
-                        ref={vsRef}
-                        value={vitals}
-                        onChange={setVitals}
-                        onRequestLmpPicker={() => setLmpPicker(true)}
-                        conversionOnly
-                    />
-                )}
-            </PreviewOverlay>
+                onClose={() => setCalculatorOpen(false)}
+                initial={{ key: 'conversions' }}
+                width={390}
+                screens={{
+                    conversions: {
+                        title: 'Conversions',
+                        headerActions: (
+                            <PillButton icon={RotateCcw} label="Clear" onClick={() => vsRef.current?.reset()} />
+                        ),
+                        render: (_p, nav) => (
+                            <VitalSignsCalculator
+                                ref={vsRef}
+                                value={vitals}
+                                onChange={setVitals}
+                                onRequestLmpPicker={() => nav.push('lmp')}
+                                conversionOnly
+                            />
+                        ),
+                    },
+                    lmp: {
+                        title: 'LMP',
+                        render: (_p, nav) => (
+                            <div className="py-1">
+                                <DatePickerCalendar
+                                    value={vitals.lmp || ''}
+                                    onChange={(v) => setVitals(prev => ({ ...prev, lmp: v }))}
+                                    onClose={() => nav.pop()}
+                                    maxDate={toDateKey(new Date())}
+                                />
+                            </div>
+                        ),
+                    },
+                }}
+            />
         </BaseDrawer>
     )
 }
@@ -696,9 +768,6 @@ function KBSearchDropdown({
     )
 }
 
-// ── Liftable KB row ───────────────────────────────────────────────────────────
-// Desktop: hover reveals an ellipsis; right-click. Mobile: long-press. All three
-// snapshot the row's rect + markup and feed the shared LiftedRowMenu twin-lift.
 function KBRow({
     menuId,
     onLift,
@@ -930,7 +999,7 @@ function KBHome({
 
             {/* Twin-lift context menu (mobile long-press / desktop right-click + hover ellipsis) */}
             {lifted && (
-                <LiftedRowMenu
+                <AnchoredMenu
                     isOpen={!!lifted}
                     anchorRect={lifted.rect}
                     row={<div dangerouslySetInnerHTML={{ __html: lifted.html }} />}
@@ -1054,7 +1123,6 @@ function StandaloneScreener({ screenerConfig }: { screenerConfig: ScreenerConfig
             <p className="text-[10pt] text-secondary py-3 border-b border-tertiary/10">
                 {screenerConfig.instruction}
             </p>
-
 
             {/* Questions */}
             <div className="mt-3">

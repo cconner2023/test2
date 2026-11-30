@@ -29,7 +29,6 @@ import type { AccountRequest } from '../../lib/accountRequestService'
 import { buildMailtoHref } from '../../lib/mailto'
 import { invalidate, useInvalidation } from '../../stores/useInvalidationStore'
 
-
 // .mil approvals go through the A365 relay, which composes its own body; the
 // custom intro can't ride that envelope, so the field is hidden for .mil.
 const isMilEmail = (e: string) => (e.trim().toLowerCase().split('@')[1] ?? '').endsWith('.mil')
@@ -45,12 +44,6 @@ export interface RequestDetailProps {
   onHeaderActions?: (node: ReactNode | null) => void
 }
 
-/**
- * Request detail — the approve / delete / support flow, rendered inside
- * the admin drawer's detail pane (desktop) or Sheet (mobile) instead of an
- * anchored PreviewOverlay. Self-contained: owns its form + step state, its
- * delete confirmation, and publishes its header actions upward.
- */
 export function RequestDetail({ request, onApproved, onClose, onHeaderActions }: RequestDetailProps) {
   const isSupport = request.request_type === 'support'
   const isPending = request.status === 'pending'

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Calendar, Map as MapIcon, Image as ImageIcon, Package, FileText, Paperclip } from 'lucide-react'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem, MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 import { useCalendarStore } from '../../stores/useCalendarStore'
 import { useMapOverlaysStore, useMapOverlaysCache } from '../../stores/useMapOverlaysStore'
@@ -51,17 +51,6 @@ interface SharedObjectPickerProps {
   onPickBundle?: (source: BundleSource) => void
 }
 
-/**
- * Anchored "+" add menu for the chat composer — a single {@link AnchoredMenu} (list
- * layout). The root is Photo / File / Event / Map / Property / Template; Event, Map,
- * Property and Template drill into a SEARCHABLE card list inside the same menu (Map drills again to
- * a feature step). One primitive, real Back navigation — no PreviewOverlay stitch.
- *
- * Event / Map / Property send a LIVE `shared_ref` (opaque id + operational label,
- * resolved against the receiver's vault) via onPick. Template lists the user's text
- * templates + plan order sets and sends a FROZEN note-blocks bundle via onPickBundle
- * — config has no live ref (objectBundle.ts). Never the payload, never PHI.
- */
 export function SharedObjectPicker({
   isOpen,
   anchorRef,

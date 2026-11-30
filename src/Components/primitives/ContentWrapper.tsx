@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode, type TouchEventHandler } from 'react';
 
-export interface ContentWrapperProps {
+interface ContentWrapperProps {
     children: ReactNode;
     slideDirection?: 'left' | 'right' | '';
     swipeHandlers?: { onTouchStart: TouchEventHandler; onTouchMove: TouchEventHandler; onTouchEnd: TouchEventHandler };

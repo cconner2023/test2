@@ -12,7 +12,8 @@ import { TextInput, DatePickerInput } from '@/Components/primitives/FormInputs'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { PartyPicker, partyLabel, type Party } from './PartyPicker'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
-import { OverlayStack, type CardMorphHost, type StackNav } from '@/Components/primitives/OverlayStack'
+import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
+import type { StackNav } from '@/Components/stackNav'
 import { useRecordPreview } from './RecordPreview'
 import { DocScanner } from './DocScanner'
 import { ensurePdfFile } from '../../lib/docScan'
@@ -62,13 +63,11 @@ interface DispatchSheetProps {
   /** The vehicle location this dispatch is on. */
   subjectId: string
   clinicId: string
-  /** Desktop only — scopes the PreviewOverlay to the detail pane. */
-  containerRef?: React.RefObject<HTMLElement | null>
   /** Morph into the host's detail card (desktop) or bottom sheet (mobile) instead of opening an overlay. */
   cardHost?: CardMorphHost
 }
 
-export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, containerRef, cardHost }: DispatchSheetProps) {
+export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }: DispatchSheetProps) {
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -336,7 +335,6 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, containerR
     detail: recordParts?.detail,
     Icon: previewEvent?.eventType === 'dispatch.opened' ? Route : RotateCcw,
     tint: previewEvent?.eventType === 'dispatch.opened' ? 'bg-themeblue3/10 text-themeblue2' : 'bg-themegreen/10 text-themegreen',
-    containerRef,
   })
 
   // Three morph screens (current ⇄ history → record) — one card whose body morphs
@@ -382,7 +380,6 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, containerR
             onClose={() => setScannerOpen(false)}
             onComplete={(f) => { if (current) setReturnDocFile(f); else setOpenDocFile(f); setDocError(null) }}
             formLabel={current ? 'return form' : 'dispatch form'}
-            containerRef={containerRef}
           />
         </>
       ),
@@ -407,7 +404,6 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, containerR
     <OverlayStack
       isOpen={isOpen}
       onClose={onClose}
-      containerRef={containerRef}
       navRef={navRef}
       cardHost={cardHost}
       initial={{ key: 'current' }}

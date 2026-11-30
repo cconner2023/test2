@@ -3,7 +3,6 @@ import { LocationPicker } from './LocationPicker'
 import { EquipmentPicker } from './EquipmentPicker'
 import { PersonnelPicker } from './PersonnelPicker'
 import type { EventFormData, EventCategory, EventStatus } from '../../Types/CalendarTypes'
-import { EventTasksCard } from './EventTasksCard'
 import { createEmptyFormData, EVENT_CATEGORIES, MILITARY_TIME_OPTIONS, militaryToHHMM, hhmmToMilitary, CATEGORY_SWATCH_IDS, CATEGORY_SWATCHES, toDateKey } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { TextInput, TextArea, PickerInput, DatePickerInput, TimeInput } from '@/Components/primitives/FormInputs'
@@ -49,16 +48,6 @@ export interface OverlayOption {
   features?: OverlayFeatureOption[]
 }
 
-export interface RoomOption {
-  id: string
-  name: string
-}
-
-export interface HuddleTaskOption {
-  id: string
-  name: string
-}
-
 export interface ClinicOption {
   id: string
   name: string
@@ -71,10 +60,6 @@ interface EventFormProps {
   medics?: { id: string; initials: string; name: string; credential?: string; avatarId?: string | null; firstName?: string | null; lastName?: string | null }[]
   propertyItems?: PropertyItemOption[]
   overlayOptions?: OverlayOption[]
-  /** Active clinic rooms — passed from CalendarPanel. Empty = no room picker shown. */
-  roomOptions?: RoomOption[]
-  /** Supervisor-defined huddle tasks (e.g. "Front Desk"). Picker shown only when category === 'huddle'. */
-  huddleTaskOptions?: HuddleTaskOption[]
   /** Clinics the user can write events into (assigned + surrogate when loaned). Picker hidden when length < 2 or editing. */
   clinicOptions?: ClinicOption[]
   /**
@@ -90,7 +75,7 @@ interface EventFormProps {
 }
 
 export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
-  function EventForm({ initialData, onSave, isEditing, medics, propertyItems, overlayOptions, roomOptions, huddleTaskOptions, clinicOptions, onCreateOverlay, onTitleChange, subClusterApplicable }, ref) {
+  function EventForm({ initialData, onSave, isEditing, medics, propertyItems, overlayOptions, clinicOptions, onCreateOverlay, onTitleChange, subClusterApplicable }, ref) {
     const isMobile = useIsMobile()
     const { resolve: resolveCategoryColor } = useCategoryColors()
     const { subClusters } = useSubClusters()
@@ -200,28 +185,22 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             )
           })()}
 
-          {form.category !== 'templated' && (
-            <div>
-              <PickerInput
-                value={categoryLabel}
-                onChange={v => {
-                  const cat = EVENT_CATEGORIES.find(c => c.label === v)
-                  if (!cat) return
-                  updateField('category', cat.value as EventCategory)
-                  if (cat.value === 'medevac' && !form.medevac_data) {
-                    updateField('medevac_data', emptyMedevacRequest())
-                  }
-                  // Room is a huddle-only concept — drop any stale binding when leaving huddle.
-                  if (cat.value !== 'huddle' && form.room_id) {
-                    updateField('room_id', null)
-                  }
-                }}
-                options={EVENT_CATEGORIES.filter(c => !c.hidden).map(c => c.label)}
-                placeholder="Category *"
-                required
-              />
-            </div>
-          )}
+          <div>
+            <PickerInput
+              value={categoryLabel}
+              onChange={v => {
+                const cat = EVENT_CATEGORIES.find(c => c.label === v)
+                if (!cat) return
+                updateField('category', cat.value as EventCategory)
+                if (cat.value === 'medevac' && !form.medevac_data) {
+                  updateField('medevac_data', emptyMedevacRequest())
+                }
+              }}
+              options={EVENT_CATEGORIES.map(c => c.label)}
+              placeholder="Category *"
+              required
+            />
+          </div>
 
           {/* Sub-unit (platoon/squad) picker — defaults to the author's squad;
               '' = HQ / common (visible to every sub-unit). Primary-clinic-scoped. */}
@@ -237,31 +216,29 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             </div>
           )}
 
-          {form.category !== 'templated' && (
-            <div className="border-b border-primary/6 last:border-b-0">
-              <div className="flex items-center gap-2 px-4 py-3">
-                {/* No override yet → the clinic category default shows pre-selected. */}
-                {(() => {
-                  const effective = form.color ?? resolveCategoryColor(form.category, null).id
-                  return CATEGORY_SWATCH_IDS.map(id => {
-                    const sw = CATEGORY_SWATCHES[id]
-                    const selected = effective === id
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => updateField('color', id)}
-                        aria-label={sw.label}
-                        className={`h-6 w-6 rounded-full ${sw.solid} transition-transform active:scale-90 ${
-                          selected ? 'ring-2 ring-offset-2 ring-offset-themewhite ring-primary' : 'opacity-40'
-                        }`}
-                      />
-                    )
-                  })
-                })()}
-              </div>
+          <div className="border-b border-primary/6 last:border-b-0">
+            <div className="flex items-center gap-2 px-4 py-3">
+              {/* No override yet → the clinic category default shows pre-selected. */}
+              {(() => {
+                const effective = form.color ?? resolveCategoryColor(form.category, null).id
+                return CATEGORY_SWATCH_IDS.map(id => {
+                  const sw = CATEGORY_SWATCHES[id]
+                  const selected = effective === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => updateField('color', id)}
+                      aria-label={sw.label}
+                      className={`h-6 w-6 rounded-full ${sw.solid} transition-transform active:scale-90 ${
+                        selected ? 'ring-2 ring-offset-2 ring-offset-themewhite ring-primary' : 'opacity-40'
+                      }`}
+                    />
+                  )
+                })
+              })()}
             </div>
-          )}
+          </div>
 
           {isEditing && (
             <div className="px-4 py-3 border-b border-primary/6">
@@ -368,33 +345,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           </div>
           {errors.end_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.end_time}</p>}
 
-          {form.category === 'huddle' && roomOptions && roomOptions.length > 0 && (
-            <div>
-              <PickerInput
-                value={form.room_id ?? ''}
-                onChange={v => updateField('room_id', v || null)}
-                options={[{ value: '', label: 'No room' }, ...roomOptions.map(r => ({ value: r.id, label: r.name }))]}
-                placeholder="Cluster room"
-                searchable
-              />
-            </div>
-          )}
-
-          {form.category === 'huddle' && huddleTaskOptions && huddleTaskOptions.length > 0 && (
-            <div>
-              <PickerInput
-                value={form.huddle_task_id ?? ''}
-                onChange={v => updateField('huddle_task_id', v || null)}
-                options={[{ value: '', label: 'Provider pairing (no task)' }, ...huddleTaskOptions.map(t => ({ value: t.id, label: t.name }))]}
-                placeholder="Huddle task"
-                searchable
-              />
-              <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
-                Leave blank for an on-shift provider block. Pick a task to assign someone to a station like Front Desk.
-              </p>
-            </div>
-          )}
-
           {overlayOptions && (
             <LocationPicker
               overlays={overlayOptions}
@@ -415,18 +365,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
               placeholder="Description / OPORD notes"
               rows={3}
             />
-          )}
-
-          {form.category !== 'medevac' && (
-            <div className="px-4 py-3 border-b border-primary/6">
-              <EventTasksCard
-                subtasks={form.subtasks ?? []}
-                assignedIds={form.assigned_to}
-                canEdit
-                onChange={next => updateField('subtasks', next)}
-                isMobile={isMobile}
-              />
-            </div>
           )}
 
           {/* Property attachment comes BEFORE personnel — you scope the event to

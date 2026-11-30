@@ -15,8 +15,8 @@ import {
 } from './supervisorHelpers'
 import { TaskRecords } from './TaskRecords'
 import { FillBar } from '@/Components/primitives/FillBar'
-import { ActionSheet } from '@/Components/primitives/ActionSheet'
-import type { ActionSheetOption } from '@/Components/primitives/ActionSheet'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import type { FlatTask } from './supervisorHelpers'
 import type { ClinicMedic } from '../../../Types/SupervisorTestTypes'
 import type { TrainingCompletionUI } from '../../../lib/trainingService'
@@ -136,7 +136,7 @@ export function CoverageTasksView({
     setSheetTask(null)
   }, [])
 
-  const sheetOptions = useMemo<ActionSheetOption[]>(() => {
+  const sheetOptions = useMemo<ContextMenuItem[]>(() => {
     if (!sheetSoldier || !sheetTask) return []
     return [
       ...(onEvaluate ? [{
@@ -159,7 +159,7 @@ export function CoverageTasksView({
   /** Evaluate here is the CASCADE — it walks the algorithm's red flags,
    *  differentials, run and every mapped STP in one sitting, which is why the
    *  verb is the same word doing considerably more work than on a task row. */
-  const algoSheetOptions = useMemo<ActionSheetOption[]>(() => {
+  const algoSheetOptions = useMemo<ContextMenuItem[]>(() => {
     if (!algoSheetSoldier || selection?.kind !== 'algorithm') return []
     const { algorithmId, algorithmName } = selection
     return [
@@ -537,10 +537,14 @@ export function CoverageTasksView({
 
         {renderPrerequisites()}
 
-        <ActionSheet
-          visible={!!sheetSoldier}
-          title={sheetTitle}
-          options={sheetOptions}
+        <AnchoredMenu
+          isOpen={!!sheetSoldier}
+          anchorRect={null}
+          centered
+          header={sheetTitle}
+          direction="down"
+          layout="list"
+          items={sheetOptions}
           onClose={closeSheet}
         />
       </div>
@@ -613,10 +617,14 @@ export function CoverageTasksView({
 
         {renderPrerequisites()}
 
-        <ActionSheet
-          visible={!!algoSheetSoldier}
-          title={algoSheetSoldier ? `${formatMedicName(algoSheetSoldier)} · ${selection.algorithmName}` : ''}
-          options={algoSheetOptions}
+        <AnchoredMenu
+          isOpen={!!algoSheetSoldier}
+          anchorRect={null}
+          centered
+          header={algoSheetSoldier ? `${formatMedicName(algoSheetSoldier)} · ${selection.algorithmName}` : ''}
+          direction="down"
+          layout="list"
+          items={algoSheetOptions}
           onClose={() => setAlgoSheetSoldier(null)}
         />
       </div>

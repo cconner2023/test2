@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { FileContent } from '../../lib/signal/messageContent'
 import { downloadDecryptedAttachment } from '../../lib/signal/attachmentService'
 import { downloadBlob } from '../../Utilities/downloadUtils'
+import { formatBytes } from '@/Components/primitives/UploadProgress'
 
 function iconFor(mime: string): LucideIcon {
   if (mime.startsWith('image/')) return FileImage
@@ -12,12 +13,6 @@ function iconFor(mime: string): LucideIcon {
   if (mime === 'application/pdf' || mime.startsWith('text/') || mime.includes('word') || mime.includes('sheet') || mime.includes('presentation')) return FileText
   if (mime.includes('zip') || mime.includes('compressed') || mime.includes('tar')) return FileArchive
   return FileIcon
-}
-
-function humanSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /**
@@ -93,8 +88,8 @@ export function FileAttachmentBubble({ content, isOwn }: { content: FileContent;
         <p className={`text-[9pt] ${sub}`}>
           {phase === 'gone' ? 'No longer available'
             : phase === 'error' ? 'Couldn’t open. Tap to retry.'
-            : phase === 'idle' ? `${humanSize(content.size)} · Tap to download`
-            : humanSize(content.size)}
+            : phase === 'idle' ? `${formatBytes(content.size)} · Tap to download`
+            : formatBytes(content.size)}
         </p>
       </div>
       {phase === 'ready' && previewable(content.mime) && (

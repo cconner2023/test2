@@ -65,6 +65,7 @@ export function PillButton({ icon: Icon, onClick, label, variant = 'default', ic
 
     return (
         <button
+            type="button"
             onClick={onClick}
             disabled={disabled}
             className={`${size} rounded-full flex items-center justify-center active:scale-95 transition-all duration-200 relative ${color} ${disabled ? 'opacity-30 pointer-events-none' : ''}`}
@@ -108,14 +109,3 @@ export function HeaderPill({ children, multi }: { children: ReactNode; multi?: b
     )
 }
 
-export function VerticalPill({ children }: { children: ReactNode }) {
-    const isMobile = useIsMobile()
-    return (
-        <div className={isMobile
-            ? 'rounded-full bg-themewhite border border-tertiary/15 flex flex-col items-center p-0.5'
-            : 'flex flex-col items-center'
-        }>
-            {children}
-        </div>
-    )
-}

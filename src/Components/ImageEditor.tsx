@@ -1,28 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Check, Crop, ZoomIn, Maximize2 } from 'lucide-react'
-import { PreviewOverlay } from './PreviewOverlay'
-import { PillButton } from '@/Components/primitives/HeaderPill'
-import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { ToggleSwitch } from './Settings/ToggleSwitch'
 import { fileToCanvas, cropToFile, type RasterImage } from '../lib/imageEdit'
 import { createLogger } from '../Utilities/Logger'
 
 const logger = createLogger('ImageEditor')
-
-/**
- * ImageEditor — a lightweight "review before send" step for chat photos. The
- * composer used to feed a picked/pasted/captured image straight into sendImage
- * (optimistic AND final — no way to fix it). Taking a page from the PMCS /
- * dispatch DocScanner's crop screen, this drops one overlay between pick and
- * send where the user can ZOOM (pinch / wheel / drag-to-pan, purely a viewing
- * aid) and CROP (drag the four corner handles). On confirm it renders the crop
- * to a fresh JPEG File and hands it back; the caller then runs the unchanged
- * sendImage pipeline (which resizes/thumbnails it). Cancel throws the pick away.
- *
- * All 2D-canvas (lib/imageEdit + lib/docScan) so it works in the pure PWA on the
- * iOS Safari floor. Built on PreviewOverlay (like DocScanner) and scoped to the
- * conversation container so it stacks above the chat, inside the messages drawer.
- */
 
 interface ImageEditorProps {
   /** The picked/pasted/captured image awaiting review; null keeps the overlay closed. */
@@ -32,8 +16,6 @@ interface ImageEditorProps {
    *  asks the send pipeline to skip its 800px downscale; the crop is already a canvas
    *  re-encode, so EXIF/GPS is stripped either way. */
   onConfirm: (edited: File, original: boolean) => void
-  /** Scopes the overlay to the conversation container (matches SharedObjectPicker). */
-  containerRef?: React.RefObject<HTMLElement | null>
 }
 
 /** Crop rectangle as normalised edges (0..1) on the source image. */
@@ -47,7 +29,7 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v
 }
 
-export function ImageEditor({ file, onCancel, onConfirm, containerRef }: ImageEditorProps) {
+export function ImageEditor({ file, onCancel, onConfirm }: ImageEditorProps) {
   const [src, setSrc] = useState<RasterImage | null>(null)
   const [srcUrl, setSrcUrl] = useState<string>('')
   const [rect, setRect] = useState<Rect>(FULL)
@@ -104,44 +86,41 @@ export function ImageEditor({ file, onCancel, onConfirm, containerRef }: ImageEd
   }, [])
 
   return (
-    <PreviewOverlay
+    <PaneSurface
       isOpen={!!file}
       onClose={onCancel}
-      anchorRect={null}
-      containerRef={containerRef}
       title="Edit photo"
-      maxWidth={420}
-      previewMaxHeight="64dvh"
-      preview={
-        <CropStage
-          srcUrl={srcUrl}
-          rect={rect}
-          onRect={setRect}
-          view={view}
-          onView={setView}
-          busy={busy && !src}
-          error={error}
-        />
-      }
-      footer={
-        <FooterPill>
-          <ActionButton icon={Crop} label="Reset" variant={src ? 'default' : 'disabled'} onClick={resetEdits} />
-          <ActionButton icon={Maximize2} label="Send original" variant={original ? 'success' : 'default'} onClick={() => setOriginal(o => !o)} />
-        </FooterPill>
-      }
-      rightFooter={
-        <FooterPill side="right">
-          <PillButton
-            icon={Check}
-            iconSize={16}
-            accent="success"
-            disabled={!src || busy}
-            onClick={handleConfirm}
-            label="Send photo"
-          />
-        </FooterPill>
-      }
-    />
+      width={420}
+      rightContent={src ? (
+        <HeaderPill>
+          <PillButton icon={Crop} onClick={resetEdits} label="Reset" />
+        </HeaderPill>
+      ) : undefined}
+      actions={src && !busy ? (
+        <PillButton icon={Check} accent="success" onClick={handleConfirm} label="Send photo" />
+      ) : undefined}
+    >
+      <CropStage
+        srcUrl={srcUrl}
+        rect={rect}
+        onRect={setRect}
+        view={view}
+        onView={setView}
+        busy={busy && !src}
+        error={error}
+      />
+      {src && (
+        <button
+          type="button"
+          onClick={() => setOriginal(o => !o)}
+          className="w-full flex items-center gap-3 px-4 py-3 text-left border-t border-primary/6"
+        >
+          <Maximize2 size={16} className="shrink-0 text-tertiary" />
+          <span className="flex-1 min-w-0 text-base md:text-sm text-primary">Send original</span>
+          <ToggleSwitch checked={original} />
+        </button>
+      )}
+    </PaneSurface>
   )
 }
 

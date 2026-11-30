@@ -1477,8 +1477,7 @@ export async function ensureMemberLocations(
  * Ensure the clinic has exactly one default cluster zone (the battalion aid
  * station, BAS) as a physical zone under the root canvas — the sibling-to-
  * personnel-zones counterpart of {@link ensureMemberLocations}. Additive and
- * idempotent: created once on first drawer open, then skipped. This zone is the
- * default `room_id` target for calendar events (the cluster's standing location).
+ * idempotent: created once on first drawer open, then skipped.
  */
 export async function ensureDefaultClusterZone(
   clinicId: string,
@@ -1497,6 +1496,19 @@ export async function ensureDefaultClusterZone(
     if ((existingDefault.parent_id ?? null) !== null) {
       await updateLocation(existingDefault.id, { parent_id: null }, userId)
     }
+    return
+  }
+
+  if (!isOnline()) return
+  try {
+    const { data, error } = await supabase
+      .from('property_locations')
+      .select('id')
+      .eq('clinic_id', clinicId)
+      .eq('is_default_zone', true)
+      .limit(1)
+    if (error || (data && data.length > 0)) return
+  } catch {
     return
   }
 

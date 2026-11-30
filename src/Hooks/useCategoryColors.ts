@@ -20,7 +20,7 @@ import { useAuth } from './useAuth'
  * rendered event. The clinic defaults come from useCalendarStore via a cheap
  * selector (synced once per surface by useClinicCategoryColorsSync — no per-call
  * fetch). Also exposes the clinic-default map + setClinic so the calendar-settings
- * editor (CalendarClinicEditor) can persist supervisor-set defaults.
+ * editor (CategoryColorSettings) can persist supervisor-set defaults.
  */
 export function useCategoryColors(targetClinicId?: string | null) {
   const { clinicId: assignedClinicId } = useAuth()

@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { PlanBlockKey } from '../Data/User';
 import { CATEGORY_META } from './Settings/PlanTagManager';
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu';
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { planTagDisplay } from '@/Utilities/medTag';
 

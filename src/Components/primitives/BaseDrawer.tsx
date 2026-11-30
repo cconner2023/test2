@@ -9,12 +9,14 @@ import { GESTURE_THRESHOLDS, clamp } from '@/Utilities/GestureUtils';
 import { DRAWER_FADE_TRANSITION, DRAWER_SLIDE_TRANSITION, DRAWER_TIMING } from '@/Utilities/constants';
 import { useIsMobile } from '@/Hooks/useIsMobile';
 import { drawerShift, useDrawerPushStore, type DrawerSide } from '@/stores/useDrawerPushStore';
+import { ComponentCard, ShellCardContext } from '@/Components/primitives/ComponentCard';
+import { DrawerTravelContext, type DrawerTravel } from '@/Components/primitives/BaseOverlay';
 
 /** Render prop type: children can receive handleClose for animated close */
 type DrawerRenderProp = (handleClose: () => void) => ReactNode;
 
 /** Configuration for the optional built-in drawer header */
-export interface DrawerHeaderConfig {
+interface DrawerHeaderConfig {
     title: string;
     showBack?: boolean;
     onBack?: () => void;
@@ -259,6 +261,9 @@ export function BaseDrawer({
     const [isDragging, setIsDragging] = useState(false);
     const [isMounted, setIsMounted] = useState(false);
     const [desktopOpen, setDesktopOpen] = useState(false);
+    const [dismissing, setDismissing] = useState(false);
+    const mobileRef = useRef<HTMLDivElement>(null);
+    const dragHeightPx = useRef(0);
 
     const isMobile = useIsMobile();
     const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -301,13 +306,6 @@ export function BaseDrawer({
         return () => removeDrawer(drawerId);
     }, [pushing, drawerId, desktopPosition, panelWidth]);
 
-    useLayoutEffect(() => {
-        if (!panelMode || !isVisible) return;
-        const { openMobilePanel, closeMobilePanel } = useDrawerPushStore.getState();
-        openMobilePanel(drawerId);
-        return () => closeMobilePanel(drawerId);
-    }, [panelMode, isVisible, drawerId]);
-
     const stackIndex = stack.findIndex((d) => d.id === drawerId);
     const drawersAbove = stackIndex >= 0 ? stack.slice(stackIndex + 1) : [];
     const newestDrawer = stack[stack.length - 1];
@@ -337,6 +335,7 @@ export function BaseDrawer({
         if (isVisible) {
             setIsMounted(true);
             setDrawerPosition(0);
+            setDismissing(false);
             document.body.style.overflow = 'hidden';
 
             // Animate mobile drawer in (desktop ignores drawerPosition)
@@ -352,6 +351,7 @@ export function BaseDrawer({
         } else {
             // Start closing animation
             setDrawerPosition(0);
+            setDismissing(true);
             setDesktopOpen(false);
 
             timeoutRef.current = setTimeout(() => {
@@ -374,6 +374,8 @@ export function BaseDrawer({
         if (animationFrameId.current) {
             cancelAnimationFrame(animationFrameId.current);
         }
+
+        if (targetPosition === 0) setDismissing(true);
 
         const startPosition = drawerPosition;
         const startTime = performance.now();
@@ -415,6 +417,7 @@ export function BaseDrawer({
                     return;
                 }
                 dragStartPosition.current = drawerPosition;
+                dragHeightPx.current = mobileRef.current?.offsetHeight ?? 0;
             }
 
             if (active) {
@@ -464,10 +467,51 @@ export function BaseDrawer({
     closeHandlerRef.current = useMobileLayout && !panelMode ? mobileHandleClose : desktopHandleClose;
     const handleClose = useCallback(() => { closeHandlerRef.current(); }, []);
 
+    if (panelMode) {
+        return (
+            <ComponentCard
+                isVisible={isVisible}
+                onClose={onClose}
+                title={header?.title ?? ''}
+                actions={header?.rightContent}
+                actionsFill={header?.rightContentFill}
+                leftContent={header?.leftContent}
+                showBack={header?.showBack}
+                onBack={header?.onBack}
+                extraRow={header?.extraRow}
+                glass={glassHeader}
+            >
+                {(close) => {
+                    const content = typeof children === 'function' ? (children as DrawerRenderProp)(close) : children;
+                    if (scrollDisabled) return content;
+                    return (
+                        <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain" style={glassHeader ? { paddingTop: 'var(--drawer-header-h)' } : undefined}>
+                            {contentPadding ? (
+                                <div className={contentPadding === 'standard' ? 'px-4 py-3 md:p-5 pb-8' : 'px-4 pb-6'}>{content}</div>
+                            ) : content}
+                        </div>
+                    );
+                }}
+            </ComponentCard>
+        );
+    }
+
+    const travel: DrawerTravel | null = useMobileLayout
+        ? {
+            offset: isDragging ? Math.max(0, (dragStartPosition.current - drawerPosition) / 100) * dragHeightPx.current : 0,
+            dragging: isDragging,
+            dismissing,
+        }
+        : null;
+
     // Resolve children ONCE — single React tree, no duplicate component instances
-    const resolvedChildren = typeof children === 'function'
-        ? (children as DrawerRenderProp)(handleClose)
-        : children;
+    const resolvedChildren = (
+        <ShellCardContext.Provider value={null}>
+            <DrawerTravelContext.Provider value={travel}>
+                {typeof children === 'function' ? (children as DrawerRenderProp)(handleClose) : children}
+            </DrawerTravelContext.Provider>
+        </ShellCardContext.Provider>
+    );
 
     const mobileHeight = fullScreen ? '100dvh' : fullHeight;
 
@@ -502,8 +546,9 @@ export function BaseDrawer({
                 Desktop: flat, pushes what's beneath toward the opposite edge on
                 the same transition as the root left-nav. */}
             <div
+                ref={mobileRef}
                 className={useMobileLayout
-                    ? `fixed ${mobileFloating ? 'left-3 right-3' : 'left-0 right-0'} ${zIndex} bg-themewhite ${isDragging || panelMode ? '' : 'transition-all duration-300 ease-out'} ${mobileClassName} ${header ? 'flex flex-col' : ''}`
+                    ? `fixed ${mobileFloating ? 'left-3 right-3' : 'left-0 right-0'} ${zIndex} bg-themewhite ${fullScreen ? '' : `border-themeblue3 ${mobileFloating ? 'border' : 'border-t border-x'}`} ${isDragging || panelMode ? '' : 'transition-all duration-300 ease-out'} ${mobileClassName} ${header ? 'flex flex-col' : ''}`
                     : `absolute inset-y-0 ${isHalf ? halfClass : 'inset-x-0'} ${panelZIndex} flex flex-col bg-themewhite transform-gpu overflow-hidden text-primary text-sm`
                 }
                 style={useMobileLayout ? {
@@ -599,12 +644,3 @@ export function BaseDrawer({
     );
 }
 
-/** Scrollable pane for sidebar layouts using scrollDisabled.
- *  Wraps children in overflow-y-auto with configurable padding. */
-export function ScrollPane({ children, className }: { children: ReactNode; className?: string }) {
-    return (
-        <div className="h-full overflow-y-auto">
-            <div className={className ?? 'px-4 py-3 md:p-5 pb-8'}>{children}</div>
-        </div>
-    );
-}

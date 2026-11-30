@@ -15,7 +15,8 @@ import {
 } from './TemplateBuilder';
 import { FieldTextEditor, type FieldEditorHandle } from './FieldTextEditor';
 import { InsertFieldForm, FieldInsertButton, buildFieldInfo, emptyInsertDraft, type InsertDraft, type FieldType } from './InsertFieldButton';
-import type { StackNav, CardMorphHost } from '@/Components/primitives/OverlayStack';
+import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
+import type { StackNav } from '@/Components/stackNav';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { TextInput } from '@/Components/primitives/FormInputs';
 

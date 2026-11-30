@@ -1,8 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
-import { PreviewOverlay } from '../PreviewOverlay'
-import { ActionButton } from '@/Components/primitives/ActionButton'
-import { FooterPill } from '@/Components/primitives/FooterPill'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
 import {
   getClinicEncryptionKey,
@@ -25,7 +24,6 @@ export interface ClinicIdentitySaved {
 
 interface ClinicIdentityEditPopoverProps {
   isOpen: boolean
-  anchorRect: DOMRect | null
   clinicId: string | null
   initialName: string
   initialLocation: string | null
@@ -38,7 +36,6 @@ interface ClinicIdentityEditPopoverProps {
 
 export function ClinicIdentityEditPopover({
   isOpen,
-  anchorRect,
   clinicId,
   initialName,
   initialLocation,
@@ -48,7 +45,6 @@ export function ClinicIdentityEditPopover({
   onClose,
   onSaved,
 }: ClinicIdentityEditPopoverProps) {
-  const [mode, setMode] = useState<'edit' | 'pickLocation'>('edit')
   // Unit name (initialName) is admin-owned and read-only here; supervisors edit the nickname.
   const savedNickname = useClusterDirectoryStore((s) => (clinicId ? s.entries[clinicId]?.nickname ?? '' : ''))
   const [nickname, setNickname] = useState(savedNickname)
@@ -60,7 +56,6 @@ export function ClinicIdentityEditPopover({
   // Re-seed on open / when underlying values change while closed
   useEffect(() => {
     if (isOpen) {
-      setMode('edit')
       setNickname(savedNickname)
       setLocationId(initialLocationId)
       setUics(initialUics.join(', '))
@@ -154,132 +149,126 @@ export function ClinicIdentityEditPopover({
     return groups
   }, [locations])
 
-  const isPickMode = mode === 'pickLocation'
-
   return (
-    <PreviewOverlay
+    <PaneStack
       isOpen={isOpen}
       loading={saving}
       onClose={onClose}
-      anchorRect={anchorRect}
-      title={isPickMode ? 'Location' : 'Edit cluster'}
-      onBack={isPickMode ? () => setMode('edit') : undefined}
-      maxWidth={360}
-      previewMaxHeight="60dvh"
-      searchPlaceholder={isPickMode ? 'Search by post, country, or code...' : undefined}
-      preview={isPickMode ? (q) => {
-        const groups = buildGroups(q)
-        if (groups.length === 0) {
-          return <p className="text-[9pt] text-tertiary text-center py-4">No locations match.</p>
-        }
-        return (
-          <div role="listbox">
-            {locationId && (
+      initial={{ key: 'edit' }}
+      width={360}
+      maxHeight={60}
+      screens={{
+        edit: {
+          title: 'Edit cluster',
+          headerActions: !saving ? (
+            <PillButton icon={Check} label="Save" accent="success" onClick={handleSave} />
+          ) : undefined,
+          render: (_p, nav) => (
+            <div>
+              <div className="flex items-center border-b border-primary/6 px-4 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Unit</span>
+                <span className="flex-1 text-sm text-tertiary truncate min-w-0">{initialName}</span>
+              </div>
+              <div className="flex items-center border-b border-primary/6 px-4 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Nickname</span>
+                <input
+                  type="text"
+                  value={nickname}
+                  maxLength={NICKNAME_MAX}
+                  onChange={(e) => setNickname(e.target.value)}
+                  placeholder="Optional — shown to your and linked clusters"
+                  className="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
+                />
+              </div>
               <button
                 type="button"
-                onClick={() => { setLocationId(null); setMode('edit') }}
-                className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors text-[10pt] text-tertiary border-b border-primary/6"
+                onClick={() => nav.push('pick')}
+                className="w-full flex items-center border-b border-primary/6 px-4 py-3 active:bg-primary/5 transition-colors"
               >
-                Clear selection
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0 text-left">Location</span>
+                <span className={`flex-1 text-left text-sm truncate ${selectedLocation ? 'text-primary' : 'text-tertiary'}`}>
+                  {selectedLocation ? selectedLocation.display_name : (initialLocation || 'Select location')}
+                </span>
+                <ChevronDown size={16} className="shrink-0 text-tertiary ml-2" />
               </button>
-            )}
-            {groups.map(g => (
-              <div key={g.country}>
-                <div className="px-3.5 pt-2 pb-1 text-[8pt] uppercase tracking-widest text-tertiary">
-                  {g.country}
-                </div>
-                {g.rows.map(l => {
-                  const sel = l.id === locationId
-                  return (
-                    <button
-                      key={l.id}
-                      type="button"
-                      role="option"
-                      aria-selected={sel}
-                      onClick={() => { setLocationId(l.id); setMode('edit') }}
-                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between gap-2"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
-                          {l.installation}
-                          {l.sub_area && <span className="text-tertiary font-normal"> — {l.sub_area}</span>}
-                        </p>
-                        <p className="text-[9pt] text-tertiary mt-0.5">
-                          {[l.subdivision, l.command].filter(Boolean).join(' · ')}
-                        </p>
-                      </div>
-                      {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                    </button>
-                  )
-                })}
+              {!selectedLocation && initialLocation && (
+                <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
+                  Legacy location text — tap above to pick a canonical post.
+                </p>
+              )}
+              <div className="flex items-center px-4 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">UICs</span>
+                <input
+                  type="text"
+                  value={uics}
+                  onChange={(e) => setUics(e.target.value.toUpperCase())}
+                  placeholder="W0ABCD, W0EFGH"
+                  className="flex-1 bg-transparent font-mono tracking-wider text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0"
+                />
               </div>
-            ))}
-          </div>
-        )
-      } : undefined}
-      rightFooter={
-        isOpen && !isPickMode ? (
-          <FooterPill side="right">
-            <ActionButton
-              icon={Check}
-              label="Save"
-              variant={saving ? 'disabled' : 'confirm'}
-              onClick={handleSave}
-            />
-          </FooterPill>
-        ) : undefined
-      }
-    >
-      {isOpen && !isPickMode && (
-        <div>
-          <div className="flex items-center border-b border-primary/6 px-4 py-3">
-            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Unit</span>
-            <span className="flex-1 text-sm text-tertiary truncate min-w-0">{initialName}</span>
-          </div>
-          <div className="flex items-center border-b border-primary/6 px-4 py-3">
-            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Nickname</span>
-            <input
-              type="text"
-              value={nickname}
-              maxLength={NICKNAME_MAX}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="Optional — shown to your and linked clusters"
-              className="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setMode('pickLocation')}
-            className="w-full flex items-center border-b border-primary/6 px-4 py-3 active:bg-primary/5 transition-colors"
-          >
-            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0 text-left">Location</span>
-            <span className={`flex-1 text-left text-sm truncate ${selectedLocation ? 'text-primary' : 'text-tertiary'}`}>
-              {selectedLocation ? selectedLocation.display_name : (initialLocation || 'Select location')}
-            </span>
-            <ChevronDown size={16} className="shrink-0 text-tertiary ml-2" />
-          </button>
-          {!selectedLocation && initialLocation && (
-            <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
-              Legacy location text — tap above to pick a canonical post.
-            </p>
-          )}
-          <div className="flex items-center px-4 py-3">
-            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">UICs</span>
-            <input
-              type="text"
-              value={uics}
-              onChange={(e) => setUics(e.target.value.toUpperCase())}
-              placeholder="W0ABCD, W0EFGH"
-              className="flex-1 bg-transparent font-mono tracking-wider text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0"
-            />
-          </div>
-          {error && (
-            <div className="px-4 py-2">
-              <ErrorPill>{error}</ErrorPill>
+              {error && (
+                <div className="px-4 py-2">
+                  <ErrorPill>{error}</ErrorPill>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
-    </PreviewOverlay>
+          ),
+        },
+        pick: {
+          title: 'Location',
+          searchPlaceholder: 'Search by post, country, or code...',
+          render: (_p, nav, q) => {
+            const groups = buildGroups(q)
+            if (groups.length === 0) {
+              return <p className="text-[9pt] text-tertiary text-center py-4">No locations match.</p>
+            }
+            return (
+              <div role="listbox">
+                {locationId && (
+                  <button
+                    type="button"
+                    onClick={() => { setLocationId(null); nav.pop() }}
+                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors text-[10pt] text-tertiary border-b border-primary/6"
+                  >
+                    Clear selection
+                  </button>
+                )}
+                {groups.map(g => (
+                  <div key={g.country}>
+                    <div className="px-3.5 pt-2 pb-1 text-[8pt] uppercase tracking-widest text-tertiary">
+                      {g.country}
+                    </div>
+                    {g.rows.map(l => {
+                      const sel = l.id === locationId
+                      return (
+                        <button
+                          key={l.id}
+                          type="button"
+                          role="option"
+                          aria-selected={sel}
+                          onClick={() => { setLocationId(l.id); nav.pop() }}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="flex-1 min-w-0">
+                            <p className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
+                              {l.installation}
+                              {l.sub_area && <span className="text-tertiary font-normal"> — {l.sub_area}</span>}
+                            </p>
+                            <p className="text-[9pt] text-tertiary mt-0.5">
+                              {[l.subdivision, l.command].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                          {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
+            )
+          },
+        },
+      }}
+    />
   )
 }

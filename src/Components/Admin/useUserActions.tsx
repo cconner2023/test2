@@ -13,17 +13,16 @@
  */
 
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { KeyRound, LogOut, Mail, MessageSquare, Eye, Pencil, Trash2, Check, RefreshCw } from 'lucide-react'
+import { KeyRound, LogOut, Mail, MessageSquare, Eye, Pencil, Trash2, Check } from 'lucide-react'
 import { forceLogoutUser } from '../../lib/adminService'
 import type { AdminUser } from '../../lib/adminService'
 import { buildMailtoHref } from '../../lib/mailto'
 import { useResetPasswordFlow } from '../../Hooks/useResetPasswordFlow'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { PreviewOverlay } from '../PreviewOverlay'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PasswordInput } from '@/Components/primitives/FormInputs'
 import { Z } from '@/Components/primitives/BaseOverlay'
 import { UI_TIMING } from '../../Utilities/constants'
@@ -40,9 +39,6 @@ interface UseUserActionsArgs {
 }
 
 interface BuildOpts {
-  /** Where the reset-password popover anchors — the pill rect (detail) or the
-   *  lifted row rect (tree). Resolved lazily at click time so it isn't stale. */
-  resetAnchor?: () => DOMRect | null
   /** List-nav actions — supply only what the surface needs. The tree passes all
    *  three; the detail (already showing the user) passes only onDelete. */
   onView?: (user: AdminUser) => void
@@ -55,20 +51,20 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
   const resetPw = useResetPasswordFlow()
   const [notify, setNotify] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
   const [resetPwUser, setResetPwUser] = useState<AdminUser | null>(null)
-  const [resetPwAnchor, setResetPwAnchor] = useState<DOMRect | null>(null)
+  const [resetPwOpen, setResetPwOpen] = useState(false)
   const [vaultMissingUser, setVaultMissingUser] = useState<AdminUser | null>(null)
   const [forceLogoutTarget, setForceLogoutTarget] = useState<AdminUser | null>(null)
   const [forceLogoutProcessing, setForceLogoutProcessing] = useState(false)
   const forceLogoutInFlightRef = useRef(false)
 
-  const openResetPassword = useCallback((user: AdminUser, rect: DOMRect | null) => {
+  const openResetPassword = useCallback((user: AdminUser) => {
     setResetPwUser(user)
     resetPw.reset()
-    setResetPwAnchor(rect)
+    setResetPwOpen(true)
   }, [resetPw])
 
   const closeResetPassword = useCallback(() => {
-    setResetPwAnchor(null)
+    setResetPwOpen(false)
     resetPw.reset()
   }, [resetPw])
 
@@ -76,7 +72,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
     const result = await resetPw.submit()
     const name = userName(resetPwUser)
     if (result.success) {
-      setResetPwAnchor(null)
+      setResetPwOpen(false)
       setNotify({ type: 'success', message: `Password reset for ${name}.` })
     } else {
       setNotify({ type: 'error', message: result.error || `Failed to reset password for ${name}` })
@@ -134,52 +130,45 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
       key: 'reset-pw',
       label: 'Reset password',
       icon: KeyRound,
-      onAction: () => openResetPassword(user, opts.resetAnchor?.() ?? null),
+      onAction: () => openResetPassword(user),
     })
-    items.push({
-      key: 'force-logout',
-      label: forceLogoutProcessing ? 'Logging out' : 'Force logout',
-      icon: LogOut,
-      variant: forceLogoutProcessing ? 'disabled' : 'default',
-      onAction: () => { if (!forceLogoutInFlightRef.current) setForceLogoutTarget(user) },
-    })
+    if (!forceLogoutProcessing) {
+      items.push({
+        key: 'force-logout',
+        label: 'Force logout',
+        icon: LogOut,
+        onAction: () => { if (!forceLogoutInFlightRef.current) setForceLogoutTarget(user) },
+      })
+    }
     if (opts.onDelete) items.push({ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => opts.onDelete!(user) })
     return items
   }, [currentUserId, messagesCtx, onOpenConversation, openResetPassword, forceLogoutProcessing])
 
   const overlays: ReactNode = (
     <>
-      {/* Reset-password popover — anchored to the pill (detail) or row (tree). */}
-      <PreviewOverlay
-        isOpen={!!resetPwAnchor}
+      <PaneStack
+        isOpen={resetPwOpen && !!resetPwUser}
         onClose={closeResetPassword}
-        anchorRect={resetPwAnchor}
-        title="Reset password"
-        maxWidth={340}
-        rightFooter={
-          resetPwAnchor && resetPwUser ? (
-            <FooterPill side="right">
-              <ActionButton
-                icon={resetPw.processing ? RefreshCw : Check}
-                label={resetPw.processing ? 'Submitting…' : 'Reset password'}
-                variant={resetPw.processing || resetPw.value.length < 12 ? 'disabled' : 'confirm'}
-                onClick={() => resetPwUser && resetPw.requestConfirm(resetPwUser.id)}
+        initial={{ key: 'reset' }}
+        width={340}
+        loading={resetPw.processing}
+        screens={{
+          reset: {
+            title: 'Reset password',
+            headerActions: resetPwUser && !resetPw.processing && resetPw.value.length >= 12 ? (
+              <PillButton icon={Check} label="Reset password" accent="success" onClick={() => resetPw.requestConfirm(resetPwUser.id)} />
+            ) : undefined,
+            render: () => (
+              <PasswordInput
+                value={resetPw.value}
+                onChange={resetPw.setValue}
+                placeholder="New password (min 12 chars)"
+                hint={resetPw.value.length > 0 && resetPw.value.length < 12 ? 'Minimum 12 characters.' : undefined}
               />
-            </FooterPill>
-          ) : undefined
-        }
-      >
-        {resetPwAnchor && resetPwUser && (
-          <div>
-            <PasswordInput
-              value={resetPw.value}
-              onChange={resetPw.setValue}
-              placeholder="New password (min 12 chars)"
-              hint={resetPw.value.length > 0 && resetPw.value.length < 12 ? 'Minimum 12 characters.' : undefined}
-            />
-          </div>
-        )}
-      </PreviewOverlay>
+            ),
+          },
+        }}
+      />
 
       <ConfirmDialog
         visible={!!resetPw.confirmingUserId}

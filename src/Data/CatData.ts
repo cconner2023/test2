@@ -39,6 +39,14 @@ export const menuData: sideMenuDataType[] = [
     },
     // Modules — released
     {
+        text: "Messages",
+        icon: 'messages',
+        action: 'messages',
+        group: 'modules',
+        access: 'authenticated',
+        badge: true,
+    },
+    {
         text: "Knowledge Base",
         icon: 'knowledgebase',
         action: 'knowledgebase',

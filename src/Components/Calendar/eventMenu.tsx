@@ -24,8 +24,6 @@ export interface EventMenuHandlers {
   onAddToPhoneCalendar?: () => void
   /** Pass only when the event has linked map geometry (canExportConop). */
   onExportConop?: () => void
-  /** Pass only for scheduled templated events (showCancelTemplate). */
-  onCancelTemplate?: () => void
   /** Pass only when the event's structure is mutable (deletable). */
   onDelete?: () => void
 }
@@ -50,8 +48,7 @@ export function buildEventStatusReactions(
 
 /**
  * Vertical action rows for the list-card. Fixed order across surfaces:
- * Edit · Move · Share to chat · Add to phone calendar · CONOP PDF ·
- * Cancel appointment · Delete. Each item is included only when its handler is
+ * Edit · Move · Share to chat · Add to phone calendar · CONOP PDF · Delete. Each item is included only when its handler is
  * provided.
  */
 export function buildEventMenuItems(h: EventMenuHandlers): ContextMenuItem[] {
@@ -61,7 +58,6 @@ export function buildEventMenuItems(h: EventMenuHandlers): ContextMenuItem[] {
   if (h.onShareToChat)       items.push({ key: 'share-chat',  label: 'Share to chat',         icon: MessageSquare, onAction: h.onShareToChat })
   if (h.onAddToPhoneCalendar) items.push({ key: 'share-cal',  label: 'Add to phone calendar', icon: Share2,        onAction: h.onAddToPhoneCalendar })
   if (h.onExportConop)       items.push({ key: 'conop',       label: 'CONOP PDF',             icon: FileText,      onAction: h.onExportConop })
-  if (h.onCancelTemplate)    items.push({ key: 'cancel-appt', label: 'Cancel appointment',    icon: Ban,           onAction: h.onCancelTemplate })
   if (h.onDelete)            items.push({ key: 'delete',      label: 'Delete',                icon: Trash2,        destructive: true, onAction: h.onDelete })
   return items
 }

@@ -1,18 +1,3 @@
-/**
- * Public-bundle copy of the calendar / time-input primitives.
- *
- * The anon intake bundle cannot import from src/Components/ (non-Public),
- * src/Hooks/, or anything that drags in PreviewOverlay / useIsMobile / etc.
- *
- * - `DatePickerCalendar` and `TimeInput` are lifted verbatim from
- *   src/Components/FormInputs.tsx (TimeInput minus its useIsMobile branch).
- * - `IntakeOverlay` reproduces PreviewOverlay's visual identity (portal +
- *   dim backdrop + centered scale-in card + bottom X dismiss) without the
- *   BaseOverlay / SearchInput / ActionButton dependency surface.
- * - `DateTimeRow` is the EventForm-style "[Date] | [Time]" row but routes
- *   each trigger through IntakeOverlay so the picker pops as a modal card,
- *   matching the main app's primitive UX exactly.
- */
 import { useState, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, ChevronDown, X } from 'lucide-react'
@@ -279,10 +264,6 @@ export function DatePickerCalendar({
   )
 }
 
-/** Minimal mount/open animation hook — reproduces the public surface of
- *  src/Hooks/useOverlay used by BaseOverlay (mounted/open + 300ms exit
- *  matching the fade/scale transitions). Drag-to-dismiss is omitted; the
- *  intake form's two overlays both have explicit dismiss controls. */
 function useOverlayMount(visible: boolean) {
   const [mounted, setMounted] = useState(false)
   const [open, setOpen] = useState(false)
@@ -301,11 +282,6 @@ function useOverlayMount(visible: boolean) {
   return { mounted, open }
 }
 
-/** Portal-based centered modal mirroring PreviewOverlay's visual identity:
- *  dim backdrop (opacity 0.8), scale-in card (cubic-bezier(0.34, 1.56, 0.64, 1)),
- *  bg-themewhite rounded-2xl shell, bottom-right X dismiss in its own pill.
- *  Z-tier sits at 95 (above this bundle's Shell at z-30, no other overlays
- *  exist on the anon page). */
 function IntakeOverlay({
   isOpen,
   onClose,
@@ -356,9 +332,6 @@ function IntakeOverlay({
   )
 }
 
-/** EventForm-style "[Date] | [Time]" row. Each trigger opens a PreviewOverlay-
- *  style modal (IntakeOverlay) containing the matching picker — the same UX as
- *  the main-app DatePickerInput / PickerInput-of-times pairing. */
 export function DateTimeRow({
   date,
   time,

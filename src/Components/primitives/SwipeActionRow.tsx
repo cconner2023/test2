@@ -2,23 +2,6 @@ import { useRef, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { GESTURE_THRESHOLDS, isScreenEdge } from '@/Utilities/GestureUtils'
 
-/**
- * SwipeActionRow — the chat-bubble gesture set for a list row / card:
- *   - swipe right (ltr, dx > 0) / swipe left (rtl, dx < 0) → per-side bound action
- *   - long-press (and right-click) → `onLongPress(rect)`, for the LiftedRowMenu
- *   - tap → `onClick`
- *
- * Gesture mechanics are SwipeToDeleteRow's (direction lock, threshold/max, reveal
- * painted only while a swipe is live, trailing tap swallowed) generalized to two
- * sides with caller-supplied icon + panel colour, so a user's swipe bindings
- * (Messaging-style picker) can drive it. A side with no `SwipeSide` rubber-bands.
- *
- * Touches starting in either screen-edge strip are ignored so the page's
- * menu / swipe-back (left) and messages slide (right) win. The row is a gesture
- * zone (`data-swipe-row`), so page carousels stand down everywhere else. Long-press fires after `longPressMs` held
- * without crossing the direction-lock distance; any swipe cancels it.
- */
-
 const SWIPE_THRESHOLD = 80
 const SWIPE_MAX = 120
 
@@ -27,7 +10,6 @@ export interface SwipeSide {
   /** Tailwind bg class for the reveal panel. */
   panel: string
   danger?: boolean
-  /** Receives the row's rect (a `menu` binding anchors the LiftedRowMenu to it). */
   onFire: (rect: DOMRect) => void
 }
 

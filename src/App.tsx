@@ -1,12 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { DRAWER_SLIDE_TRANSITION } from './Utilities/constants'
+import { DRAWER_SLIDE_TRANSITION, DRAWER_TIMING } from './Utilities/constants'
 import { drawerShift, useDrawerPushStore } from './stores/useDrawerPushStore'
 import './App.css'
 import { NavTop } from './Components/NavTop'
 import { SideNav } from './Components/SideNav'
 import { NavRail } from './Components/NavRail'
-import { Scrim } from '@/Components/primitives/Scrim'
 import { SearchResults } from './Components/SearchResults'
+import { MobileGlobalSearch } from './Components/MobileGlobalSearch'
 import { ThemeProvider, parseThemeId, useTheme } from './Utilities/ThemeContext'
 import { AvatarProvider } from './Utilities/AvatarContext'
 import { AlgorithmPage } from './Components/AlgorithmPage'
@@ -18,8 +18,10 @@ import { useSwipeNavigation } from './Hooks/useSwipeNavigation'
 import { panelMotion, PANEL_MS } from './Hooks/useColumnSwipe'
 import { useHeldWhileOpen } from './Hooks/useHeldWhileOpen'
 import { useDesktopHotkeys } from './Hooks/useDesktopHotkeys'
-import { useMenuSlide } from './Hooks/useMenuSlide'
-import { useRightPanelSlide } from './Hooks/useRightPanelSlide'
+import { useMenuSlide, menuCardStyle } from './Hooks/useMenuSlide'
+import { SHELL_HOST_ID, useTopShellCard } from './stores/useShellStore'
+import { menuData } from './Data/CatData'
+import { NAV_OPEN_STATE } from './Components/navIcons'
 import UpdateNotification from './Components/UpdateNotification'
 import PasswordResetOverlay from './Components/PasswordResetOverlay'
 import { ColumnA } from './Components/ColumnA'
@@ -83,28 +85,18 @@ const _initialViewParam = (() => {
   return view
 })()
 
-// Auth-email landing: the password-reset / account-approval email links here with
-// a GoTrue token_hash in the query (send-auth-email emails our own branded link,
-// not the supabase.co verify URL). detectSessionInUrl does not cover token_hash,
-// so the exchange is ours — which is what makes it gateable.
-//
-// The store accepts any incoming user without comparing it to localSession, so a
-// link for a DIFFERENT account would run handleSignedIn against the incumbent's
-// IDB. Identity is only knowable once verifyOtp returns, and the auth event fires
-// during that await, so the gate goes up first and comes down once the account is
-// known. A link for the incumbent's own account is released straight through: it
-// is kept out of the app by the lock overlays, not by this gate.
+// Auth-email landing:
 void (async () => {
   const params = new URLSearchParams(window.location.search)
   const tokenHash = params.get('token_hash')
   const type = params.get('type')
   if (!tokenHash || (type !== 'recovery' && type !== 'magiclink')) return
-  // Strip the one-time token from the address bar/history before render.
+
   window.history.replaceState({}, '', window.location.pathname)
 
   const incumbent = loadLocalSessionSync()
   if (!incumbent) {
-    // Nothing on this browser to protect or confuse.
+
     void supabase.auth.verifyOtp({ token_hash: tokenHash, type })
     return
   }
@@ -119,15 +111,14 @@ void (async () => {
   const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type })
   const incoming = data?.user
   if (error || !incoming || incoming.id === incumbent.userId) {
-    // Spent/expired link, or the incumbent's own. Replaying leaves an expired
-    // link a no-op and a valid one exactly as it behaved before the gate.
+
     releaseLinkGate()
     return
   }
   resolveForeignLink({ userId: incoming.id, email: incoming.email ?? '', kind: type })
 })()
 
-// Post-update navigation: capture and clear the flag set before reload
+
 const _postUpdateNav = (() => {
   try {
     const nav = localStorage.getItem('postUpdateNav')
@@ -138,13 +129,12 @@ const _postUpdateNav = (() => {
 
 function AppContent() {
   const searchInputRef = useRef<HTMLInputElement>(null!)
-  // Auth store self-initializes at module load (no useEffect needed)
+
 
   const navigation = useNavigation()
   const search = useSearch()
   const { user, isAuthenticated, isProviderRole, isSupervisorRole, isDevRole } = useAuth()
-  // Single owner of live profile sync (avatar deltas + role/clinic refresh).
-  // Mounted once here so useProfileAvatar no longer opens its own channel.
+
   useProfileRealtime(user?.id)
   const avatarState = useProfileAvatar(user?.id)
   useVaultSendDrains()
@@ -153,11 +143,10 @@ function AppContent() {
   const tc3ExportCards = useTC3Store((s) => s.exportCards)
   const closeTC3Export = useTC3Store((s) => s.closeExport)
 
-  // ── Desktop drawer push: the strip rides under every open drawer ──
   const drawerPushOffset = useDrawerPushStore((s) => s.stack.reduce((total, d) => total + drawerShift(d), 0))
   const hasOpenDrawer = useDrawerPushStore((s) => s.stack.length > 0)
 
-  // ── Menu slide (mobile only; md+ nav is the NavRail, outside the strip) ──
+
   const menuSlide = useMenuSlide({
     enabled: navigation.isMobile,
     isOpen: navigation.isMenuOpen,
@@ -167,49 +156,35 @@ function AppContent() {
     onClose: navigation.closeMenu,
   })
 
-  // ── Settings/training targeting state (lightweight replacement for useActiveNote) ──
   const [settingsInitialPanel, setSettingsInitialPanel] = useState<'main' | 'release-notes' | 'user-profile' | 'feedback' | 'feature-votes' | 'clinic'>('main')
   const [initialTrainingTaskId, setInitialTrainingTaskId] = useState<string | null>(null)
 
-  // ── Messages slide (mobile only — mirrors menuSlide from the right) ──
+
   const handleMessagesClose = useCallback(() => {
     navigation.setShowMessagesDrawer(false)
     navigation.clearMessagesConversation()
   }, [navigation.setShowMessagesDrawer, navigation.clearMessagesConversation])
 
-  const handleMessagesOpen = useCallback(() => {
-    navigation.setShowMessagesDrawer(true)
-  }, [navigation.setShowMessagesDrawer])
-
-  const messagesSlide = useRightPanelSlide({
-    enabled: navigation.isMobile,
-    isOpen: navigation.showMessagesDrawer,
-    onOpen: handleMessagesOpen,
-    onClose: handleMessagesClose,
-  })
-
-  // ── Tracking Board slide (mobile only — identical to Messages, minus right-edge drag-to-open) ──
   const handleTrackingBoardClose = useCallback(() => {
     navigation.setShowTrackingBoardDrawer(false)
   }, [navigation.setShowTrackingBoardDrawer])
 
-  const handleTrackingBoardOpen = useCallback(() => {
-    navigation.setShowTrackingBoardDrawer(true)
-  }, [navigation.setShowTrackingBoardDrawer])
-
-  const trackingSlide = useRightPanelSlide({
-    enabled: navigation.isMobile,
-    isOpen: navigation.showTrackingBoardDrawer,
-    onOpen: handleTrackingBoardOpen,
-    onClose: handleTrackingBoardClose,
-  })
-
-  // Content strip parallax follows whichever right panel is in play.
-  const mobilePanelOpen = useDrawerPushStore(s => s.mobilePanels.length > 0)
-  const rightPanelProgress = Math.max(messagesSlide.progress, trackingSlide.progress, mobilePanelOpen ? 1 : 0)
-  const rightPanelDragging = messagesSlide.isDragging || trackingSlide.isDragging
+  const topCard = useTopShellCard()
+  const openAction = useNavigationStore(s => Object.keys(NAV_OPEN_STATE).find(a => !!s[NAV_OPEN_STATE[a][0]]) ?? null)
+  const shellHeader = navigation.isMobile && topCard
+    ? { title: topCard.title || menuData.find(m => m.action === openAction)?.text || '', onClose: topCard.close }
+    : null
+  const menuProgress = Math.min(menuSlide.position / menuSlide.navWidth, 1)
+  const hostCard = menuCardStyle(menuProgress, menuSlide.isDragging)
+  const menuShown = menuSlide.position > 0
+  const [hostLatched, setHostLatched] = useState(false)
+  useEffect(() => {
+    if (menuShown) { setHostLatched(true); return }
+    const t = window.setTimeout(() => setHostLatched(false), DRAWER_TIMING.TRANSITION + 50)
+    return () => window.clearTimeout(t)
+  }, [menuShown])
   const [postUpdatePending, setPostUpdatePending] = useState(!!_postUpdateNav)
-  // Store-held so a chat "Decode note" can open the same drawer from deep inside Messages.
+
   const importPreview = useNavigationStore(s => s.importPreview)
   const setImportPreview = useNavigationStore(s => s.setImportPreview)
   const { importFromBarcode } = useNoteImport()
@@ -221,7 +196,7 @@ function AppContent() {
       setImportPreview(preview)
       navigation.setImportExpanded(false)
     } catch {
-      // Error is surfaced by the hook's error state
+
     }
   }, [importFromBarcode, navigation.setImportExpanded])
 
@@ -233,11 +208,10 @@ function AppContent() {
     navigation.setShowKnowledgeBase(true, 'report-9line', null, null, req)
   }, [barcodeImport, navigation.setShowKnowledgeBase])
 
-  // Hydrate TC3 store from IDB on mount (crash safety + MASCAL queue persistence)
   useEffect(() => {
     hydrateTC3Store()
     hydrateMedevacStore()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [])
 
   // PWA App Shortcut / Post-update: open the appropriate view on mount
@@ -252,26 +226,26 @@ function AppContent() {
     } else if (_initialViewParam === 'kb') {
       navigation.setShowKnowledgeBase(true)
     } else if (_initialViewParam === 'tracking') {
-      // Tracking Board push deep link (send-push-notification tracking_board)
+
       navigation.setShowTrackingBoardDrawer(true)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [])
 
-  // Closing the import entry (Import toggle, decode, or a stage taking over) drops the pasted text.
+  // Closing the import entry 
   const setImportText = barcodeImport.setImportText
   useEffect(() => {
     if (!navigation.isImportExpanded) setImportText('')
   }, [navigation.isImportExpanded, setImportText])
 
-  // When image is staged or a scan starts, the import pane swaps from entry to that stage
+
   useEffect(() => {
     if (barcodeImport.stagedImage || barcodeImport.scanRequested) {
       navigation.setImportExpanded(false)
     }
   }, [barcodeImport.stagedImage, barcodeImport.scanRequested, navigation.setImportExpanded])
 
-  // Inline import submit: decode via hook → popover shows result
+
   const openTrainingTask = useCallback((taskId: string) => {
     setInitialTrainingTaskId(taskId)
     navigation.setShowKnowledgeBase(true, 'training-detail')
@@ -376,7 +350,7 @@ case 'mapOverlay':
     }
   }, [navigation.isMobile, navigation.toggleImportExpanded, navigation.setShowSettings, navigation.setShowUserGuideDrawer, navigation.setShowTC3Drawer, navigation.setShowTrackingBoardDrawer, handleKnowledgeBaseClick, handleMessagesClick, handlePropertyClick, handleMapOverlayClick, handleCalendarClick, handleSupervisorClick, handleAdminClick])
 
-  // Desktop keyboard hotkeys: Ctrl+Alt+<letter> jumps to drawers, Esc backs out one layer.
+
   useDesktopHotkeys({
     isMobile: navigation.isMobile,
     isAuthenticated,
@@ -386,7 +360,7 @@ case 'mapOverlay':
     dispatch: handleMenuItemClick,
   })
 
-  // Callback for notification toast tap — opens MessagesDrawer to the target conversation
+
   const handleNotificationTap = useCallback((n: MessageNotification) => {
     if (n.isGroup && n.groupId) {
       navigation.openMessagesConversation(null, n.groupId, n.groupName ?? 'Group')
@@ -395,8 +369,7 @@ case 'mapOverlay':
     }
   }, [navigation.openMessagesConversation])
 
-  // Cross-column swipe: swipe back from Column B (algorithm) to Column A,
-  // or swipe left from right edge to open messages
+
   const columnBRef = useRef<HTMLDivElement>(null)
   const swipe = useSwipeNavigation({
     followRef: columnBRef,
@@ -405,11 +378,9 @@ case 'mapOverlay':
     onSwipeBack: useCallback(() => {
       navigation.handleBackClick()
     }, [navigation]),
-    onRightEdgeDrag: navigation.isMobile ? messagesSlide.onEdgeDrag : undefined,
-    onRightEdgeDragEnd: navigation.isMobile ? messagesSlide.onEdgeDragEnd : undefined,
   })
 
-  // When search is cleared while expanded, collapse back
+
   useEffect(() => {
     if (!search.searchInput.trim() && navigation.isSearchExpanded) {
       navigation.setSearchExpanded(false)
@@ -422,19 +393,17 @@ case 'mapOverlay':
 
       const openTrainingForResult = (taskId: string) => {
         if (navigation.isMobile) {
-          // Mobile: quick-view TrainingDrawer for search results
+
           navigation.setShowTrainingDrawer(taskId)
         } else {
-          // Desktop: open KB directly to task detail
+
           openTrainingTask(taskId)
         }
       }
 
       const openTrainingForTask = (taskId: string) => {
         if (result.data?.categoryRef && result.data?.symptomRef) {
-          // If already viewing this symptom, open KB directly — skip the
-          // redundant CC navigation whose CLOSE_ALL_DRAWERS + rAF deferral
-          // causes ColumnA's carousel to briefly lose its panel position.
+
           const s = useNavigationStore.getState()
           const alreadyViewing =
             s.viewState === 'questions' &&
@@ -456,7 +425,7 @@ case 'mapOverlay':
                 symptomRef: result.data.symptomRef
               }
             })
-            // Deferred so it doesn't get clobbered by CLOSE_ALL_DRAWERS in handleNavigation
+
             requestAnimationFrame(() => openTrainingForResult(taskId))
           }
         } else {
@@ -483,7 +452,7 @@ case 'mapOverlay':
       }
     }
 
-    // Chat results → open messages drawer to the matching peer / group
+
     if (result.type === 'chat-contact' || result.type === 'chat-group' || result.type === 'chat-message') {
       navigation.openMessagesConversation(
         result.data?.peerId ?? null,
@@ -529,6 +498,44 @@ case 'mapOverlay':
       return
     }
 
+    const nav = useNavigationStore.getState()
+    if (result.type === 'tracking-entry' && result.data?.trackingEntryId) {
+      nav.openTrackingEntry(result.data.trackingEntryId)
+      search.clearSearch()
+      return
+    }
+    if (result.type === 'call') {
+      nav.openMessagesLens('calls')
+      search.clearSearch()
+      return
+    }
+    if (result.type === 'roster-member' && result.data?.memberId) {
+      nav.openSupervisorMember(result.data.memberId)
+      search.clearSearch()
+      return
+    }
+    if ((result.type === 'admin-user' || result.type === 'admin-clinic' || result.type === 'admin-location') && result.data?.adminId) {
+      const kind = result.type === 'admin-user' ? 'user' : result.type === 'admin-clinic' ? 'clinic' : 'location'
+      nav.openAdminTarget({ kind, id: result.data.adminId })
+      search.clearSearch()
+      return
+    }
+    if (result.type === 'map-place' && result.data?.mapPlace) {
+      nav.openMapPlace(result.data.mapPlace)
+      search.clearSearch()
+      return
+    }
+    if (result.type === 'kb-entry' && result.data?.kbView) {
+      nav.openKnowledgeBaseTarget(result.data.kbView, result.data.kbTargetId ?? null)
+      search.clearSearch()
+      return
+    }
+    if (result.type === 'guide-section' && result.data?.guideSectionId) {
+      nav.setShowUserGuideDrawer(true, result.data.guideSectionId)
+      search.clearSearch()
+      return
+    }
+
     // Screener / calculator → open KB to the right view
     if (result.type === 'screener' && result.data?.kbCategoryId) {
       navigation.setShowKnowledgeBase(true, 'screener', null, result.data.kbCategoryId)
@@ -545,6 +552,16 @@ case 'mapOverlay':
     navigation.handleNavigation(result)
     search.clearSearch()
   }, [navigation.handleNavigation, search.clearSearch, navigation.setShowTrainingDrawer, navigation.isMobile, openTrainingTask, navigation.setShowKnowledgeBase, navigation.openMessagesConversation, navigation.openCalendarEvent, navigation.setShowMapOverlayDrawer, navigation.setShowPropertyDrawer, navigation.openPropertyZone, navigation.openPropertyCustody])
+
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
+  const closeMobileSearch = useCallback(() => {
+    setMobileSearchOpen(false)
+    search.clearSearch()
+  }, [search.clearSearch])
+  const handleMobileSearchPick = useCallback((result: SearchResultType) => {
+    setMobileSearchOpen(false)
+    handleNavigationClick(result)
+  }, [handleNavigationClick])
 
   const clearSearchAndCollapse = useCallback(() => {
     search.clearSearch()
@@ -602,35 +619,36 @@ case 'mapOverlay':
           onMenuItemClick={handleMenuItemClick}
         />
       )}
-      <div id="app-drawer-root" className="w-full min-w-0 h-full md:rounded-lg md:border md:border-[rgba(0,0,0,0.04)] overflow-hidden relative md:bg-themewhite">
+      <div id="app-drawer-root" className="w-full min-w-0 h-full bg-themewhite2 md:rounded-lg md:border md:border-[rgba(0,0,0,0.04)] overflow-hidden relative md:bg-themewhite">
 
-        {/* Viewport strip — SideNav + content side by side, pans to reveal nav or shift for messages */}
         <div
-          className={`flex h-full ${navigation.isMobile ? 'bg-themewhite2' : ''}`}
+          className="flex h-full"
           inert={hasOpenDrawer}
           style={{
             width: navigation.isMobile ? `calc(100% + ${menuSlide.navWidth}px)` : '100%',
             transform: navigation.isMobile
-              ? `translateX(${menuSlide.position - menuSlide.navWidth - rightPanelProgress * 80}px)`
+              ? `translateX(${menuSlide.position - menuSlide.navWidth}px)`
               : `translateX(calc(${drawerPushOffset} * 100%))`,
-            transition: (menuSlide.isDragging || rightPanelDragging) ? 'none' : DRAWER_SLIDE_TRANSITION,
-            willChange: (menuSlide.isDragging || rightPanelDragging) ? 'transform' : 'auto',
+            transition: menuSlide.isDragging ? 'none' : DRAWER_SLIDE_TRANSITION,
+            willChange: menuSlide.isDragging ? 'transform' : 'auto',
           }}
         >
-          {/* SideNav — same level, left of content */}
           {navigation.isMobile && (
-            <div className="h-full shrink-0" style={{ width: menuSlide.navWidth }}>
+            <div
+              className="h-full shrink-0"
+              style={{ width: menuSlide.navWidth }}
+              inert={!navigation.isMenuOpen}
+            >
               <SideNav
                 onClose={navigation.closeMenu}
                 onMenuItemClick={handleMenuItemClick}
               />
             </div>
           )}
-
           {/* Content — takes full viewport width */}
           <div
-            className={`flex flex-col h-full flex-1 min-w-0 relative ${navigation.isMobile ? 'bg-themewhite' : ''}`}
-            style={navigation.isMobile ? menuSlide.cardStyle : undefined}
+            className={`flex flex-col h-full flex-1 min-w-0 relative ${navigation.isMobile ? (topCard ? 'bg-themewhite2' : 'bg-themewhite') : ''}`}
+            style={navigation.isMobile ? { ...menuSlide.cardStyle, transition: `${menuSlide.cardStyle.transition}, background-color 450ms cubic-bezier(.22,1,.36,1)` } : undefined}
           >
           {/* Navbar - overlaps content on mobile for blur effect, extends into safe area on iOS */}
           <div className={`${navigation.isMobile
@@ -658,14 +676,18 @@ case 'mapOverlay':
                 onKnowledgeBaseClick: handleKnowledgeBaseClick,
                 onInfoClick: navigation.toggleSymptomInfo,
                 onMessagesClick: handleMessagesClick,
+                onSearchClick: navigation.isMobile ? () => setMobileSearchOpen(true) : undefined,
+                onSearchClose: closeMobileSearch,
               }}
               ui={{
-                showBack: navigation.shouldShowBackButton(!!search.searchInput.trim()),
+                showBack: !shellHeader && navigation.shouldShowBackButton(!!search.searchInput.trim()),
                 showMenu: navigation.shouldShowMenuButton(!!search.searchInput.trim()),
                 dynamicTitle: title,
                 isMobile: navigation.isMobile,
                 isAlgorithmView: navigation.showQuestionCard,
                 rightSlot: undefined,
+                shell: shellHeader,
+                mobileSearchOpen: navigation.isMobile && mobileSearchOpen,
                 searchDropdown: navigation.isMobile ? undefined : (
                   <SearchResults
                     results={search.searchResults}
@@ -690,12 +712,6 @@ case 'mapOverlay':
                   onNavigate={handleNavigationClick}
                   onEdgeDrag={navigation.isMobile ? menuSlide.onEdgeDrag : undefined}
                   onEdgeDragEnd={navigation.isMobile ? menuSlide.onEdgeDragEnd : undefined}
-                  onRightEdgeDrag={navigation.isMobile ? messagesSlide.onEdgeDrag : undefined}
-                  onRightEdgeDragEnd={navigation.isMobile ? messagesSlide.onEdgeDragEnd : undefined}
-                  searchInput={search.searchInput}
-                  onSearchChange={navigation.isMobile ? handleSearchChange : undefined}
-                  searchResults={search.searchResults}
-                  isSearching={search.isSearching}
                 />
               </div>
 
@@ -708,11 +724,6 @@ case 'mapOverlay':
                       <AlgorithmPage
                         key={`algo-${algorithmSymptom!.icon}`}
                         heldSymptom={algorithmSymptom}
-                        searchInput={search.searchInput}
-                        onSearchChange={navigation.isMobile ? handleSearchChange : undefined}
-                        searchResults={search.searchResults}
-                        isSearching={search.isSearching}
-                        onSearchResultClick={handleNavigationClick}
                       />
                       </ErrorBoundary>
                     </div>
@@ -737,92 +748,47 @@ case 'mapOverlay':
             {...menuSlide.closeHandlers}
           />}
 
-          {/* Messages backdrop — overlays content when messages is open */}
-          {navigation.isMobile && (
-            <div
-              className="absolute inset-0 z-40"
-              style={{
-                pointerEvents: (navigation.showMessagesDrawer || messagesSlide.progress > 0) ? 'auto' : 'none',
-                touchAction: (navigation.showMessagesDrawer || messagesSlide.progress > 0) ? 'none' : 'auto',
-              }}
-              {...messagesSlide.closeHandlers}
-            >
-              <Scrim
-                progress={messagesSlide.backdropProgress}
-                position="absolute"
-                scope="container"
-                interactive={false}
-                transition={messagesSlide.backdropTransition}
-              />
-            </div>
-          )}
-
-          {/* Tracking Board backdrop — same as the Messages backdrop */}
-          {navigation.isMobile && (
-            <div
-              className="absolute inset-0 z-40"
-              style={{
-                pointerEvents: (navigation.showTrackingBoardDrawer || trackingSlide.progress > 0) ? 'auto' : 'none',
-                touchAction: (navigation.showTrackingBoardDrawer || trackingSlide.progress > 0) ? 'none' : 'auto',
-              }}
-              {...trackingSlide.closeHandlers}
-            >
-              <Scrim
-                progress={trackingSlide.backdropProgress}
-                position="absolute"
-                scope="container"
-                interactive={false}
-                transition={trackingSlide.backdropTransition}
-              />
-            </div>
-          )}
           </div>
         </div>
 
-        {/* Messages panel — slides over content from right (mobile only, always mounted) */}
         {navigation.isMobile && (
           <div
-            className="absolute inset-0 z-50 overflow-hidden touch-pan-y"
-            style={{
-              transform: `translateX(${(1 - messagesSlide.progress) * 100}%)`,
-              transition: messagesSlide.transition,
-              willChange: messagesSlide.isDragging ? 'transform' : 'auto',
-              pointerEvents: (navigation.showMessagesDrawer || messagesSlide.progress > 0) ? 'auto' : 'none',
-            }}
-
-          >
-            <ErrorBoundary>
-            <MessagesDrawer
-              isVisible={navigation.showMessagesDrawer}
-              onClose={handleMessagesClose}
-              initialPeerId={navigation.messagesInitialPeerId}
-              initialGroupId={navigation.messagesInitialGroupId}
-              initialPeerName={navigation.messagesInitialPeerName}
-              initialMessageId={navigation.messagesInitialMessageId}
-            />
-            </ErrorBoundary>
-          </div>
+            id={SHELL_HOST_ID}
+            className={`absolute inset-0 z-[35] pointer-events-none ${menuShown ? '[&_*]:!pointer-events-none' : ''}`}
+            style={menuShown || hostLatched || menuSlide.isDragging ? {
+              transform: `translateX(${menuSlide.position}px) ${hostCard.transform ?? ''}`,
+              transformOrigin: 'left center',
+              transition: menuSlide.isDragging ? 'none' : `${DRAWER_SLIDE_TRANSITION}, ${hostCard.transition}`,
+            } : undefined}
+          />
         )}
 
-        {/* Tracking Board panel — slides over content from right (mobile only, always mounted).
-            The category strip opts out of the global pan-y via .touch-pan-xy (UnderlineTabs). */}
+        <ErrorBoundary>
+        <MessagesDrawer
+          isVisible={navigation.showMessagesDrawer}
+          onClose={handleMessagesClose}
+          initialPeerId={navigation.messagesInitialPeerId}
+          initialGroupId={navigation.messagesInitialGroupId}
+          initialPeerName={navigation.messagesInitialPeerName}
+          initialMessageId={navigation.messagesInitialMessageId}
+        />
+        </ErrorBoundary>
+        <ErrorBoundary>
+        <TrackingBoardDrawer
+          isVisible={navigation.showTrackingBoardDrawer}
+          onClose={handleTrackingBoardClose}
+        />
+        </ErrorBoundary>
+
         {navigation.isMobile && (
-          <div
-            className="absolute inset-0 z-50 overflow-hidden"
-            style={{
-              transform: `translateX(${(1 - trackingSlide.progress) * 100}%)`,
-              transition: trackingSlide.transition,
-              willChange: trackingSlide.isDragging ? 'transform' : 'auto',
-              pointerEvents: (navigation.showTrackingBoardDrawer || trackingSlide.progress > 0) ? 'auto' : 'none',
-            }}
-          >
-            <ErrorBoundary>
-            <TrackingBoardDrawer
-              isVisible={navigation.showTrackingBoardDrawer}
-              onClose={handleTrackingBoardClose}
-            />
-            </ErrorBoundary>
-          </div>
+          <MobileGlobalSearch
+            isOpen={mobileSearchOpen}
+            value={search.searchInput}
+            onClose={closeMobileSearch}
+            results={search.searchResults}
+            isSearching={search.isSearching}
+            onResultClick={handleMobileSearchPick}
+          />
         )}
 
         {/* ── Import pane (entry / scan / staged image / decoding) ── */}
@@ -886,19 +852,6 @@ case 'mapOverlay':
           taskId={navigation.trainingDrawerTaskId}
         />
         </ErrorBoundary>
-        {/* Messages — desktop only (mobile is in the viewport strip above) */}
-        {!navigation.isMobile && (
-          <ErrorBoundary>
-          <MessagesDrawer
-            isVisible={navigation.showMessagesDrawer}
-            onClose={handleMessagesClose}
-            initialPeerId={navigation.messagesInitialPeerId}
-            initialGroupId={navigation.messagesInitialGroupId}
-            initialPeerName={navigation.messagesInitialPeerName}
-            initialMessageId={navigation.messagesInitialMessageId}
-          />
-          </ErrorBoundary>
-        )}
         <ErrorBoundary>
         <PropertyDrawer
           isVisible={navigation.showPropertyDrawer}
@@ -917,15 +870,6 @@ case 'mapOverlay':
           onClose={() => navigation.setShowTC3Drawer(false)}
         />
         </ErrorBoundary>
-        {/* Desktop only — mobile mounts it in the right-slide panel above */}
-        {!navigation.isMobile && (
-        <ErrorBoundary>
-        <TrackingBoardDrawer
-          isVisible={navigation.showTrackingBoardDrawer}
-          onClose={handleTrackingBoardClose}
-        />
-        </ErrorBoundary>
-        )}
         <ErrorBoundary>
         <MapOverlayDrawer
           isVisible={navigation.showMapOverlayDrawer}
@@ -1033,7 +977,7 @@ function PushToastBridge() {
   )
 }
 
-/** Applies the Supabase-stored theme once per login session so theme persists across devices. */
+
 function ProfileThemeSync() {
   const userId = useAuthStore((s) => s.user?.id)
   const profileTheme = useAuthStore((s) => (s.profile as Record<string, unknown>).theme as string | undefined)
@@ -1060,11 +1004,9 @@ function App() {
       <LockGate>
         <AppContent />
       </LockGate>
-      {/* Outside LockGate: the account this browser belongs to has to be settled
-          before any gate inside it means anything. */}
+      {/* Outside LockGate: the account this browser belongs to has to be settled */}
       <ForeignLinkSwitchScreen />
-      {/* Outside LockGate so a user stuck at login or a lock screen can still
-          take an update — the card is the only way a new build is applied. */}
+      {/* Outside LockGate  */}
       <UpdateNotification />
 
     </ThemeProvider>

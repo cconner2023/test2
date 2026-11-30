@@ -1,13 +1,14 @@
-import { useRef, useEffect } from 'react'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
+import { useRef, useEffect, useState } from 'react'
+import { Map as MapLibreMap, Marker } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import { useTheme } from '../../Utilities/ThemeContext'
-import { createThemedTileLayer, getTileTheme } from './ThemedTileLayer'
-import { getTileFromCache, getTileSource } from '../../lib/mapTileService'
+import { getTileTheme } from './ThemedTileLayer'
 import { computeOverlayBbox } from '../../lib/mapTileService'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
 import { resolveColor } from '../../Types/MapOverlayTypes'
-import { waypointIconSvg } from './WaypointIcon'
+import { createPinElement } from './WaypointIcon'
+import { addOverlayLayers, applyBasemap, baseStyle, bboxBounds, setOverlayData, toLibreZoom } from './maplibreKit'
+import { OverlaySnapshot } from './OverlaySnapshot'
 
 /**
  * Static, non-interactive map preview with REAL themed tiles. Unlike
@@ -36,93 +37,108 @@ interface OverlayTilePreviewProps {
 export function OverlayTilePreview({ features, overlayId, basemapId, onClick, className }: OverlayTilePreviewProps) {
   const { theme, themeName } = useTheme()
   const mapDivRef = useRef<HTMLDivElement>(null)
-  const mapRef = useRef<L.Map | null>(null)
-  const tileLayerRef = useRef<L.GridLayer | null>(null)
-  const featureLayerRef = useRef<L.LayerGroup>(L.layerGroup())
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const markersRef = useRef<Marker[]>([])
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const [failed, setFailed] = useState<{ w: number; h: number } | null>(null)
+  const tileTheme = getTileTheme(themeName, theme)
 
-  // Mount the locked map once.
   useEffect(() => {
-    if (!mapDivRef.current || mapRef.current) return
-    const map = L.map(mapDivRef.current, {
-      center: [0, 0],
-      zoom: 13,
-      zoomControl: false,
-      attributionControl: false,
-      dragging: false,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      boxZoom: false,
-      keyboard: false,
-      touchZoom: false,
+    const el = wrapRef.current
+    if (!el || visible) return
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return }
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) {
+        io.disconnect()
+        setVisible(true)
+      }
+    }, { rootMargin: '200px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [visible])
+
+  useEffect(() => {
+    if (!visible || !mapDivRef.current || mapRef.current) return
+    let map: MapLibreMap
+    try {
+      map = new MapLibreMap({
+        container: mapDivRef.current,
+        style: baseStyle(tileTheme),
+        center: [0, 0],
+        zoom: toLibreZoom(13),
+        interactive: false,
+        attributionControl: false,
+        fadeDuration: 0,
+      })
+    } catch {
+      const el = wrapRef.current
+      setFailed({ w: el?.clientWidth || 240, h: el?.clientHeight || 120 })
+      return
+    }
+    map.once('style.load', () => {
+      addOverlayLayers(map, 'ov', { readOnly: false })
+      setReady(true)
     })
     mapRef.current = map
-    featureLayerRef.current.addTo(map)
+    const t = setTimeout(() => map.resize(), 60)
     return () => {
+      clearTimeout(t)
+      markersRef.current.forEach(m => m.remove())
+      markersRef.current = []
       map.remove()
       mapRef.current = null
-      tileLayerRef.current = null
-    }
-  }, [])
-
-  // (Re)build the themed tile layer when theme or cache source changes.
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
-    if (tileLayerRef.current) map.removeLayer(tileLayerRef.current)
-    const tileCache = overlayId
-      ? (z: number, x: number, y: number) => getTileFromCache(overlayId, z, x, y, basemapId)
-      : null
-    const layer = createThemedTileLayer(getTileTheme(themeName, theme), tileCache, getTileSource(basemapId))
-    layer.addTo(map)
-    tileLayerRef.current = layer
-  }, [theme, themeName, overlayId, basemapId])
-
-  // Draw geometry + fit bounds when the features change.
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
-    featureLayerRef.current.clearLayers()
-
-    for (const feature of features) {
-      const geom = feature.geometry
-      const color = resolveColor(feature.style?.color ?? 'var(--color-themeblue2)')
-      const label = feature.label
-
-      if (feature.type === 'waypoint' && geom.length > 0) {
-        const [lat, lng] = geom[0]
-        const icon = L.divIcon({
-          html: waypointIconSvg(feature.waypoint_type, color, 20, false),
-          className: '',
-          iconSize: [20, 20],
-          iconAnchor: [10, 10],
-        })
-        L.marker([lat, lng], { icon }).addTo(featureLayerRef.current)
-      } else if (feature.type === 'route' && geom.length >= 2) {
-        const line = L.polyline(geom, { color, weight: 2.5, opacity: feature.style?.opacity ?? 1 })
-        if (label) line.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -15] })
-        line.addTo(featureLayerRef.current)
-      } else if (feature.type === 'area' && geom.length >= 3) {
-        const poly = L.polygon(geom, { color, weight: 2, fillColor: color, fillOpacity: 0.15 })
-        if (label) poly.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -15] })
-        poly.addTo(featureLayerRef.current)
-      }
-    }
-
-    const bbox = computeOverlayBbox(features)
-    if (bbox) {
-      map.fitBounds([[bbox[1], bbox[0]], [bbox[3], bbox[2]]], { padding: [16, 16], maxZoom: 16 })
+      setReady(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [features])
+  }, [visible])
 
-  // Leaflet measures 0×0 if mounted hidden — re-measure after layout settles.
   useEffect(() => {
-    const t = setTimeout(() => mapRef.current?.invalidateSize(), 60)
-    return () => clearTimeout(t)
-  }, [])
+    const map = mapRef.current
+    if (!map || !ready) return
+    applyBasemap(map, { basemapId, theme: tileTheme, overlayId, useCache: !!overlayId, below: 'ov-area-fill' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, theme, themeName, overlayId, basemapId])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    setOverlayData(map, 'ov', features)
+    markersRef.current.forEach(m => m.remove())
+    markersRef.current = []
+    for (const feature of features) {
+      if (feature.type !== 'waypoint' && feature.label && feature.geometry.length >= 2) {
+        const pts = feature.geometry
+        let at: [number, number]
+        if (feature.type === 'area') {
+          at = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length]
+        } else {
+          const mid = Math.floor((pts.length - 1) / 2)
+          at = [(pts[mid][0] + pts[mid + 1][0]) / 2, (pts[mid][1] + pts[mid + 1][1]) / 2]
+        }
+        const chip = document.createElement('div')
+        chip.className = 'map-chip'
+        chip.textContent = feature.label
+        markersRef.current.push(new Marker({ element: chip, anchor: 'bottom', offset: [0, -8] }).setLngLat([at[1], at[0]]).addTo(map))
+      }
+      if (feature.type !== 'waypoint' || feature.geometry.length === 0) continue
+      const [lat, lng] = feature.geometry[0]
+      const color = resolveColor(feature.style?.color ?? 'var(--color-themeblue2)')
+      const pin = createPinElement(feature.waypoint_type, color, { tracking: feature.tracking })
+      pin.el.style.pointerEvents = 'none'
+      markersRef.current.push(new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY] }).setLngLat([lng, lat]).addTo(map))
+    }
+    const bbox = computeOverlayBbox(features)
+    if (bbox) map.fitBounds(bboxBounds(bbox), { padding: 16, maxZoom: toLibreZoom(16), duration: 0 })
+  }, [ready, features])
+
+  if (failed) {
+    return <OverlaySnapshot features={features} width={failed.w} height={failed.h} onClick={onClick} className={className} />
+  }
 
   return (
-    <div className={`relative overflow-hidden bg-themewhite2 ${className ?? ''}`}>
+    <div ref={wrapRef} className={`relative overflow-hidden bg-themewhite2 ${className ?? ''}`}>
       <div ref={mapDivRef} className="w-full h-full" />
       {onClick && (
         <div className="absolute inset-0 z-[500] cursor-pointer active:scale-[0.99] transition-transform" onClick={onClick} />

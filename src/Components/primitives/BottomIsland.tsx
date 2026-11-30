@@ -1,60 +1,22 @@
-/**
- * BottomIsland — the floating bottom-center control used across the app (Calendar
- * view switcher, Property list/scan/map, Admin tab switcher, Map toolbar, Messages
- * Chat|Calls). Owns the safe-area, glass-footer and pointer-events plumbing; the
- * control itself is a horizontal {@link SliderRail}, the same one the property
- * FloorSlider and TC3 casualty ladder use vertically.
- *
- * TWO MODES:
- * - `stops` (preferred): a real slider. The thumb rides to the active stop, drag
- *   sweeps it and live-selects as it crosses each one. Use `momentary` on a stop
- *   that fires an action rather than switching destination (Property's camera,
- *   Calendar's view options) — those ignore drag-cross and the thumb springs back.
- * - `children`: a plain bar for content that is NOT a selector and so has nothing
- *   for a thumb to ride. Only the Map toolbar qualifies: a basemap toggle, a
- *   variable-width coordinate readout and a locate button. It still gets the rail's
- *   glass chrome and height so the two read as one system.
- *
- * `fab` is an optional right-aligned slot — pass the surface's own
- * `absolute right-4 …` AddFab. `z` overrides stacking (Map needs `z-[1000]` above
- * Leaflet). `barClassName` extends the bar/track (Map uses `max-w-[…]`).
- *
- * The bottom offset is 1rem plus the safe area, matching the standalone add FAB
- * that Property, Provider and Map place at `bottom-4` — an island and a loose FAB
- * on the same surface have to sit at one altitude. Keep the space before the
- * `${glass …}` interpolation: Tailwind cannot extract an arbitrary value that runs
- * straight into `${`, so the rule silently never generates and every island parks
- * flush on the edge.
- */
-import type { ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { SPRING, useShellCard } from '@/Components/primitives/ComponentCard'
 import { GlassBand } from '@/Components/primitives/GlassBand'
 import { PAD, RAIL_GLASS, SliderRail, THUMB, type SliderStop } from '@/Components/primitives/SliderRail'
 
 interface BottomIslandProps {
-  /** Slider mode: the selectable stops. Mutually exclusive with `children`. */
   stops?: SliderStop[]
-  /** Slider mode: currently active stop id. */
   activeId?: string | null
-  /** Slider mode: called with the stop id on tap, drag-cross or release. */
   onSelect?: (id: string) => void
-  /** Bar mode: raw bar contents (Map's mixed toolbar). */
   children?: ReactNode
-  /** Optional right-aligned FAB element (already positioned `absolute right-4`). */
   fab?: ReactNode
-  /** Stacking context for the wrapper. Default `z-20`; Map uses `z-[1000]`. */
   z?: string
-  /** Extra classes on the bar / track. */
   barClassName?: string
-  /** ARIA role. Default 'tablist' in slider mode (these are view switchers). */
   role?: string
-  /** ARIA label for the control. */
   ariaLabel?: string
-  /**
-   * Glass footer: render a feathered frosted band behind the island (mirror of the
-   * glass header) so content scrolls UP behind it instead of stopping on a hard
-   * edge. Consumers keep their own bottom-content padding for clearance.
-   */
   glass?: boolean
+  maxVisible?: number
+  stopNoun?: string
 }
 
 export function BottomIsland({
@@ -68,7 +30,70 @@ export function BottomIsland({
   role,
   ariaLabel,
   glass = false,
+  maxVisible,
+  stopNoun,
 }: BottomIslandProps) {
+  const card = useShellCard()
+  const ownerId = useId()
+  const inBar = !!card && !!stops && !!onSelect
+  const claimBar = card?.claimBar
+  useEffect(() => {
+    if (!inBar || !claimBar) return
+    return claimBar(ownerId)
+  }, [inBar, claimBar, ownerId])
+
+  const ownsBar = inBar && card!.barOwner === ownerId
+  const body = ownsBar ? card!.body : null
+  const prevActive = useRef(activeId)
+  const running = useRef<Animation[]>([])
+  useLayoutEffect(() => {
+    const prev = prevActive.current
+    prevActive.current = activeId
+    if (!body || !stops || prev === activeId || prev == null || activeId == null) return
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const from = stops.findIndex(s => s.id === prev)
+    const to = stops.findIndex(s => s.id === activeId)
+    if (from < 0 || to < 0) return
+    running.current.forEach(a => a.cancel())
+    const dx = to > from ? 24 : -24
+    running.current = [
+      body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }),
+      body.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 450, easing: SPRING }),
+    ]
+  }, [activeId, body, stops])
+
+  if (inBar) {
+    const n = stops!.length
+    const spacing = n > 1 ? Math.max(44, Math.min(96, (window.innerWidth - 80 - THUMB) / (n - 1))) : undefined
+    return (
+      <>
+        {ownsBar && card!.bar && createPortal(
+          <SliderRail
+            stops={stops!}
+            activeId={activeId}
+            onSelect={onSelect!}
+            orientation="horizontal"
+            role={role ?? 'tablist'}
+            label={ariaLabel ?? 'View'}
+            maxVisible={maxVisible}
+            stopNoun={stopNoun}
+            tone="bar"
+            spacing={spacing}
+            className="-mt-3"
+          />,
+          card!.bar,
+        )}
+        {fab && card!.sheet && createPortal(
+          <div className={`absolute bottom-0 inset-x-0 flex flex-col items-center justify-end ${z} pointer-events-none pb-4`}>
+            <div aria-hidden style={{ height: THUMB + 2 * PAD }} />
+            {fab}
+          </div>,
+          card!.sheet,
+        )}
+      </>
+    )
+  }
+
   return (
     <div className={`absolute bottom-0 inset-x-0 flex flex-col items-center justify-end ${z} pointer-events-none pb-[calc(1rem+var(--sab,0px))] ${glass ? 'pt-8' : 'pt-4'}`}>
       {glass && <GlassBand edge="bottom" surface="raised" className="inset-0" />}
@@ -80,14 +105,14 @@ export function BottomIsland({
           orientation="horizontal"
           role={role ?? 'tablist'}
           label={ariaLabel ?? 'View'}
+          maxVisible={maxVisible}
+          stopNoun={stopNoun}
           className={`pointer-events-auto ${barClassName}`}
         />
       ) : (
         <div
           role={role}
           aria-label={ariaLabel}
-          // RAIL_GLASS plus the track's own height, so the Map's mixed toolbar
-          // sits at the same altitude as every real slider.
           className={`flex items-center gap-1 pointer-events-auto ${RAIL_GLASS} ${barClassName}`}
           style={{ padding: PAD, minHeight: THUMB + 2 * PAD }}
         >

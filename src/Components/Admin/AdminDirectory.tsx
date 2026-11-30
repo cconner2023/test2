@@ -9,7 +9,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { TreeRow, TreeRowCount } from '@/Components/primitives/TreeRow'
 import { ListGroupLabel } from '@/Components/primitives/Section'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { formatLastActive, lastActiveColor } from './adminUtils'
@@ -269,7 +269,6 @@ export function AdminDirectory({
     const user = users.find(u => u.id === m.id)
     if (!user) return []
     return buildUserItems(user, {
-      resetAnchor: () => m.rect,
       onView: onSelectUser,
       onEdit: onEditUser,
       onDelete: u => setConfirmDelete({ kind: 'user', id: u.id, label: fullName(u) }),

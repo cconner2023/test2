@@ -8,7 +8,7 @@ import type { AuditEvent } from '../../lib/auditTypes'
 import { foldOpenFaults, pmcsOpened, summarizePmcs } from '../../lib/pmcsFold'
 import type { LocalPropertyLocation, HolderInfo } from '../../Types/PropertyTypes'
 import { RecordPreview } from '../Property/RecordPreview'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { liftPressHandlers, type LiftPressState } from '../liftPress'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { createLogger } from '../../Utilities/Logger'
@@ -96,9 +96,6 @@ export function ItemTimeline({ subjectId, clinicId, locations, holders, title = 
   const propGen = useInvalidation('properties')
   const undoLastEvent = usePropertyStore((s) => s.undoLastEvent)
 
-  // Long-press / right-click a history row → lift it and drop a View/Edit/Delete
-  // menu beneath (the shared LiftedRowMenu peek). A plain factory, loop-safe in
-  // the .map; the parent owns one press-ref. Tap still opens the view preview.
   const makeHandlers = useCallback(
     (e: AuditEvent) => liftPressHandlers((snap) => setLifted({ event: e, ...snap }), pressRef),
     [],
@@ -259,7 +256,7 @@ export function ItemTimeline({ subjectId, clinicId, locations, holders, title = 
               { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => setPreview({ event: e, action: 'delete' }) },
             ]
         return (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             layout="list"
             anchorRect={lifted.rect}

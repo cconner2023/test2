@@ -1,6 +1,6 @@
 /**
  * MGRS ↔ lat/lng conversion tests — round-trip accuracy, edge cases, invalid input.
- * Uses the `mgrs` library directly (same as MGRSConverter.tsx and MapView.tsx).
+ * Uses the `mgrs` library directly (same as MapView.tsx).
  */
 
 import { describe, it, expect } from 'vitest'

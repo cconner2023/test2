@@ -3,19 +3,13 @@ import { RefreshCw, Trash2, ArrowUpDown, Calendar, Archive, Map, MessageSquare, 
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { Skeleton } from '@/Components/primitives/Skeleton'
+import { formatBytes } from '@/Components/primitives/UploadProgress'
 import { getStorageStats, type StorageStats } from '../../lib/storageService'
 import { clearTileCache, resetAllFailedItems } from '../../lib/offlineDb'
 import { useAuth } from '../../Hooks/useAuth'
 import { getDiagEntries, subscribeDiag } from '../../lib/diagLog'
 import { ErrorLogSheet } from './ErrorLogSheet'
 import { SettingsPage } from './SettingsPage'
-
-function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B'
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 interface StorageCardProps {
     preview: ReactNode

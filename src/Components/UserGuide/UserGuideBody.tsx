@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { PreviewOverlay } from '../PreviewOverlay';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
 import type { GuideBlock, GuideButtonRef, GuideChapter, GuideInline } from '../../Data/UserGuide';
 import { GuideIconRegistry } from './guideIcons';
 
@@ -14,7 +14,6 @@ interface PreviewState {
     src: string;
     alt: string;
     caption?: string;
-    rect: DOMRect | null;
 }
 
 /**
@@ -116,7 +115,6 @@ function renderInline(content: GuideInline): ReactNode {
     );
 }
 
-/** Renders the guide body like a PDF. Images float inline on desktop; on mobile they collapse to an "Image" link that opens the figure full-size in a primitive PreviewOverlay. */
 export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
     const [preview, setPreview] = useState<PreviewState | null>(null);
 
@@ -129,20 +127,18 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
             return (
                 <button
                     key={key}
-                    onClick={(e) => setPreview({ src: mobileSrc, alt: block.alt, caption: block.caption, rect: e.currentTarget.getBoundingClientRect() })}
+                    onClick={() => setPreview({ src: mobileSrc, alt: block.alt, caption: block.caption })}
                     className="inline-flex items-center gap-1.5 my-1 text-[10pt] font-medium text-themeblue2 active:scale-95 transition-transform"
                 >
                     {block.caption || block.alt || 'Image'}
                 </button>
             );
         }
-        // Desktop: float the figure into the paragraph flow; click enlarges it in the
-        // same PreviewOverlay the mobile link uses (full desktop src, centered).
         return (
             <GuideFigure
                 key={key}
                 block={block}
-                onOpen={() => setPreview({ src: block.src, alt: block.alt, caption: block.caption, rect: null })}
+                onOpen={() => setPreview({ src: block.src, alt: block.alt, caption: block.caption })}
             />
         );
     };
@@ -221,19 +217,18 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
             </article>
 
             {/* Figure preview — mobile "Image" link and desktop click-to-enlarge both open it. */}
-            <PreviewOverlay
+            <PaneSurface
                 isOpen={!!preview}
                 onClose={() => setPreview(null)}
-                anchorRect={preview?.rect ?? null}
-                title={preview?.caption || preview?.alt}
-                previewMaxHeight="70dvh"
+                title={preview?.caption || preview?.alt || ''}
+                maxHeight={70}
             >
                 {preview && (
                     <div className="p-2">
                         <GuidePreviewImg preview={preview} />
                     </div>
                 )}
-            </PreviewOverlay>
+            </PaneSurface>
         </>
     );
 }

@@ -11,7 +11,6 @@
  *   zoom 12-14 → 1 km
  *   zoom 15+   → 100 m
  */
-import L from 'leaflet'
 import { latLngToUTM, utmToLatLng, utmZone } from './utmProjection'
 import type { ThemeName, ThemeMode } from '../../Utilities/ThemeContext'
 
@@ -80,152 +79,81 @@ export function formatLLLabel(value: number, interval: number): string {
   return `${value.toFixed(digits)}°`
 }
 
-export function createMGRSGridLayer(theme: GridTheme): L.GridLayer {
-  const GridLayer = L.GridLayer.extend({
-    createTile(this: L.GridLayer, coords: L.Coords): HTMLCanvasElement {
-      const tileSize = this.getTileSize()
-      const canvas = document.createElement('canvas')
-      canvas.width = tileSize.x
-      canvas.height = tileSize.y
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return canvas
-
-      const map = this._map as L.Map
-      if (!map) return canvas
-
-      const zoom = coords.z
-      const interval = gridIntervalMeters(zoom)
-
-      const nw = map.unproject([coords.x * tileSize.x, coords.y * tileSize.y], zoom)
-      const se = map.unproject([(coords.x + 1) * tileSize.x, (coords.y + 1) * tileSize.y], zoom)
-
-      const centerLng = (nw.lng + se.lng) / 2
-      const centerLat = (nw.lat + se.lat) / 2
-      const zone = utmZone(centerLng)
-
-      const nwUtm = latLngToUTM(nw.lat, nw.lng, zone)
-      const seUtm = latLngToUTM(se.lat, se.lng, zone)
-
-      const minE = Math.min(nwUtm.easting, seUtm.easting)
-      const maxE = Math.max(nwUtm.easting, seUtm.easting)
-      const minN = Math.min(nwUtm.northing, seUtm.northing)
-      const maxN = Math.max(nwUtm.northing, seUtm.northing)
-
-      const northern = centerLat >= 0
-      const startE = Math.floor(minE / interval) * interval
-      const startN = Math.floor(minN / interval) * interval
-
-      const toPixel = (easting: number, northing: number): [number, number] | null => {
-        const [lat, lng] = utmToLatLng(easting, northing, zone, northern)
-        if (lat < -85 || lat > 85) return null
-        const pt = map.project([lat, lng], zoom)
-        return [pt.x - coords.x * tileSize.x, pt.y - coords.y * tileSize.y]
-      }
-
-      ctx.lineCap = 'butt'
-      ctx.strokeStyle = theme.lineColorMajor
-      ctx.lineWidth = 1.5
-      ctx.setLineDash([])
-
-      const steps = 8
-
-      // Vertical lines (constant easting)
-      for (let e = startE; e <= maxE + interval; e += interval) {
-        ctx.beginPath()
-        let started = false
-        for (let i = 0; i <= steps; i++) {
-          const n = minN + (maxN - minN) * (i / steps)
-          const px = toPixel(e, n)
-          if (!px) continue
-          if (!started) { ctx.moveTo(px[0], px[1]); started = true }
-          else ctx.lineTo(px[0], px[1])
-        }
-        ctx.stroke()
-      }
-
-      // Horizontal lines (constant northing)
-      for (let n = startN; n <= maxN + interval; n += interval) {
-        ctx.beginPath()
-        let started = false
-        for (let i = 0; i <= steps; i++) {
-          const e = minE + (maxE - minE) * (i / steps)
-          const px = toPixel(e, n)
-          if (!px) continue
-          if (!started) { ctx.moveTo(px[0], px[1]); started = true }
-          else ctx.lineTo(px[0], px[1])
-        }
-        ctx.stroke()
-      }
-
-      return canvas
-    },
-  })
-
-  return new GridLayer({ opacity: 1, pane: 'overlayPane' }) as L.GridLayer
+export interface GridBounds {
+  west: number
+  south: number
+  east: number
+  north: number
 }
 
-// Lat/lng graticule — lines at constant latitude (horizontal) and constant
-// longitude (vertical). Used when coordDisplay = 'latlng'.
-export function createLLGridLayer(theme: GridTheme): L.GridLayer {
-  const GridLayer = L.GridLayer.extend({
-    createTile(this: L.GridLayer, coords: L.Coords): HTMLCanvasElement {
-      const tileSize = this.getTileSize()
-      const canvas = document.createElement('canvas')
-      canvas.width = tileSize.x
-      canvas.height = tileSize.y
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return canvas
+type LineFeature = { type: 'Feature'; properties: { axis: 'x' | 'y'; value: number }; geometry: { type: 'LineString'; coordinates: [number, number][] } }
+export type GridCollection = { type: 'FeatureCollection'; interval: number; features: LineFeature[] }
 
-      const map = this._map as L.Map
-      if (!map) return canvas
+const MAX_LINES = 160
+const MGRS_STEPS = [100, 1000, 10000, 100000]
+const LL_STEPS = [0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]
 
-      const zoom = coords.z
-      const interval = llGridInterval(zoom)
+function coarsen(steps: number[], start: number, count: (iv: number) => number): number | null {
+  for (let i = Math.max(0, steps.indexOf(start)); i < steps.length; i++) {
+    if (count(steps[i]) <= MAX_LINES) return steps[i]
+  }
+  return null
+}
 
-      const nw = map.unproject([coords.x * tileSize.x, coords.y * tileSize.y], zoom)
-      const se = map.unproject([(coords.x + 1) * tileSize.x, (coords.y + 1) * tileSize.y], zoom)
+function line(coords: [number, number][], axis: 'x' | 'y', value: number): LineFeature {
+  return { type: 'Feature', properties: { axis, value }, geometry: { type: 'LineString', coordinates: coords } }
+}
 
-      const minLat = Math.min(nw.lat, se.lat)
-      const maxLat = Math.max(nw.lat, se.lat)
-      const minLng = Math.min(nw.lng, se.lng)
-      const maxLng = Math.max(nw.lng, se.lng)
+export function buildMGRSGrid(b: GridBounds, zoom: number): GridCollection {
+  const features: LineFeature[] = []
+  const zone = utmZone((b.west + b.east) / 2)
+  const northern = (b.south + b.north) / 2 >= 0
+  const corners = [
+    latLngToUTM(b.north, b.west, zone), latLngToUTM(b.north, b.east, zone),
+    latLngToUTM(b.south, b.east, zone), latLngToUTM(b.south, b.west, zone),
+  ]
+  const minE = Math.min(...corners.map(c => c.easting))
+  const maxE = Math.max(...corners.map(c => c.easting))
+  const minN = Math.min(...corners.map(c => c.northing))
+  const maxN = Math.max(...corners.map(c => c.northing))
+  const base = gridIntervalMeters(Math.floor(zoom))
+  const interval = coarsen(MGRS_STEPS, base, iv => (maxE - Math.floor(minE / iv) * iv) / iv + (maxN - Math.floor(minN / iv) * iv) / iv)
+  if (interval == null) return { type: 'FeatureCollection', interval: base, features }
+  const startE = Math.floor(minE / interval) * interval
+  const startN = Math.floor(minN / interval) * interval
+  const steps = 24
+  const toLngLat = (e: number, n: number): [number, number] | null => {
+    const [lat, lng] = utmToLatLng(e, n, zone, northern)
+    return lat < -85 || lat > 85 ? null : [lng, lat]
+  }
+  for (let e = startE; e <= maxE + interval; e += interval) {
+    const coords: [number, number][] = []
+    for (let i = 0; i <= steps; i++) { const p = toLngLat(e, startN + (maxN + interval - startN) * (i / steps)); if (p) coords.push(p) }
+    if (coords.length > 1) features.push(line(coords, 'x', e))
+  }
+  for (let n = startN; n <= maxN + interval; n += interval) {
+    const coords: [number, number][] = []
+    for (let i = 0; i <= steps; i++) { const p = toLngLat(startE + (maxE + interval - startE) * (i / steps), n); if (p) coords.push(p) }
+    if (coords.length > 1) features.push(line(coords, 'y', n))
+  }
+  return { type: 'FeatureCollection', interval, features }
+}
 
-      const startLat = Math.floor(minLat / interval) * interval
-      const startLng = Math.floor(minLng / interval) * interval
-
-      const toPixel = (lat: number, lng: number): [number, number] => {
-        const pt = map.project([lat, lng], zoom)
-        return [pt.x - coords.x * tileSize.x, pt.y - coords.y * tileSize.y]
-      }
-
-      ctx.lineCap = 'butt'
-      ctx.strokeStyle = theme.lineColorMajor
-      ctx.lineWidth = 1.5
-      ctx.setLineDash([])
-
-      // Vertical lines (constant longitude)
-      for (let lng = startLng; lng <= maxLng + interval; lng += interval) {
-        const p1 = toPixel(maxLat, lng)
-        const p2 = toPixel(minLat, lng)
-        ctx.beginPath()
-        ctx.moveTo(p1[0], p1[1])
-        ctx.lineTo(p2[0], p2[1])
-        ctx.stroke()
-      }
-
-      // Horizontal lines (constant latitude)
-      for (let lat = startLat; lat <= maxLat + interval; lat += interval) {
-        const p1 = toPixel(lat, minLng)
-        const p2 = toPixel(lat, maxLng)
-        ctx.beginPath()
-        ctx.moveTo(p1[0], p1[1])
-        ctx.lineTo(p2[0], p2[1])
-        ctx.stroke()
-      }
-
-      return canvas
-    },
-  })
-
-  return new GridLayer({ opacity: 1, pane: 'overlayPane' }) as L.GridLayer
+export function buildLLGrid(b: GridBounds, zoom: number): GridCollection {
+  const features: LineFeature[] = []
+  const base = llGridInterval(Math.floor(zoom))
+  const interval = coarsen(LL_STEPS, base, iv => (b.east - Math.floor(b.west / iv) * iv) / iv + (b.north - Math.floor(b.south / iv) * iv) / iv)
+  if (interval == null) return { type: 'FeatureCollection', interval: base, features }
+  const startLat = Math.floor(b.south / interval) * interval
+  const startLng = Math.floor(b.west / interval) * interval
+  for (let lng = startLng; lng <= b.east + interval; lng += interval) {
+    features.push(line([[lng, Math.max(-85, b.south - interval)], [lng, Math.min(85, b.north + interval)]], 'x', lng))
+  }
+  for (let lat = startLat; lat <= b.north + interval; lat += interval) {
+    if (lat < -85 || lat > 85) continue
+    const coords: [number, number][] = []
+    for (let lng = startLng - interval; lng <= b.east + interval; lng += interval) coords.push([lng, lat])
+    features.push(line(coords, 'y', lat))
+  }
+  return { type: 'FeatureCollection', interval, features }
 }

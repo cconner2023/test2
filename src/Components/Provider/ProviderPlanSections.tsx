@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { Check, X, RotateCcw, GripVertical, Type } from 'lucide-react';
 import { SearchInput } from '@/Components/primitives/SearchInput';
+import { TextInput } from '@/Components/primitives/FormInputs';
 import { PillButton } from '@/Components/primitives/HeaderPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
@@ -13,7 +14,6 @@ import { PLAN_ORDER_CATEGORIES, PLAN_ORDER_LABELS } from '../../Data/User';
 import type { PlanBlockKey, PlanOrderSet, PlanOrderTags } from '../../Data/User';
 import type { MergedPlanOrderSet } from '../../Hooks/useMergedNoteContent';
 import type { PlanState, PlanBlockState } from '../../Types/PlanTypes';
-import { MedQtyStepper } from '@/Components/primitives/MedQtyStepper';
 import { medTagLabel, medTagSig, effectiveMedQty } from '@/Utilities/medTag';
 
 // Display order: meds → lab → radiology → referral → instructions → followUp
@@ -187,10 +187,21 @@ function SelectedList({ items, onReorder, onRemove, medQty, onMedQtyChange }: {
               )}
             </span>
             {it.catKey === 'meds' && (
-              <MedQtyStepper
-                value={effectiveMedQty(it.tag, medQty) ?? 0}
-                onChange={(n) => onMedQtyChange(it.tag, n)}
-              />
+              <span className="shrink-0 w-12">
+                <TextInput
+                  bare
+                  type="number"
+                  inputMode="numeric"
+                  value={(effectiveMedQty(it.tag, medQty) ?? 0) > 0 ? String(effectiveMedQty(it.tag, medQty)) : ''}
+                  onChange={(v) => {
+                    const n = parseInt(v, 10);
+                    onMedQtyChange(it.tag, Number.isFinite(n) && n > 0 ? n : 0);
+                  }}
+                  placeholder="Qty"
+                  ariaLabel={`Quantity of ${medTagLabel(it.tag)}`}
+                  inputClassName="w-full bg-themewhite2 rounded-lg px-2 py-1 text-base md:text-sm text-right tabular-nums text-primary placeholder:text-tertiary focus:outline-none"
+                />
+              </span>
             )}
             <button
               type="button"

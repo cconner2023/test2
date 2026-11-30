@@ -1,11 +1,13 @@
 import { Fragment, useState, useEffect, useCallback, useRef, useMemo, memo, type CSSProperties, type ReactNode } from 'react'
 import { MoreHorizontal, Check, ChevronLeft, Map as MapIcon, Camera, ClipboardList, Download, Plus, Pencil, Rows3 } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import type { SliderStop } from '@/Components/primitives/SliderRail'
+import { useRestingBottom, remeasureRestingBottoms } from '../../Hooks/useRestingBottom'
+import { MAP_SHEET_VH, MAP_SHEET_BODY_PX, SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -33,7 +35,7 @@ import { useStack } from '@/Components/primitives/useStack'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { StackNavContext } from '@/Components/stackNav'
 import { createSheetMorphStore, SheetMorphSlot } from '@/Components/primitives/sheetMorph'
-import { SkeletonCanvas, SkeletonRows } from '@/Components/primitives/Skeleton'
+import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { useClinicName } from '../../Hooks/useClinicNameResolver'
 import type { LocalPropertyItem, LocalPropertyLocation, HandReceipt } from '../../Types/PropertyTypes'
 import { ROOT_LOCATION_NAME } from '../../Types/PropertyTypes'
@@ -53,11 +55,11 @@ import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard, PaneSlot, type PaneSide } from '@/Components/primitives/PaneCard'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 
+
 export type PropertyView = 'property' | 'property-detail' | 'property-form'
 
 interface PropertyPanelProps {
   view: PropertyView
-  searchQuery?: string
   selectedItem?: LocalPropertyItem | null
   onSelectItem: (item: LocalPropertyItem) => void
   onDeleteItem?: (item: LocalPropertyItem) => void
@@ -66,37 +68,18 @@ interface PropertyPanelProps {
   isMobile?: boolean
   onRegisterAddLocation?: (trigger: () => void) => void
   onRegisterAddItem?: (trigger: () => void) => void
-  /** Mobile only — register a trigger to open the Locations tree sheet (header button). */
   onRegisterOpenLocations?: (trigger: () => void) => void
-  onSearchChange?: (query: string) => void
-  /** Mobile only — whether the header search is focused (drives the results overlay). */
-  searchFocused?: boolean
-  /** Mobile only — set search focus (e.g. clear on result tap / back). */
-  onSearchFocusChange?: (focused: boolean) => void
   onEnrollItem?: (item: LocalPropertyItem) => void
-  /** New-item enroll: routed through a ConfirmDialog before the scan modal. */
   onEnrollNewItem?: (item: LocalPropertyItem) => void
-  /** The add FAB's menu (FAB lives over the center map pane). Omit for no FAB. */
   addItems?: ContextMenuItem[]
-  /** Register a trigger to open the New DA 2062 sign-out in the detail surface
-   *  (detail card on desktop / detail sheet on mobile). Fired from the add FAB menu. */
   onRegisterNewDA2062?: (trigger: () => void) => void
-  /** Register a trigger to open CSV import in the detail surface (detail card on
-   *  desktop / detail sheet on mobile). Fired from the add FAB menu. */
   onRegisterImport?: (trigger: () => void) => void
-  /** Register a trigger to navigate the canvas to a zone (global-search deep-link). */
   onRegisterNavigateZone?: (trigger: (zoneId: string) => void) => void
-  /** Register a trigger to open the Custody / DA 2062 tab (global-search deep-link). */
   onRegisterOpenCustody?: (trigger: () => void) => void
-  /** Register a trigger to open the Shortages report (mission-overview deep-link). */
   onRegisterOpenShortages?: (trigger: () => void) => void
-  /** Register a trigger to focus a specific item on the canvas by id (global-search /
-   *  cross-domain deep-link). Routes through the same path as an in-drawer search tap. */
   onRegisterFocusItem?: (trigger: (itemId: string) => void) => void
 }
 
-
-/** One desktop detail card's chrome + body; PropertyPanel picks the occupant. */
 type CardSpec = {
   key: string
   title: string
@@ -108,7 +91,6 @@ type CardSpec = {
   body: ReactNode
 }
 
-/** Left-slot ellipsis pill that hands its rect to a detail's menu opener. */
 function MoreActionsPill({ onOpen }: { onOpen: (rect: DOMRect) => void }) {
   return (
     <HeaderPill>
@@ -119,8 +101,6 @@ function MoreActionsPill({ onOpen }: { onOpen: (rect: DOMRect) => void }) {
   )
 }
 
-/** A CardSpec in the desktop PaneCard slot. The body is keyed so a form resets
- *  per record while the card itself stays mounted. */
 function PropertyPaneCard({ spec, side, hidden, loading }: { spec: CardSpec | null; side: PaneSide; hidden: boolean; loading: boolean }) {
   return (
     <PaneCard
@@ -134,7 +114,6 @@ function PropertyPaneCard({ spec, side, hidden, loading }: { spec: CardSpec | nu
       side={side}
       hidden={hidden}
       loading={loading}
-      // Property's own useEscBackout backs out one layer at a time.
       closeOnEsc={false}
     >
       {spec && <Fragment key={spec.key}>{spec.body}</Fragment>}
@@ -144,7 +123,6 @@ function PropertyPaneCard({ spec, side, hidden, loading }: { spec: CardSpec | nu
 
 export const PropertyPanel = memo(function PropertyPanel({
   view,
-  searchQuery = '',
   selectedItem = null,
   onSelectItem,
   onDeleteItem,
@@ -154,9 +132,6 @@ export const PropertyPanel = memo(function PropertyPanel({
   onRegisterAddLocation,
   onRegisterAddItem,
   onRegisterOpenLocations,
-  onSearchChange,
-  searchFocused = false,
-  onSearchFocusChange,
   onEnrollItem,
   onEnrollNewItem,
   addItems,
@@ -193,30 +168,18 @@ export const PropertyPanel = memo(function PropertyPanel({
     })),
   )
 
-  // The property accountability suite (DA 2062 hand receipts, DA 3161 turn-in, shortage
-  // annex) rides the staged rollout gate: dev → single-cluster pilot → release. Gates
-  // the custody tab, the Turn-In tree node, the hand-receipt fetch, and the search
-  // sign-outs section together. PropertyDrawer's "New DA 2062"/"Shortages" FAB use the
-  // same gate. See src/lib/featureGate.ts.
   const showAccountability = useFeatureGate('propertyAccountability')
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
-  // Property FILTER — one entry point at the top of the Locations sheet / desktop rail,
-  // above the tree. "My property" narrows the canvas + tree to what the viewer owns/holds.
-  // (Sub-cluster scoping removed — the collapsible Personnel group handles roster scale.)
   const [mineOnly, setMineOnly] = useState(false)
   const filterRowCls = (active: boolean) =>
     `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
       active ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3' : 'hover:bg-secondary/5'
     }`
-  // Section header matching the calendar filter-panel header (uppercase tertiary label).
   const sectionHeader = (label: string) => (
     <div className="shrink-0 px-4 py-2 border-t border-primary/10">
       <p className="text-[10pt] font-medium text-tertiary uppercase tracking-wide">{label}</p>
     </div>
   )
-  // The property filter panel — the calendar list-item filter primitive (All/My property
-  // rows + sub-unit rows). Lives at the top of the Locations sheet (mobile) / rail
-  // (desktop), above the tree — one entry point shares the filter + the tree.
   const propertyFilterPanel = (
     <div className="flex flex-col">
       {sectionHeader('My property')}
@@ -230,9 +193,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     </div>
   )
 
-  // DA 2062 accountability data — lifted here so BOTH the Custody tab AND the unified
-  // search overlay share one fetch (search folds receipts in as a "Sign-outs"
-  // section). Dev-gated: passing null when non-dev skips the fetch entirely.
   const {
     receipts,
     turnIns,
@@ -243,35 +203,22 @@ export const PropertyPanel = memo(function PropertyPanel({
     refetch: refetchReceipts,
   } = useHandReceipts(showAccountability ? store.clinicId : null)
 
-  // Item ids staged/pending DA 3161 turn-in — the tree pulls these out of their
-  // physical zone and re-homes them under the Turn-In node.
   const turnInItemIds = useMemo(() => new Set(turnIns.pending.map((e) => e.item_id)), [turnIns.pending])
 
-  // The standing "Pending Turn-In" staging zone (one per cluster, top-level). The pending
-  // DA 3161 IS this zone's contents, so the roster's pending card and the zone's own sheet
-  // are the same surface — the card just opens the zone. A system zone: read it off the raw
-  // store list, and resolve it up here because the roster hand-off closes over it.
   const turnInZone = useMemo(
     () => store.locations.find((l) => l.is_turn_in_zone) ?? null,
     [store.locations],
   )
 
-  // The whole pending turn-in, folded the way CustodyPanel's card is (all still-staged rows,
-  // across docs) — what the Complete / Remove verbs act on from either surface.
   const pendingTurnIn = useMemo<PendingTurnIn | null>(() => {
     const entries = turnIns.pending.filter((e) => !!e.hand_receipt_id)
     if (entries.length === 0) return null
     return { docIds: [...new Set(entries.map((e) => e.hand_receipt_id!))], entries }
   }, [turnIns.pending])
 
-  // DA 3161 turn-in: stage an item (+ its SKO subtree) into the rolling pending bucket, or
-  // verify a staged doc (depot accepted). Un-staging ONE line is not a verb here — it is a
-  // plain move out of the staging zone (usePropertyStore.unstageBeforeMove).
   const handleStageTurnIn = useCallback((item: LocalPropertyItem) => { void store.stageTurnIn([item.id]) }, [store])
   const handleVerifyTurnIn = useCallback((docId: string, itemIds?: string[]) => { void store.verifyTurnIn(docId, itemIds) }, [store])
 
-  // Open / print the DA 3161 for a completed turn-in doc (Beacon emits the document to
-  // hand-jam into the SoR; it is not the SoR). Items/holder resolve from the lifted maps.
   const { exportDA3161 } = useDA3161Export()
   const handleViewTurnIn = useCallback((doc: TurnInDoc) => {
     const d = new Date(doc.recordedAt)
@@ -294,13 +241,9 @@ export const PropertyPanel = memo(function PropertyPanel({
     void exportDA3161({ items, fromHolder, requestNo: `TI-${doc.turnInDocId.slice(0, 8).toUpperCase()}`, date: ymd })
   }, [exportDA3161, receiptMembersById, receiptItemsById])
 
-  // Receipt mutate-actions hosted here too (alongside Da2062Detail's own copy) so the
-  // Custody card context menu can delete a hand receipt directly — same delete →
-  // invalidate → refetch path, confirmed via the ConfirmDialog wired below.
   const { pendingDelete: pendingDeleteReceipt, setPendingDelete: setPendingDeleteReceipt, confirmDelete: confirmDeleteReceipt } =
     useHandReceiptActions({ clinicId: store.clinicId, itemsById: receiptItemsById, membersById: receiptMembersById, refetch: refetchReceipts })
 
-  // Reprint a hand receipt's DA 2062 into this panel's card (desktop) / sheet (mobile).
   const { exportDA2062, da2062Preview, downloadDA2062, clearDA2062Preview } = useDA2062Export()
   const handleReprint = useCallback(
     (r: HandReceipt) => { void exportDA2062(buildReprint2062Params(r, receiptItemsById, receiptMembersById)) },
@@ -308,11 +251,6 @@ export const PropertyPanel = memo(function PropertyPanel({
   )
   const saveReprint = useCallback(() => { downloadDA2062(); clearDA2062Preview() }, [downloadDA2062, clearDA2062Preview])
 
-  // Hide STORAGE zones: a member-zone anchored to THIS cluster whose holder is no
-  // longer on the home roster is a departed soldier's space held in storage (durable,
-  // owner-readable, re-homeable) — it must not stack as a stale visible location. Guard
-  // on a loaded roster so a transient empty-holders state never hides live zones.
-  // See personal-zone-pcs-rehome.md §5a.
   const rosterLoaded = store.holders.size > 0
   const visibleLocations = store.locations.filter(l => {
     if (l.name === ROOT_LOCATION_NAME) return false
@@ -320,19 +258,10 @@ export const PropertyPanel = memo(function PropertyPanel({
     return true
   })
   const hasData = visibleLocations.length > 0 || store.items.length > 0
-  // First load only: cached zones/items render immediately (offline-first), so the
-  // skeleton never covers real data.
   const firstLoad = store.isLoading && !hasData
 
-  // The TREE (rail/sheet) lists physical/shared zones PLUS the filtered personnel zones.
-  // The MAP still receives the full location/item set (member zones stay in its tag index
-  // so navigateToZone can zoom INTO a personnel zone and pin its items); the map itself
-  // hides personnel tiles at the overview (see PropertyLocationMap memberZoneIds) until one
-  // is selected. Store keeps full data for writes.
   const physicalLocations = useMemo(() => visibleLocations.filter(l => !l.holder_user_id), [visibleLocations])
 
-  // Personnel zones for the tree — all member (root) zones, sorted by holder name.
-  // Roster scale is handled by the collapsible Personnel group in the tree, not a filter.
   const personnelZones = useMemo(() => {
     return visibleLocations
       .filter(l => !!l.holder_user_id)
@@ -344,29 +273,10 @@ export const PropertyPanel = memo(function PropertyPanel({
       })
   }, [visibleLocations, store.holders])
 
-  // The viewer's member-zone location ids (self + descendants) — resolved once and
-  // shared by displayItems and the tree so "My property" counts anything stored in
-  // the viewer's own zone, not just what they own or hold.
   const myZoneIds = useMemo(() => collectHolderZoneIds(store.locations, currentUserId), [store.locations, currentUserId])
 
-  // Item scope for the canvas + tree — the SINGLE source both surfaces read, so map
-  // and tree can't drift. One render-only narrowing:
-  //   • "My property" → viewer owns (owner_user_id), holds (current_holder_id), or
-  //     stores it in their member-zone (myZoneIds)
-  // Off → the full set (turn-in / LIN-container exclusions still apply below).
   const displayItems = useMemo(() => {
-    // Turned-in items (turned_in_at set) have left the books — they drop out of the
-    // active book (canvas + tree) and live only in the Turn-In history. LIN containers are
-    // PHR headers, not discrete property — they never render on the canvas or in the tree
-    // (only their component items, which are real placeable items, do).
     let items = store.items.filter(i => !i.turned_in_at && !isLinContainer(i) && !isAuthTarget(i) && !isZoneShadow(i))
-    // Staged turn-in stock is a clinic-wide operational state, NOT squad property: it
-    // must stay visible at the (system) Pending Turn-In zone regardless of the squad
-    // lens / "My property" filter — otherwise the zone empties and the tree hides it
-    // (PropertyLocationTree roots filter), while the ledger-driven turn-in list still
-    // shows it. The authorized-split clone in particular loses its owner_user_id bypass
-    // (createItem nulls it), so without this exemption the lens would drop it. Mirrors
-    // the unfiltered turn-in list so the two surfaces can't drift.
     const turnInZoneIds = new Set(store.locations.filter(l => l.is_turn_in_zone).map(l => l.id))
     const atTurnIn = (i: LocalPropertyItem) => i.location_id != null && turnInZoneIds.has(i.location_id)
     if (mineOnly && currentUserId)
@@ -374,10 +284,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     return items
   }, [mineOnly, currentUserId, myZoneIds, store.items, store.locations])
 
-  // The TREE (rail + Locations sheet) lists physical/shared zones PLUS the personnel
-  // zones (the tree groups the latter under a collapsible "Personnel" node) — so the one
-  // Locations entry point covers both. (The MAP overview hides personnel tiles until one
-  // is selected, then un-hides and pins its items — so tapping one from the tree renders it.)
   const treeLocations = useMemo(() => [...physicalLocations, ...personnelZones], [physicalLocations, personnelZones])
   const clinicName = useClinicName(store.clinicId) || 'Cluster'
 
@@ -391,131 +297,87 @@ export const PropertyPanel = memo(function PropertyPanel({
   const da2062EditorRef = useRef<Da2062EditorHandle>(null)
   const recordDetailRef = useRef<PropertyRecordDetailHandle>(null)
   const shortageRef = useRef<PropertyShortageHandle>(null)
-  // Whole property panel (desktop) — scopes the PMCS / Dispatch overlays so they
-  // dim and center over the ENTIRE drawer (rail · map · card), not just the card.
-  // Null on mobile → those overlays float fixed, auto-stacked above the sheet.
   const panelRef = useRef<HTMLDivElement>(null)
-  // Desktop: the slot PMCS / Dispatch / DD 1750 morph into, replacing the detail card.
   const [cardMorphEl, setCardMorphEl] = useState<HTMLDivElement | null>(null)
   const [cardMorphActive, setCardMorphActive] = useState(false)
   const cardHost = useMemo(() => ({ el: cardMorphEl, onActiveChange: setCardMorphActive }), [cardMorphEl])
-  // Mobile: the same sheets morph the property Sheet in place rather than floating an
-  // overlay above it.
   const [sheetMorph] = useState(createSheetMorphStore)
   const [sheetMorphActive, setSheetMorphActive] = useState(false)
+  const mobileRootRef = useRef<HTMLDivElement>(null)
+  const fabRestRef = useRestingBottom<HTMLDivElement>()
+  const fabElRef = useRef<HTMLDivElement | null>(null)
+  const sheetPxRef = useRef(0)
+  const sheetOverMapRef = useRef(false)
+  const applySheetVars = useCallback(() => {
+    const px = sheetPxRef.current
+    fabElRef.current?.style.setProperty('--property-sheet-h', `${px}px`)
+    const el = mobileRootRef.current
+    if (!el) return
+    el.style.setProperty('--property-sheet-h', `${px}px`)
+    el.style.setProperty('--property-map-bottom-inset', `${sheetOverMapRef.current ? px : 0}px`)
+  }, [])
+  const fabLiftRef = useCallback((el: HTMLDivElement | null) => {
+    fabElRef.current = el
+    fabRestRef(el)
+    el?.style.setProperty('--property-sheet-h', `${sheetPxRef.current}px`)
+  }, [fabRestRef])
+  const setSheetLift = useCallback((px: number) => {
+    sheetPxRef.current = px
+    remeasureRestingBottoms()
+    applySheetVars()
+  }, [applySheetVars])
+  useEffect(() => { applySheetVars() })
   const sheetHost = useMemo(() => ({ el: null, onActiveChange: setSheetMorphActive, sheet: sheetMorph }), [sheetMorph])
-  // Set when we programmatically navigate the canvas to an item's zone (item
-  // select), so the resulting onSelectZone doesn't close the item we just opened.
   const pendingItemZoneRef = useRef<string | null>(null)
-  // The zone selected on the canvas (or tree) drives the detail-card detail (desktop)
-  // / detail sheet (mobile).
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null)
-  // Mobile: an item opened from the location sheet nests INSIDE it (back → its zone),
-  // rather than opening a separate sheet.
   const [mobileItem, setMobileItem] = useState<LocalPropertyItem | null>(null)
-  // Mobile: item/location FORMS also nest in the same sheet (height-transition), on
-  // top of the item/location detail. Back unwinds form → item/location → zone.
   const [mobileForm, setMobileForm] = useState<
     | { kind: 'item'; item: LocalPropertyItem | null; locationId: string | null }
     | { kind: 'location'; loc: LocalPropertyLocation | null; parentId: string | null; pendingTag?: PendingZoneTag | null }
     | null
   >(null)
-  // True while the canvas is in single-draw add-zone mode — hides the mobile detail
-  // sheet so the user has the full canvas to draw on.
   const [drawingZone, setDrawingZone] = useState(false)
-  // Desktop: left-rail tree search (mirrors the calendar desktop sidebar's search).
   const [desktopSearch, setDesktopSearch] = useState('')
-  // Bottom-island tabs (both platforms): 'map' = the canvas, 'custody' = the
-  // DA 2062 sign-outs. Camera is a momentary action (scanner overlay that returns
-  // to the map targeting the match), NOT a persistent tab. Desktop center pane and
-  // mobile custody sheet both follow this. The location tree is no longer a tab —
-  // it's reached via the rail/search on desktop and the header button on mobile.
   const [propertyTab, setPropertyTab] = useState<'map' | 'custody'>('map')
-  // Mobile: the Locations tree sheet (opened from the top-left header button),
-  // independent of the island tab so it's reachable from map OR sign-outs.
   const [showLocations, setShowLocations] = useState(false)
-  // Scan camera overlay (both platforms) — barcode / visual-ID → locate on map.
   const [showScanner, setShowScanner] = useState(false)
-  // Desktop: location form shown in the detail card (create or edit). pendingTag
-  // carries the rectangle drawn in the standardized draw-first add-zone flow.
   const [editLocationTarget, setEditLocationTarget] = useState<{ loc: LocalPropertyLocation | null; parentId: string | null; pendingTag?: PendingZoneTag | null } | null>(null)
   const [pendingDeleteItem, setPendingDeleteItem] = useState<LocalPropertyItem | null>(null)
   const [pendingDeleteLocId, setPendingDeleteLocId] = useState<string | null>(null)
   const [pendingDeleteTurnIn, setPendingDeleteTurnIn] = useState<TurnInDoc | null>(null)
-  // Whole-doc turn-in verbs staged from a Custody card's or the staging zone's ellipsis
-  // (each confirms below).
   const [pendingCompleteTurnIn, setPendingCompleteTurnIn] = useState<PendingTurnIn | null>(null)
   const [pendingRemoveTurnIn, setPendingRemoveTurnIn] = useState<PendingTurnIn | null>(null)
-  // New DA 2062 sign-out, hosted in the detail surface (detail card desktop /
-  // detail sheet mobile) — the same primitive item & zone selection use.
   const [signOutOpen, setSignOutOpen] = useState(false)
-  // Save-in-flight for any hosted form (item / location / sign-out) — drives the
-  // HUD loader (pane LoadingOverlay desktop / Sheet loading morph mobile). Delete
-  // is the ConfirmDialog; save is the HUD (consistent across all 4 domains).
   const [formSaving, setFormSaving] = useState(false)
-  // CSV import, hosted in the SAME detail surface (detail card desktop / detail
-  // sheet mobile) — mirrors signOutOpen / da2062Preview.
   const [importOpen, setImportOpen] = useState(false)
-  // Bulk manual-entry mode for the import surface: the New Item form's "Add multiple"
-  // header action flips into the same surface with an empty editable grid (no CSV pick
-  // step). false = classic CSV import. importBulkLocationId carries the zone the form was
-  // launched at so the grid's rows default their Location to it.
   const [importBulk, setImportBulk] = useState(false)
   const [importBulkLocationId, setImportBulkLocationId] = useState<string | null>(null)
-  // Bulk-EDIT: the existing items seeded into the grid (zone "Edit items"). Non-null → edit mode.
   const [importEditItems, setImportEditItems] = useState<LocalPropertyItem[] | null>(null)
-  // Bulk-EDIT: the zone it was launched from — the header back `<` returns to that zone detail
-  // (rather than closing to the list), since edit-multiple is always entered from a zone.
   const [importEditLocationId, setImportEditLocationId] = useState<string | null>(null)
   const [shortageOpen, setShortageOpen] = useState(false)
   const [authorizedOpen, setAuthorizedOpen] = useState(false)
-  // Authorized surface MORPH: the add/edit item form, the read-only item detail, OR the
-  // CSV import wizard that temporarily REPLACES the authorized list in the same detail card
-  // (desktop) / sheet (mobile). Not a nested overlay — the surface swaps list ↔ form/view/
-  // import and back on save/close. Import has no ActionSheet: the header pill morphs
-  // straight to it (its only action), with a back button returning to the list.
   const [authForm, setAuthForm] = useState<{ item: LocalPropertyItem | null; parentId: string | null } | null>(null)
   const [authView, setAuthView] = useState<LocalPropertyItem | null>(null)
   const [authImport, setAuthImport] = useState(false)
   const authFormRef = useRef<PropertyItemFormHandle>(null)
-  // CSV import (standalone importOpen OR authImport morph — one mounts at a time): a single ref
-  // drives its apply() from the host header check, `csvImportReady` gates when that check shows.
   const csvImportRef = useRef<PropertyCSVImportHandle>(null)
   const [csvImportReady, setCsvImportReady] = useState(false)
-  // Review table is showing → header gains a back `<` (to the document pick) + actions ellipsis.
   const [csvImportInPreview, setCsvImportInPreview] = useState(false)
   const openAuthAdd = useCallback(() => { setAuthImport(false); setAuthView(null); setAuthForm({ item: null, parentId: null }) }, [])
   const openAuthEdit = useCallback((item: LocalPropertyItem) => { setAuthImport(false); setAuthView(null); setAuthForm({ item, parentId: item.parent_item_id ?? null }) }, [])
   const openAuthView = useCallback((item: LocalPropertyItem) => { setAuthImport(false); setAuthForm(null); setAuthView(item) }, [])
-  // Add a component parented to a LIN (from the LIN detail's Components "+"): open the auth form
-  // pre-parented so the two-pick flow lands under this LIN.
   const openAuthAddChild = useCallback((linId: string) => { setAuthImport(false); setAuthView(null); setAuthForm({ item: null, parentId: linId }) }, [])
-  // Component "Delete" from the LIN detail = DE-AUTHORIZE (stays on-hand as excess), never a
-  // hard delete — mirrors PropertyAuthorizedPanel component-delete semantics.
   const deauthorizeComponent = useCallback((item: LocalPropertyItem) => { void store.editItem(item.id, { quantity_authorized: null }) }, [store])
-  // Auth-view header ellipsis anchor. Menu contents depend on what's being viewed: a LIN →
-  // "Add item" (to the LIN) + "Edit LIN"; a component/item → "Edit".
   const [authViewMenu, setAuthViewMenu] = useState<{ rect: DOMRect } | null>(null)
   const openAuthImport = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(true) }, [])
   const closeAuthMorph = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(false) }, [])
-  // Closing the authorized surface (or opening another) always drops any open morph.
   useEffect(() => { if (!authorizedOpen) { setAuthForm(null); setAuthView(null); setAuthImport(false) } }, [authorizedOpen])
-  // A Custody-roster card opened into the detail surface (detail card desktop /
-  // sheet mobile): a DA 2062 hand receipt OR a PMCS/dispatch record. Same "main-
-  // content card → pane/sheet detail" primitive the item/zone rows use; mutually
-  // exclusive (selecting one clears the other).
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null)
-  // The open 2062's staged EDIT mode — Da2062Editor replaces the read pane and Save/Cancel
-  // take over the header.
   const [receiptEditingId, setReceiptEditingId] = useState<string | null>(null)
-  // A Custody card's Sign in needs the DETAIL's zone picker, so the card opens the
-  // receipt and hands the verb across as a token. The counter makes a repeat pick a
-  // distinct token, so choosing Sign in again after cancelling the picker re-opens it.
   const [signInIntent, setSignInIntent] = useState<string | null>(null)
   const signInSeq = useRef(0)
   const [selectedRecord, setSelectedRecord] = useState<SelectedRecord | null>(null)
 
-  // Mobile: open a nested form in the location sheet (seeds the store the form reads).
   const openMobileItemForm = useCallback((item: LocalPropertyItem | null, locationId: string | null) => {
     store.setEditingItem(item)
     store.setDefaultLocationId(locationId)
@@ -528,7 +390,6 @@ export const PropertyPanel = memo(function PropertyPanel({
 
   useEffect(() => {
     onRegisterAddLocation?.(() => {
-      // Standardized add-zone: draw first, then the sheet (name/parent/type).
       if (isMobile) { setMobileItem(null); setMobileForm(null) }
       mapRef.current?.startDrawZone(null)
     })
@@ -544,18 +405,14 @@ export const PropertyPanel = memo(function PropertyPanel({
   }, [onRegisterAddItem])
 
   useEffect(() => {
-    // Header "Locations" pill → always land on the tree step: drop any active
-    // zone/item selection + frame the overview so the merged sheet shows the tree.
     onRegisterOpenLocations?.(() => {
       setMobileItem(null); setMobileForm(null)
       setSelectedLocationId(null); mapRef.current?.clearSelection(); mapRef.current?.resetZoom()
+      setPropertyTab('map')
       setShowLocations(true)
     })
   }, [onRegisterOpenLocations])
 
-
-  // Global-search deep-links: navigate the canvas to a zone, or jump to the
-  // Custody tab. Both leave any open mobile sheet/form so the target surfaces.
   useEffect(() => {
     onRegisterNavigateZone?.((zoneId) => {
       setPropertyTab('map')
@@ -571,8 +428,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     })
   }, [onRegisterOpenCustody, isMobile])
 
-  // New DA 2062 opens in the detail surface — clear any open item/zone/form first
-  // so the sign-out is the sole occupant of the detail card / detail sheet.
   useEffect(() => {
     onRegisterNewDA2062?.(() => {
       setMobileItem(null)
@@ -585,8 +440,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     })
   }, [onRegisterNewDA2062, store])
 
-  // Import opens as the sole occupant of the detail surface — clear any open
-  // item/zone/form/sign-out first (mirrors the New DA 2062 trigger).
   useEffect(() => {
     onRegisterImport?.(() => {
       setMobileItem(null)
@@ -604,9 +457,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     })
   }, [onRegisterImport, store])
 
-  // Cluster Hand Receipt (authorized/BOM) + Cluster Shortages open as the sole occupant of
-  // the detail surface (detail card desktop / sheet mobile), mirroring Import. Driven from the
-  // left-pane "Cluster" nav rows (accountabilityNav) — the FAB is create-only now.
   const openShortages = useCallback(() => {
     setMobileItem(null)
     setMobileForm(null)
@@ -637,10 +487,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setAuthorizedOpen(true)
   }, [store, clearDA2062Preview])
 
-  // Left-pane "Cluster" access section — the cluster's book views (Hand Receipt = the
-  // authorized/PHR list, Shortages = the requisition report). Sits ABOVE "My property".
-  // These are ACCESS points (open a detail-card/sheet morph), not creates — the FAB stays
-  // create-only. Dev-gated like the rest of accountability. Row highlights when its pane is open.
   const accountabilityNav = showAccountability ? (
     <div className="flex flex-col">
       <button className={filterRowCls(authorizedOpen)} onClick={openAuthorized}>
@@ -652,19 +498,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     </div>
   ) : null
 
-  // Mobile: focusing the header search opens the results overlay over the canvas
-  // (z1020). The Custody sheet sits above it (z1200), so leave that tab first —
-  // search and the sign-outs sheet are mutually exclusive surfaces.
-  useEffect(() => {
-    if (searchFocused) setPropertyTab('map')
-  }, [searchFocused])
-
-  // The map canvas is UNMOUNTED while the Custody tab / a roster detail shows (both
-  // platforms), so mapRef is null at tap time. `cameraTo` runs the focus/navigate NOW
-  // when the map is mounted (map tab), else it flips to the map tab and DEFERS the op
-  // to the effect below — fired once the map remounts. Every camera-moving path (tree
-  // select, search result, custody card) routes through this, so selecting from the
-  // Sign-outs tab actually zooms instead of just opening the detail.
   type CameraOp = { kind: 'item' | 'zone'; id: string } | { kind: 'reset' }
   const pendingCameraRef = useRef<CameraOp | null>(null)
   const runCamera = useCallback((c: CameraOp) => {
@@ -686,39 +519,21 @@ export const PropertyPanel = memo(function PropertyPanel({
   }, [propertyTab, runCamera])
 
   const handleSelectItem = useCallback((item: LocalPropertyItem) => {
-    // Selecting an item ALWAYS surfaces it on the canvas: drop any full-pane book view
-    // (Cluster Hand Receipt / Shortages) sitting over the map, and leave the Sign-outs
-    // tab — so "View" on a sign-out card (like a canvas pin tap) lands on the item on the
-    // map, not behind the overlay / on the custody tab.
     setAuthorizedOpen(false)
     setShortageOpen(false)
     setPropertyTab('map')
-    // Auto-navigate the canvas to the item's zone so it surfaces "within that
-    // location" — the breadcrumb then points to that zone/sub-zone. Flag the
-    // programmatic selection so onSelectZone keeps the item open.
     const targetZone = item.location_id ?? null
     if (targetZone) {
-      // Flag the programmatic zone change (when the item lives elsewhere) so
-      // onSelectZone keeps the item open instead of closing it.
       if (targetZone !== selectedLocationId) {
         pendingItemZoneRef.current = targetZone
         setTimeout(() => { pendingItemZoneRef.current = null }, 0)
       }
-      // Drill the canvas in on the item itself (not just its zone) — mirrors a canvas
-      // pin tap. Deferred through cameraTo so it still fires when the item was picked
-      // from the Sign-outs tab / tree while the map was unmounted.
       cameraTo({ kind: 'item', id: item.id })
     }
-    // Mobile: nest the item inside the location sheet (back returns to the zone).
     if (isMobile) { setMobileItem(item); return }
     onSelectItem(item)
   }, [isMobile, onSelectItem, selectedLocationId, cameraTo])
 
-  // Global-search / cross-domain deep-link: focus a specific item on the canvas by id.
-  // Routes through handleSelectItem so the canvas navigates to the item's PARENT ZONE
-  // first (breadcrumb points at the zone) and, on mobile, nests it in the location sheet
-  // with a real Back target — matching an in-drawer search-result tap. Without this the
-  // item deep-link opened the detail surface with no parent zone established.
   useEffect(() => {
     onRegisterFocusItem?.((itemId) => {
       const it = store.items.find((i) => i.id === itemId)
@@ -726,10 +541,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     })
   }, [onRegisterFocusItem, store.items, handleSelectItem])
 
-  // Locate a signed-out / used / expiring item from a Custody card: clear the roster
-  // panes, then surface it on the canvas (select + zoom, like any item tap).
-  // handleSelectItem/cameraTo defer the camera op when the map is unmounted (custody
-  // tab), so this fires correctly from the Sign-outs tab on both platforms.
   const handleLocateReceiptItem = useCallback((receiptItem: ReceiptItem) => {
     setSelectedReceiptId(null)
     setSelectedRecord(null)
@@ -738,9 +549,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     else if (receiptItem.location_id) cameraTo({ kind: 'zone', id: receiptItem.location_id })
   }, [store.items, handleSelectItem, cameraTo])
 
-  // Locate a PMCS / dispatch record's SUBJECT from its detail's item card: a vehicle
-  // record (subjectType 'location') flies to + selects the vehicle zone; a stock-item
-  // PMCS focuses + selects the item.
   const handleLocateSubject = useCallback((rec: SelectedRecord) => {
     setSelectedReceiptId(null)
     setSelectedRecord(null)
@@ -749,9 +557,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     if (full) handleSelectItem(full)
   }, [store.items, handleSelectItem, cameraTo])
 
-  // Open a Custody-roster card's detail in the host surface (detail card desktop /
-  // sheet mobile). Clears the other card kind + any open item/zone/form so the detail
-  // is the sole occupant (mirrors the map's onSelectZone view reset on desktop).
   const closeLocationDetail = useCallback(() => {
     setSelectedLocationId(null)
     mapRef.current?.clearSelection()
@@ -762,15 +567,11 @@ export const PropertyPanel = memo(function PropertyPanel({
     setMobileItem(null); setMobileForm(null)
     if (!isMobile && (view === 'property-detail' || view === 'property-form')) onBack()
     closeLocationDetail()
-    // A plain View drops any pending card verb, so re-opening a receipt last entered
-    // via Edit or Sign in doesn't resume that verb on the fresh mount.
     setReceiptEditingId(null)
     setSignInIntent(null)
     setSelectedReceiptId(r.handReceiptId)
   }, [isMobile, view, onBack, closeLocationDetail])
 
-  // Select FIRST in both — handleSelectReceipt clears any pending verb, so setting the
-  // new one after it is what survives the batch.
   const handleEditReceipt = useCallback((r: HandReceipt) => {
     handleSelectReceipt(r)
     setReceiptEditingId(r.handReceiptId)
@@ -789,12 +590,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setSelectedRecord(record)
   }, [isMobile, view, onBack, closeLocationDetail])
 
-  // The roster's pending Turn-In card hands off to the staging ZONE's own sheet (detail card
-  // desktop / detail sheet mobile) instead of a doc-shaped copy of the same rows: select the
-  // zone AND navigate the canvas to it, so the surface that opens is the ordinary zone detail
-  // — its item rows carry the full item menu, which is how a line leaves the run. Routed
-  // through cameraTo, not mapRef directly: the card is tapped from the Sign-outs tab where
-  // the canvas is UNMOUNTED, so a direct navigateToZone would silently no-op.
   const handleSelectTurnIn = useCallback(() => {
     if (!turnInZone) return
     setSelectedReceiptId(null)
@@ -810,15 +605,10 @@ export const PropertyPanel = memo(function PropertyPanel({
     setReceiptEditingId(null)
     setSignInIntent(null)
     setSelectedRecord(null)
-    // Receipt/record details open with the zone selection already cleared, so this only
-    // matters for the tab switch that also drops an open zone detail.
     setSelectedLocationId(null)
     mapRef.current?.clearSelection()
   }, [])
 
-  // Desktop: the rail and its search stay live behind the detail card, so a tap there
-  // can land while a higher-precedence surface occupies the card. Clear those so the
-  // tapped target actually surfaces instead of opening hidden underneath.
   const clearDetailSurfaces = useCallback(() => {
     setEditLocationTarget(null)
     setSignOutOpen(false)
@@ -832,8 +622,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setSelectedRecord(null)
   }, [clearDA2062Preview])
 
-  // Drop the open receipt when it's deleted (vanishes from the refetched list); a
-  // sign-in keeps it (still present, now 'returned' → moves to the History group).
   useEffect(() => {
     if (selectedReceiptId && !receipts.some(r => r.handReceiptId === selectedReceiptId)) {
       setSelectedReceiptId(null)
@@ -845,25 +633,15 @@ export const PropertyPanel = memo(function PropertyPanel({
     ? receipts.find(r => r.handReceiptId === selectedReceiptId) ?? null
     : null
 
-  // Editing is a mode ON the open receipt detail: it survives exactly as long as that
-  // receipt is the open one, so closing the pane, opening a different 2062, or signing this
-  // one in all end it for free.
   const da2062Editing =
     !!selectedReceipt && selectedReceipt.status !== 'returned' && receiptEditingId === selectedReceipt.handReceiptId
 
-  // Drop the WHOLE pending turn-in back onto the books — un-stage every staged line, each
-  // through the doc that carries it.
-  // Sequential: concurrent unstages read-modify-write the same BOM source / zone tag.
   const handleRemoveTurnIn = useCallback(async (turnIn: PendingTurnIn) => {
     for (const e of turnIn.entries) {
       if (e.hand_receipt_id) await store.unstageTurnInItem(e.hand_receipt_id, e.item_id)
     }
   }, [store])
 
-  // Complete / Remove fired from the Custody pending-turn-in card's ellipsis OR the staging
-  // zone's own menu — both routes stage the verb here and confirm through the dialogs below.
-  // A partially-verified sub-cluster run can leave more than one doc pending, so Complete
-  // verifies every doc the pending fold still carries.
   const handleConfirmCompleteTurnIn = useCallback(() => {
     if (!pendingCompleteTurnIn) return
     for (const docId of pendingCompleteTurnIn.docIds) handleVerifyTurnIn(docId)
@@ -876,8 +654,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setPendingRemoveTurnIn(null)
   }, [pendingRemoveTurnIn, handleRemoveTurnIn])
 
-  // Scan match → surface the item on the map ("target it"). Camera is momentary:
-  // close the overlay and return to the map tab targeting the match (both platforms).
   const handleScanLocate = useCallback((itemId: string) => {
     setShowScanner(false)
     const full = store.items.find(i => i.id === itemId)
@@ -885,24 +661,16 @@ export const PropertyPanel = memo(function PropertyPanel({
     setPropertyTab('map')
   }, [store.items, handleSelectItem])
 
-  // Scan match → expend (secondary action on the confirmed card).
   const handleScanExpend = useCallback((itemId: string, quantity: number) => {
     setShowScanner(false)
     store.expendItem(itemId, quantity)
   }, [store])
 
-  // Scanned ZONE label (BCN-ZONE) → close the scanner + navigate the canvas to the
-  // zone; navigateToZone fires onSelectZone → selectedLocationId → the zone detail
-  // (where DD 1750 / Print label live). The zone sibling of handleScanLocate.
   const handleScanLocateZone = useCallback((zoneId: string) => {
     setShowScanner(false)
-    // Route through cameraTo: if the scan was launched from the Sign-outs tab the map is
-    // unmounted, so setPropertyTab('map') + an immediate navigateToZone races the remount
-    // (mapRef still null) and no-ops. cameraTo defers the nav to the remount instead.
     cameraTo({ kind: 'zone', id: zoneId })
   }, [cameraTo])
 
-  // Shared camera overlay (fixed inset-0) — rendered in both layouts.
   const scannerEl = showScanner ? (
     <ItemScanner
       items={store.items}
@@ -914,7 +682,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     />
   ) : null
 
-  // Keep the nested mobile item fresh as the store mutates; drop it if it vanishes.
   useEffect(() => {
     if (!mobileItem) return
     const fresh = store.items.find(i => i.id === mobileItem.id)
@@ -922,24 +689,17 @@ export const PropertyPanel = memo(function PropertyPanel({
     else if (!fresh) setMobileItem(null)
   }, [store.items, mobileItem])
 
-  // Edit/create a location → form in the detail card (desktop) or nested sheet (mobile). The
-  // turn-in staging zone never reaches this: it is system-named and system-placed, so its
-  // menu offers no Edit at all (see LocationActionMenu).
   const handleEditLocation = useCallback((loc: LocalPropertyLocation) => {
     if (isMobile) { openMobileLocationForm(loc, null); return }
     clearDetailSurfaces()
     setEditLocationTarget({ loc, parentId: null })
   }, [isMobile, openMobileLocationForm, clearDetailSurfaces])
 
-  // Add a zone (top-level or child) → standardized draw-first flow: enter canvas
-  // draw mode for the parent's canvas; onZoneDrawn then opens the details sheet.
   const handleAddChildLocation = useCallback((parentId: string | null) => {
     if (isMobile) { setMobileItem(null); setMobileForm(null) }
     mapRef.current?.startDrawZone(parentId)
   }, [isMobile])
 
-  // Canvas reported a freshly-drawn zone rectangle → open the name/parent/type sheet
-  // (detail card on desktop, nested sheet on mobile) seeded with the drawn geometry.
   const handleZoneDrawn = useCallback((rect: { x: number; y: number; width: number; height: number }, canvasId: string) => {
     const parentId = canvasId === store.rootLocationId ? null : canvasId
     const pendingTag: PendingZoneTag = { canvasId, ...rect }
@@ -948,7 +708,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setEditLocationTarget({ loc: null, parentId, pendingTag })
   }, [isMobile, store.rootLocationId, clearDetailSurfaces])
 
-  // Edit an item from a row ellipsis → item form in the detail card / nested sheet.
   const handleEditItemRow = useCallback((item: LocalPropertyItem) => {
     if (isMobile) { openMobileItemForm(item, item.location_id ?? null); return }
     clearDetailSurfaces()
@@ -965,9 +724,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     onAddItem()
   }, [store, isMobile, onAddItem, openMobileItemForm, clearDetailSurfaces])
 
-  // New Item form header "Add multiple" → flip the single form into the bulk grid,
-  // carrying the zone it was launched at (defaultLocationId) so the grid's rows default
-  // their Location there. Only offered on a fresh new item (gated at the pill).
   const openBulkAdd = useCallback(() => {
     setImportBulkLocationId(store.defaultLocationId ?? null)
     store.setEditingItem(null)
@@ -978,16 +734,12 @@ export const PropertyPanel = memo(function PropertyPanel({
     setImportOpen(true)
   }, [store, isMobile, closeMobileForm, onBack])
 
-  // A zone's editable stock items (exclude containers, authorized-only wishlist pars, zone
-  // shadows, and gone stock) — the set "Edit items" seeds into the grid.
   const zoneEditItems = useCallback((locId: string) =>
     store.items.filter(i =>
       i.location_id === locId && !i.deleted_at && !i.turned_in_at &&
       !isLinContainer(i) && !isAuthTarget(i) && !isZoneShadow(i)
     ), [store.items])
 
-  // Zone detail "Edit items" → open the grid (import surface) in edit mode seeded with that
-  // zone's items. Same sole-occupant clearing as the Import / Shortages triggers.
   const openEditItems = useCallback((locId: string) => {
     const editItems = zoneEditItems(locId)
     if (!editItems.length) return
@@ -1006,9 +758,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setImportOpen(true)
   }, [store, zoneEditItems])
 
-  // Header back `<` for the standalone import surface. Multi-edit returns to the zone it was
-  // launched from (reopen the zone detail); CSV / multi-add defer to the wizard's own back
-  // (CSV preview → pick; multi-add closes to the list — no prior sheet survives openBulkAdd).
   const handleImportBack = useCallback(() => {
     if (importEditItems) {
       const loc = importEditLocationId
@@ -1024,13 +773,7 @@ export const PropertyPanel = memo(function PropertyPanel({
     csvImportRef.current?.back()
   }, [importEditItems, importEditLocationId, cameraTo])
 
-  // Tree location tap (desktop) → navigate the canvas to that zone; re-tap clears.
-  // Selection state itself flows back from the canvas via onSelectZone → selectedLocationId.
   const handleSelectLocationDesktop = useCallback((loc: LocalPropertyLocation) => {
-    // Route through cameraTo so a tree tap works even when the Sign-outs (custody) tab
-    // is showing — the map is unmounted then (mapRef null), so a direct navigateToZone
-    // is a silent no-op. cameraTo flips to the map tab and defers the nav to the remount.
-    // Re-tap-to-reset only applies when the map is already the live surface.
     if (propertyTab === 'map' && selectedLocationId === loc.id) mapRef.current?.resetZoom()
     else cameraTo({ kind: 'zone', id: loc.id })
   }, [propertyTab, selectedLocationId, cameraTo])
@@ -1039,17 +782,12 @@ export const PropertyPanel = memo(function PropertyPanel({
     locationActionRef.current?.openMenu(loc, rect, opts)
   }, [])
 
-  // Breadcrumb (in the detail header) → navigate the canvas to an ancestor zone,
-  // or to root. Leaving any open item/form first so the target zone surfaces.
   const handleBreadcrumbNavigate = useCallback((id: string | null) => {
     if (isMobile) {
       setMobileItem(null); closeMobileForm()
       if (id) {
-        // Parent crumb → morph the sheet into the parent zone's detail.
         mapRef.current?.navigateToZone(id)
       } else {
-        // Root crumb lands back on the TREE step (step 0), not bare map: clear the
-        // selection + frame the overview so the merged sheet re-shows the tree.
         closeLocationDetail(); mapRef.current?.resetZoom(); setShowLocations(true)
       }
       return
@@ -1071,19 +809,11 @@ export const PropertyPanel = memo(function PropertyPanel({
     setPendingDeleteTurnIn(null)
   }, [pendingDeleteTurnIn, store])
 
-  // ── Shared item action menu ──
-  // The single item context menu (View · Edit · Split/Merge · Expend · PMCS · Visual
-  // ID · Share · Stage turn-in · Delete) + its co-located sheets live in ItemActionMenu,
-  // mounted once per layout below and opened imperatively from every surface (tree rows,
-  // Custody item cards, item detail header). `view` gates the leading "View" row — on
-  // for surfaces not already showing the item, off on the item detail itself.
   const openItemMenu = useCallback(
     (item: LocalPropertyItem, rect: DOMRect, opts?: { view?: boolean; align?: 'left' | 'right' }) =>
       itemActionRef.current?.openMenu(item, rect, opts),
     [],
   )
-  // Custody cards carry the lean ReceiptItem; resolve the full store item before
-  // opening the shared menu (which operates on LocalPropertyItem).
   const resolveStoreItem = useCallback(
     (ri: ReceiptItem) => store.items.find((i) => i.id === ri.id) ?? null,
     [store.items],
@@ -1093,8 +823,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     if (full) openItemMenu(full, rect, { view: true })
   }, [resolveStoreItem, openItemMenu])
 
-  // Delete a PMCS/dispatch audit record — hard-removes the row through the store
-  // (same path as PropertyRecordDetail), confirmed via the ConfirmDialog below.
   const [pendingDeleteRecord, setPendingDeleteRecord] = useState<AuditEvent | null>(null)
   const handleConfirmDeleteRecord = useCallback(async () => {
     const ev = pendingDeleteRecord
@@ -1114,10 +842,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setPendingDeleteLocId(null)
   }, [pendingDeleteLocId, store, selectedLocationId])
 
-  // The canvas/zone "map" — the single navigation surface, mirrored from the map
-  // overlay shell. Center pane on desktop, full-screen on mobile. onSelectZone is
-  // wired on BOTH platforms so the inline canvas popover is always suppressed; the
-  // selected zone surfaces in the detail card (desktop) / detail sheet (mobile).
   const mapEl = store.clinicId ? (
     <PropertyLocationMap
       ref={mapRef}
@@ -1130,28 +854,13 @@ export const PropertyPanel = memo(function PropertyPanel({
       onEditItem={(id, updates) => store.editItem(id, updates)}
       onUpdateLocation={(id, updates) => store.editLocation(id, updates)}
       onSelectItem={handleSelectItem}
-      // Authoritative "open item" signal for the map: whichever item detail is
-      // currently showing (mobile sheet or desktop pane). When it closes (back-to-zone,
-      // empty-canvas, tab switch) this goes null and the map drops its lit pin + returns
-      // to zone framing — otherwise the item indicator lingers after you leave it.
       selectedItem={isMobile ? mobileItem : ((view === 'property-detail' || view === 'property-form') ? selectedItem : null)}
       onCreateItem={() => handleAddItemAtLocation(null)}
       onSelectZone={(id) => {
         setSelectedLocationId(id)
-        // Selecting a zone on the canvas takes over the detail card — drop any full-pane
-        // book view (Cluster Hand Receipt / Shortages) sitting over the map so the zone
-        // detail surfaces instead of staying hidden behind that overlay.
         if (id) { setAuthorizedOpen(false); setShortageOpen(false) }
-        // Keep the item open when this zone change was the auto-navigation that
-        // revealed it; otherwise a real zone change closes the open item/form.
         if (id && id === pendingItemZoneRef.current) return
         setMobileItem(null); setMobileForm(null)
-        // Desktop: the detail-card precedence gates the zone detail on view==='property',
-        // so an item detail/form already occupying the pane would otherwise swallow a
-        // genuine map navigation (tap another zone while an item is open). Drop it —
-        // onBack is a no-op when view is already 'property' — so the freshly-selected
-        // zone surfaces in the pane. Mobile drives its sheet off selectedLocation /
-        // mobileItem directly (cleared just above), so it needs no view reset.
         if (!isMobile && (view === 'property-detail' || view === 'property-form')) onBack()
       }}
       onZoneDrawn={handleZoneDrawn}
@@ -1161,34 +870,22 @@ export const PropertyPanel = memo(function PropertyPanel({
 
   const selectedLocation = selectedLocationId ? visibleLocations.find(l => l.id === selectedLocationId) ?? null : null
 
-  // Trayed FAB in a positioning wrapper — matches Calendar/Admin's add FAB
-  // (bordered translucent tray, md size). The SAB padding rides the wrapper.
-  const addFab = addItems ? (
-    <div className="absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
-      <AddFab
-        label="Add"
-        items={addItems}
-      />
+  const islandFab = addItems ? (
+    <div
+      ref={fabLiftRef}
+      className="absolute right-4 transition-transform duration-300 ease-out"
+      style={{ transform: SHEET_LIFT_TRANSFORM('--property-sheet-h') }}
+    >
+      <AddFab label="Add" items={addItems} />
     </div>
   ) : null
 
-  // Mobile variant — placed inside BottomIsland's fab slot (the island owns the
-  // bottom/safe-area offset, so the fab just needs horizontal placement).
-  const islandFab = addItems ? (
-    <AddFab label="Add" items={addItems} className="absolute right-4" />
-  ) : null
-
-  // The one shared item action menu + its co-located sheets — mounted once per layout
-  // (desktop / mobile) below and opened from the tree, Custody item cards, and the item
-  // detail header via openItemMenu. Host actions reuse the existing item flows; the
-  // self-contained actions (mark-as-mine, split/merge, expend, PMCS, share) live inside.
   const itemActionMenuEl = (
     <>
       <ItemActionMenu
         ref={itemActionRef}
         items={store.items}
         locations={visibleLocations}
-        containerRef={panelRef}
         cardHost={isMobile ? sheetHost : cardHost}
         onView={handleSelectItem}
         onEdit={handleEditItemRow}
@@ -1200,16 +897,11 @@ export const PropertyPanel = memo(function PropertyPanel({
     </>
   )
 
-  // The one shared zone action menu + its co-located overlays (PMCS · Dispatch · DD 1750
-  // · zone label) — the location sibling of itemActionMenuEl. Mounted once per layout and
-  // opened from the tree rows (main + scoped detail sub-tree) and the zone-detail header
-  // via openLocationMenu, so a zone's full action set is identical on every surface.
   const locationActionMenuEl = (
     <LocationActionMenu
       ref={locationActionRef}
       items={store.items}
       locations={visibleLocations}
-      containerRef={panelRef}
       cardHost={isMobile ? sheetHost : cardHost}
       onEdit={handleEditLocation}
       onNewItem={(loc) => handleAddItemAtLocation(loc.id)}
@@ -1218,18 +910,11 @@ export const PropertyPanel = memo(function PropertyPanel({
       onEditItems={(loc) => openEditItems(loc.id)}
       onDelete={(loc) => setPendingDeleteLocId(loc.id)}
       canDelete={!!onDeleteItem}
-      // The staging zone's two DA 3161 verbs — the zone IS the pending turn-in, so its menu
-      // carries them (the roster card offers the same pair). Both confirm below.
       onCompleteTurnIn={onDeleteItem && pendingTurnIn ? () => setPendingCompleteTurnIn(pendingTurnIn) : undefined}
       onRemoveTurnIn={onDeleteItem && pendingTurnIn ? () => setPendingRemoveTurnIn(pendingTurnIn) : undefined}
     />
   )
 
-  // The bottom-island rail stops (Map · Camera · Sign-outs) — identical on both
-  // platforms. Map/Sign-outs are persistent tabs (drive propertyTab); Camera is
-  // MOMENTARY — it opens the scanner overlay, which returns to the map, so it must
-  // not fire from a drag merely sweeping across it, and the thumb springs back off
-  // it because propertyTab never becomes 'camera'. The location tree is NOT a tab.
   const tabStops: SliderStop[] = [
     { id: 'map', title: 'Map', icon: <MapIcon className="w-5 h-5" /> },
     { id: 'camera', title: 'Camera', icon: <Camera className="w-5 h-5" />, momentary: true },
@@ -1241,7 +926,7 @@ export const PropertyPanel = memo(function PropertyPanel({
   const selectTab = (id: string) => {
     if (id === 'camera') { setShowScanner(true); return }
     if (id === 'custody') {
-      setMobileItem(null); setMobileForm(null); closeLocationDetail(); closeRosterDetail()
+      setMobileItem(null); setMobileForm(null); closeLocationDetail(); closeRosterDetail(); setShowLocations(false)
       setPropertyTab('custody')
       return
     }
@@ -1249,18 +934,8 @@ export const PropertyPanel = memo(function PropertyPanel({
     setPropertyTab('map')
   }
 
-  // ── Mobile form MORPH stack ──────────────────────────────────────────────
-  // The one mobile property Sheet has no StackNavContext of its own, so a form's
-  // pickers used to fall back to a centered nested PreviewOverlay. Host the ACTIVE
-  // form as the root frame of the shared drill engine (useStack): its PickerInputs /
-  // DatePickerInputs (and SignOutForm's stack-aware pickers) morph the SAME sheet in
-  // place. One scoped stack for whichever form is open — the sheet still owns the
-  // tree/detail/task surfaces. Hook runs unconditionally (before the desktop return);
-  // idle on desktop, where the forms render in the detail card with popover pickers.
   const activeForm =
     da2062Editing && selectedReceipt ? (
-      // Hosted in the drill engine so its "Add items" picker morphs the sheet in place
-      // instead of stacking a nested overlay.
       <Da2062Editor
         ref={da2062EditorRef}
         receipt={selectedReceipt}
@@ -1301,8 +976,6 @@ export const PropertyPanel = memo(function PropertyPanel({
         onSavingChange={setFormSaving}
       />
     ) : null
-  // Re-root the stack whenever the active form identity changes (useStack resets on
-  // isOpen OR initial.key change), so switching between forms starts fresh.
   const formKey =
     da2062Editing && selectedReceipt ? `2062-edit:${selectedReceipt.handReceiptId}`
     : authorizedOpen && authForm ? `auth:${authForm.item?.id ?? 'new'}:${authForm.parentId ?? ''}`
@@ -1315,8 +988,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     initial: { key: formKey },
     screens: { [formKey]: { render: () => activeForm } },
   })
-  // Drilled = a picker pushed a screen over the form root; the sheet header swaps to
-  // Back + the picker title while drilled.
   const formDrilled = activeForm != null && formStack.canBack
   const formBody = (
     <StackNavContext.Provider value={formStack.nav}>
@@ -1324,21 +995,14 @@ export const PropertyPanel = memo(function PropertyPanel({
     </StackNavContext.Provider>
   )
 
-  // The card (desktop) and the mobile sheet both sit over the live canvas with no scrim,
-  // so a morphed sheet would keep showing its old subject after a new selection. Close it
-  // when the selection moves.
   useEffect(() => {
     itemActionRef.current?.closeCardSheets()
     locationActionRef.current?.closeCardSheets()
   }, [isMobile, selectedLocationId, selectedItem?.id, mobileItem?.id])
 
-  // Desktop detail card open state — any detail/editor/book view is up.
   const detailCardOpen = view === 'property-form' || view === 'property-detail' || !!editLocationTarget || !!selectedLocation || signOutOpen || importOpen || shortageOpen || authorizedOpen || !!da2062Preview || !!selectedReceipt || !!selectedRecord
-  // Desktop Esc: back out the open detail card one layer before the drawer closes.
-  // Priority mirrors render precedence — absolute overlays (import/shortage/authorized/
-  // reprint) first, then the location/sign-out editors, then roster + item/location details.
   useEscBackout(!isMobile && detailCardOpen, () => {
-    if (cardMorphActive) return // The morphed sheet handles Esc itself.
+    if (cardMorphActive) return
     if (importOpen) { setImportOpen(false); return }
     if (shortageOpen) { setShortageOpen(false); return }
     if (authorizedOpen) { setAuthorizedOpen(false); return }
@@ -1352,18 +1016,10 @@ export const PropertyPanel = memo(function PropertyPanel({
     if (selectedLocation) { closeLocationDetail(); return }
   })
 
-  // Desktop layout — left rail (location tree) · center map, with details in a lifted
-  // card floated over the center (the map overlay's detail surface). The rail stays open.
   if (!isMobile) {
-    // When the rail search has a query, the results take over the CENTER pane
-    // (mirrors mobile's overlay) instead of filtering the rail tree in place. The
-    // rail keeps the full tree for navigation context; results route to the card.
     const desktopSearching = desktopSearch.trim().length > 0
 
-    // One lifted card per layer. Each variant is a PaneCard spec; the card itself
-    // never remounts across variants, and the body is keyed so forms reset per record.
 
-    // Precedence: location form > sign-out > receipt > record > item > item form > zone.
     const baseCard: CardSpec | null = editLocationTarget ? {
       key: `location-form:${editLocationTarget.loc?.id ?? 'new'}`,
       title: editLocationTarget.loc ? 'Edit Location' : 'New Location',
@@ -1386,8 +1042,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       actions: <PillButton icon={Check} iconSize={18} accent="success" onClick={() => signOutFormRef.current?.submit()} label="Sign out" />,
       body: <SignOutForm ref={signOutFormRef} onClose={() => setSignOutOpen(false)} onSavingChange={setFormSaving} cardHost={isMobile ? sheetHost : cardHost} />,
     } : selectedReceipt ? {
-      // DA 2062 hand receipt — opened from a Custody-roster card. Editing: X cancels
-      // the edit back to the receipt; Save persists.
       key: `receipt:${selectedReceipt.handReceiptId}`,
       eyebrow: da2062DetailSubtitle(selectedReceipt),
       title: selectedReceipt.recipientLabel,
@@ -1425,7 +1079,6 @@ export const PropertyPanel = memo(function PropertyPanel({
         />
       ),
     } : selectedRecord ? {
-      // PMCS / dispatch record — opened from a Custody-roster card.
       key: `record:${selectedRecord.event.id}`,
       title: selectedRecord.title,
       eyebrow: (
@@ -1516,11 +1169,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       ),
     } : null
 
-    // Sole-occupant surfaces that sit over the base card.
-    // Precedence: reprint > authorized > shortages > import.
-    // Derived from the selector flags, not `!!overlayCard`: the spec holds
-    // ref-reading handlers, and the compiler lint treats anything read off it
-    // in render as a ref read.
     const overlayOpen = !!(da2062Preview || authorizedOpen || shortageOpen || importOpen)
     const overlayCard: CardSpec | null = da2062Preview ? {
       key: 'reprint',
@@ -1531,7 +1179,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     } : authorizedOpen ? {
       key: 'authorized',
       ...(authForm || authView || authImport ? {
-        // Morph header — back returns to the list; Save persists a form.
         onBack: authImport ? () => csvImportRef.current?.back() : closeAuthMorph,
         leading: authImport && csvImportInPreview
           ? <HeaderPill><PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" /></HeaderPill>
@@ -1546,8 +1193,6 @@ export const PropertyPanel = memo(function PropertyPanel({
           </>
         ),
       } : {
-        // List header — Import (its only "more action", morphs in place) left;
-        // add + close right.
         leading: (
           <HeaderPill>
             <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import from CSV" />
@@ -1608,7 +1253,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       actions: csvImportReady
         ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label={importEditItems ? 'Save' : importBulk ? 'Add' : 'Import'} />
         : undefined,
-      // CSV import — sole occupant, mirroring the sign-out / reprint surfaces.
       body: (
         <div className="px-4 py-4 pb-8">
           <PropertyCSVImport ref={csvImportRef} bulk={importBulk} defaultLocationId={importBulkLocationId} editItems={importEditItems ?? undefined} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={() => setImportOpen(false)} />
@@ -1616,9 +1260,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       ),
     } : null
 
-    // Left on the map (clear of its top-right controls), right on Sign-outs (clear
-    // of the row titles). Hidden, not unmounted, while drawing or searching so forms
-    // keep state — unless an action menu has morphed into the slot.
     const cardSide = propertyTab === 'custody' ? 'right' : 'left'
     const slotHidden = (drawingZone || desktopSearching) && !cardMorphActive
 
@@ -1631,11 +1272,6 @@ export const PropertyPanel = memo(function PropertyPanel({
               onChange={setDesktopSearch}
               placeholder="Search items, serials, locations"
             />
-            {/* Filter + tree share this rail (the desktop equivalent of the mobile
-                Locations sheet) — one entry point for both. Both live in ONE scroll
-                region (mirrors the calendar sidebar: only search + picker stay pinned),
-                so the filter rows scroll WITH the tree instead of pinning the rail and
-                starving the tree's scroll window. */}
             <div className="flex-1 min-h-0 overflow-y-auto">
               {accountabilityNav}
               {propertyFilterPanel}
@@ -1665,12 +1301,7 @@ export const PropertyPanel = memo(function PropertyPanel({
             </div>
           </DesktopRail>
 
-          {/* The inset is the detail card's right edge (left-3 + 360px). Selection framing
-              reads it so the zone or item lands beside the card, not under it. */}
           <div className="flex-1 min-w-0 relative" style={{ '--property-map-left-inset': '372px' } as CSSProperties}>
-            {/* The island cycles Map (canvas) ↔ Sign-outs (custody); Camera is
-                momentary and returns to the map. Search results render as an OVERLAY
-                over the live map (below), mirroring the mobile shell. */}
             {propertyTab === 'custody' && store.clinicId ? (
               <CustodyPanel
                 clinicId={store.clinicId}
@@ -1701,18 +1332,14 @@ export const PropertyPanel = memo(function PropertyPanel({
             ) : (
               <>
                 {mapEl}
-                {addFab}
-                <SkeletonCanvas visible={firstLoad} />
-                {/* Search results overlay the LIVE map (mirrors mobile) — the canvas
-                    stays mounted underneath, so a result tap can actually drive it
-                    (focusItem / navigateToZone) and clearing the query reveals the
-                    navigated map. Previously the map was unmounted while searching, so
-                    mapRef was null and result taps opened the detail card but never
-                    moved the canvas. */}
+                {firstLoad && (
+                  <div aria-hidden="true" className="absolute inset-0 z-40 bg-themewhite pt-2">
+                    <SkeletonRows count={6} />
+                  </div>
+                )}
                 {desktopSearching && (
                   <PropertySearchOverlay
                     isVisible
-                    embedded
                     value={desktopSearch}
                     items={store.items}
                     locations={visibleLocations}
@@ -1737,16 +1364,8 @@ export const PropertyPanel = memo(function PropertyPanel({
                 stops={tabStops}
               />
             )}
-            {/* Details float over the center pane in a PaneCard (the map's feature-detail
-                idiom); the rail stays open beside them. PaneCard's default z-50 sits above
-                the canvas chrome and search results, below the action overlays (split,
-                expend, scanner) portaled into panelRef at z70+. The base stays mounted
-                under a book view / reprint, so closing one returns to the same detail
-                with its state intact. */}
             <PropertyPaneCard spec={baseCard} side={cardSide} hidden={slotHidden || cardMorphActive || overlayOpen} loading={formSaving} />
             <PropertyPaneCard spec={overlayCard} side={cardSide} hidden={slotHidden || cardMorphActive} loading={formSaving} />
-            {/* Action-menu morph target — the same slot, so a morphed sheet lands where
-                the card was. */}
             <PaneSlot side={cardSide} hidden={slotHidden}>
               <div ref={setCardMorphEl} />
             </PaneSlot>
@@ -1754,9 +1373,8 @@ export const PropertyPanel = memo(function PropertyPanel({
         </div>
 
         {locationActionMenuEl}
-        {/* Auth-view header ellipsis — LIN: Add item (to LIN) + Edit LIN; component/item: Edit. */}
         {authViewMenu && authView && (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             anchorRect={authViewMenu.rect}
             onClose={() => setAuthViewMenu(null)}
@@ -1837,98 +1455,34 @@ export const PropertyPanel = memo(function PropertyPanel({
     )
   }
 
-  // Mobile layout — full-screen canvas; the header "Locations" button opens the
-  // ONE morphing detail Sheet at its tree step. Selecting a zone/item MORPHS the
-  // same sheet into that node's detail (the breadcrumb walks the hierarchy back
-  // up; the root crumb lands back on the tree). The tree is step 0, not a separate
-  // sheet — so there is no "which sheet is open" ambiguity.
-  // `detailOpen` = any zone/item/task surface is active; `treeStep` = the sheet is
-  // open but nothing is selected → show the tree.
   const detailOpen =
     !!selectedLocation || !!mobileItem || !!mobileForm || !!selectedReceipt ||
     !!selectedRecord || signOutOpen || importOpen ||
     shortageOpen || authorizedOpen || !!da2062Preview
   const treeStep = showLocations && !detailOpen
-  // The non-blocking mobile sheet covers the bottom of the canvas. Publish its covered
-  // height (px) as a CSS var on the map's ancestor so the canvas frames a focused item
-  // pin in the VISIBLE band above the sheet (else zoom-to-item centres it in the full
-  // viewport → tucked under the sheet). Blocking task sheets (PDF/sign-out/import/
-  // shortage) dim the whole canvas, so no inset there. Mirrors the Sheet's maxHeight.
-  const sheetOverMap = (showLocations || detailOpen) && !drawingZone
+  const custodyStep = propertyTab === 'custody' && !!store.clinicId && !showLocations && !detailOpen
+  const recordStep = custodyStep || !!selectedReceipt || !!selectedRecord
+    || (!!selectedLocation && !!turnInZone && selectedLocation.id === turnInZone.id)
+  const sheetOverMap = (showLocations || detailOpen) && !drawingZone && !recordStep
     && !(da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen)
-  const mobileSheetMaxVh = treeStep ? 70 : mobileForm ? 60 : 50
-  const mapBottomInsetPx = sheetOverMap
-    ? Math.min((mobileSheetMaxVh / 100) * window.innerHeight, window.innerHeight - 24)
-    : 0
+  sheetOverMapRef.current = sheetOverMap
   return (
     <>
       <div
+        ref={mobileRootRef}
         className="h-full relative"
-        style={{ '--property-map-bottom-inset': `${mapBottomInsetPx}px` } as CSSProperties}
       >
-        {/* The island swaps the MAIN SURFACE (calendar's view-switcher model),
-            NOT a sheet over a persistent map: Map (canvas) ↔ Sign-outs (custody),
-            mirroring the desktop center pane. Custody clears the floating glass
-            header the same way the search overlay does. Camera is momentary. */}
-        {propertyTab === 'custody' && store.clinicId ? (
-          <div className="absolute inset-0 pt-[calc(var(--drawer-header-h,3.5rem)+0.5rem)]">
-            <CustodyPanel
-              clinicId={store.clinicId}
-              receipts={receipts}
-              itemsById={receiptItemsById}
-              locationNameById={receiptLocationNameById}
-              membersById={receiptMembersById}
-              loading={receiptsLoading}
-              onLocateItem={handleLocateReceiptItem}
-              onSelectReceipt={handleSelectReceipt}
-              onSelectRecord={handleSelectRecord}
-              onOpenItemMenu={openReceiptItemMenu}
-              onEditReceipt={onDeleteItem ? handleEditReceipt : undefined}
-              onSignInReceipt={onDeleteItem ? handleSignInReceipt : undefined}
-              onPrintReceipt={handleReprint}
-              onDeleteReceipt={onDeleteItem ? setPendingDeleteReceipt : undefined}
-              onDeleteRecord={onDeleteItem ? setPendingDeleteRecord : undefined}
-              turnIns={turnIns}
-              onSelectTurnIn={onDeleteItem ? handleSelectTurnIn : undefined}
-              onCompleteTurnIn={onDeleteItem ? setPendingCompleteTurnIn : undefined}
-              onRemoveTurnIn={onDeleteItem ? setPendingRemoveTurnIn : undefined}
-              onViewTurnIn={handleViewTurnIn}
-              onDeleteTurnIn={onDeleteItem ? setPendingDeleteTurnIn : undefined}
-              turnInZoneOpen={!!turnInZone && selectedLocationId === turnInZone.id}
-              selectedReceiptId={selectedReceiptId}
-              selectedRecordId={selectedRecord?.event.id ?? null}
-            />
+        {mapEl}
+        {firstLoad && (
+          <div aria-hidden="true" className="absolute inset-0 z-40 bg-themewhite pt-[calc(var(--drawer-header-h,3.5rem)+0.5rem)]">
+            <SkeletonRows count={6} />
           </div>
-        ) : (
-          <>
-            {mapEl}
-            <SkeletonCanvas visible={firstLoad} className="pt-[calc(var(--drawer-header-h,3.5rem)+0.5rem)]" />
-          </>
         )}
-        {/* Personnel carousel — only at the ROOT overview; collapses on zone select.
-            Offset below the floating drawer header (rides the canvas top). */}
-        {/* Search results page — mirrors the map overlay's MapSearchOverlay:
-            focusing the header search reveals this over the full-screen canvas. */}
-        <PropertySearchOverlay
-          isVisible={searchFocused}
-          value={searchQuery}
-          items={store.items}
-          locations={visibleLocations}
-          holders={store.holders}
-          receipts={receipts}
-          receiptItemsById={receiptItemsById}
-          showReceipts={showAccountability}
-          onSelectItem={(item) => { handleSelectItem(item); onSearchChange?.(''); onSearchFocusChange?.(false) }}
-          onOpenLocation={(loc) => { mapRef.current?.navigateToZone(loc.id); onSearchChange?.(''); onSearchFocusChange?.(false) }}
-          onSelectReceiptItem={(item) => { handleLocateReceiptItem(item); onSearchChange?.(''); onSearchFocusChange?.(false) }}
-        />
-        {/* Bottom island (Map · Camera · Sign-outs) + the Add FAB. Hidden while
-            searching or drawing a zone (full canvas needed). */}
-        {!searchFocused && !drawingZone && (
+        {!drawingZone && (
           <BottomIsland
             glass
             z="z-20"
-            fab={propertyTab === 'custody' ? undefined : islandFab}
+            fab={islandFab}
             ariaLabel="Property views"
             activeId={propertyTab}
             onSelect={selectTab}
@@ -1937,17 +1491,10 @@ export const PropertyPanel = memo(function PropertyPanel({
         )}
       </div>
 
-      {/* THE morphing property sheet (mirrors the map overlay's feature sheet):
-          fit height capped, no backdrop so the canvas stays interactive. Step 0 is
-          the location TREE (treeStep); selecting a zone/item morphs this SAME sheet
-          into that node's detail (height-transition), and the breadcrumb walks the
-          hierarchy back up — parent → root crumb lands back on the tree. Forms/tasks
-          nest as leaf steps whose back = close. One sheet, no separate tree sheet. */}
       <Sheet
         loading={formSaving}
-        isOpen={((showLocations || detailOpen) && !drawingZone) || sheetMorphActive}
-        // X dismisses the whole sheet at any depth, morph included (Back steps out of it).
-        onClose={() => { sheetMorph.get()?.onClose(); closeMobileForm(); setMobileItem(null); closeLocationDetail(); closeRosterDetail(); setSignOutOpen(false); setImportOpen(false); setShortageOpen(false); setAuthorizedOpen(false); clearDA2062Preview(); setShowLocations(false) }}
+        isOpen={((showLocations || detailOpen || custodyStep) && !drawingZone) || sheetMorphActive}
+        onClose={() => { sheetMorph.get()?.onClose(); closeMobileForm(); setMobileItem(null); closeLocationDetail(); closeRosterDetail(); setSignOutOpen(false); setImportOpen(false); setShortageOpen(false); setAuthorizedOpen(false); clearDA2062Preview(); setShowLocations(false); setPropertyTab('map') }}
         title={
           sheetMorphActive
             ? undefined
@@ -1955,6 +1502,8 @@ export const PropertyPanel = memo(function PropertyPanel({
             ? formStack.title
             : treeStep
             ? 'Locations'
+            : custodyStep
+            ? 'Sign-outs'
             : da2062Preview
             ? da2062Preview.filename
             : importOpen
@@ -1984,9 +1533,6 @@ export const PropertyPanel = memo(function PropertyPanel({
               <span className="block truncate text-[13pt] font-semibold text-primary">{selectedReceipt.recipientLabel}</span>
             </div>
           ) : selectedRecord ? (
-            // Subject above (the breadcrumb slot, as the receipt header uses it), the
-            // record and its date as the title — mirroring the desktop PaneHeader. The
-            // crumb navigates to the subject, matching PropertyBreadcrumb's contract.
             <div className="min-w-0">
               <button
                 type="button"
@@ -2013,27 +1559,11 @@ export const PropertyPanel = memo(function PropertyPanel({
           ) : undefined
         }
         height="fit"
-        // Detail views (item / zone / receipt / record / turn-in) stay compact so
-        // the sheet doesn't dominate the map — the timeline-heavy item view no longer
-        // balloons to fill the cap. Editing (forms) + focused tasks expand to 85.
-        // Tree 70 · big task surfaces (PDF/sign-out/import/shortage) 85 · edit form
-        // just above the 50 detail view (fields scroll internally, sheet doesn't
-        // balloon) · detail 50.
-        // Authorized morph mirrors the standalone item surfaces: its edit/add FORM caps
-        // at 60 (like mobileForm) and its read-only VIEW at 50 (like the item detail); only
-        // the authorized LIST itself is a big task surface at 85.
-        maxHeight={sheetMorphActive ? 60 : formDrilled ? 85 : treeStep ? 70 : da2062Editing ? 60 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : shortageOpen ? 60 : da2062Preview || signOutOpen || importOpen ? 85 : mobileForm ? 60 : 50}
-        // Detail/form are non-blocking like the map's mobile feature editor: the
-        // canvas stays interactive and the body swaps detail↔form in the SAME sheet.
-        // Sign-out is a focused task, so dim the canvas (non-dismissing) to block
-        // stray taps from selecting items behind it.
-        // 'none' exists ONLY so the MAP canvas stays live under a detail sheet. The
-        // Sign-outs tab has no canvas — it's a list — so every sheet there dims
-        // (non-dismissing) via the Scrim primitive, same as the task surfaces.
-        backdrop={da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen || propertyTab === 'custody' ? 'block' : 'none'}
+        maxHeight={sheetOverMap ? MAP_SHEET_VH : sheetMorphActive ? 60 : formDrilled ? 85 : da2062Editing ? 60 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : shortageOpen ? 60 : da2062Preview || signOutOpen || importOpen ? 85 : 50}
+        maxBodyHeight={sheetOverMap ? MAP_SHEET_BODY_PX : undefined}
+        onHeightChange={setSheetLift}
+        backdrop={da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen ? 'block' : 'none'}
         zIndex={1200}
-        // While a picker is drilled the Back chevron owns reversal; a stray drag must
-        // not dismiss the whole sheet mid-selection (matches SheetStack).
         draggable={!formDrilled && !sheetMorphActive}
         leftContent={
           sheetMorphActive ? (
@@ -2120,8 +1650,6 @@ export const PropertyPanel = memo(function PropertyPanel({
           ) : importOpen ? (
             csvImportReady ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label={importEditItems ? 'Save' : importBulk ? 'Add' : 'Import'} /> : undefined
           ) : authorizedOpen ? (
-            // + folds before the sheet's built-in Close → "+ · close" on the right;
-            // Save while a form is morphed in; nothing while viewing or importing.
             authForm ? (
               <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />
             ) : authImport ? (
@@ -2133,9 +1661,6 @@ export const PropertyPanel = memo(function PropertyPanel({
             )
           ) : mobileForm ? (
             mobileForm.kind === 'item' && !store.editingItem ? (
-              // Bare fragment — the Sheet folds `actions` + its own Close into ONE
-              // HeaderPill (Sheet.tsx). A nested HeaderPill here draws a second border
-              // inside that pill (bordered-bar-in-a-bordered-bar).
               <>
                 <PillButton icon={Rows3} iconSize={18} onClick={openBulkAdd} label="Add multiple" />
                 <PillButton icon={Check} iconSize={18} accent="success" onClick={() => itemFormRef.current?.submit()} label="Save" />
@@ -2152,12 +1677,8 @@ export const PropertyPanel = memo(function PropertyPanel({
           ) : undefined
         }
       >
-        {/* Hidden, not unmounted, under a morph so the detail keeps its state for Back. */}
         <div className={sheetMorphActive ? 'hidden' : 'contents'}>
         {treeStep ? (
-          // Step 0 — the location tree. Selecting a zone/item morphs THIS sheet into
-          // that node's detail; the breadcrumb walks back up to here. The filter +
-          // tree share this step (same set the personnel carousel shows).
           <>
             {accountabilityNav}
             {propertyFilterPanel}
@@ -2182,11 +1703,37 @@ export const PropertyPanel = memo(function PropertyPanel({
               />
             )}
           </>
+        ) : custodyStep && store.clinicId ? (
+          <CustodyPanel
+            inSheet
+            clinicId={store.clinicId}
+            receipts={receipts}
+            itemsById={receiptItemsById}
+            locationNameById={receiptLocationNameById}
+            membersById={receiptMembersById}
+            loading={receiptsLoading}
+            onLocateItem={handleLocateReceiptItem}
+            onSelectReceipt={handleSelectReceipt}
+            onSelectRecord={handleSelectRecord}
+            onOpenItemMenu={openReceiptItemMenu}
+            onEditReceipt={onDeleteItem ? handleEditReceipt : undefined}
+            onSignInReceipt={onDeleteItem ? handleSignInReceipt : undefined}
+            onPrintReceipt={handleReprint}
+            onDeleteReceipt={onDeleteItem ? setPendingDeleteReceipt : undefined}
+            onDeleteRecord={onDeleteItem ? setPendingDeleteRecord : undefined}
+            turnIns={turnIns}
+            onSelectTurnIn={onDeleteItem ? handleSelectTurnIn : undefined}
+            onCompleteTurnIn={onDeleteItem ? setPendingCompleteTurnIn : undefined}
+            onRemoveTurnIn={onDeleteItem ? setPendingRemoveTurnIn : undefined}
+            onViewTurnIn={handleViewTurnIn}
+            onDeleteTurnIn={onDeleteItem ? setPendingDeleteTurnIn : undefined}
+            turnInZoneOpen={!!turnInZone && selectedLocationId === turnInZone.id}
+            selectedReceiptId={selectedReceiptId}
+            selectedRecordId={selectedRecord?.event.id ?? null}
+          />
         ) : da2062Preview ? (
           <PdfPreviewBody preview={da2062Preview} />
         ) : importOpen ? (
-          // PropertyCSVImport is host-padded (desktop pane wraps it px-4 py-4 pb-8) —
-          // the mobile sheet must supply the same so its rows/summary don't hug the edges.
           <div className="px-4 py-4 pb-8">
             <PropertyCSVImport ref={csvImportRef} bulk={importBulk} defaultLocationId={importBulkLocationId} editItems={importEditItems ?? undefined} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={() => setImportOpen(false)} />
           </div>
@@ -2272,9 +1819,8 @@ export const PropertyPanel = memo(function PropertyPanel({
       </Sheet>
 
       {locationActionMenuEl}
-      {/* Auth-view header ellipsis — LIN: Add item (to LIN) + Edit LIN; component/item: Edit. */}
       {authViewMenu && authView && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={authViewMenu.rect}
           onClose={() => setAuthViewMenu(null)}

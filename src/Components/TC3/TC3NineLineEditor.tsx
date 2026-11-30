@@ -1,4 +1,4 @@
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { LineEditor, getLineTitle } from '../Medevac/MedevacForm'
 import type { MedevacRequest } from '../../Types/MedevacTypes'
@@ -9,7 +9,6 @@ type Setter = <K extends keyof MedevacRequest>(field: K, value: MedevacRequest[K
 interface TC3NineLineEditorProps {
   isOpen: boolean
   line: MedevacLine | null
-  anchorRect: DOMRect | null
   data: MedevacRequest
   /** Set or clear an override on the session (undefined removes). */
   setOverride: Setter
@@ -25,7 +24,7 @@ const LINE_NUMBER: Record<MedevacLine, number> = {
 // TC3's 9-line editor IS the KB 9-line editor — it renders MedevacForm's shared
 // LineEditor against the derived projection. The per-field override setter is
 // adapted into the whole-patch `update` shape LineEditor expects.
-export function TC3NineLineEditor({ isOpen, line, anchorRect, data, setOverride, onL3GrowDelta, onClose }: TC3NineLineEditorProps) {
+export function TC3NineLineEditor({ isOpen, line, data, setOverride, onL3GrowDelta, onClose }: TC3NineLineEditorProps) {
   const isMobile = useIsMobile()
   const lineNum = line ? LINE_NUMBER[line] : null
 
@@ -34,22 +33,20 @@ export function TC3NineLineEditor({ isOpen, line, anchorRect, data, setOverride,
   }
 
   return (
-    <PreviewOverlay
+    <PaneSurface
       isOpen={isOpen}
       onClose={onClose}
-      anchorRect={anchorRect}
       title={lineNum ? `L${lineNum} — ${getLineTitle(lineNum, data.mode)}` : '9-Line'}
-      preview={
-        lineNum ? (
-          <LineEditor
-            line={lineNum}
-            req={data}
-            update={update}
-            isMobile={isMobile}
-            onL3Grow={onL3GrowDelta}
-          />
-        ) : null
-      }
-    />
+    >
+      {lineNum ? (
+        <LineEditor
+          line={lineNum}
+          req={data}
+          update={update}
+          isMobile={isMobile}
+          onL3Grow={onL3GrowDelta}
+        />
+      ) : null}
+    </PaneSurface>
   )
 }

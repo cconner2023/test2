@@ -1,41 +1,6 @@
 import { useRef, useState, useLayoutEffect, useEffect, type ReactNode } from 'react'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 
-/**
- * LayeredStackBody — the MOUNT-PRESERVING sibling of StackBody.
- *
- * StackBody renders only the top screen and keys it, so a push UNMOUNTS the screen
- * beneath. That's correct when a screen's state lives in the host (OverlayStack's
- * Pmcs/Dispatch consumers), but fatal when the base screen owns local state you
- * must keep across a drill — e.g. an edit form whose draft lives in its own
- * useState. Opening a selector would unmount the form and reset every field on the
- * way back.
- *
- * This layer keeps EVERY frame MOUNTED. Each frame holds a STABLE position + key in
- * the tree (never moved between containers), so React never unmounts a lower frame
- * — its state (and any focus/caret on connected nodes) survives. Only the TOP frame
- * is visible (`display:block`); the rest are `display:none` (mounted, zero layout).
- * The container height tracks the visible frame and crossfades on frame change.
- *
- * MORPH = HEIGHT + OPACITY, no horizontal translate. StackBody slides the incoming
- * frame in from the nav direction (translateX). That's safe inside a padded card,
- * but this body runs full-bleed inside a bottom Sheet: on POP the revealed base
- * frame would slide in from translateX(-14px) under `overflow:hidden`, clipping the
- * form's leftmost items (color swatches, avatars) mid-animation. So the layered
- * morph animates height + opacity only — nothing crosses the left clip edge.
- *
- * Shell-agnostic: drop it into a PreviewOverlay card OR a bottom Sheet body. Uses
- * only transform/opacity/height (the iOS-Safari-safe set; WAAPI, no keyframes).
- *
- * Search: when the TOP screen is searchable (host passes `searchPlaceholder`), a
- * pinned SearchInput rides above the morphing frames and its live value is fed to
- * the top frame's render (matching PreviewOverlay's searchable contract). The
- * filter resets whenever the active frame changes.
- *
- * Frames come from useStack (`stack.frames` / `stack.dir`); wrap the host subtree in
- * `<StackNavContext.Provider value={stack.nav}>` so drill-capable leaves morph into
- * this stack instead of opening their own nested overlay.
- */
 export function LayeredStackBody({
   frames,
   searchPlaceholder,

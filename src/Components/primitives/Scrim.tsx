@@ -1,54 +1,7 @@
 import { useLayoutEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 
-/**
- * Scrim — THE dimmed backdrop. One construction, app-wide.
- *
- * WHY THIS EXISTS (2026-07-24). The scrim had drifted to nine different values,
- * but the real defect was structural, not numeric: every consumer except
- * LiftedRowMenu wrote `bg-black` + element `opacity: 0.45`. When an element's
- * own opacity is < 1 the whole composited group — INCLUDING the backdrop-filter
- * output — is blended at that opacity, so 55% of the sharp, unblurred page
- * bleeds back through. The blur reads as a weak haze instead of a blur.
- * LiftedRowMenu put the alpha in the COLOR (`bg-black/45`) and kept element
- * opacity at 1, so its backdrop-filter renders at full strength. That is the
- * entire reason the lifted row looked right and modals/sheets/drawers didn't.
- *
- * THE INVARIANT: alpha lives in the class (`bg-themewhite/70`). The `progress` prop
- * drives element opacity 0 -> 1 for the fade ONLY, and must reach exactly 1 at
- * rest. Never park this at a fractional opacity. There is deliberately no
- * opacity/intensity prop — the value is not tunable per consumer, because
- * per-consumer tuning is how it drifted to nine values in the first place.
- *
- * VARIANTS are the ONE sanctioned axis of difference, and they are a CLOSED set
- * of named constructions — not a number you pass in:
- *   • 'blur'  (default) — 70% themewhite + 6px backdrop blur. Every backdrop:
- *     root left-nav (mobile slide-over and desktop rail), drawers (mobile and
- *     desktop half), sheets, modals, pickers. Black under the iOS status bar
- *     tinted the light-mode header.
- *   • 'peek'  — 20% black + 2px blur. ONLY the AnchoredMenu lifted-row peek
- *     (long-press / right-click with a row clone): just enough to set the lifted
- *     row apart. Clone-less menus (ellipsis, selectors) get NO scrim at all —
- *     they float like PaneCard (2026-11-19).
- * Adding a variant means adding a NAME here, never a numeric prop.
- *
- * SCOPE (2026-07-25). A scrim dims the APP, never the browser window. The root
- * left-nav slide-over always got this right — its backdrop is a child of the
- * content column, so on desktop the letterboxing around the app card stays
- * clean. Every portalled surface got it wrong: `fixed inset-0` paints over the
- * whole viewport, so opening any drawer darkened the page margins too.
- * `scope='app'` (default) measures `#app-drawer-root` and pins the scrim to
- * that rect, matching its `md:rounded-md` corners. It is a measured rect rather
- * than a portal into the root because portalling would relocate the scrim in
- * the DOM and silently reorder painting against its own surface.
- * `scope='container'` opts out for scrims that are ALREADY correctly bounded by
- * a positioned ancestor — the two App.tsx slide-over backdrops (which ride the
- * transformed viewport strip, so a fixed rect would follow the transform) and
- * BaseOverlay's containerRef mode.
- *
- * See v2/conventions "ELEVATION — ONE SCRIM, ONE RAISED SURFACE, NO EDGES".
- */
-export interface ScrimProps {
+interface ScrimProps {
     /** Fade progress, 0 -> 1. Must be exactly 1 at rest, or the blur degrades.
      *  Drag-driven surfaces pass their travel fraction here. */
     progress: number

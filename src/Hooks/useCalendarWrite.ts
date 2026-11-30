@@ -117,7 +117,7 @@ export function useCalendarWrite(): UseCalendarWriteResult {
       // Fire-and-forget assignment ping to newly-added assignees. Server filters
       // to those opted in (notify_calendar_assignments) and decrypts FCM tokens;
       // no-PHI generic copy lives in the edge fn. Only fires from this form-driven
-      // path — vaultUpdate/clone-subtask flushes never ping, so drag/status/tick
+      // path — vaultUpdate never pings, so drag/status
       // churn won't re-notify.
       if (newlyAssigned.length > 0) {
         fireNotification({ type: 'calendar_assignment', user_ids: newlyAssigned, author_id: userId ?? undefined })

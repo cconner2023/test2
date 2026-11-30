@@ -1,8 +1,9 @@
 import { useState, useMemo, useRef, useEffect, forwardRef, useImperativeHandle, type RefObject } from 'react'
 import { MapPin, FileText, RotateCcw, Pencil, Trash2 } from 'lucide-react'
 import { TreeRow, TreeRowCount } from '@/Components/primitives/TreeRow'
-import { PreviewOverlay } from '../PreviewOverlay'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { createPortal } from 'react-dom'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useHandReceiptActions } from '../../Hooks/useHandReceiptActions'
@@ -35,8 +36,6 @@ interface Da2062DetailProps {
   /** Enter the host's staged edit mode (Da2062Editor, with Save/Cancel in the host
    *  header) — the mode is a host surface, so the menu only asks for it. */
   onEdit?: () => void
-  /** The whole property drawer element the sign-in PreviewOverlay scopes to so it
-   *  dims/centers over the drawer. Null on mobile → floats fixed above the sheet. */
   drawerRef?: RefObject<HTMLElement | null>
   /** Sign in picked from the Custody roster CARD, whose zone picker lives here — the
    *  card opens the receipt and hands the verb across. Carries a per-pick token so
@@ -147,7 +146,7 @@ export const Da2062Detail = forwardRef<Da2062DetailHandle, Da2062DetailProps>(
 
         {/* Action menu — opened from the host header ellipsis (openMenu handle). */}
         {menuAnchor && (
-          <LiftedRowMenu
+          <AnchoredMenu
             isOpen
             anchorRect={menuAnchor.rect}
             onClose={() => setMenuAnchor(null)}
@@ -160,36 +159,37 @@ export const Da2062Detail = forwardRef<Da2062DetailHandle, Da2062DetailProps>(
         {/* Sign in — pick where the returned items land now (no original-location
             restore). "Leave where it is" signs in without moving; a zone signs in and
             re-places every item there. */}
-        <PreviewOverlay
-          isOpen={!!pendingSignIn}
-          onClose={() => setPendingSignIn(null)}
-          anchorRect={null}
-          containerRef={drawerRef}
-          title="Sign in — place where?"
-          maxWidth={320}
-        >
-          <div className="max-h-72 overflow-y-auto">
-            <button
-              onClick={() => confirmSignIn()}
-              disabled={busy}
-              className="w-full flex items-center gap-2 px-4 py-2.5 text-left border-b border-primary/6 active:bg-themeblue2/5 disabled:opacity-40"
+        {(() => {
+          const signIn = (
+            <PaneSurface
+              isOpen={!!pendingSignIn}
+              onClose={() => setPendingSignIn(null)}
+              title="Sign in — place where?"
+              width={320}
+              loading={busy}
             >
-              <RotateCcw size={13} className="text-themeblue3 shrink-0" />
-              <span className="flex-1 min-w-0 text-sm text-primary truncate">Leave where it is</span>
-            </button>
-            {zoneOptions.map((z) => (
               <button
-                key={z.id}
-                onClick={() => confirmSignIn(z.id)}
-                disabled={busy}
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue2/5 disabled:opacity-40"
+                onClick={() => confirmSignIn()}
+                className="w-full flex items-center gap-2 px-4 py-2.5 text-left border-b border-primary/6 active:bg-themeblue2/5"
               >
-                <MapPin size={13} className="text-tertiary shrink-0" />
-                <span className="flex-1 min-w-0 text-sm text-primary truncate">{z.name}</span>
+                <RotateCcw size={13} className="text-themeblue3 shrink-0" />
+                <span className="flex-1 min-w-0 text-sm text-primary truncate">Leave where it is</span>
               </button>
-            ))}
-          </div>
-        </PreviewOverlay>
+              {zoneOptions.map((z) => (
+                <button
+                  key={z.id}
+                  onClick={() => confirmSignIn(z.id)}
+                  className="w-full flex items-center gap-2 px-4 py-2.5 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue2/5"
+                >
+                  <MapPin size={13} className="text-tertiary shrink-0" />
+                  <span className="flex-1 min-w-0 text-sm text-primary truncate">{z.name}</span>
+                </button>
+              ))}
+            </PaneSurface>
+          )
+          const host = drawerRef?.current
+          return host ? createPortal(signIn, host) : signIn
+        })()}
 
         <ConfirmDialog
           visible={!!pendingDelete}

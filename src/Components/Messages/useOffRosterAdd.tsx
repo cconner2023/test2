@@ -10,23 +10,7 @@ import { useMessagingStore } from '../../stores/useMessagingStore'
 import type { StackNav, StackScreen } from '../stackNav'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 
-/**
- * useOffRosterAdd — THE shared "add a person who isn't on the cluster roster" drill.
- *
- * Off-roster lookup (Scan QR / Find by Email / Enter User Code) was hand-rolled
- * identically in the New Message/New Group builder AND the group Add-member flow.
- * This hook owns that once: the lookup state, the search_users/fetchProfileById/QR
- * plumbing, and the three leaf StackScreens plus their method-picker screen. Callers
- * spread `screens` into their OverlayStack/SheetStack `screens` map and drill into it
- * via `openMethods(nav)` — so the methods MORPH the host card, they never nest.
- *
- * The caller stays in charge of the roster list and of what a found user MEANS
- * (`onFound` — open a chat, add to a group selection, add a member). On a successful
- * find this hook resolves the peer profile, tears its own state down, calls onFound,
- * then resets the stack to root.
- */
 export interface OffRosterAddOptions {
-  /** Shared nav ref of the host OverlayStack/SheetStack (used to reset after a find). */
   navRef: RefObject<StackNav | null>
   /** What a discovered user means to the caller (open chat / add to selection / add member). */
   onFound: (medic: ClinicMedic) => void

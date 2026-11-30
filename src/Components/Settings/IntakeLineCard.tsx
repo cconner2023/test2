@@ -2,13 +2,16 @@ import { useState, useCallback, useRef } from 'react'
 import bwipjs from 'bwip-js/browser'
 import {
   Copy, Check, RefreshCw, KeyRound, Trash2, Dices, Headset, MessageSquare,
-  CalendarPlus, Send, Pencil,
+  CalendarPlus, Send, Pencil, QrCode,
 } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
-import { PaneStack, type StackScreen } from '@/Components/primitives/PaneStack'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { RowMoreButton } from '@/Components/primitives/ListItemRow'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import type { StackScreen } from '@/Components/stackNav'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { SectionCard, PageSectionHeader } from '@/Components/primitives/Section'
 import { validatePasswordComplexity } from '../../lib/constants'
@@ -72,6 +75,8 @@ export function IntakeLineCard({
 
   const [rotatePassphraseOpen, setRotatePassphraseOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
+  const [viewOpen, setViewOpen] = useState(false)
+  const [menuRect, setMenuRect] = useState<DOMRect | null>(null)
   const [confirmRotatePasscode, setConfirmRotatePasscode] = useState(false)
   const [confirmKill, setConfirmKill] = useState(false)
 
@@ -200,10 +205,8 @@ export function IntakeLineCard({
   const editScreens: Record<string, StackScreen> = {
     edit: {
       title: 'Edit',
-      rightFooter: draftName.trim().length > 0 && !busy ? (
-        <FooterPill side="right">
-          <ActionButton icon={Check} label="Save" variant="confirm" onClick={onEditConfirm} />
-        </FooterPill>
+      headerActions: draftName.trim().length > 0 && !busy ? (
+        <PillButton icon={Check} label="Save" accent="success" onClick={onEditConfirm} />
       ) : undefined,
       render: () => (
         <div className="pb-2">
@@ -301,6 +304,52 @@ export function IntakeLineCard({
     },
   }
 
+  const viewScreens: Record<string, StackScreen> = {
+    view: {
+      title: line.name,
+      render: () => (
+        <div className="px-3 pt-2 pb-4 flex flex-col items-center gap-3">
+          <div className="bg-white rounded-xl p-2">
+            <canvas ref={qrSetter} className="w-48 h-48 rounded" />
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-[10pt] font-mono tracking-[0.2em] text-primary select-all">
+              {line.passcode}
+            </span>
+            <button
+              type="button"
+              onClick={() => copy(line.passcode, 'Passcode copied')}
+              aria-label="Copy passcode"
+              title="Copy passcode"
+              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-themeblue2/8 text-primary"
+            >
+              <Copy size={12} />
+            </button>
+          </div>
+          <div className="flex items-center gap-1 max-w-full">
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-[9pt] text-primary underline truncate min-w-0 select-all"
+            >
+              {url}
+            </a>
+            <button
+              type="button"
+              onClick={() => copy(url, 'URL copied')}
+              aria-label="Copy URL"
+              title="Copy URL"
+              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-themeblue2/8 text-primary"
+            >
+              <Copy size={12} />
+            </button>
+          </div>
+        </div>
+      ),
+    },
+  }
+
   const rotateScreens: Record<string, StackScreen> = {
     rotate: {
       title: 'Rotate passphrase',
@@ -316,10 +365,8 @@ export function IntakeLineCard({
           />
         </FooterPill>
       ),
-      rightFooter: !busy ? (
-        <FooterPill side="right">
-          <ActionButton icon={Check} label="Rotate" variant="confirm" onClick={onRotatePassphraseConfirm} />
-        </FooterPill>
+      headerActions: !busy ? (
+        <PillButton icon={Check} label="Rotate" accent="success" onClick={onRotatePassphraseConfirm} />
       ) : undefined,
       render: () => (
         <div className="px-3 py-2 space-y-2">
@@ -393,9 +440,7 @@ export function IntakeLineCard({
                 </p>
               )}
             </div>
-            <div className="bg-white rounded-lg p-1.5 shrink-0">
-              <canvas ref={qrSetter} className="w-16 h-16 rounded" />
-            </div>
+            <RowMoreButton onMore={setMenuRect} />
           </div>
         </div>
 
@@ -443,8 +488,14 @@ export function IntakeLineCard({
         </div>
       </SectionCard>
 
-      <OverlayActionMenu
+      <AnchoredMenu
+        isOpen={!!menuRect}
+        anchorRect={menuRect}
+        onClose={() => setMenuRect(null)}
+        layout="list"
+        align="right"
         items={[
+          { key: 'view', label: 'View', icon: QrCode, onAction: () => setViewOpen(true) },
           {
             key: 'edit',
             label: 'Edit',
@@ -470,8 +521,15 @@ export function IntakeLineCard({
               setRotatePassphraseOpen(true)
             },
           },
-          { key: 'kill', label: 'Kill line', icon: Trash2, destructive: true, onAction: () => setConfirmKill(true) },
+          { key: 'kill', label: 'Delete', icon: Trash2, destructive: true, onAction: () => setConfirmKill(true) },
         ]}
+      />
+
+      <PaneStack
+        isOpen={viewOpen}
+        onClose={() => setViewOpen(false)}
+        initial={{ key: 'view' }}
+        screens={viewScreens}
       />
 
       {error && <p className="text-[10pt] text-themeredred mt-2">{error}</p>}
@@ -512,9 +570,9 @@ export function IntakeLineCard({
 
       <ConfirmDialog
         visible={confirmKill}
-        title="Kill line?"
+        title="Delete line?"
         subtitle="This deletes the QR and the passphrase for this line only. Re-establishing it requires minting a new line and redistributing the new passphrase."
-        confirmLabel="Kill"
+        confirmLabel="Delete"
         variant="danger"
         processing={busy}
         onConfirm={onKill}

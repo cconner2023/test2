@@ -3,7 +3,8 @@ import { rankForComponent } from '../../Utilities/rank'
 import { type SupervisorAssignableRole } from '../../Utilities/roles'
 import type { Component } from '../../Data/User'
 import { Check } from 'lucide-react'
-import { OverlayStack, type StackScreen, type StackNav } from '@/Components/primitives/OverlayStack'
+import { OverlayStack } from '@/Components/primitives/OverlayStack'
+import type { StackScreen, StackNav } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -22,14 +23,6 @@ type Role = SupervisorAssignableRole
 
 interface AddMemberPopoverProps {
   isOpen: boolean
-  /** Overlay surface only — the PreviewOverlay anchor. Ignored for 'pane'. */
-  anchorRect?: DOMRect | null
-  /**
-   * 'overlay' (default): anchored PreviewOverlay morph stack — for hosts that are
-   * already a Sheet/PaneCard (child-cluster roster), where a second pane would stack.
-   * 'pane': PaneStack — Sheet on mobile, PaneCard (or the host's pane-host card) on
-   * desktop. Same screens, same morph, either way.
-   */
   surface?: 'overlay' | 'pane'
   clinicId: string | null
   onClose: () => void
@@ -39,7 +32,6 @@ interface AddMemberPopoverProps {
 
 export function AddMemberPopover({
   isOpen,
-  anchorRect = null,
   surface = 'overlay',
   clinicId,
   onClose,
@@ -292,7 +284,6 @@ export function AddMemberPopover({
     <OverlayStack
       isOpen={isOpen}
       onClose={handleClose}
-      anchorRect={anchorRect}
       initial={{ key: 'lookup' }}
       screens={screens}
       navRef={navRef}

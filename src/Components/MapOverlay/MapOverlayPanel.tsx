@@ -1,8 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react';
-import type { CalendarEvent } from '../../Types/CalendarTypes';
-import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Activity, Pause, Play, Square, Plus, Check, Navigation, Layers, Pencil, Clock, MoreHorizontal, MessageSquare, Share2, Copy, LocateFixed, RadioTower } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Activity, Pause, Play, Square, Plus, Check, Navigation, Layers, Pencil, Clock, MessageSquare, Share2, Copy, LocateFixed, RadioTower } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { ActionSheet, type ActionSheetOption } from '@/Components/primitives/ActionSheet';
 import { AddFab } from '@/Components/primitives/AddFab';
 import { ActionPill } from '@/Components/primitives/ActionPill';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
@@ -16,8 +14,6 @@ import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
 import { Sheet } from '@/Components/primitives/Sheet';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { SearchInput } from '@/Components/primitives/SearchInput';
-import { SearchCancelButton } from '@/Components/primitives/SearchDropdown';
 import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard';
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
@@ -44,7 +40,7 @@ import {
 } from '../../lib/mapTileService';
 import { getClinicDetails } from '../../lib/supervisorService';
 import { listLocations } from '../../lib/adminService';
-import type { OverlayFeature, OverlayFloor, DrawMode, WaypointType } from '../../Types/MapOverlayTypes';
+import type { OverlayFeature, DrawMode, WaypointType } from '../../Types/MapOverlayTypes';
 import type { LocalMapOverlay, MapOverlay } from '../../Types/MapOverlayTypes';
 import { DEFAULT_FEATURE_STYLE, WAYPOINT_LABELS, PIN_GLYPHS } from '../../Types/MapOverlayTypes';
 import { WaypointIcon } from './WaypointIcon';
@@ -63,22 +59,19 @@ import { useBetaFlag } from '../../lib/betaFeatures';
 import { useCalendarStore } from '../../stores/useCalendarStore';
 import { useMapPrefsStore } from '../../stores/useMapPrefsStore';
 import { formatBearing } from '../../lib/declination';
-import { MGRSConverter } from './MGRSConverter';
 import { MapSettingsBody } from './MapSettingsDrawer';
 import { FeatureEditor } from './FeatureEditor';
 import { MapOverlayTree } from './MapOverlayTree';
 import { MapOverlayBreadcrumb } from './MapOverlayBreadcrumb';
-import { floorLabel } from './FloorSelector';
-import { OverlayEventPicker } from './OverlayEventPicker';
-import { useCalendarWrite } from '../../Hooks/useCalendarWrite';
-import { addFeatureLink, addOverlayLink, removeFeatureLink, removeOverlayLink } from '../../lib/eventLinks';
 import { cloneFeatureForOverlay } from '../../lib/cloneFeature';
 import { useNavigationStore } from '../../stores/useNavigationStore';
-import { resolveSearch } from './searchResolver';
-import { MapSearchOverlay, type SearchOverlaySelection } from './MapSearchOverlay';
+import { resolveSearch, type SearchResult } from './searchResolver';
 import { useMapSearchStore } from '../../stores/useMapSearchStore';
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu';
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
+import { MAP_SHEET_VH, MAP_SHEET_BODY_PX, SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet';
+import { useRestingBottom, remeasureRestingBottoms } from '../../Hooks/useRestingBottom';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { useShareToChat } from '../Messages/ShareToChatPicker';
 import { parseGPX, serializeGPX } from '../../lib/gpx';
@@ -240,7 +233,7 @@ function TempPointBody({ lat, lng }: { lat: number; lng: number }) {
     const e = Math.round(u.easting).toString().padStart(7, '0');
     const n = Math.round(u.northing).toString().padStart(7, '0');
     utm = `${u.zone}${u.northern ? 'N' : 'S'} ${e} ${n}`;
-  } catch { /* ignore */ }
+  } catch {  }
   const latLng = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
   const rows: Array<{ label: string; value: string }> = [
     { label: 'MGRS', value: mgrs },
@@ -281,12 +274,6 @@ function LocationRows({ rows, note }: { rows: { label: string; value: string }[]
   );
 }
 
-/**
- * Location body — the signed-in user's device fix and its sharing state, or a
- * teammate's Personnel marker when `marker` is set (picked from the tree).
- * Content only: the actions ride the host header ellipsis, same as the feature
- * editor and temp-point surfaces this shares a host with.
- */
 function LocationBody({ fix, shared, label, marker }: {
   fix: { lat: number; lng: number; accuracy: number } | null;
   shared: boolean;
@@ -326,7 +313,6 @@ function LocationBody({ fix, shared, label, marker }: {
   );
 }
 
-type ViewState = 'viewer' | 'converter';
 
 interface MapOverlayPanelProps {
   isVisible: boolean;
@@ -336,11 +322,10 @@ interface MapOverlayPanelProps {
 }
 
 const UI_TIMING = { FEEDBACK_DURATION: 4000 } as const;
-// Pixel-distance threshold for snapping route/area vertices to nearby waypoints.
 const SNAP_PX = 22;
 
 function haversine(lat1: number, lng1: number, lat2: number, lng2: number): { distanceM: number; bearing: number } {
-  const R = 6371000; // Earth radius in meters
+  const R = 6371000;
   const toRad = (d: number) => (d * Math.PI) / 180;
   const φ1 = toRad(lat1);
   const φ2 = toRad(lat2);
@@ -358,12 +343,6 @@ function haversine(lat1: number, lng1: number, lat2: number, lng2: number): { di
   return { distanceM, bearing };
 }
 
-/**
- * Given a polyline and a click point, return the array index at which a new
- * vertex should be inserted so it lands on the closest existing segment.
- * Uses planar distance in lat/lng — the small error at typical AO scales is
- * irrelevant for picking which segment the user tapped.
- */
 function closestSegmentInsertIndex(geometry: [number, number][], point: [number, number]): number {
   if (geometry.length < 2) return geometry.length;
   let bestIdx = 1;
@@ -391,18 +370,10 @@ function closestSegmentInsertIndex(geometry: [number, number][], point: [number,
 export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialFeatureId }: MapOverlayPanelProps) {
   const isMobile = useIsMobile();
   const { user, profile, clinicId, supervisingClinicId } = useAuth();
-  // Active operating-as clinic — single source of truth for overlay scoping,
-  // clinic-location resolution, and vault fan-out target. Mirrors the calendar /
-  // messaging / clinic-settings convention so a supervisor toggled into a loan
-  // clinic sees and writes that clinic's overlays.
   const activeClinicId = supervisingClinicId ?? clinicId;
   const bearingReference = useMapPrefsStore(s => s.bearingReference);
   const basemapId = useMapPrefsStore(s => s.basemapId);
 
-  // Map overlays propagate via the clinic Signal vault. writeOverlay/deleteOverlay
-  // own the optimistic IDB write + vault fan-out; useMapOverlaySync hydrates the
-  // tombstone set; useInvalidation('mapOverlays') re-fires the load effect when
-  // vault drain delivers a remote create/update/delete.
   useMapOverlaySync();
   const {
     writeOverlay,
@@ -413,98 +384,53 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   } = useMapOverlayWrite();
   const overlayGen = useInvalidation('mapOverlays');
 
-  // Forward (share-to-chat) for the selected feature — same opaque-ref path as
-  // the overlay tree's "Share to chat". No PHI: only refId + operator label.
-  // Launched from inside the selected-feature editor Sheet (body portal at
-  // z-1200). Default Z.POPOVER(80) would trap the picker under the sheet — bump
-  // above it, matching the ConfirmDialogs in this file.
   const { share: shareFeatureToChat, picker: shareToChatPicker } = useShareToChat({ zIndex: 1300 });
-  // Anchor for the selected-feature "more actions" (ellipsis) lift-and-clone menu.
-  const [featureMenu, setFeatureMenu] = useState<{ rect: DOMRect } | null>(null);
 
-  const [view, setView] = useState<ViewState>('viewer');
   const [showPopover, setShowPopover] = useState(false);
   const [showMobileTree, setShowMobileTree] = useState(false);
-  // "My location" rides the SAME host as a feature: mobile Sheet / desktop
-  // detail card. Opened from the island's locate glyph, or by picking a
-  // Personnel row in the tree.
   const [showMyLocation, setShowMyLocation] = useState(false);
-  // Whose marker that surface is about. null = the signed-in user's own fix;
-  // a user id = the teammate whose Personnel row was picked (read-only).
   const [locationSubjectUserId, setLocationSubjectUserId] = useState<string | null>(null);
   const [pinPickerPage, setPinPickerPage] = useState<number | null>(null);
   const [visibleOverlayIds, setVisibleOverlayIds] = useState<Set<string>>(new Set());
   const [overlayId, setOverlayId] = useState<string | null>(null);
   const [overlayName, setOverlayName] = useState('');
   const [features, setFeatures] = useState<OverlayFeature[]>([]);
-  // Floor / depth (Genshin-style). `activeFloor` null = show all floors.
-  // `overlayFloors` holds the active overlay's PERSISTED floor list (loaded on
-  // open, saved via writeOverlayMetadata) so an empty floor — one added before
-  // any feature lands on it — survives close/reopen and syncs to the clinic.
-  const [activeFloor, setActiveFloor] = useState<number | null>(null);
-  const [overlayFloors, setOverlayFloors] = useState<OverlayFloor[]>([]);
-  const [confirmDeleteFloor, setConfirmDeleteFloor] = useState<number | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>('pan');
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
-  // Read vs. edit mode for the selected-feature panel. Title-in-header is the
-  // read affordance; flipping to edit hides the header title, surfaces the
-  // TextInput for the label, and swaps the TC3 + linked-events rows into
-  // PickerInput-style selectors. Resets on selection change so each feature
-  // starts in read mode.
   const [isFeatureEditMode, setIsFeatureEditMode] = useState(false);
   useEffect(() => {
     setIsFeatureEditMode(false);
   }, [selectedFeatureId]);
-  // Transient single-tap / long-press marker. Does NOT commit a feature —
-  // user must explicitly promote it via "Save as waypoint" in the temp-point
-  // drawer. Prevents accidental waypoint litter from stray taps.
   const [tempPoint, setTempPoint] = useState<{ lat: number; lng: number } | null>(null);
-  // Pin-to-pin navigation route. Each map tap extends the end. `history`
-  // stores prior `points` snapshots so the Undo pill can pop the last change.
   const [tempRoute, setTempRoute] = useState<{
     points: [number, number][];
     anchorFeatureId: string | null;
     history: [number, number][][];
-    // True once the user taps near points[0] (>=3 pts). Renders a closing
-    // segment in MapView and swaps the primary save action to "Save area".
     closed: boolean;
   } | null>(null);
   const [showGrid, setShowGrid] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
   const pushRecent = useMapSearchStore(s => s.pushRecent);
   const recentSearches = useMapSearchStore(s => s.recentSearches);
   const clearRecents = useMapSearchStore(s => s.clearRecents);
 
-  // Measure tool
   const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
   const [measureResult, setMeasureResult] = useState<{ distanceM: number; bearing: number } | null>(null);
 
-  // Selected glyph for the pin tool — persists across drops in a session
   const [pinType, setPinType] = useState<WaypointType>('circle');
 
-  // Clinic location auto-focus
   const [initialCenter, setInitialCenter] = useState<[number, number] | null>(null);
 
-  // Overlay list + loading
   const [overlays, setOverlays] = useState<LocalMapOverlay[]>([]);
   const [loading, setLoading] = useState(false);
-  // `loading` flips on inside the load effect, i.e. after the first paint, so on its
-  // own it lets the tree flash "No overlays yet" for a frame. Treat a clinic whose
-  // list has never landed as pending too.
   const [loadedClinicId, setLoadedClinicId] = useState<string | null>(null);
   const listPending = loading || (!!activeClinicId && loadedClinicId !== activeClinicId);
 
-  // Save flow
   const [saveError, setSaveError] = useState<string | null>(null);
-  // Save-in-flight for the overlay write — drives the HUD loader on the feature
-  // editor surface (desktop pane LoadingOverlay / mobile Sheet loading morph).
-  // Delete stays the ConfirmDialog; save is the HUD (consistent across domains).
   const [savingOverlay, setSavingOverlay] = useState(false);
   const [mapCenter, setMapCenter] = useState<[number, number]>([0, 0]);
   const [mapZoom, setMapZoom] = useState(4);
 
-  // Route/area drawing accumulation
   const inProgressGeometry = useRef<[number, number][]>([]);
   const inProgressFeatureId = useRef<string | null>(null);
 
@@ -513,36 +439,15 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     inProgressFeatureId.current = null;
   }, []);
 
-  // Draft mode: feature mutations stay local until the user taps Save in the
-  // FeatureEditor. skipDirtyRef suppresses the dirty-flip immediately after
-  // handleOpenOverlay/handleNewOverlay populates features so the load itself
-  // doesn't register as a user edit.
   const skipDirtyRef = useRef(true);
   const [isDirty, setIsDirty] = useState(false);
   const [confirmDiscardClose, setConfirmDiscardClose] = useState(false);
 
-  // Diff-based autosave: lastSaved*Ref hold the snapshot the vault was last
-  // told about, so each autosave dispatches only the per-feature envelopes
-  // whose features changed (instead of re-encrypting the whole overlay's
-  // features[] for every recipient). Mirrors calendar's "one envelope per
-  // logical unit" pattern at the feature granularity.
-  // overlayCreatedRef tracks overlays the vault has already seen — on first
-  // save we fall back to bulk writeOverlay (one envelope carrying all initial
-  // features); subsequent edits go per-feature.
   const lastSavedFeaturesRef = useRef<OverlayFeature[]>([]);
-  const lastSavedMetadataRef = useRef<{ name: string; center: [number, number]; zoom: number; floors?: OverlayFloor[] } | null>(null);
+  const lastSavedMetadataRef = useRef<{ name: string; center: [number, number]; zoom: number } | null>(null);
   const overlayCreatedRef = useRef<Set<string>>(new Set());
-  // Resolves once the OPEN overlay's row is guaranteed to exist in IDB. On
-  // handleNewOverlay the empty-overlay writeOverlay is fired unawaited, so a
-  // point dropped immediately after "New overlay" could race ahead of the row
-  // and be dropped by upsertFeature's unknown-overlay guard. Auto-commit awaits
-  // this first. handleOpenOverlay sets it resolved (row already persisted).
   const overlayReadyRef = useRef<Promise<unknown>>(Promise.resolve());
   const [confirmDeleteOverlayId, setConfirmDeleteOverlayId] = useState<string | null>(null);
-  // Carries the feature's HOME overlay id (not necessarily the one open in the
-  // editor) so a tree-delete targets the right overlay — mirrors how
-  // confirmDeleteOverlayId threads the overlay id through the overlay-delete
-  // confirm flow.
   const [confirmDeleteFeature, setConfirmDeleteFeature] = useState<{ overlayId: string; featureId: string } | null>(null);
 
   const mapRef = useRef<MapViewHandle>(null);
@@ -550,8 +455,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const mbtilesInputRef = useRef<HTMLInputElement>(null);
   const hasAutoNavigated = useRef(false);
   const [searchPending, setSearchPending] = useState(false);
+  const searchPendingRef = useRef(false);
 
-  // Tile cache state
   const [tileMetaMap, setTileMetaMap] = useState<Map<string, TileMetadata>>(new Map());
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<{ done: number; total: number } | null>(null);
@@ -564,8 +469,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const allEvents = useCalendarStore(s => s.events);
 
-  // Inverse-link surface — overlay-id → linked CalendarEvent(s). Drives the
-  // calendar chip on each overlay row and the link/unlink actions.
   const linkedOverlayIds = useMemo(() => {
     const ids = new Set<string>();
     for (const e of allEvents) {
@@ -576,12 +479,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     return ids;
   }, [allEvents, activeClinicId]);
 
-  const { writeEvent } = useCalendarWrite();
   const openCalendarEvent = useNavigationStore(s => s.openCalendarEvent);
-
-  const [linkPicker, setLinkPicker] = useState<{ overlayId: string; anchor: DOMRect } | null>(null);
-  const [linksEditor, setLinksEditor] = useState<{ overlayId: string; anchor: DOMRect } | null>(null);
-  const [featureLinksEditor, setFeatureLinksEditor] = useState<{ overlayId: string; featureId: string; anchor: DOMRect } | null>(null);
 
   const handleJumpToLinkedEvent = useCallback((targetOverlayId: string) => {
     const next = allEvents
@@ -591,89 +489,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     openCalendarEvent(next.id);
   }, [allEvents, openCalendarEvent]);
 
-  const handleOpenLinkPicker = useCallback((targetOverlayId: string, anchor: HTMLElement) => {
-    setLinkPicker({ overlayId: targetOverlayId, anchor: anchor.getBoundingClientRect() });
-  }, []);
-
-  const handlePickEventForLink = useCallback((event: CalendarEvent) => {
-    if (!linkPicker) return;
-    // Clear the link from any other event that currently points at this
-    // overlay so the inverse-link surface stays 1:1 from the user's POV.
-    const stale = allEvents.filter(e =>
-      e.structured_location?.overlay_id === linkPicker.overlayId && e.id !== event.id,
-    );
-    for (const s of stale) {
-      writeEvent({ ...s, structured_location: null, updated_at: new Date().toISOString() });
-    }
-    writeEvent({
-      ...event,
-      structured_location: { overlay_id: linkPicker.overlayId },
-      updated_at: new Date().toISOString(),
-    });
-  }, [linkPicker, allEvents, writeEvent]);
-
-  const handleUnlinkEvent = useCallback((targetOverlayId: string) => {
-    const bound = allEvents.filter(e => e.structured_location?.overlay_id === targetOverlayId);
-    for (const e of bound) {
-      writeEvent({ ...e, structured_location: null, updated_at: new Date().toISOString() });
-    }
-  }, [allEvents, writeEvent]);
-
-  const handleOpenLinksEditor = useCallback((targetOverlayId: string, anchor: HTMLElement) => {
-    setLinksEditor({ overlayId: targetOverlayId, anchor: anchor.getBoundingClientRect() });
-  }, []);
-
-  const handleToggleOverlayLink = useCallback((event: CalendarEvent, willLink: boolean) => {
-    if (!linksEditor) return;
-    const next = willLink
-      ? addOverlayLink(event, linksEditor.overlayId)
-      : removeOverlayLink(event, linksEditor.overlayId);
-    if (next === event) return;
-    writeEvent({ ...next, updated_at: new Date().toISOString() });
-  }, [linksEditor, writeEvent]);
-
-  const handleOpenFeatureLinksEditor = useCallback((targetOverlayId: string, targetFeatureId: string, anchor: HTMLElement) => {
-    setFeatureLinksEditor({ overlayId: targetOverlayId, featureId: targetFeatureId, anchor: anchor.getBoundingClientRect() });
-  }, []);
-
-  const handleToggleFeatureLink = useCallback((event: CalendarEvent, willLink: boolean) => {
-    if (!featureLinksEditor) return;
-    const { overlayId: ov, featureId: fid } = featureLinksEditor;
-    const next = willLink
-      ? addFeatureLink(event, ov, fid)
-      : removeFeatureLink(event, ov, fid);
-    if (next === event) return;
-    writeEvent({ ...next, updated_at: new Date().toISOString() });
-  }, [featureLinksEditor, writeEvent]);
-
-  const linkedEventIdsForOverlay = useMemo(() => {
-    const id = linksEditor?.overlayId;
-    if (!id) return new Set<string>();
-    const set = new Set<string>();
-    for (const e of allEvents) {
-      if (e.linked_overlays?.includes(id)) set.add(e.id);
-    }
-    return set;
-  }, [linksEditor?.overlayId, allEvents]);
-
-  const linkedEventIdsForFeature = useMemo(() => {
-    const ed = featureLinksEditor;
-    if (!ed) return new Set<string>();
-    const set = new Set<string>();
-    for (const e of allEvents) {
-      const explicit = e.linked_features?.some(f => f.overlay_id === ed.overlayId && f.feature_id === ed.featureId);
-      const implied = e.linked_overlays?.includes(ed.overlayId);
-      if (explicit || implied) set.add(e.id);
-    }
-    return set;
-  }, [featureLinksEditor, allEvents]);
-
-  // ── Team presence (opt-in self-location, decoupled from mission events) ──
-  // Gates both the "Add my location" pill and the rendering of teammates'
-  // presence markers. Promoted out of beta 2026-07-27 — resolves true for every
-  // authenticated user; the flag stays wired so it can be re-gated in one edit.
   const presenceBeta = useBetaFlag('teamPresence');
-  // Identity labels for rendering teammates' markers.
   const [userLabels, setUserLabels] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     loadCachedClinicUsers().then(users => {
@@ -684,14 +500,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     });
   }, []);
 
-  // Standing per-clinic presence overlay — surfaced in the tree as "Personnel"
-  // once at least one soldier has dropped a marker.
   const presenceOverlay = activeClinicId
     ? overlays.find(o => o.id === presenceOverlayId(activeClinicId)) ?? null
     : null;
 
-  // Personnel is on by default — a teammate's dropped location is the whole
-  // point of the overlay, so it renders until the viewer hides it from the tree.
   const seededPresenceIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!presenceOverlay || seededPresenceIdRef.current === presenceOverlay.id) return;
@@ -701,8 +513,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const presenceVisible = presenceOverlay != null && visibleOverlayIds.has(presenceOverlay.id);
 
-  // Presence markers render on ANY view via MapView's dedicated presence layer —
-  // decoupled from whichever overlay is active. Persist until the owner changes.
   const presenceMarkers: PresenceMarker[] = (presenceBeta && presenceVisible ? (presenceOverlay?.features ?? []) : [])
     .map(f => {
       const uid = parsePresenceUserId(f.id);
@@ -718,13 +528,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     })
     .filter((m): m is PresenceMarker => m !== null);
 
-  // Read off the overlay, not the rendered markers: hiding Personnel must not
-  // make the user's own dropped location look retracted.
   const myLocationShared = user != null
     && (presenceOverlay?.features ?? []).some(f => f.id === presenceFeatureId(user.id));
 
-  // The feature's label IS the soldier's name in the Personnel tree, so fall
-  // back to the signed-in profile before ever showing a raw id fragment.
   const myPresenceLabel = user
     ? (userLabels.get(user.id)
       || [profile?.rank, profile?.lastName].filter(Boolean).join(' ')
@@ -732,8 +538,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       || user.id.slice(0, 8))
     : '';
 
-  // The teammate marker backing the location surface. Read off the overlay, not
-  // the rendered markers, so hiding Personnel doesn't blank a sheet already open.
   const subjectMarker = useMemo(() => {
     if (!locationSubjectUserId || locationSubjectUserId === user?.id) return null;
     const feature = (presenceOverlay?.features ?? []).find(f => f.id === presenceFeatureId(locationSubjectUserId));
@@ -747,19 +551,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     };
   }, [locationSubjectUserId, user, presenceOverlay, userLabels]);
 
-  // Add or move the current user's own marker. Reuses the live GPS fix — the
-  // browser geolocation prompt is acquire-consent, this deliberate tap is
-  // transmit-consent. There is NO continuous publisher: a position only ever
-  // leaves the device on this action.
   const handleAddOrUpdateMyLocation = useCallback(async () => {
     if (!user || !activeClinicId || !position) return;
     const cid = activeClinicId;
     const pid = presenceOverlayId(cid);
     const label = myPresenceLabel;
-    // upsertFeature needs the overlay to exist locally first. Create it empty
-    // ONLY when truly absent (fresh IDB read, not the stale render closure): a
-    // bulk writeOverlay carries features:[], so recreating an already-populated
-    // presence overlay would wipe teammates' markers.
     if (!(await getLocalMapOverlay(pid))) {
       await writeOverlay(buildPresenceOverlayParams(cid, [position.lat, position.lng], Math.max(mapZoom, 13)));
     }
@@ -767,21 +563,17 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       clinicId: cid, userId: user.id, label, lat: position.lat, lng: position.lng, now: new Date().toISOString(),
     });
     await upsertFeature({ overlayId: pid, clinicId: cid, feature });
-    // Reflect authoritative IDB state (our marker + any teammates' already there).
     const updated = await getLocalMapOverlay(pid);
     if (updated) {
       setOverlays(prev => prev.some(o => o.id === pid) ? prev.map(o => o.id === pid ? updated : o) : [...prev, updated]);
     }
   }, [user, activeClinicId, position, myPresenceLabel, mapZoom, writeOverlay, upsertFeature]);
 
-  // Tapping the Personnel row frames everyone currently sharing instead of
-  // opening it as the active overlay — Personnel is never editable.
   const handleFocusPersonnel = useCallback(() => {
     const bbox = computeOverlayBbox(presenceOverlay?.features ?? []);
     if (bbox) mapRef.current?.fitBounds(bbox);
   }, [presenceOverlay]);
 
-  // Retract the current user's marker. No GPS fix required.
   const handleRemoveMyLocation = useCallback(async () => {
     if (!user || !activeClinicId) return;
     const cid = activeClinicId;
@@ -796,26 +588,17 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     mapRef.current?.flyTo(position.lat, position.lng, Math.max(mapZoom, 15));
   }, [position, mapZoom]);
 
-  // Sharing is only offered where it can actually land: signed in, a clinic to
-  // fan out to, and the flag on. Without it the surface is fix + recenter only.
   const canShareLocation = !!user && !!activeClinicId && presenceBeta;
 
-  // Close the location surface and drop whatever it was about, so reopening it
-  // from the island lands on your own fix rather than the last teammate viewed.
   const handleCloseLocation = useCallback(() => {
     setShowMyLocation(false);
     setLocationSubjectUserId(null);
   }, []);
 
-  // A teammate's marker retracted under an open sheet leaves nothing to show.
   useEffect(() => {
     if (locationSubjectUserId && locationSubjectUserId !== user?.id && !subjectMarker) handleCloseLocation();
   }, [locationSubjectUserId, user, subjectMarker, handleCloseLocation]);
 
-  // One action set, rendered through the header ellipsis in both hosts. Every
-  // entry is contextual — nothing renders disabled, and sharing needs a
-  // deliberate tap. A teammate's marker is theirs: locate only, never edit or
-  // retract.
   const locationMenuItems: ContextMenuItem[] = useMemo(() => {
     if (subjectMarker) {
       return [{
@@ -854,9 +637,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const locationHeaderMenu = <OverlayHeaderMenu items={locationMenuItems} align="left" />;
   const locationTitle = subjectMarker ? subjectMarker.label : 'My location';
 
-  // Register every persisted imported basemap (Phase 3) when the panel opens
-  // so the user's MBTiles / geo-PDF imports show up in the basemap selector.
-  // Idempotent — registerTileSource overwrites by id.
   const [importedReloadKey, setImportedReloadKey] = useState(0);
   useEffect(() => {
     if (!isVisible) return;
@@ -901,14 +681,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (meta) {
       setImportedReloadKey(k => k + 1);
       setBasemapId(meta.sourceId);
-      // Fly the map to the imported area so the user immediately sees it.
       if (meta.bounds) setTimeout(() => mapRef.current?.fitBounds(meta.bounds!), 320);
     }
   }, [setBasemapId]);
 
-  // A received tracking feature open in the card — VIEW ONLY (no Edit, no
-  // overlay-scoped actions). Not in `features`: it belongs to another
-  // cluster's overlay, never the active one.
   const [viewedReceived, setViewedReceived] = useState<{ feature: OverlayFeature; overlayName: string } | null>(null);
   const ownSelected = features.find(f => f.id === selectedFeatureId) ?? null;
   const selectedFeature = ownSelected
@@ -916,75 +692,13 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const selectedIsViewOnly = !!selectedFeature && !ownSelected;
   const selectedOverlayName = selectedIsViewOnly ? viewedReceived!.overlayName : (overlayName.trim() || 'Overlay');
 
-  // The desktop detail card / mobile sheet holds one surface at a time. Anything that claims it
-  // retires My location outright, so closing that surface doesn't resurrect it.
   useEffect(() => {
     if (selectedFeature || tempPoint || tempRoute) handleCloseLocation();
   }, [selectedFeature, tempPoint, tempRoute, handleCloseLocation]);
-  // Map settings sit at the top of the same slot; anything else claiming it closes them.
   useEffect(() => {
     if (selectedFeature || tempPoint || tempRoute || geoPdfFormOpen || showMyLocation) setShowPopover(false);
   }, [selectedFeature, tempPoint, tempRoute, geoPdfFormOpen, showMyLocation]);
 
-  // ── Floors / depth ──
-  // Distinct levels present, ascending: base (0, always implied) ∪ every
-  // feature's level ∪ the persisted empty floors. The floor rail only appears
-  // once this has ≥2 entries (i.e. the overlay actually has depth).
-  const floorLevels = useMemo(() => {
-    const s = new Set<number>([0]);
-    for (const f of features) s.add(f.level ?? 0);
-    for (const fl of overlayFloors) s.add(fl.index);
-    return [...s].sort((a, b) => a - b);
-  }, [features, overlayFloors]);
-
-  // If the active floor disappears (its last feature was deleted AND it isn't a
-  // persisted empty floor), fall back to "All" so the map never renders blank
-  // behind a dangling filter.
-  useEffect(() => {
-    if (activeFloor != null && !floorLevels.includes(activeFloor)) setActiveFloor(null);
-  }, [activeFloor, floorLevels]);
-
-  // Add a new floor as real depth on the overlay — a persisted empty floor the
-  // user can then draw on or move features to. Invoked from the tree's overlay
-  // menu (NOT a rail "+"); marks the draft dirty so the next Save persists it.
-  const handleAddFloor = useCallback(() => {
-    const next = (floorLevels.length ? Math.max(...floorLevels) : 0) + 1;
-    setOverlayFloors(prev => prev.some(fl => fl.index === next) ? prev : [...prev, { index: next }]);
-    setActiveFloor(next);
-    setIsDirty(true);
-  }, [floorLevels]);
-
-  // Delete a floor (destructive) — confirmed via dialog, then performed below.
-  // Base floor (0) is never deletable.
-  const handleDeleteFloor = useCallback((level: number) => {
-    if (level === 0) return;
-    setConfirmDeleteFloor(level);
-  }, []);
-
-  const performDeleteFloor = useCallback(() => {
-    const level = confirmDeleteFloor;
-    if (level == null || level === 0) { setConfirmDeleteFloor(null); return; }
-    // Drop the floor's features (their removal syncs via the diff on Save) and
-    // the persisted floor entry, then fall back to "All".
-    setFeatures(prev => prev.filter(f => (f.level ?? 0) !== level));
-    setOverlayFloors(prev => prev.filter(fl => fl.index !== level));
-    setActiveFloor(null);
-    setIsDirty(true);
-    setConfirmDeleteFloor(null);
-  }, [confirmDeleteFloor]);
-
-  // Stamp newly-created features with the active floor. Read via ref so the
-  // many creation callbacks don't each need `activeFloor` in their deps.
-  const activeFloorRef = useRef<number | null>(null);
-  useEffect(() => { activeFloorRef.current = activeFloor; }, [activeFloor]);
-  const stampFloor = useCallback((f: OverlayFeature): OverlayFeature => {
-    const lvl = activeFloorRef.current;
-    return lvl != null && lvl !== 0 ? { ...f, level: lvl } : f;
-  }, []);
-
-  // Persist a single feature straight to IDB + the vault via the per-feature
-  // envelope, after the overlay row itself is guaranteed to exist (guards the
-  // create→drop race). Used by the auto-commit paths below.
   const persistFeature = useCallback((feature: OverlayFeature) => {
     if (!user || !activeClinicId || !overlayId) return;
     const oid = overlayId;
@@ -1000,31 +714,14 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     })();
   }, [user, activeClinicId, overlayId, upsertFeature]);
 
-  // Auto-commit a freshly CREATED feature: append it to the live list, advance
-  // the diff baseline, and persist it immediately. Adding a point/route/area to
-  // an already-persisted overlay therefore never sits in draft or trips the
-  // discard-on-close gate — the user's "assigning a point shouldn't nag" ask.
-  // Edits to EXISTING features still ride draft mode (handleSaveClick). Because
-  // the change is folded into the baseline, isDirty is untouched (stays false if
-  // clean, stays true if other real edits are pending). Mirrors performCopyFeature.
-  const commitNewFeature = useCallback((raw: OverlayFeature) => {
-    const feature = stampFloor(raw);
-    // Always a fresh-UUID append, so the setFeatures below always produces a new
-    // reference — the dirty-watcher runs and consumes the armed skipDirtyRef
-    // (no dangling flag). Baseline advances in lockstep so the add reads as saved.
+  const commitNewFeature = useCallback((feature: OverlayFeature) => {
     skipDirtyRef.current = true;
     setFeatures(prev => [...prev, feature]);
     lastSavedFeaturesRef.current = [...lastSavedFeaturesRef.current, feature];
     persistFeature(feature);
     return feature;
-  }, [stampFloor, persistFeature]);
+  }, [persistFeature]);
 
-  // Does the live overlay still have draft-tracked divergence from the baseline?
-  // isDirty in this component is only ever flipped by the features watcher and
-  // the floor add/delete handlers — pan/zoom (metadata) never sets it — so this
-  // mirrors that: features diff OR floors diff, deliberately NOT metadata. Used
-  // to recompute isDirty when a feature is folded into the baseline without a
-  // setFeatures reset (e.g. finishRoute committing a just-drawn route/area).
   const hasPendingChanges = useCallback((nextFeatures: OverlayFeature[]) => {
     const prev = lastSavedFeaturesRef.current;
     if (prev.length !== nextFeatures.length) return true;
@@ -1033,9 +730,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       const old = prevById.get(f.id);
       if (!old || JSON.stringify(old) !== JSON.stringify(f)) return true;
     }
-    const savedFloors = lastSavedMetadataRef.current?.floors ?? [];
-    return JSON.stringify(savedFloors) !== JSON.stringify(overlayFloors);
-  }, [overlayFloors]);
+    return false;
+  }, []);
 
   const recorder = useTrackRecorder({
     overlayId,
@@ -1074,7 +770,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setDrawMode('pan');
   }, [overlayId, recorder, commitNewFeature]);
 
-  // ── Load overlays + auto-navigate to viewer on first open ──
   useEffect(() => {
     if (!isVisible) {
       hasAutoNavigated.current = false;
@@ -1097,15 +792,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           const target = loaded.find(o => o.id === initialOverlayId);
           if (target) {
             const feat = initialFeatureId ? target.features.find(f => f.id === initialFeatureId) : null;
-            // Shared a specific feature → open the overlay framed on THAT
-            // feature (not the whole overlay). focus is the single camera op.
             handleOpenOverlay(target as MapOverlay, feat ? { focus: feat } : undefined);
           } else {
             handleNewOverlay({ recenter: true });
           }
         } else {
-          // Never auto-open the system-managed presence overlay — it isn't an
-          // editable, user-facing overlay.
           const openable = loaded.filter(o => !isPresenceOverlayId(o.id));
           if (openable.length > 0) {
             const latest = openable.reduce((best, o) =>
@@ -1119,14 +810,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       }
     });
     return () => { cancelled = true; };
-    // overlayGen bumps when the vault delivers an inbound create/update/delete,
-    // refetching IDB so the panel reflects remote changes without a manual reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, activeClinicId, overlayGen]);
 
-  // Received tracking maps — overlays of clusters live-sending their tracking
-  // stations to this one. View only, just the tracking features, shown on
-  // arrival until the viewer hides them. The sender's own map is unchanged.
   const [receivedOverlays, setReceivedOverlays] = useState<LocalMapOverlay[]>([]);
   useEffect(() => {
     if (!isVisible || !activeClinicId) return;
@@ -1143,7 +829,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     return () => { cancelled = true; };
   }, [isVisible, activeClinicId, overlayGen]);
   const receivedIds = useMemo(() => new Set(receivedOverlays.map(o => o.id)), [receivedOverlays]);
-  // Seed each received overlay visible once; a later hide sticks.
   const seededReceivedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const fresh = receivedOverlays.map(o => o.id).filter(id => !seededReceivedRef.current.has(id));
@@ -1152,24 +837,17 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setVisibleOverlayIds(prev => new Set([...prev, ...fresh]));
   }, [receivedOverlays]);
 
-  // Received tracking overlay: tapping frames it / a feature — never opens it.
   const focusReceived = useCallback((features: OverlayFeature[]) => {
     const bbox = computeOverlayBbox(features);
     if (bbox) mapRef.current?.fitBounds(bbox);
   }, []);
 
-  // ── Auto-clear save error ──
   useEffect(() => {
     if (!saveError) return;
     const t = setTimeout(() => setSaveError(null), UI_TIMING.FEEDBACK_DURATION);
     return () => clearTimeout(t);
   }, [saveError]);
 
-  // ── Resolve clinic location to coordinates for map default center ──
-  // Prefer the structured locations.lat/lon (clinic.location_id → locations
-  // row) over geocoding the legacy free-text clinic.location string. The
-  // ISO/installation record is admin-curated and exact; the free-text field
-  // is decrypted-per-clinic and lossy when geocoded.
   useEffect(() => {
     if (!activeClinicId || initialCenter) return;
     let cancelled = false;
@@ -1202,9 +880,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     return () => { cancelled = true; };
   }, [activeClinicId, initialCenter]);
 
-  // Import GPX / KML from a File. Creates a new overlay seeded with the
-  // parsed features and named after the file (or its embedded metadata).
-  // Autosave persists it once features land.
   const handleImportFile = useCallback(async (file: File) => {
     const lowerName = file.name.toLowerCase();
     const ext = lowerName.endsWith('.gpx') ? 'gpx' : lowerName.endsWith('.kml') ? 'kml' : null;
@@ -1220,7 +895,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     try {
       const parsed = ext === 'gpx' ? parseGPX(text, newId) : parseKML(text, newId);
       const importName = parsed.suggestedName ?? file.name.replace(/\.[^/.]+$/, '');
-      // Re-stamp parent overlay_id on imported features.
       const stamped = parsed.features.map(f => ({ ...f, overlay_id: newId }));
       setOverlayId(newId);
       setOverlayName(importName);
@@ -1228,18 +902,13 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       setDrawMode('pan');
       setSelectedFeatureId(null);
       setSearchQuery('');
-      // Import is a brand-new overlay — autosave will use the bulk-create
-      // path which ships imported features in a single overlay envelope.
       lastSavedFeaturesRef.current = [];
       lastSavedMetadataRef.current = null;
       resetInProgressDrawing();
-      setView('viewer');
       setShowPopover(false);
       setVisibleOverlayIds(prev => new Set([...prev, newId]));
       startWatching();
-      // Allow autosave to persist on next features change (don't suppress).
       skipDirtyRef.current = false;
-      // Fit to imported features.
       const bbox = computeOverlayBbox(stamped);
       if (bbox) setTimeout(() => mapRef.current?.fitBounds(bbox), 400);
     } catch (e) {
@@ -1247,7 +916,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [startWatching]);
 
-  // Export the active overlay's features as a downloadable file.
   const handleExportOverlay = useCallback((overlay: MapOverlay, format: 'gpx' | 'kml') => {
     const text = format === 'gpx'
       ? serializeGPX(overlay.features, overlay.name || 'Overlay')
@@ -1259,44 +927,28 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const handleNewOverlay = useCallback((opts?: { recenter?: boolean }) => {
     const id = crypto.randomUUID();
     const center = initialCenter ?? mapCenter;
-    // Default-name unnamed overlays to today's date (renameable from the tree).
     const name = toDateKey(new Date());
     setOverlayId(id);
     setOverlayName(name);
     setFeatures([]);
-    setActiveFloor(null);
-    setOverlayFloors([]);
     setDrawMode('pan');
     setSelectedFeatureId(null);
     setSearchQuery('');
     setTempRoute(null);
-    // The overlay is persisted immediately below, so mark it created and seed
-    // clean diff-baselines: subsequent feature edits ride the per-feature diff
-    // branch (upsertFeature) and the draft starts non-dirty.
     overlayCreatedRef.current.add(id);
     lastSavedFeaturesRef.current = [];
-    lastSavedMetadataRef.current = { name, center, zoom: mapZoom, floors: [] };
+    lastSavedMetadataRef.current = { name, center, zoom: mapZoom };
     resetInProgressDrawing();
-    setView('viewer');
     setShowPopover(false);
     setVisibleOverlayIds(prev => new Set([...prev, id]));
     startWatching();
-    // Only recenter on cold-open (no overlays yet); explicit "New overlay" from
-    // FAB/tree keeps the user's current view so they can draw on what they see.
     if (opts?.recenter && initialCenter) {
       setTimeout(() => mapRef.current?.flyTo(initialCenter[0], initialCenter[1], 12), 400);
     }
     skipDirtyRef.current = true;
     setIsDirty(false);
-    // "New overlay = new overlay" — land the (empty) overlay on IDB + the vault
-    // right away so it populates the tree without requiring a feature first.
-    // writeOverlay's invalidate('mapOverlays') re-runs the load effect, and the
-    // optimistic setOverlays makes it appear instantly.
     if (user && activeClinicId) {
-      // Capture the create promise so auto-committed features (commitNewFeature)
-      // wait for the overlay row to land in IDB before upserting — otherwise
-      // upsertFeature's unknown-overlay guard would silently drop the point.
-      overlayReadyRef.current = writeOverlay({ overlayId: id, clinicId: activeClinicId, name, center, zoom: mapZoom, features: [], floors: [] })
+      overlayReadyRef.current = writeOverlay({ overlayId: id, clinicId: activeClinicId, name, center, zoom: mapZoom, features: [] })
         .then(saved => {
           if (saved) setOverlays(prev => prev.some(o => o.id === saved.id) ? prev : [...prev, saved]);
         });
@@ -1305,16 +957,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [startWatching, initialCenter, mapCenter, mapZoom, user, activeClinicId, writeOverlay, resetInProgressDrawing]);
 
-  // Single zoom-to-feature routine shared by every selection entry point
-  // (tree/settings select, on-map icon tap, open-from-message). Waypoints fly
-  // to the pin at >=15; routes/areas fit to their bbox. `delay` lets callers
-  // defer the camera move when the map needs a beat to settle first.
   const focusFeature = useCallback((feature: OverlayFeature, delay = 0) => {
-    // Selecting a feature on a specific floor switches the depth filter to it
-    // so the target isn't hidden behind the active-floor gate.
-    if (feature.level != null) setActiveFloor(feature.level);
     if (feature.geometry.length === 0) return;
-    if (feature.type === 'waypoint') {
+    if (feature.type === 'waypoint' || feature.type === 'route') {
       const [lat, lng] = feature.geometry[0];
       const targetZoom = Math.max(mapZoom, 15);
       setTimeout(() => mapRef.current?.flyTo(lat, lng, targetZoom), delay);
@@ -1328,33 +973,22 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setOverlayId(overlay.id);
     setOverlayName(overlay.name);
     setFeatures(overlay.features);
-    setActiveFloor(null);
-    setOverlayFloors(overlay.floors ?? []);
     setDrawMode('pan');
     setSelectedFeatureId(null);
     setSearchQuery('');
     setTempRoute(null);
     skipDirtyRef.current = true;
-    // Seed diff-baselines: the overlay already exists in IDB and on the vault,
-    // so subsequent edits go straight to per-feature envelopes. The row is
-    // already persisted, so auto-commit needn't wait on anything.
     overlayReadyRef.current = Promise.resolve();
     overlayCreatedRef.current.add(overlay.id);
     lastSavedFeaturesRef.current = overlay.features;
-    lastSavedMetadataRef.current = { name: overlay.name, center: overlay.center, zoom: overlay.zoom, floors: overlay.floors };
-    // Seed the live camera-tracking state to the overlay's stored framing so a
-    // programmatic moveend (init invalidateSize / async clinic-center setView)
-    // can't make metaChanged read true on open and overwrite the saved center.
+    lastSavedMetadataRef.current = { name: overlay.name, center: overlay.center, zoom: overlay.zoom };
     setMapCenter(overlay.center);
     setMapZoom(overlay.zoom);
     resetInProgressDrawing();
-    setView('viewer');
     setShowPopover(false);
     setVisibleOverlayIds(prev => new Set([...prev, overlay.id]));
     startWatching();
     if (opts?.focus) {
-      // Caller wants a specific feature framed — focus ONLY it (the camera's
-      // single op on open) so the whole-overlay fit never competes.
       setSelectedFeatureId(opts.focus.id);
       focusFeature(opts.focus, 400);
     } else if (overlay.features.length > 0) {
@@ -1384,7 +1018,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setConfirmDeleteOverlayId(null);
     await vaultDeleteOverlay(id);
     setOverlays(prev => prev.filter(o => o.id !== id));
-    // Evict cached tiles for deleted overlay (fire-and-forget)
     evictOverlayTiles(id).then(() => {
       setTileMetaMap(prev => {
         const next = new Map(prev);
@@ -1423,36 +1056,16 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     });
   }, []);
 
-  const handleOpenConverter = useCallback(() => {
-    setView('converter');
-  }, []);
-
   const performClose = useCallback(() => {
     stopWatching();
     setDrawMode('pan');
     setSelectedFeatureId(null);
     setMeasurePoints([]);
     setMeasureResult(null);
-    setActiveFloor(null);
-    setOverlayFloors([]);
     resetInProgressDrawing();
     onClose();
   }, [stopWatching, onClose, resetInProgressDrawing]);
 
-  const handleBack = useCallback(() => {
-    if (view !== 'viewer') {
-      setView('viewer');
-      return;
-    }
-    if (isDirty) {
-      setConfirmDiscardClose(true);
-      return;
-    }
-    performClose();
-  }, [view, isDirty, performClose]);
-
-  // Create a real waypoint feature at the given point. Shared by pin-mode
-  // taps, desktop single-click drops, and mobile long-press drops.
   const dropPinAt = useCallback((lat: number, lng: number) => {
     if (!overlayId) return;
     const now = new Date().toISOString();
@@ -1469,18 +1082,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       created_at: now,
       updated_at: now,
     };
-    // Dropping a point is a complete addition — commit it right away instead of
-    // parking it in draft (no Save tap, no discard-on-close nag).
     commitNewFeature(feature);
     setSelectedFeatureId(id);
-    // After placement the feature drawer/panel takes over editing, so the
-    // on-map glyph picker is redundant — dismiss it.
     setPinPickerPage(null);
   }, [overlayId, pinType, features, commitNewFeature]);
 
-  // Push the current points into history and replace with `next`. Declared
-  // before handleMapClick so its dependency array can reference this without
-  // hitting TDZ on first render.
   const commitTempRouteChange = useCallback((next: [number, number][]) => {
     setTempRoute(prev => prev ? ({
       ...prev,
@@ -1489,20 +1095,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }) : null);
   }, []);
 
-  // ── Map click handler ──
   const handleMapClick = useCallback((lat: number, lng: number) => {
     if (!overlayId) return;
     const now = new Date().toISOString();
 
-    // Pin-to-pin navigation: every map tap appends the new point to the end,
-    // demoting the previous end to a via-point. Bypasses regular pan/temp-
-    // point handling. All mutations route through commitTempRouteChange so
-    // Undo can pop them.
     if (tempRoute) {
-      // Tap near the first vertex (>=3 pts) closes the loop AND auto-commits
-      // it as an area feature. The closing gesture is the save — no extra
-      // click needed. "Save as area" pill remains for users who don't hit
-      // the snap radius.
       if (tempRoute.points.length >= 3) {
         const [sLat, sLng] = tempRoute.points[0];
         const px = mapRef.current?.containerDistancePx(lat, lng, sLat, sLng) ?? Infinity;
@@ -1538,7 +1135,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           setMeasureResult(haversine(next[0][0], next[0][1], next[1][0], next[1][1]));
         }
       } else {
-        // Third tap resets
         setMeasurePoints([[lat, lng]]);
         setMeasureResult(null);
       }
@@ -1552,9 +1148,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       return;
     }
 
-    // Snap route/area vertices to nearby waypoints. Pixel-distance threshold
-    // so the snap radius feels consistent across zoom levels. Skips the
-    // in-progress feature itself in case its starting vertex is the snap.
     if (drawMode === 'route' || drawMode === 'area') {
       let bestPx = SNAP_PX;
       let snapped: [number, number] | null = null;
@@ -1590,7 +1183,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           created_at: now,
           updated_at: now,
         };
-        setFeatures(prev => [...prev, stampFloor(feature)]);
+        setFeatures(prev => [...prev, feature]);
         setSelectedFeatureId(id);
       } else {
         const ipId = inProgressFeatureId.current;
@@ -1620,7 +1213,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           created_at: now,
           updated_at: now,
         };
-        setFeatures(prev => [...prev, stampFloor(feature)]);
+        setFeatures(prev => [...prev, feature]);
         setSelectedFeatureId(id);
       } else {
         const ipId = inProgressFeatureId.current;
@@ -1634,10 +1227,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
 
     if (drawMode === 'pan') {
-      // Desktop single-click drops a transient temp point (mobile waits for
-      // long-press). Temp point shows a "Temp point" drawer with coordinates
-      // and a Save-as-waypoint promote action — nothing is committed to the
-      // feature list until the user explicitly accepts.
       if (!isMobile) {
         setSelectedFeatureId(null);
         setTempPoint({ lat, lng });
@@ -1645,8 +1234,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [drawMode, overlayId, measurePoints, features, pinType, isMobile, dropPinAt, tempRoute, commitTempRouteChange, commitNewFeature]);
 
-  // Long-press / right-click → drop a transient temp point regardless of
-  // pan mode. Does not commit a waypoint; user promotes via the drawer.
+  const handleGpsSelect = useCallback(() => {
+    setSelectedFeatureId(null);
+    setTempPoint(null);
+  }, []);
+
   const handleMapLongPress = useCallback((lat: number, lng: number) => {
     if (!overlayId) return;
     if (drawMode === 'route' || drawMode === 'area' || drawMode === 'measure' || drawMode === 'track') return;
@@ -1662,9 +1254,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const handleCloseTempPoint = useCallback(() => setTempPoint(null), []);
 
-  // Seed a temp route from a waypoint (or temp point). Next map tap commits
-  // the end point. Clears tempPoint + selection so the temp-route drawer
-  // gets exclusive focus.
   const handleStartNavigation = useCallback((lat: number, lng: number, anchorFeatureId: string | null) => {
     if (!overlayId) return;
     setTempRoute({ points: [[lat, lng]], anchorFeatureId, history: [], closed: false });
@@ -1744,17 +1333,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setSelectedFeatureId(id);
   }, [overlayId, tempRoute, features, commitNewFeature]);
 
-  // ── Finish route/area ──
-  // Called when the user toggles out of route/area mode. Routes auto-finalize
-  // on mode change — there's no explicit Done button.
   const finishRoute = useCallback(() => {
     const ipId = inProgressFeatureId.current;
     const minPoints = drawMode === 'area' ? 3 : 2;
     if (ipId && inProgressGeometry.current.length >= minPoints) {
-      // A completed route/area is a fresh addition — commit it like a dropped
-      // point rather than leaving it in draft. The feature already lives in
-      // `features` (added on the first vertex, mutated since), so fold it into
-      // the baseline + persist, then recompute isDirty precisely.
       const finished = features.find(f => f.id === ipId);
       if (finished) {
         lastSavedFeaturesRef.current = lastSavedFeaturesRef.current.some(f => f.id === ipId)
@@ -1765,8 +1347,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       }
       setSelectedFeatureId(ipId);
     } else if (ipId) {
-      // Too short to be a valid feature — drop the degenerate stub instead of
-      // leaving it dangling in the draft.
       const cleaned = features.filter(f => f.id !== ipId);
       skipDirtyRef.current = true;
       setFeatures(cleaned);
@@ -1781,17 +1361,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     try {
     let name = overlayName.trim();
     if (!name) {
-      // Auto-default unnamed overlays to today's date so autosave doesn't need
-      // a modal; user can rename via the tree afterwards.
       name = toDateKey(new Date());
       setOverlayName(name);
     }
 
-    // First save for this overlay → bulk writeOverlay. Lands the overlay
-    // record + initial features in a single vault envelope (one fan-out per
-    // recipient). Subsequent edits flip to per-feature envelopes via the diff
-    // branch below so a 100-point overlay's drag-one-waypoint edit only
-    // re-encrypts ~200 bytes per recipient instead of the whole features[].
     if (!overlayCreatedRef.current.has(overlayId)) {
       const saved = await writeOverlay({
         overlayId,
@@ -1800,12 +1373,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         center: mapCenter,
         zoom: mapZoom,
         features,
-        floors: overlayFloors,
       });
       if (saved) {
         overlayCreatedRef.current.add(overlayId);
         lastSavedFeaturesRef.current = features;
-        lastSavedMetadataRef.current = { name, center: mapCenter, zoom: mapZoom, floors: overlayFloors };
+        lastSavedMetadataRef.current = { name, center: mapCenter, zoom: mapZoom };
         setOverlays(prev => {
           const idx = prev.findIndex(o => o.id === saved.id);
           if (idx >= 0) {
@@ -1815,10 +1387,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           }
           return [...prev, saved];
         });
-        // First save landed — clear draft state. NOTE: do NOT arm skipDirtyRef
-        // here. Save doesn't call setFeatures, so no dirty-watcher run would
-        // consume the flag — it would dangle and swallow the dirty-flip on the
-        // user's NEXT edit, silently losing it on close.
         setIsDirty(false);
       } else {
         setSaveError('Failed to save overlay');
@@ -1826,9 +1394,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       return;
     }
 
-    // Diff-based dispatch: compute feature add/change/remove sets against the
-    // last-saved snapshot. Equality uses JSON serialisation — features are
-    // small (~200 B) so the diff cost is dwarfed by a single network round.
     const prevFeatures = lastSavedFeaturesRef.current;
     const prevById = new Map(prevFeatures.map(f => [f.id, f]));
     const nextById = new Map(features.map(f => [f.id, f]));
@@ -1842,8 +1407,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       if (!nextById.has(f.id)) toRemove.push(f.id);
     }
 
-    // Serial awaits — each upsertFeature does a read/mutate/write on the same
-    // IDB overlay row, so parallel calls would race the features[] update.
     for (const f of toUpsert) {
       await upsertFeature({ overlayId, clinicId: activeClinicId, feature: f });
     }
@@ -1856,8 +1419,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       || meta.name !== name
       || meta.center[0] !== mapCenter[0]
       || meta.center[1] !== mapCenter[1]
-      || meta.zoom !== mapZoom
-      || JSON.stringify(meta.floors ?? []) !== JSON.stringify(overlayFloors);
+      || meta.zoom !== mapZoom;
     if (metaChanged) {
       await writeOverlayMetadata({
         overlayId,
@@ -1865,26 +1427,20 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         name,
         center: mapCenter,
         zoom: mapZoom,
-        floors: overlayFloors,
       });
     }
 
     lastSavedFeaturesRef.current = features;
-    lastSavedMetadataRef.current = { name, center: mapCenter, zoom: mapZoom, floors: overlayFloors };
+    lastSavedMetadataRef.current = { name, center: mapCenter, zoom: mapZoom };
     setOverlays(prev => prev.map(o => o.id === overlayId
-      ? { ...o, name, center: mapCenter, zoom: mapZoom, features, floors: overlayFloors, updated_at: new Date().toISOString() }
+      ? { ...o, name, center: mapCenter, zoom: mapZoom, features, updated_at: new Date().toISOString() }
       : o));
-    // Do NOT arm skipDirtyRef — Save doesn't setFeatures, so the flag would
-    // dangle and swallow the dirty-flip on the next edit (silent data loss).
     setIsDirty(false);
     } finally {
       setSavingOverlay(false);
     }
-  }, [overlayId, user, activeClinicId, overlayName, mapCenter, mapZoom, features, overlayFloors, writeOverlay, upsertFeature, removeFeature, writeOverlayMetadata]);
+  }, [overlayId, user, activeClinicId, overlayName, mapCenter, mapZoom, features, writeOverlay, upsertFeature, removeFeature, writeOverlayMetadata]);
 
-  // Dirty watcher: any features change after the initial load flips draft mode
-  // on. Save (via handleSaveClick) and Cancel (handleCancelDraft) both arm
-  // skipDirtyRef so the resulting setFeatures doesn't re-flip it.
   useEffect(() => {
     if (skipDirtyRef.current) {
       skipDirtyRef.current = false;
@@ -1896,8 +1452,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const handleCancelDraft = useCallback(() => {
     skipDirtyRef.current = true;
     setFeatures(lastSavedFeaturesRef.current);
-    setOverlayFloors(lastSavedMetadataRef.current?.floors ?? []);
-    setActiveFloor(null);
     setSelectedFeatureId(null);
     setIsDirty(false);
   }, []);
@@ -1905,14 +1459,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const handleRenameOverlay = useCallback(async (overlay: LocalMapOverlay, name: string) => {
     if (!user || !activeClinicId) return;
     const clinicId = overlay.clinic_id ?? activeClinicId;
-    // Metadata-only envelope — no features[] re-encrypt per recipient.
     await writeOverlayMetadata({ overlayId: overlay.id, clinicId, name });
     const now = new Date().toISOString();
     setOverlays(prev => prev.map(o => o.id === overlay.id ? { ...o, name, updated_at: now } : o));
     if (overlay.id === overlayId) {
       setOverlayName(name);
-      // Keep the diff-baseline in sync so the next autosave doesn't re-fire
-      // an unnecessary metadata update for a name we already pushed.
       if (lastSavedMetadataRef.current) {
         lastSavedMetadataRef.current = { ...lastSavedMetadataRef.current, name };
       }
@@ -1921,10 +1472,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const handleSelectFeatureFromTree = useCallback((feature: OverlayFeature, sourceOverlayId: string) => {
     if (drawMode === 'route' || drawMode === 'area') return;
-    // A Personnel row belongs to the soldier who dropped it: tapping it locates
-    // them and opens the location surface on their marker — never the feature
-    // editor, and never makes Personnel the active overlay. Your own row lands
-    // on the self surface, where add / update / remove live.
     if (isPresenceOverlayId(sourceOverlayId)) {
       const point = feature.geometry[0];
       if (point) mapRef.current?.flyTo(point[0], point[1], Math.max(mapZoom, 15));
@@ -1945,9 +1492,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     const switching = sourceOverlayId !== overlayId;
     setSelectedFeatureId(feature.id);
     if (switching) {
-      // Open the target overlay focused on this feature in ONE camera op —
-      // handleOpenOverlay skips its whole-overlay fit when given a focus,
-      // so its fitBounds moveend can't clobber the feature focus.
       const target = overlays.find(o => o.id === sourceOverlayId);
       if (target) handleOpenOverlay(target as MapOverlay, { focus: feature });
     } else {
@@ -1959,27 +1503,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setFeatures(prev => prev.map(f => f.id === updated.id ? updated : f));
   }, []);
 
-  // Reassign the selected feature to a floor. Store base (0) as undefined to
-  // keep flat overlays clean. Switch the active floor to the destination so the
-  // feature stays visible (and selected) after the move instead of vanishing
-  // behind the depth filter.
-  const handleChangeFeatureFloor = useCallback((level: number) => {
-    if (!selectedFeatureId) return;
-    setFeatures(prev => prev.map(f => f.id === selectedFeatureId
-      ? { ...f, level: level === 0 ? undefined : level, updated_at: new Date().toISOString() }
-      : f));
-    setActiveFloor(level === 0 ? null : level);
-  }, [selectedFeatureId]);
-
-  // ── Feature click ──
-  // Add vs Select are strictly separated: only `pan` (and `drag` for moving)
-  // can open a feature's selection menu. Every Add mode either consumes the
-  // tap as part of its own gesture or swallows it entirely — so a tap on an
-  // existing waypoint while drawing a route never yanks focus into a select.
   const handleFeatureClick = useCallback((featureId: string) => {
-    // Temp route active: tapping a waypoint appends its coord as the next
-    // vertex (or closes the loop if it's the start, via handleMapClick's
-    // SNAP_PX logic). Selection is suppressed so the route stays in focus.
     if (tempRoute) {
       const feature = features.find(f => f.id === featureId);
       if (feature && feature.geometry.length > 0) {
@@ -1989,12 +1513,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       }
     }
     if (drawMode !== 'pan' && drawMode !== 'drag') {
-      // Route / Area / Measure: forward the tap to the map-click handler at
-      // the feature's anchor so the waypoint becomes the next vertex /
-      // measure endpoint (existing SNAP_PX logic in handleMapClick snaps
-      // cleanly because distance to the anchor is zero).
-      // Pin / Track: swallow — dropping a new pin on top of an existing one,
-      // or interpreting taps while a GPS track records, is noise.
       if (drawMode === 'route' || drawMode === 'area' || drawMode === 'measure') {
         const feature = features.find(f => f.id === featureId);
         if (feature && feature.geometry.length > 0) {
@@ -2007,15 +1525,12 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setTempPoint(null);
     const selecting = selectedFeatureId !== featureId;
     setSelectedFeatureId(selecting ? featureId : null);
-    // Zoom to the tapped icon on select (mirrors tree/settings select); a
-    // re-tap deselects and stays put.
     if (selecting) {
       const feature = features.find(f => f.id === featureId);
       if (feature) focusFeature(feature);
     }
   }, [drawMode, features, handleMapClick, tempRoute, selectedFeatureId, focusFeature]);
 
-  // ── Drag-driven geometry update (waypoint drag, route/area vertex drag) ──
   const handleFeatureGeometryChange = useCallback((featureId: string, geometry: [number, number][]) => {
     setFeatures(prev => prev.map(f => f.id === featureId
       ? { ...f, geometry, updated_at: new Date().toISOString() }
@@ -2023,10 +1538,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     ));
   }, []);
 
-  // Insert a shaping vertex into a route at the segment closest to the click.
-  // The new vertex lands between the two adjacent existing vertices, so the
-  // user can then drag it to bend the line; without dragging it sits on the
-  // existing line and changes nothing visible.
   const handleFeatureVertexInsert = useCallback((featureId: string, latlng: [number, number]) => {
     setFeatures(prev => prev.map(f => {
       if (f.id !== featureId || f.type !== 'route' || f.geometry.length < 2) return f;
@@ -2036,15 +1547,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }));
   }, []);
 
-
-  // ── Mode change ──
-  // Selection is owned by feature taps, not mode toggles — mirrors Property edit toolbar.
   const handleModeChange = useCallback((mode: DrawMode) => {
     if ((drawMode === 'route' || drawMode === 'area') && inProgressFeatureId.current) {
       finishRoute();
     }
-    // Tapping the active tool toggles back to pan — replaces the removed
-    // close/cancel buttons with a re-tap-to-exit gesture.
     const next = mode === drawMode ? 'pan' : mode;
     setDrawMode(next);
     setMeasurePoints([]);
@@ -2053,10 +1559,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (next !== 'pan') setTempRoute(null);
   }, [drawMode, finishRoute]);
 
-  // Pencil toggle drives BOTH the feature editor's read/edit bifurcation AND
-  // drawMode='drag' (geometry move) as one gesture. Save and Cancel inside
-  // the editor exit both together — the user never juggles two orthogonal
-  // toggles for "edit fields" vs "move the pin".
   const handleToggleFeatureEditMode = useCallback(() => {
     setIsFeatureEditMode(prev => {
       const next = !prev;
@@ -2075,25 +1577,13 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (drawMode === 'drag') handleModeChange('drag');
   }, [handleSaveClick, drawMode, handleModeChange]);
 
-  // Close the selected-feature editor: deselect + leave edit mode + return the
-  // map to pan. Does NOT revert the draft — pending edits live at the overlay
-  // level (lastSavedFeaturesRef) and persist until Save or the overlay-close
-  // discard gate. "Close simply means close."
   const handleCloseFeatureEditor = useCallback(() => {
     setSelectedFeatureId(null);
     setIsFeatureEditMode(false);
     if (drawMode === 'drag') handleModeChange('drag');
-    // X = "close everything." On mobile the tree + feature detail are ONE
-    // morphing sheet (property parity), so also drop the tree flag or the sheet
-    // would fall back to its tree step instead of dismissing.
     setShowMobileTree(false);
   }, [drawMode, handleModeChange]);
 
-  // Parent-overlay breadcrumb walk-up: deselect the feature and land back on the
-  // level above it — the overlay tree. Mobile morphs the SAME sheet back to its
-  // tree step (setShowMobileTree(true)); desktop just deselects, which collapses
-  // the map detail card (rail tree is always visible). Mirrors property's root-crumb →
-  // tree-step walk (handleBreadcrumbNavigate(null)).
   const handleFeatureBreadcrumbUp = useCallback(() => {
     setSelectedFeatureId(null);
     setIsFeatureEditMode(false);
@@ -2101,9 +1591,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (isMobile) setShowMobileTree(true);
   }, [drawMode, handleModeChange, isMobile]);
 
-  // Desktop Esc: back out the open detail card one layer — geo-PDF overlay first
-  // (it sits on top), then the feature editor / temp point / temp route — before
-  // the drawer itself closes.
   useEscBackout(!isMobile && !!(showPopover || selectedFeature || tempPoint || tempRoute || geoPdfFormOpen || showMyLocation), () => {
     if (showPopover) { setShowPopover(false); return; }
     if (geoPdfFormOpen) { setGeoPdfFormOpen(false); return; }
@@ -2113,13 +1600,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (showMyLocation) { handleCloseLocation(); return; }
   });
 
-  // ── Delete selected ──
   const handleDeleteSelected = useCallback(() => {
     if (!selectedFeatureId || !overlayId) return;
     setConfirmDeleteFeature({ overlayId, featureId: selectedFeatureId });
   }, [selectedFeatureId, overlayId]);
 
-  // ── Forward selected feature to chat (opaque ref, no PHI) ──
   const handleForwardSelected = useCallback(() => {
     if (!selectedFeature || !overlayId) return;
     shareFeatureToChat({
@@ -2135,37 +1620,24 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     });
   }, [selectedFeature, overlayId, overlayName, shareFeatureToChat]);
 
-  // ── Navigate from the selected waypoint (seeds a temp route) ──
   const handleNavigateSelected = useCallback(() => {
     if (!selectedFeature || selectedFeature.type !== 'waypoint' || selectedFeature.geometry.length === 0) return;
     const [lat, lng] = selectedFeature.geometry[0];
     handleStartNavigation(lat, lng, selectedFeature.id);
   }, [selectedFeature, handleStartNavigation]);
 
-  // ── Share the selected feature's location via the native share sheet ──
   const handleShareLocationSelected = useCallback(() => {
     if (!selectedFeature || selectedFeature.geometry.length === 0) return;
     const [lat, lng] = selectedFeature.geometry[0];
     const url = `https://www.google.com/maps?q=${lat},${lng}`;
     if (navigator.share) { navigator.share({ title: 'Location', url }).catch(() => {}); return; }
-    // No share sheet (desktop) — the link goes to the clipboard, which has to say so.
     void copyText(url, 'Location link copied');
   }, [selectedFeature]);
-
-  // Open the selected-feature ellipsis menu anchored under the tapped pill.
-  const openFeatureMenu = useCallback((e: React.MouseEvent) => {
-    setFeatureMenu({ rect: e.currentTarget.getBoundingClientRect() });
-  }, []);
 
   const handleDeleteFeatureFromTree = useCallback((overlayId: string, featureId: string) => {
     setConfirmDeleteFeature({ overlayId, featureId });
   }, []);
 
-  // ── Copy a feature into another overlay (or a brand-new one) ──
-  // Containment model: "copy to overlay" DUPLICATES the feature (fresh id +
-  // new home overlay) rather than sharing one instance. The copies diverge
-  // immediately — independent edit/delete. copyFeatureTarget drives the
-  // target-chooser ActionSheet; performCopyFeature runs the chosen target.
   const [copyFeatureTarget, setCopyFeatureTarget] = useState<{ sourceOverlayId: string; featureId: string } | null>(null);
 
   const handleCopyFeatureToOverlay = useCallback((sourceOverlayId: string, featureId: string) => {
@@ -2174,8 +1646,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const resolveCopySourceFeature = useCallback(
     (src: { sourceOverlayId: string; featureId: string }): OverlayFeature | null => {
-      // Prefer the live editing state when the source is the open overlay so
-      // unsaved edits ride along; otherwise read the last-saved overlays list.
       if (src.sourceOverlayId === overlayId) {
         const live = features.find(f => f.id === src.featureId);
         if (live) return live;
@@ -2186,10 +1656,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     [overlayId, features, overlays],
   );
 
-  // target: 'new' → create a fresh overlay framed on the feature; else copy
-  // into the existing overlay id. Both paths persist + fan out through the
-  // standard write hooks (upsertFeature 'c' / writeOverlay bulk), so the
-  // sync substrate is untouched and the tree refreshes via invalidate.
   const performCopyFeature = useCallback(async (target: 'new' | string) => {
     const src = copyFeatureTarget;
     setCopyFeatureTarget(null);
@@ -2214,9 +1680,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
     const clone = cloneFeatureForOverlay(source, target);
     await upsertFeature({ overlayId: target, clinicId: activeClinicId, feature: clone });
-    // If the destination is the overlay currently open in the editor, mirror
-    // the already-persisted clone into the live list AND advance the saved
-    // baseline so the draft-diff Save doesn't re-send it as a pending feature.
     if (target === overlayId) {
       skipDirtyRef.current = true;
       setFeatures(prev => [...prev, clone]);
@@ -2230,18 +1693,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (!target || !activeClinicId) return;
     const { overlayId: targetOverlayId, featureId: targetId } = target;
 
-    // Delete must target the feature's HOME overlay — which may not be the one
-    // open in the editor (the tree lists features across every overlay). When
-    // it IS the open overlay we also carve it out of the live draft state +
-    // baseline; otherwise removeFeature splices it straight out of IDB and the
-    // tree refreshes via invalidate('mapOverlays').
     const isOpenOverlay = targetOverlayId === overlayId;
 
-    // The delete ConfirmDialog *is* the save ceremony for this batch — commit
-    // the removal now instead of leaving it in draft. For the open overlay we
-    // only fan a 'd' when the feature was already persisted (an unsaved freshly
-    // drawn feature has no prior 'c' to pair against — sending 'd' would orphan
-    // it). Features from a different overlay are persisted by definition.
     const wasSaved = isOpenOverlay
       ? lastSavedFeaturesRef.current.some(f => f.id === targetId) && overlayCreatedRef.current.has(targetOverlayId)
       : true;
@@ -2250,9 +1703,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
 
     if (isOpenOverlay) {
-      // Other pending features stay dirty — lastSavedFeaturesRef carves the
-      // deleted id but keeps the rest of the baseline so a later Save still
-      // diffs correctly.
       lastSavedFeaturesRef.current = lastSavedFeaturesRef.current.filter(f => f.id !== targetId);
       skipDirtyRef.current = true;
       setFeatures(prev => prev.filter(f => f.id !== targetId));
@@ -2260,7 +1710,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [confirmDeleteFeature, overlayId, activeClinicId, removeFeature]);
 
-  // ── Undo last vertex (route / area drawing) ──
   const handleUndoVertex = useCallback(() => {
     const ipId = inProgressFeatureId.current;
     if (!ipId || inProgressGeometry.current.length === 0) return;
@@ -2277,18 +1726,15 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [resetInProgressDrawing]);
 
-  // ── Search handler ──
-  const handleSearchSubmit = useCallback(async () => {
-    if (!searchQuery.trim() || searchPending) return;
+  const runPlaceSearch = useCallback(async (query: string, preset?: SearchResult | null) => {
+    const q = query.trim();
+    if (!q || searchPendingRef.current) return;
+    searchPendingRef.current = true;
     setSearchPending(true);
     const floor = new Promise(r => setTimeout(r, 600));
     try {
-      const [result] = await Promise.all([resolveSearch(searchQuery), floor]);
+      const [result] = await Promise.all([preset ? Promise.resolve(preset) : resolveSearch(q), floor]);
       if (result) {
-        // Low-confidence address geocodes land as a transient pin so the user
-        // can confirm or dismiss via TempPointBody — avoids committing to a
-        // miles-off centroid. Exact inputs (MGRS / UTM / lat-lng) have no
-        // importance score and always commit straight to flyTo.
         const lowConfidence = result.importance != null && result.importance < 0.7;
         if (lowConfidence) {
           mapRef.current?.flyTo(result.lat, result.lng, 13);
@@ -2296,30 +1742,44 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         } else {
           mapRef.current?.flyTo(result.lat, result.lng, result.zoom);
         }
-        pushRecent({
-          query: searchQuery.trim(),
-          label: result.label,
-          lat: result.lat,
-          lng: result.lng,
-        });
-        setSearchFocused(false);
+        pushRecent({ query: q, label: result.label, lat: result.lat, lng: result.lng });
         await new Promise(r => setTimeout(r, 800));
       }
     } finally {
+      searchPendingRef.current = false;
       setSearchPending(false);
     }
-  }, [searchQuery, searchPending, pushRecent]);
+  }, [pushRecent]);
 
-  const handleSearchOverlaySelect = useCallback((sel: SearchOverlaySelection) => {
-    mapRef.current?.flyTo(sel.lat, sel.lng, 15);
-    if (!sel.noPin) {
-      setTempPoint({ lat: sel.lat, lng: sel.lng });
-    }
-    setSearchFocused(false);
+  const handleSearchSubmit = useCallback(() => runPlaceSearch(searchQuery), [runPlaceSearch, searchQuery]);
+
+  const handleRecentSelect = useCallback((lat: number, lng: number) => {
+    mapRef.current?.flyTo(lat, lng, 15);
+    setTempPoint({ lat, lng });
     setSearchQuery('');
   }, []);
 
-  // ── Map move tracking ──
+  const mapPlaceRequest = useNavigationStore(s => s.mapPlaceRequest);
+  const clearMapPlaceRequest = useNavigationStore(s => s.clearMapPlaceRequest);
+  useEffect(() => {
+    if (!isVisible || !mapPlaceRequest || loading || !loadedClinicId || !hasAutoNavigated.current) return;
+    const req = mapPlaceRequest;
+    const preset = req.lat != null && req.lng != null
+      ? { lat: req.lat, lng: req.lng, label: req.label ?? req.query, zoom: 15 }
+      : null;
+    const t = window.setTimeout(() => {
+      clearMapPlaceRequest();
+      if (preset) {
+        mapRef.current?.flyTo(preset.lat, preset.lng, preset.zoom);
+        setTempPoint({ lat: preset.lat, lng: preset.lng });
+        pushRecent({ query: req.query, label: preset.label, lat: preset.lat, lng: preset.lng });
+      } else {
+        void runPlaceSearch(req.query);
+      }
+    }, 700);
+    return () => window.clearTimeout(t);
+  }, [isVisible, mapPlaceRequest, loading, loadedClinicId, clearMapPlaceRequest, runPlaceSearch, pushRecent]);
+
   const handleMoveEnd = useCallback((center: [number, number], zoom: number) => {
     setMapCenter(center);
     setMapZoom(zoom);
@@ -2327,14 +1787,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const isDrawInProgress = (drawMode === 'route' || drawMode === 'area') && inProgressFeatureId.current !== null;
 
-  // Editable overlay list — the system-managed presence overlay is NOT one of
-  // these: it can't be a copy target, can't be opened as the active overlay,
-  // and never joins the read-only feature render (it draws through MapView's
-  // dedicated presenceMarkers layer instead).
   const userOverlays = useMemo(() => overlays.filter(o => !isPresenceOverlayId(o.id)), [overlays]);
 
-  // Tree list — Personnel appears only once someone is actually on it, named
-  // at render time so overlays created under the old name still read right.
   const personnelOverlay = useMemo(() => (
     presenceBeta && presenceOverlay && presenceOverlay.features.length > 0
       ? { ...presenceOverlay, name: PRESENCE_OVERLAY_NAME }
@@ -2351,92 +1805,145 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     [receivedIds, personnelOverlay],
   );
 
-  // Read-only features from other visible overlays (excludes the active overlay — those are editable)
   const visibleReadOnlyFeatures = [...userOverlays, ...receivedOverlays]
     .filter(o => visibleOverlayIds.has(o.id) && o.id !== overlayId)
     .flatMap(o => o.features);
 
-  // Hiding an overlay hides all of its features — including the active overlay's
-  // editable layer. Without this gate the eye-toggle only affected other overlays.
   const activeOverlayHidden = overlayId != null && !visibleOverlayIds.has(overlayId);
   const renderedFeatures = activeOverlayHidden ? [] : features;
 
-  // Mobile: the overlay tree + selected-feature editor are ONE morphing sheet
-  // (property tree-walk parity). `mobileTreeStep` = the sheet is open at its tree
-  // step (nothing selected); a selected feature morphs it into the feature detail,
-  // whose header breadcrumb walks back up to here. Feature detail takes precedence.
   const mobileTreeStep = showMobileTree && !selectedFeature;
 
   const headerTitle = overlayName.trim() ? `Map · ${overlayName.trim()}` : 'Map';
 
-  // The map drawer HEADER owns the one real search input (mobile + desktop).
-  // On mobile, focusing it drops the MapSearchOverlay dropdown under the header
-  // (main-search template); the cancel X replaces the right Close until done.
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const cancelSearch = () => {
-    setSearchQuery('');
-    setSearchFocused(false);
-    searchInputRef.current?.blur();
-  };
+  const mapRootRef = useRef<HTMLDivElement>(null);
+  const sheetHeightsRef = useRef<Record<string, number>>({});
+  const sheetLift = useMemo(() => {
+    const make = (key: string) => (px: number) => {
+      sheetHeightsRef.current[key] = px;
+      remeasureRestingBottoms();
+      const h = Math.max(0, ...Object.values(sheetHeightsRef.current));
+      mapRootRef.current?.style.setProperty('--map-sheet-h', `${h}px`);
+    };
+    return { tree: make('tree'), location: make('location'), tempPoint: make('tempPoint'), tempRoute: make('tempRoute') };
+  }, []);
+  const fabLiftRef = useRestingBottom<HTMLDivElement>();
+  const trackLiftRef = useRestingBottom<HTMLDivElement>();
+  const measureLiftRef = useRestingBottom<HTMLDivElement>();
 
-  const searchInputEl = (
-    <SearchInput
-      ref={searchInputRef}
-      value={searchQuery}
-      onChange={setSearchQuery}
-      onSubmit={handleSearchSubmit}
-      onFocus={() => setSearchFocused(true)}
-      placeholder="Address, grid, lat/lng…"
-      hideClear={isMobile}
-      className={isMobile ? '' : 'w-[260px]'}
-    />
-  );
+  const requestClose = useCallback(() => {
+    if (isDirty) {
+      setConfirmDiscardClose(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, onClose]);
 
-  const drawerHeader = view === 'converter'
-    ? {
-        title: 'MGRS Converter',
-        rightContent: (
-          <HeaderPill>
-            <PillButton icon={ChevronLeft} onClick={handleBack} label="Back to map" />
-          </HeaderPill>
-        ),
-        hideDefaultClose: true,
-      }
-    : isMobile
+  const drawModeActive = drawMode === 'pin' || drawMode === 'route' || drawMode === 'area' || drawMode === 'track' || drawMode === 'measure';
+  const drawModeIcon = drawMode === 'pin' ? MapPin
+    : drawMode === 'route' ? Route
+    : drawMode === 'area' ? Pentagon
+    : drawMode === 'track' ? Activity
+    : drawMode === 'measure' ? Ruler
+    : Plus;
+  const drawModeLabel = drawMode === 'pin' ? 'Exit pin mode'
+    : drawMode === 'route' ? 'Exit route mode'
+    : drawMode === 'area' ? 'Exit area mode'
+    : drawMode === 'track' ? 'Exit track mode'
+    : drawMode === 'measure' ? 'Exit measure mode'
+    : 'Add to map';
+
+  const addMenuItems: ContextMenuItem[] = [
+    { key: 'new-overlay', label: 'New overlay', onAction: () => handleNewOverlay() },
+    { key: 'new-feature', label: 'New feature', submenu: [
+      {
+        key: 'pin',
+        label: 'Drop pin',
+        onAction: () => {
+          const idx = Math.max(0, PIN_GLYPHS.indexOf(pinType));
+          setPinPickerPage(Math.floor(idx / 3));
+          handleModeChange('pin');
+        },
+      },
+      { key: 'route', label: 'Route', onAction: () => handleModeChange('route') },
+      { key: 'area', label: 'Area', onAction: () => handleModeChange('area') },
+      { key: 'measure', label: 'Measure', onAction: () => handleModeChange('measure') },
+      { key: 'track', label: 'Track GPS', onAction: () => handleModeChange('track') },
+    ] },
+  ];
+
+  const importMenu: ContextMenuItem = { key: 'import', label: 'Import', submenu: [
+    { key: 'import-gpx', label: 'GPX/KML', onAction: () => gpxKmlInputRef.current?.click() },
+    { key: 'import-geopdf', label: 'Geo-PDF', onAction: () => handleOpenGeoPdfForm() },
+    { key: 'import-mbtiles', label: 'MBTiles', onAction: () => mbtilesInputRef.current?.click() },
+  ] };
+
+  const headerMenuItems: ContextMenuItem[] = [
+    isMobile
+      ? {
+          key: 'overlays',
+          label: 'Overlays & settings',
+          onAction: () => {
+            if (selectedFeature) { handleFeatureBreadcrumbUp(); return; }
+            setShowMobileTree(true);
+          },
+        }
+      : { key: 'settings', label: 'Settings', onAction: () => setShowPopover(prev => !prev) },
+    importMenu,
+  ];
+
+  const featureMenuItems: ContextMenuItem[] = !selectedFeature ? [] : [
+    ...(selectedIsViewOnly ? [] : [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: handleToggleFeatureEditMode }]),
+    ...(selectedFeature.type === 'waypoint' && selectedFeature.geometry.length > 0
+      ? [{ key: 'navigate', label: 'Navigate', icon: Navigation, onAction: handleNavigateSelected }]
+      : []),
+    ...(selectedIsViewOnly ? [] : [{ key: 'forward', label: 'Share to chat', icon: MessageSquare, onAction: handleForwardSelected }]),
+    ...(selectedFeature.geometry.length > 0
+      ? [{ key: 'share', label: 'Share location', icon: Share2, onAction: handleShareLocationSelected }]
+      : []),
+    ...(overlayId && !selectedIsViewOnly
+      ? [{ key: 'copy-to-overlay', label: 'Copy to overlay…', icon: Copy, onAction: () => handleCopyFeatureToOverlay(overlayId, selectedFeature.id) }]
+      : []),
+    ...(selectedIsViewOnly ? [] : [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true as const, onAction: handleDeleteSelected }]),
+  ];
+
+  const drawerHeader = isMobile
       ? {
           title: '',
           rightContentFill: true,
           rightContent: (
             <div className="flex items-center w-full gap-2">
-              <HeaderPill>
-                <PillButton icon={Layers} onClick={() => {
-                  if (searchFocused) cancelSearch();
-                  // Merged morphing sheet: if a feature is open, walk up to the
-                  // tree step (deselect + show tree) rather than leaving the
-                  // pill inert; otherwise toggle the tree step.
-                  if (selectedFeature) { handleFeatureBreadcrumbUp(); return; }
-                  setShowMobileTree(prev => !prev);
-                }} label="Overlays & settings" />
-              </HeaderPill>
-              <div className="flex-1 min-w-0">{searchInputEl}</div>
-              {/* Mobile search template: while focused, the cancel X takes over the right icons. */}
-              {searchFocused ? (
-                <SearchCancelButton onClick={cancelSearch} />
-              ) : (
+              <div className="invisible" aria-hidden>
                 <HeaderPill>
-                  <PillButton icon={X} onClick={onClose} label="Close" />
+                  <PillButton icon={Plus} onClick={() => {}} label="" />
                 </HeaderPill>
-              )}
+              </div>
+              <span className="flex-1 min-w-0 truncate text-center text-sm font-semibold text-primary">
+                {overlayName.trim() || 'Map'}
+              </span>
+              <HeaderPill>
+                <HeaderMenuPill items={headerMenuItems} />
+              </HeaderPill>
             </div>
           ),
           hideDefaultClose: true,
         }
       : {
           title: headerTitle,
+          rightContent: (
+            <HeaderPill>
+              {drawModeActive ? (
+                <PillButton icon={drawModeIcon} onClick={() => handleModeChange('pan')} label={drawModeLabel} accent="info" />
+              ) : (
+                <HeaderMenuPill icon={Plus} label="Add to map" items={addMenuItems} />
+              )}
+              <HeaderMenuPill items={headerMenuItems} />
+              <PillButton icon={X} onClick={requestClose} label="Close" />
+            </HeaderPill>
+          ),
+          hideDefaultClose: true,
         };
 
-  // Desktop detail card — one PaneCard slot, one occupant at a time:
-  // settings > geo-PDF import > feature > temp point > temp route > location.
   const desktopCardOpen = !isMobile && !!(showPopover || geoPdfFormOpen || selectedFeature || tempPoint || tempRoute || showMyLocation);
   const desktopCard: Omit<PaneCardProps, 'isOpen'> = showPopover ? {
     title: 'Map settings',
@@ -2451,10 +1958,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       </div>
     ),
   } : selectedFeature ? {
-    // READ mode shows the parent-overlay breadcrumb stacked above the feature
-    // name; tapping it deselects (closes the card, the rail tree is the walk-up
-    // target). EDIT mode drops both so the body TextInput is the single source
-    // of truth for the name.
     ariaLabel: isFeatureEditMode ? 'Edit feature' : undefined,
     title: isFeatureEditMode ? '' : (
       selectedFeature.label
@@ -2472,16 +1975,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     onClose: handleCloseFeatureEditor,
     loading: savingOverlay,
     leading: isFeatureEditMode ? undefined : (
-      <HeaderPill>
-        <span className="inline-flex" onClick={openFeatureMenu}>
-          <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => {}} label="More actions" />
-        </span>
-      </HeaderPill>
+      <OverlayHeaderMenu items={featureMenuItems} align="left" />
     ),
     actions: isFeatureEditMode ? (
-      <PillButton icon={Check} iconSize={18} onClick={handleSaveAndExitEdit} label="Save changes" accent={isDirty ? 'info' : undefined} />
+      <PillButton icon={Check} iconSize={18} onClick={handleSaveAndExitEdit} label="Save" accent="success" />
     ) : undefined,
-    // Keyed so a different feature remounts the editor (fresh local state).
     children: (
       <FeatureEditor
         key={selectedFeature.id}
@@ -2489,15 +1987,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         onUpdate={selectedIsViewOnly ? () => {} : handleUpdateSelectedFeature}
         waypoints={features.filter(f => f.type === 'waypoint')}
         onFocusLeg={(bbox) => mapRef.current?.fitBounds(bbox)}
-        linkedEventCount={allEvents.reduce((n, e) => {
-          const explicit = e.linked_features?.some(f => f.overlay_id === selectedFeature.overlay_id && f.feature_id === selectedFeature.id)
-          const implied = e.linked_overlays?.includes(selectedFeature.overlay_id)
-          return n + (explicit || implied ? 1 : 0)
-        }, 0)}
-        onOpenLinksEditor={selectedIsViewOnly ? undefined : (anchor) => handleOpenFeatureLinksEditor(selectedFeature.overlay_id, selectedFeature.id, anchor)}
         isEditMode={isFeatureEditMode && !selectedIsViewOnly}
-        floors={floorLevels}
-        onChangeFloor={handleChangeFeatureFloor}
       />
     ),
   } : tempPoint ? {
@@ -2564,13 +2054,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   return (
     <BaseDrawer
       isVisible={isVisible}
-      onClose={() => {
-        if (isDirty && view === 'viewer') {
-          setConfirmDiscardClose(true);
-          return;
-        }
-        onClose();
-      }}
+      onClose={requestClose}
       mobilePanel
       fullHeight="95dvh"
       header={drawerHeader}
@@ -2578,20 +2062,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       scrollDisabled={isMobile}
     >
       <ContentWrapper slideDirection="">
-        {/* ── Viewer ── */}
-        {view === 'viewer' && (
           <div className="flex h-full relative">
-          <MapSearchOverlay
-            isVisible={searchFocused}
-            value={searchQuery}
-            onSelect={handleSearchOverlaySelect}
-            waypoints={[
-              ...features.filter(f => f.type === 'waypoint'),
-              ...visibleReadOnlyFeatures.filter(f => f.type === 'waypoint'),
-            ]}
-          />
-          {/* Desktop left pane — search/layers row + overlay tree, mirrors CalendarDrawer rail.
-              Always open: details float over the map as a lifted card (below). */}
           {!isMobile && (
             <DesktopRail>
               <RailSearchRow
@@ -2599,9 +2070,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 onChange={setSearchQuery}
                 onSubmit={handleSearchSubmit}
                 placeholder="Address, grid, lat/lng…"
-                onSettings={() => setShowPopover(prev => !prev)}
-                active={showPopover}
-                settingsLabel="Map settings"
               />
               {recentSearches.length > 0 && (
                 <div className="shrink-0 border-b border-primary/10 px-3 py-2">
@@ -2621,7 +2089,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                       <button
                         key={`${entry.ts}-${entry.label}`}
                         type="button"
-                        onClick={() => handleSearchOverlaySelect({ lat: entry.lat, lng: entry.lng, label: entry.label })}
+                        onClick={() => handleRecentSelect(entry.lat, entry.lng)}
                         className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-themeblue2/10 active:scale-[0.98] text-left transition-all"
                       >
                         <Clock size={13} className="shrink-0 text-tertiary" />
@@ -2650,55 +2118,18 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 onEvictTiles={handleEvictTiles}
                 linkedOverlayIds={linkedOverlayIds}
                 onJumpToLinkedEvent={handleJumpToLinkedEvent}
-                onOpenLinkPicker={handleOpenLinkPicker}
-                onUnlinkEvent={handleUnlinkEvent}
-                onOpenLinksEditor={handleOpenLinksEditor}
-                onOpenFeatureLinksEditor={handleOpenFeatureLinksEditor}
                 onDeleteFeature={handleDeleteFeatureFromTree}
                 onCopyFeatureToOverlay={handleCopyFeatureToOverlay}
-                onAddFloor={handleAddFloor}
-              />
-              <OverlayEventPicker
-                isOpen={!!linkPicker}
-                onClose={() => setLinkPicker(null)}
-                anchorRect={linkPicker?.anchor ?? null}
-                currentEventId={
-                  linkPicker
-                    ? (allEvents.find(e => e.structured_location?.overlay_id === linkPicker.overlayId)?.id ?? null)
-                    : null
-                }
-                onPick={handlePickEventForLink}
-                zIndex={1100}
-              />
-              <OverlayEventPicker
-                isOpen={!!linksEditor}
-                onClose={() => setLinksEditor(null)}
-                anchorRect={linksEditor?.anchor ?? null}
-                linkedEventIds={linkedEventIdsForOverlay}
-                onToggle={handleToggleOverlayLink}
-                title="Linked events (overlay)"
-                zIndex={1100}
-              />
-              <OverlayEventPicker
-                isOpen={!!featureLinksEditor}
-                onClose={() => setFeatureLinksEditor(null)}
-                anchorRect={featureLinksEditor?.anchor ?? null}
-                linkedEventIds={linkedEventIdsForFeature}
-                onToggle={handleToggleFeatureLink}
-                title="Linked events (feature)"
-                zIndex={1100}
               />
             </DesktopRail>
           )}
-          <div className="flex flex-col flex-1 min-w-0 relative">
-            {/* Error feedback */}
+          <div ref={mapRootRef} className="flex flex-col flex-1 min-w-0 relative">
             {saveError && (
               <div className={`px-4 pt-2 ${isMobile ? 'absolute left-0 right-0 z-[1002] top-[calc(var(--drawer-header-h,4rem)+0.5rem)]' : ''}`}>
                 <ErrorDisplay type="error" message={saveError} />
               </div>
             )}
 
-            {/* Map area */}
             <div className="flex-1 min-h-0 relative">
               <MapView
                 ref={mapRef}
@@ -2717,11 +2148,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 onFeatureVertexInsert={handleFeatureVertexInsert}
                 onMoveEnd={handleMoveEnd}
                 gpsPosition={gpsPosition}
+                gpsLabel={myPresenceLabel}
+                onGpsSelect={handleGpsSelect}
                 showGrid={showGrid}
-                // Mobile: the search lives in the floating glass header, so drop
-                // the top-edge grid (easting) labels below it — otherwise they
-                // hide under the header and the user can't read where they're
-                // headed. Matches the other floating controls' header clearance.
                 controlsTopOffset={isMobile ? 'calc(var(--drawer-header-h, 4rem) + 0.5rem)' : 0}
                 measurePoints={measurePoints}
                 measureResult={measureResult}
@@ -2729,13 +2158,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 overlayId={overlayId ?? undefined}
                 tilesCached={overlayId ? tileMetaMap.has(overlayId) : false}
                 presenceMarkers={presenceMarkers}
-                // Whoever the open location surface is about wears their label
-                // on the map instead of hiding it behind a hover tooltip.
                 selectedPresenceUserId={showMyLocation ? (locationSubjectUserId ?? user?.id ?? null) : null}
                 myLocationShared={myLocationShared}
                 onOpenMyLocation={() => {
-                  // One detail card / one sheet: opening this closes whatever
-                  // transient surface currently owns it.
                   handleCloseTempPoint();
                   handleCloseTempRoute();
                   setShowMobileTree(false);
@@ -2746,14 +2171,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 tempPoint={tempPoint}
                 tempRoute={tempRoute}
                 onTempRouteChange={handleTempRouteChange}
-                floors={floorLevels}
-                activeFloor={activeFloor}
-                onActiveFloorChange={setActiveFloor}
-                onDeleteFloor={handleDeleteFloor}
               />
 
-              {/* Geo-PDF import — mobile detail sheet (desktop hosts it in the
-                  detail card below). Mirrors the feature-editor Sheet mechanic. */}
               {isMobile && (
                 <Sheet
                   isOpen={geoPdfFormOpen}
@@ -2770,30 +2189,18 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 </Sheet>
               )}
 
-              {/* ── Mobile: ONE morphing sheet = overlay tree (step 0) ↔ selected-
-                  feature detail (property tree-walk parity). The Layers header pill
-                  opens it at its tree step; selecting a feature MORPHS the same sheet
-                  into that feature's detail (no dismiss-and-reopen); the detail
-                  header's parent-overlay breadcrumb walks back up to the tree step.
-                  Tree step 60dvh · feature detail 40dvh + backdrop none so the map
-                  stays live for "Edit & move" drags. X = close everything. ── */}
               {isMobile && (
                 <Sheet
                   isOpen={showMobileTree || !!selectedFeature}
                   onClose={handleCloseFeatureEditor}
                   loading={savingOverlay}
                   height="fit"
-                  maxHeight={mobileTreeStep ? 60 : 40}
-                  // 'none' throughout so the morph is seamless and the canvas stays
-                  // interactive at both steps (tapping a feature behind the tree
-                  // morphs it forward — same as property's tree-step backdrop drop).
+                  maxHeight={MAP_SHEET_VH}
+                  maxBodyHeight={MAP_SHEET_BODY_PX}
+                  onHeightChange={sheetLift.tree}
+                  hideClose={!mobileTreeStep && isFeatureEditMode}
                   backdrop="none"
-                  // Opens nested over the map's BaseDrawer (~z-1010); fit's default
-                  // Z.SHEET(50) would trap it underneath.
                   zIndex={1200}
-                  // Tree step → plain string title. Feature READ mode → titleNode
-                  // (breadcrumb + name). Feature EDIT mode → title '' so the body
-                  // TextInput is the single source of truth for the name.
                   title={
                     mobileTreeStep
                       ? 'Overlays & settings'
@@ -2833,16 +2240,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                         <ChevronLeft size={20} />
                       </button>
                     ) : selectedFeature ? (
-                      <HeaderPill>
-                        <span className="inline-flex" onClick={openFeatureMenu}>
-                          <PillButton
-                            icon={MoreHorizontal}
-                            iconSize={18}
-                            onClick={() => {}}
-                            label="More actions"
-                          />
-                        </span>
-                      </HeaderPill>
+                      <OverlayHeaderMenu items={featureMenuItems} align="left" />
                     ) : undefined
                   }
                   rightContent={
@@ -2852,18 +2250,15 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           icon={Check}
                           iconSize={18}
                           onClick={handleSaveAndExitEdit}
-                          label="Save changes"
-                          accent={isDirty ? 'info' : undefined}
+                          label="Save"
+                          accent="success"
                         />
+                        <PillButton icon={X} iconSize={18} onClick={handleCloseFeatureEditor} label="Close" />
                       </HeaderPill>
                     ) : undefined
                   }
                 >
                   {mobileTreeStep ? (
-                    // Step 0 — settings + overlay tree. Selecting a feature morphs
-                    // THIS sheet into that feature's detail; the breadcrumb walks
-                    // back up here. Overlay/feature actions that reveal the map
-                    // (make-active, new, links, delete) still dismiss the tree.
                     <div className="flex flex-col">
                       <section className="shrink-0">
                         <p className="px-4 pt-3 pb-1 text-[9pt] tracking-widest uppercase text-tertiary">Settings</p>
@@ -2890,13 +2285,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           onToggleVisible={handleToggleVisible}
                           onRenameOverlay={handleRenameOverlay}
                           onDeleteOverlay={handleDeleteOverlay}
-                          // Morph, don't dismiss: keep showMobileTree true underneath
-                          // so the breadcrumb can walk back to this tree step.
                           onSelectFeature={(feature, ovId) => {
                             handleSelectFeatureFromTree(feature, ovId);
-                            // Personnel taps open the location sheet instead of
-                            // morphing this one into a feature detail, so drop
-                            // the tree step and let that sheet take the host.
                             if (isPresenceOverlayId(ovId)) setShowMobileTree(false);
                           }}
                           onNewOverlay={() => { handleNewOverlay(); setShowMobileTree(false); }}
@@ -2906,13 +2296,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           onEvictTiles={handleEvictTiles}
                           linkedOverlayIds={linkedOverlayIds}
                           onJumpToLinkedEvent={(id) => { handleJumpToLinkedEvent(id); setShowMobileTree(false); }}
-                          onOpenLinkPicker={handleOpenLinkPicker}
-                          onUnlinkEvent={handleUnlinkEvent}
-                          onOpenLinksEditor={handleOpenLinksEditor}
-                          onOpenFeatureLinksEditor={(ov, fid, anchor) => { handleOpenFeatureLinksEditor(ov, fid, anchor); setShowMobileTree(false); }}
                           onDeleteFeature={(ov, fid) => { handleDeleteFeatureFromTree(ov, fid); setShowMobileTree(false); }}
                           onCopyFeatureToOverlay={(ov, fid) => { handleCopyFeatureToOverlay(ov, fid); setShowMobileTree(false); }}
-                          onAddFloor={() => { handleAddFloor(); setShowMobileTree(false); }}
                         />
                       </section>
                     </div>
@@ -2922,31 +2307,20 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                       onUpdate={selectedIsViewOnly ? () => {} : handleUpdateSelectedFeature}
                       waypoints={features.filter(f => f.type === 'waypoint')}
                       onFocusLeg={(bbox) => mapRef.current?.fitBounds(bbox)}
-                      linkedEventCount={allEvents.reduce((n, e) => {
-                        const explicit = e.linked_features?.some(f => f.overlay_id === selectedFeature.overlay_id && f.feature_id === selectedFeature.id)
-                        const implied = e.linked_overlays?.includes(selectedFeature.overlay_id)
-                        return n + (explicit || implied ? 1 : 0)
-                      }, 0)}
-                      onOpenLinksEditor={selectedIsViewOnly ? undefined : (anchor) => handleOpenFeatureLinksEditor(selectedFeature.overlay_id, selectedFeature.id, anchor)}
                       isEditMode={isFeatureEditMode && !selectedIsViewOnly}
-                      floors={floorLevels}
-                      onChangeFloor={handleChangeFeatureFloor}
                     />
                   ) : null}
                 </Sheet>
               )}
 
-              {/* ── Mobile: location sheet — your own fix, or the teammate whose
-                  Personnel row was picked in the tree. Same host family as the
-                  feature sheet; backdrop none so the map (and the marker itself)
-                  stays live while you decide whether to share. Actions ride the
-                  header ellipsis (left) opposite the close pill. ── */}
               {isMobile && (
                 <Sheet
                   isOpen={showMyLocation && !selectedFeature && !tempPoint && !tempRoute}
                   onClose={handleCloseLocation}
                   height="fit"
-                  maxHeight={45}
+                  maxHeight={MAP_SHEET_VH}
+                  maxBodyHeight={MAP_SHEET_BODY_PX}
+                  onHeightChange={sheetLift.location}
                   backdrop="none"
                   zIndex={1200}
                   title={locationTitle}
@@ -2961,14 +2335,14 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 </Sheet>
               )}
 
-              {/* ── Mobile: temp-point drawer. Transient — no feature is
-                  committed until the user taps "Save as waypoint". ── */}
               {isMobile && (
                 <Sheet
                   isOpen={!!tempPoint && !selectedFeature}
                   onClose={handleCloseTempPoint}
                   height="fit"
-                  maxHeight={40}
+                  maxHeight={MAP_SHEET_VH}
+                  maxBodyHeight={MAP_SHEET_BODY_PX}
+                  onHeightChange={sheetLift.tempPoint}
                   backdrop="none"
                   zIndex={1200}
                   title="Temp point"
@@ -2990,14 +2364,14 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 </Sheet>
               )}
 
-              {/* ── Mobile: temp-route drawer (pin-to-pin navigation). Save
-                  commits as a route feature; X discards. ── */}
               {isMobile && (
                 <Sheet
                   isOpen={!!tempRoute && !tempPoint && !selectedFeature}
                   onClose={handleCloseTempRoute}
                   height="fit"
-                  maxHeight={40}
+                  maxHeight={MAP_SHEET_VH}
+                  maxBodyHeight={MAP_SHEET_BODY_PX}
+                  onHeightChange={sheetLift.tempRoute}
                   backdrop="none"
                   zIndex={1200}
                   title="Temp route"
@@ -3034,21 +2408,21 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 </Sheet>
               )}
 
-              {/* ── Bottom-right: contextual stack + Add FAB ── */}
-              <div className="absolute bottom-4 right-4 z-[1002] flex flex-col items-end gap-1.5 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
-                {/* Undo last vertex — visible while drawing a route/area */}
+              <div
+                ref={fabLiftRef}
+                className="absolute bottom-4 right-4 z-[1002] flex flex-col items-end gap-1.5 pb-[max(0rem,var(--sab,0px))] pointer-events-none transition-transform duration-300 ease-out"
+                style={{ transform: SHEET_LIFT_TRANSFORM('--map-sheet-h') }}
+              >
                 {isDrawInProgress && (
                   <button
                     onClick={handleUndoVertex}
-                    className="w-11 h-11 rounded-full flex items-center justify-center bg-themewhite border border-tertiary/20 text-tertiary hover:text-primary shadow-lg active:scale-95 transition-all pointer-events-auto"
+                    className="w-11 h-11 rounded-[14px] flex items-center justify-center bg-themewhite border border-tertiary/20 text-tertiary hover:text-primary shadow-lg active:scale-95 transition-all pointer-events-auto"
                     title="Undo last vertex"
                   >
                     <Undo2 size={18} />
                   </button>
                 )}
 
-                {/* Pin glyph picker — 3 icons at a time with < / > chevrons.
-                    Uses ActionPill chrome so its height matches ContextMenu's pill. */}
                 {pinPickerPage !== null && (() => {
                   const pageCount = Math.ceil(PIN_GLYPHS.length / 3);
                   const page = Math.max(0, Math.min(pinPickerPage, pageCount - 1));
@@ -3095,70 +2469,22 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   );
                 })()}
 
-                {/* Add FAB — opens the add menu. Root condenses to 'New overlay',
-                    'New feature', 'Import'; Feature + Import each drill into a
-                    submenu so the root stays short. Lights up + swaps glyph while a
-                    create mode is active; a tap then exits to pan instead. */}
-                <AddFab
-                  size="lg"
-                  tray={false}
-                  items={drawMode === 'pin' || drawMode === 'route' || drawMode === 'area' || drawMode === 'track' || drawMode === 'measure' ? undefined : [
-                    { key: 'new-overlay', label: 'New overlay', onAction: () => handleNewOverlay() },
-                    { key: 'new-feature', label: 'New feature', submenu: [
-                      {
-                        key: 'pin',
-                        label: 'Drop pin',
-                        onAction: () => {
-                          // Enter pin mode immediately with the current pinType so
-                          // the user can tap-to-drop without first selecting an
-                          // icon. The glyph picker still appears alongside the FAB
-                          // for those who want to refine the icon before placing.
-                          const idx = Math.max(0, PIN_GLYPHS.indexOf(pinType));
-                          setPinPickerPage(Math.floor(idx / 3));
-                          handleModeChange('pin');
-                        },
-                      },
-                      { key: 'route', label: 'Route', onAction: () => handleModeChange('route') },
-                      { key: 'area', label: 'Area', onAction: () => handleModeChange('area') },
-                      { key: 'measure', label: 'Measure', onAction: () => handleModeChange('measure') },
-                      { key: 'track', label: 'Track GPS', onAction: () => handleModeChange('track') },
-                    ] },
-                    { key: 'import', label: 'Import', submenu: [
-                      { key: 'import-gpx', label: 'GPX/KML', onAction: () => gpxKmlInputRef.current?.click() },
-                      { key: 'import-geopdf', label: 'Geo-PDF', onAction: () => handleOpenGeoPdfForm() },
-                      { key: 'import-mbtiles', label: 'MBTiles', onAction: () => mbtilesInputRef.current?.click() },
-                    ] },
-                  ]}
-                  onClick={() => handleModeChange('pan')}
-                  icon={
-                    drawMode === 'pin' ? MapPin
-                      : drawMode === 'route' ? Route
-                      : drawMode === 'area' ? Pentagon
-                      : drawMode === 'track' ? Activity
-                      : drawMode === 'measure' ? Ruler
-                      : Plus
-                  }
-                  label={
-                    drawMode === 'pin' ? 'Exit pin mode'
-                      : drawMode === 'route' ? 'Exit route mode'
-                      : drawMode === 'area' ? 'Exit area mode'
-                      : drawMode === 'track' ? 'Exit track mode'
-                      : drawMode === 'measure' ? 'Exit measure mode'
-                      : 'Add to map'
-                  }
-                  badge={recorder.status === 'recording' ? (
-                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-themeredred animate-pulse" />
-                  ) : undefined}
-                />
+                {isMobile && (
+                  <AddFab
+                    items={drawModeActive ? undefined : addMenuItems}
+                    onClick={() => handleModeChange('pan')}
+                    icon={drawModeIcon}
+                    label={drawModeLabel}
+                    badge={recorder.status === 'recording' ? (
+                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-themeredred animate-pulse" />
+                    ) : undefined}
+                  />
+                )}
               </div>
 
-              {/* Copy-to-overlay target chooser — "New overlay" first so the
-                  user is never trapped into an existing overlay, then every
-                  other overlay (the source is excluded — copying onto itself
-                  is a no-op). */}
               {copyFeatureTarget && (() => {
                 const targets = userOverlays.filter(o => o.id !== copyFeatureTarget.sourceOverlayId);
-                const options: ActionSheetOption[] = [
+                const options: ContextMenuItem[] = [
                   { key: 'new-overlay', label: 'New overlay', icon: Plus, onAction: () => performCopyFeature('new') },
                   ...targets.map(o => ({
                     key: o.id,
@@ -3168,16 +2494,19 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   })),
                 ];
                 return (
-                  <ActionSheet
-                    visible
-                    title="Copy to overlay"
-                    options={options}
+                  <AnchoredMenu
+                    isOpen
+                    anchorRect={null}
+                    centered
+                    header="Copy to overlay"
+                    direction="down"
+                    layout="list"
+                    items={options}
                     onClose={() => setCopyFeatureTarget(null)}
                   />
                 );
               })()}
 
-              {/* Hidden file pickers — driven by Add context menu */}
               <input
                 ref={gpxKmlInputRef}
                 type="file"
@@ -3201,14 +2530,15 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 className="hidden"
               />
 
-              {/* Masks the flyTo camera move while a search is in flight. */}
               <LoadingOverlay visible={searchPending} zClassName="z-[1002]" />
 
-              {/* Track recorder card — visible while in track mode OR while a recording is in progress */}
               {(drawMode === 'track' || recorder.status !== 'idle') && (
-                <div className="absolute bottom-3 left-3 z-[1000] flex items-center gap-3
+                <div
+                  ref={trackLiftRef}
+                  style={{ transform: SHEET_LIFT_TRANSFORM('--map-sheet-h') }}
+                  className="absolute bottom-3 left-3 z-[1000] flex items-center gap-3
                   bg-themewhite2/95 dark:bg-themewhite3/95 backdrop-blur-sm
-                  px-3 py-2 rounded-lg shadow-sm">
+                  px-3 py-2 rounded-lg shadow-sm transition-transform duration-300 ease-out">
                   <div className="relative w-10 h-10 rounded-full bg-themewhite shrink-0 flex items-center justify-center">
                     <Activity size={18} className={recorder.status === 'recording' ? 'text-themeredred' : 'text-themeblue3'} />
                     {recorder.status === 'recording' && (
@@ -3277,16 +2607,13 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 </div>
               )}
 
-              {/* Goto-waypoint readout now lives INSIDE the selected-feature /
-                  temp-point sheet (variant="inline") so it shares one surface
-                  instead of floating a second card over it — see the Sheet/pane
-                  bodies below. Only the over-map measure HUD stays floating. */}
-
-              {/* Measure readout */}
               {drawMode === 'measure' && measureResult && measurePoints.length === 2 && (
-                <div className="absolute bottom-3 left-3 z-[1000] flex items-center gap-3
+                <div
+                  ref={measureLiftRef}
+                  style={{ transform: SHEET_LIFT_TRANSFORM('--map-sheet-h') }}
+                  className="absolute bottom-3 left-3 z-[1000] flex items-center gap-3
                   bg-themewhite2/90 dark:bg-themewhite3/90 backdrop-blur-sm
-                  px-3 py-2 rounded-lg shadow-sm">
+                  px-3 py-2 rounded-lg shadow-sm transition-transform duration-300 ease-out">
                   <span className="text-[10pt] font-medium text-primary">
                     {measureResult.distanceM >= 1000
                       ? `${(measureResult.distanceM / 1000).toFixed(2)} km`
@@ -3305,10 +2632,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
             </div>
           </div>
 
-          {/* Desktop detail card — a PaneCard floated over the map (top-left, clear
-              of the rail) instead of a right pane. The rail stays open so desktop
-              users keep their list. Occupant props are `desktopCard`. Esc is the
-              panel's own backout (one handler for every occupant). */}
           <PaneCard
             {...desktopCard}
             isOpen={desktopCardOpen}
@@ -3319,19 +2642,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           />
 
           </div>
-        )}
-
-        {/* ── Converter view (chrome lives in BaseDrawer header) ── */}
-        {view === 'converter' && (
-          <div className="h-full overflow-y-auto px-4 py-4">
-            <MGRSConverter
-              onJumpToMap={(lat, lng) => {
-                setView('viewer');
-                setTimeout(() => mapRef.current?.flyTo(lat, lng, 15), 320);
-              }}
-            />
-          </div>
-        )}
       </ContentWrapper>
       <ConfirmDialog
         visible={!!confirmDeleteOverlayId}
@@ -3345,8 +2655,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         variant="danger"
         onConfirm={handleConfirmDeleteOverlay}
         onCancel={() => setConfirmDeleteOverlayId(null)}
-        // Launched from the overlay-tree Sheet (portals to body at z-[1200]) —
-        // sit above it so the confirm isn't trapped under the sheet.
         zIndex={1300}
       />
       <ConfirmDialog
@@ -3357,26 +2665,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         variant="danger"
         onConfirm={handleConfirmDeleteFeature}
         onCancel={() => setConfirmDeleteFeature(null)}
-        // Launched from the selected-feature editor Sheet (body portal at
-        // z-[1200], noBackdrop) — bump above it.
-        zIndex={1300}
-      />
-      <ConfirmDialog
-        visible={confirmDeleteFloor != null}
-        title="Delete this floor?"
-        subtitle={
-          confirmDeleteFloor != null
-            ? (() => {
-                const n = features.filter(f => (f.level ?? 0) === confirmDeleteFloor).length;
-                const what = n === 0 ? 'It has no features.' : `Its ${n} ${n === 1 ? 'feature' : 'features'} will be removed too.`;
-                return `Floor ${floorLabel(confirmDeleteFloor)} and everything on it will be deleted. ${what}`;
-              })()
-            : ''
-        }
-        confirmLabel="Delete"
-        variant="danger"
-        onConfirm={performDeleteFloor}
-        onCancel={() => setConfirmDeleteFloor(null)}
         zIndex={1300}
       />
       <ConfirmDialog
@@ -3391,37 +2679,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           performClose();
         }}
         onCancel={() => setConfirmDiscardClose(false)}
-        // Can fire while a Sheet (body portal at z-[1200]) is still mounted —
-        // keep the confirm on top.
         zIndex={1300}
       />
-      {/* Selected-feature "more actions" menu — Edit / Forward / Delete.
-          Edit/Delete/Close used to sit inline in the header; collapsed to an
-          ellipsis (this menu) + Close to declutter the mobile header. */}
-      {featureMenu && selectedFeature && (
-        <LiftedRowMenu
-          isOpen
-          anchorRect={featureMenu.rect}
-          onClose={() => setFeatureMenu(null)}
-          layout="list"
-          align="left"
-          items={[
-            // View-only (received tracking feature): location actions only.
-            ...(selectedIsViewOnly ? [] : [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: handleToggleFeatureEditMode }]),
-            ...(selectedFeature.type === 'waypoint' && selectedFeature.geometry.length > 0
-              ? [{ key: 'navigate', label: 'Navigate', icon: Navigation, onAction: handleNavigateSelected }]
-              : []),
-            ...(selectedIsViewOnly ? [] : [{ key: 'forward', label: 'Share to chat', icon: MessageSquare, onAction: handleForwardSelected }]),
-            ...(selectedFeature.geometry.length > 0
-              ? [{ key: 'share', label: 'Share location', icon: Share2, onAction: handleShareLocationSelected }]
-              : []),
-            ...(overlayId && !selectedIsViewOnly
-              ? [{ key: 'copy-to-overlay', label: 'Copy to overlay…', icon: Copy, onAction: () => handleCopyFeatureToOverlay(overlayId, selectedFeature.id) }]
-              : []),
-            ...(selectedIsViewOnly ? [] : [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true as const, onAction: handleDeleteSelected }]),
-          ]}
-        />
-      )}
       {shareToChatPicker}
     </BaseDrawer>
   );

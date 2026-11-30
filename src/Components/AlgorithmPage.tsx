@@ -5,13 +5,11 @@ import { useAlgorithm } from '../Hooks/useAlgorithm';
 import { Algorithm as AlgorithmData } from '../Data/Algorithms';
 import { QuestionCard } from './QuestionCard';
 import { ScreenerDrawer } from './ScreenerDrawer';
-import { SearchResults } from './SearchResults';
-import { MobileSearchBar } from '@/Components/primitives/MobileSearchBar';
 import { getColorClasses } from '../Utilities/ColorUtilities';
 import { AlgorithmTrace, type TraceNode } from './AlgorithmTrace';
 import { ALGORITHM_TIMING } from '../Utilities/constants';
 import { useNavigationStore } from '../stores/useNavigationStore';
-import type { SearchResultType, subCatDataTypes } from '../Types/CatTypes';
+import type { subCatDataTypes } from '../Types/CatTypes';
 import type { AlgorithmOptions } from '../Types/AlgorithmTypes';
 import type { CardState } from '../Hooks/useAlgorithm';
 import { ActionPill } from '@/Components/primitives/ActionPill'
@@ -32,16 +30,11 @@ function traceCode(question: AlgorithmOptions, card: CardState): string | undefi
 }
 
 interface AlgorithmPageProps {
-    searchInput?: string
-    onSearchChange?: (value: string) => void
-    searchResults?: SearchResultType[]
-    isSearching?: boolean
-    onSearchResultClick?: (result: SearchResultType) => void
     /** Held symptom while the page animates out after store clears it. */
     heldSymptom?: subCatDataTypes | null
 }
 
-export function AlgorithmPage({ searchInput = '', onSearchChange, searchResults, isSearching, onSearchResultClick, heldSymptom }: AlgorithmPageProps) {
+export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
     const liveSymptom = useNavigationStore((s) => s.selectedSymptom);
     const selectedSymptom = liveSymptom ?? heldSymptom ?? null;
     const isMobile = useNavigationStore((s) => s.isMobile);
@@ -215,26 +208,12 @@ export function AlgorithmPage({ searchInput = '', onSearchChange, searchResults,
 
     const colors = currentDisposition ? getColorClasses(currentDisposition.type) : null;
 
-    const hasMobileSearch = isMobile && !!onSearchChange
-    const hasSearch = isMobile && searchInput.trim().length > 0
-
     return (
         <div className="relative h-full w-full">
-            <MobileSearchBar
+            <div
                 ref={containerRef}
-                value={searchInput}
-                onChange={onSearchChange ?? (() => {})}
-                enabled={hasMobileSearch}
-                className=""
+                className="h-full overflow-y-auto"
                 style={isMobile ? { paddingTop: 'calc(var(--sat, 0px) + 4rem)' } : undefined}
-                dropdown={hasSearch && onSearchResultClick ? (
-                    <SearchResults
-                        results={searchResults ?? []}
-                        searchTerm={searchInput}
-                        onResultClick={onSearchResultClick}
-                        isSearching={isSearching}
-                    />
-                ) : undefined}
             >
                 <div className={isMobile ? 'w-full' : 'w-full max-w-[calc(min(45cqw,560px)+92px)] ml-auto'}>
                     <AlgorithmTrace
@@ -323,7 +302,7 @@ export function AlgorithmPage({ searchInput = '', onSearchChange, searchResults,
                         />
                     </AlgorithmTrace>
                 </div>
-            </MobileSearchBar>
+            </div>
 
             {openScreenerCardIndex !== null && algorithmOptions[openScreenerCardIndex]?.screenerConfig &&
                 createPortal(

@@ -1,8 +1,8 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
-import { useSpring, animated } from '@react-spring/web'
-import { ChevronLeft, Plus, X, Play, Headset, Info, Settings, MessageSquare } from 'lucide-react'
+import { Plus, X, Play, Headset, Info, Settings, MessageSquare } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
+import { ComponentCard } from '@/Components/primitives/ComponentCard'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
@@ -14,6 +14,7 @@ import { SwipeActionsSection } from './Settings/SwipeActionsSection'
 import { MessagesPanel, type MessagesView, type MessagesPanelHandle, type MessagingLens } from './Settings/MessagesPanel'
 import { useMessagesContext } from '../Hooks/MessagesContext'
 import { useMessagingStore } from '../stores/useMessagingStore'
+import { useNavigationStore } from '../stores/useNavigationStore'
 import { useAuth } from '../Hooks/useAuth'
 import { prewarmMessagingSettings } from '../lib/messagingSettingsWarm'
 import { useUserProfile } from '../Hooks/useUserProfile'
@@ -110,6 +111,19 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         return false
     }, [isVisible, initialPeerId, initialGroupId, initialPeerName, initialMessageId])
 
+    const initialLens = useNavigationStore(s => s.messagesInitialLens)
+    const clearInitialLens = useNavigationStore(s => s.clearMessagesInitialLens)
+    useEffect(() => {
+        if (!isVisible || !initialLens) return
+        setLens(initialLens)
+        setView('messages')
+        setSelectedPeerId(null)
+        setSelectedGroupId(null)
+        setSelectedPeerName(null)
+        setPendingScrollMsgId(null)
+        clearInitialLens()
+    }, [isVisible, initialLens, clearInitialLens])
+
     const handleSelectPeer = useCallback((medic: ClinicMedic) => {
         setSelectedPeerId(medic.id)
         setSelectedGroupId(null)
@@ -200,13 +214,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         return () => document.removeEventListener('visibilitychange', sync)
     }, [isVisible, openKey, openUnread, activePeerRef, markAsRead])
 
-    // ── Header collapse spring (mirrors NavTop pattern in App.tsx) ─────
-    // Collapses when entering a conversation view
-    const headerCollapseSpring = useSpring({
-        collapse: isConversationView ? 1 : 0,
-        config: { tension: 280, friction: 28 },
-    })
-
     // ── Shared panel content ──────────────────────────────────────────────
     const panelContent = (
         <MessagesPanel
@@ -296,55 +303,34 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         </PaneSurface>
     )
 
-    // Mobile bypasses BaseDrawer: App.tsx owns the horizontal slide-in
-    // transition for the conversation pane. BaseDrawer's vertical drawer
-    // animation model would fight that animation. Intentional exception.
-    // ── Mobile: full-screen content (animation handled by App.tsx) ────────
     if (isMobile) {
         return (
-            <div className="h-full relative bg-themewhite" {...contactsSwipeBack}>
-                {/* Floating header — collapses on search focus and when entering a conversation */}
-                <animated.div
-                    className="absolute top-0 left-0 right-0 z-10 overflow-hidden"
-                    style={{
-                        height: headerCollapseSpring.collapse.to(
-                            (c: number) => `calc((var(--sat, 0px) + 4.375rem) * ${1 - c})`
-                        ),
-                        opacity: headerCollapseSpring.collapse.to((c: number) => 1 - c),
-                        transform: headerCollapseSpring.collapse.to(
-                            (c: number) => `scale(${1 - c * 0.03})`
-                        ),
-                    }}
-                >
-                    <div className="shrink-0 px-3 py-3 pt-[max(0.75rem,var(--sat,0px))] flex items-center gap-2 backdrop-blur-[2px] bg-themewhite/15">
-                        <HeaderPill>
-                            <PillButton icon={ChevronLeft} onClick={handleClose} label="Back" />
-                        </HeaderPill>
-                        <h2 className="text-[13pt] font-semibold text-primary flex-1 truncate">Messages</h2>
-                        <HeaderPill>
-                            <PillButton icon={Settings} onClick={openSettings} label="Settings" />
-                        </HeaderPill>
+            <ComponentCard
+                isVisible={isVisible}
+                onClose={handleClose}
+                title={isConversationView ? (selectedPeerName ?? 'Messages') : 'Messages'}
+                actions={view === 'messages' ? <PillButton icon={Settings} onClick={openSettings} label="Messaging settings" /> : undefined}
+            >
+                <div className="flex-1 min-h-0 relative bg-themewhite" {...contactsSwipeBack}>
+                    <div className="h-full overflow-hidden">
+                        {panelContent}
                     </div>
-                </animated.div>
-                <div className="h-full overflow-hidden">
-                    {panelContent}
+                    {view === 'messages' && (
+                        <BottomIsland
+                            ariaLabel="Message view"
+                            glass
+                            activeId={lens}
+                            onSelect={(id) => setLens(id as typeof lens)}
+                            fab={<AddFab label="New" onClick={() => panelRef.current?.openNew()} className="absolute right-4" />}
+                            stops={[
+                                { id: 'chat', title: 'Chat', icon: <MessageSquare className="w-5 h-5" /> },
+                                { id: 'calls', title: 'Calls', icon: <Headset className="w-5 h-5" /> },
+                            ]}
+                        />
+                    )}
+                    {settingsSurface}
                 </div>
-                {/* Bottom-center island: Chat | Calls lens toggle (list view only) */}
-                {view === 'messages' && (
-                    <BottomIsland
-                        ariaLabel="Message view"
-                        glass
-                        activeId={lens}
-                        onSelect={(id) => setLens(id as typeof lens)}
-                        fab={<AddFab label="New" onClick={() => panelRef.current?.openNew()} className="absolute right-4" />}
-                        stops={[
-                            { id: 'chat', title: 'Chat', icon: <MessageSquare className="w-5 h-5" /> },
-                            { id: 'calls', title: 'Calls', icon: <Headset className="w-5 h-5" /> },
-                        ]}
-                    />
-                )}
-                {settingsSurface}
-            </div>
+            </ComponentCard>
         )
     }
 

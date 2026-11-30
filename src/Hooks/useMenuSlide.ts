@@ -8,15 +8,15 @@ import { DRAWER_TIMING } from '../Utilities/constants'
 export const MENU_NAV_WIDTH = 280
 
 /** Mobile reveal: the card keeps under a quarter of the screen. */
-const MOBILE_NAV_FRACTION = 0.8
+const MOBILE_NAV_FRACTION = 0.62
 const mobileNavWidth = () => Math.round(window.innerWidth * MOBILE_NAV_FRACTION)
 
-const CARD_SCALE = 0.12
+const CARD_SCALE = 0.18
 const CARD_RADIUS = 24
 const CARD_EASE = `${DRAWER_TIMING.TRANSITION}ms cubic-bezier(0.32, 0.72, 0, 1)`
 
 /** Mobile content card while the nav is revealed: shrinks toward the nav edge. */
-function menuCardStyle(p: number, isDragging: boolean): CSSProperties {
+export function menuCardStyle(p: number, isDragging: boolean): CSSProperties {
   return {
     transform: p > 0 ? `scale(${1 - CARD_SCALE * p})` : undefined,
     transformOrigin: 'left center',

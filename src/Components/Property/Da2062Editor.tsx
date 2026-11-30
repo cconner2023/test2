@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { StackNavContext } from '@/Components/stackNav'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { ItemRows, ItemsScreen } from './ItemPickerRows'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useHandReceiptActions } from '../../Hooks/useHandReceiptActions'
@@ -57,9 +57,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
     const store = usePropertyStore(useShallow((s) => ({ items: s.items, locations: s.locations })))
     const { removeItem, setItemQuantity, addItems } = useHandReceiptActions({ clinicId, itemsById, membersById, refetch })
 
-    // Mobile hosts this inside the property sheet's stack engine, where the item picker
-    // MORPHS the sheet in place; desktop has no stack, so it falls back to the anchored
-    // PreviewOverlay popover (the sign-out / turn-in pattern).
     const stackNav = useContext(StackNavContext)
 
     const [removed, setRemoved] = useState<Set<string>>(new Set())
@@ -69,7 +66,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
     const [adds, setAdds] = useState<Map<string, number>>(new Map())
     const [busy, setBusy] = useState(false)
     const [pickerOpen, setPickerOpen] = useState(false)
-    const [pickerAnchor, setPickerAnchor] = useState<DOMRect | null>(null)
 
     const locationName = useCallback(
       (id: string | null) => (id ? store.locations.find((l) => l.id === id)?.name ?? null : null),
@@ -160,7 +156,7 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
       })
     }, [])
 
-    const openPicker = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+    const openPicker = useCallback(() => {
       if (stackNav) {
         stackNav.pushScreen({
           title: 'Add to receipt',
@@ -176,7 +172,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
         })
         return
       }
-      setPickerAnchor(e.currentTarget.getBoundingClientRect())
       setPickerOpen(true)
     }, [stackNav, candidates, adds, locationName])
 
@@ -338,23 +333,26 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
           )}
         </div>
 
-        {/* Desktop fallback picker — the mobile path morphs the sheet instead. */}
-        <PreviewOverlay
+        <PaneStack
           isOpen={pickerOpen}
           onClose={() => setPickerOpen(false)}
-          anchorRect={pickerAnchor}
-          title="Add to receipt"
-          searchPlaceholder="Search items…"
-          preview={(filter) => (
-            <ItemRows
-              items={candidates}
-              filter={filter}
-              quantities={adds}
-              onToggle={togglePicked}
-              onSetQty={setAddQty}
-              locationName={locationName}
-            />
-          )}
+          initial={{ key: 'add' }}
+          screens={{
+            add: {
+              title: 'Add to receipt',
+              searchPlaceholder: 'Search items…',
+              render: (_p, _nav, filter) => (
+                <ItemRows
+                  items={candidates}
+                  filter={filter}
+                  quantities={adds}
+                  onToggle={togglePicked}
+                  onSetQty={setAddQty}
+                  locationName={locationName}
+                />
+              ),
+            },
+          }}
         />
       </>
     )

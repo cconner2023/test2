@@ -1,19 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 
-/**
- * The mobile counterpart of OverlayStack's lifted-card morph: instead of floating a
- * PreviewOverlay above the host's bottom Sheet, the stack hands its chrome and body to
- * that Sheet, which swaps them in place.
- *
- * The view goes through an external store rather than host state on purpose. The stack
- * republishes every render (its screens close over live state); if the host held the
- * view in useState, each publish would re-render the host, which re-renders the stack,
- * which publishes again. Only the SheetMorphSlot parts subscribe, and they sit under the
- * Sheet, not above the stack, so the cycle can't form.
- */
-
-export interface SheetMorphView {
+interface SheetMorphView {
   title?: string
   /** Back at any depth: pops a level, or closes the morph at the root (returning the
    *  sheet to whatever it showed before). */

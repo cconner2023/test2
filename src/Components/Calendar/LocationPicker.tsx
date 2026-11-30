@@ -1,6 +1,6 @@
 import { useCallback, useContext, useMemo, useState } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { StackNavContext } from '../stackNav'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import type { OverlayOption } from './EventForm'
@@ -215,13 +215,6 @@ function LocationSelectScreen({
   )
 }
 
-/**
- * Location selection: a collapsed summary row that reveals a searchable list of
- * maps (+ their features) with a create-map inline add. Inside an OverlayStack/Sheet
- * drill stack it MORPHS the surface in place (StackNavContext → pushScreen); with no
- * stack it falls back to its own nested PreviewOverlay. Multi-select commits live,
- * so Back closes the drill.
- */
 export function LocationPicker({
   overlays,
   linkedOverlays,
@@ -308,26 +301,31 @@ export function LocationPicker({
       </button>
 
       {!stackNav && (
-        <PreviewOverlay
+        <PaneStack
           isOpen={visible}
           onClose={close}
-          anchorRect={null}
-          maxWidth={360}
-          previewMaxHeight="60dvh"
-          title="Location"
-          searchPlaceholder="Search maps & features…"
-          onAdd={onCreateOverlay ? handleAdd : undefined}
-          addPlaceholder="New map name…"
-          preview={(filter) => (
-            <LocationRows
-              overlays={overlays}
-              filter={filter}
-              linkedOverlaySet={linkedOverlaySet}
-              featureAnchorMap={featureAnchorMap}
-              onToggleOverlay={toggleOverlay}
-              onToggleFeature={toggleFeature}
-            />
-          )}
+          initial={{ key: 'pick' }}
+          width={360}
+          maxHeight={60}
+          screens={{
+            pick: {
+              title: 'Location',
+              searchPlaceholder: 'Search maps & features…',
+              render: (_p, _nav, filter) => (
+                <>
+                  {onCreateOverlay && <MapAddRow onAdd={handleAdd} />}
+                  <LocationRows
+                    overlays={overlays}
+                    filter={filter}
+                    linkedOverlaySet={linkedOverlaySet}
+                    featureAnchorMap={featureAnchorMap}
+                    onToggleOverlay={toggleOverlay}
+                    onToggleFeature={toggleFeature}
+                  />
+                </>
+              ),
+            },
+          }}
         />
       )}
     </div>

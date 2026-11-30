@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 
 /**
  * The roster row, and the group band above it. ONE component for every surface
@@ -120,9 +120,4 @@ export function PersonnelGroupBand({
       )}
     </div>
   )
-}
-
-/** The selection tick both filter surfaces put at the end of a chosen row. */
-export function PersonnelCheck({ size = 14 }: { size?: number }) {
-  return <Check size={size} className="text-themeblue2 shrink-0" />
 }

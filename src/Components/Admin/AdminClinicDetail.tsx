@@ -24,9 +24,9 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { Z } from '@/Components/primitives/BaseOverlay'
 import { LocationPickerInput } from './AdminPickers'
 import { invalidate, useInvalidation } from '../../stores/useInvalidationStore'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { AnchoredMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
@@ -142,9 +142,6 @@ const AdminClinicDetail = ({
   }, [clinicIdForSubUnits])
   useEffect(() => { void loadSubUnits() }, [loadSubUnits])
 
-  // Related clusters — ONE section for the whole cluster graph (parent, child,
-  // peer). Row tap opens a no-clone AnchoredMenu anchored to the row rect; the
-  // section "+" opens a kind menu, which opens a PreviewOverlay picker (search).
   type RelKind = 'parent' | 'child' | 'peer'
   type RelAction =
     | { kind: 'row'; rect: DOMRect; target: AdminClinic; rel: RelKind }
@@ -1015,99 +1012,96 @@ const AdminClinicDetail = ({
       })()}
 
       {/* Add-relationship pickers — parent / sub-cluster / associated. */}
-      <PreviewOverlay
+      <PaneStack
         isOpen={relAction?.kind === 'add-parent' || relAction?.kind === 'add-child' || relAction?.kind === 'add-assoc'}
         onClose={() => setRelAction(null)}
-        anchorRect={
-          relAction && (relAction.kind === 'add-parent' || relAction.kind === 'add-child' || relAction.kind === 'add-assoc')
-            ? relAction.rect
-            : null
-        }
-        maxWidth={320}
-        title={
-          relAction?.kind === 'add-parent' ? 'Set parent cluster' :
-          relAction?.kind === 'add-child' ? 'Add child cluster' :
-          relAction?.kind === 'add-assoc' ? 'Add associated cluster' :
-          ''
-        }
-        searchPlaceholder="Search by name or UIC..."
-        preview={(filter) => {
-          if (!relAction || !clinic) return null
-          if (relAction.kind !== 'add-parent' && relAction.kind !== 'add-child' && relAction.kind !== 'add-assoc') return null
-          const q = filter.toLowerCase()
-          const associatedIds = new Set(clinic.associated_clinic_ids ?? [])
-          const filtered = clinics.filter(c => {
-            if (c.id === clinic.id) return false
-            if (relAction.kind === 'add-parent') {
-              // Block self + descendants (cycle guard).
-              if (blockedDescendantIds.has(c.id)) return false
-            }
-            if (relAction.kind === 'add-child') {
-              // Block self + descendants + clinics that already have a parent
-              // (would steal them silently — require unparenting first).
-              if (blockedDescendantIds.has(c.id)) return false
-              if (c.parent_clinic_id) return false
-            }
-            if (relAction.kind === 'add-assoc') {
-              if (associatedIds.has(c.id)) return false
-            }
-            if (!filter) return true
-            return c.name.toLowerCase().includes(q) || c.uics.some(u => u.toLowerCase().includes(q))
-          })
-          if (filtered.length === 0) {
-            return <p className="text-[9pt] text-tertiary text-center py-4">No clusters available.</p>
-          }
-          const onPick = (id: string) => {
-            if (relAction.kind === 'add-parent') return handleSetParent(id)
-            if (relAction.kind === 'add-child') return handleAddChild(id)
-            return handleSetAssociated([...(clinic.associated_clinic_ids ?? []), id])
-          }
-          return (
-            <div role="listbox">
-              {filtered.map(c => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="option"
-                  onClick={() => onPick(c.id)}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2"
-                >
-                  <span className="w-7 h-7 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
-                    <Building2 size={14} className="text-themeblue2" />
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-primary truncate">{c.name}</p>
-                    {c.uics.length > 0 && (
-                      <p className="text-[9pt] text-tertiary truncate">{c.uics.join(' · ')}</p>
-                    )}
-                  </div>
-                  <Plus size={14} className="text-tertiary shrink-0" />
-                </button>
-              ))}
-            </div>
-          )
-        }}
-        footer={
-          <FooterPill>
-            {onCreateRelatedCluster && clinic && relAction && (relAction.kind === 'add-parent' || relAction.kind === 'add-child' || relAction.kind === 'add-assoc') && (
-              <ActionButton
-                icon={Plus}
-                label={
-                  relAction.kind === 'add-parent' ? 'Create new parent cluster' :
-                  relAction.kind === 'add-child' ? 'Create new child cluster' :
-                  'Create new associated cluster'
+        initial={{ key: 'pick' }}
+        width={320}
+        screens={{
+          pick: {
+            title:
+              relAction?.kind === 'add-parent' ? 'Set parent cluster' :
+              relAction?.kind === 'add-child' ? 'Add child cluster' :
+              relAction?.kind === 'add-assoc' ? 'Add associated cluster' :
+              '',
+            searchPlaceholder: 'Search by name or UIC...',
+            render: (_p, _nav, filter) => {
+              if (!relAction || !clinic) return null
+              if (relAction.kind !== 'add-parent' && relAction.kind !== 'add-child' && relAction.kind !== 'add-assoc') return null
+              const q = filter.toLowerCase()
+              const associatedIds = new Set(clinic.associated_clinic_ids ?? [])
+              const filtered = clinics.filter(c => {
+                if (c.id === clinic.id) return false
+                if (relAction.kind === 'add-parent') {
+                  // Block self + descendants (cycle guard).
+                  if (blockedDescendantIds.has(c.id)) return false
                 }
-                onClick={() => {
-                  const kind = relAction.kind
-                  setRelAction(null)
-                  if (kind === 'add-parent') onCreateRelatedCluster({ kind: 'parent-of', childId: clinic.id })
-                  else if (kind === 'add-child') onCreateRelatedCluster({ kind: 'sub-of', parentId: clinic.id })
-                  else onCreateRelatedCluster({ kind: 'associated-with', clinicId: clinic.id })
-                }}
-              />
-            )}
-          </FooterPill>
-        }
+                if (relAction.kind === 'add-child') {
+                  // Block self + descendants + clinics that already have a parent
+                  // (would steal them silently — require unparenting first).
+                  if (blockedDescendantIds.has(c.id)) return false
+                  if (c.parent_clinic_id) return false
+                }
+                if (relAction.kind === 'add-assoc') {
+                  if (associatedIds.has(c.id)) return false
+                }
+                if (!filter) return true
+                return c.name.toLowerCase().includes(q) || c.uics.some(u => u.toLowerCase().includes(q))
+              })
+              if (filtered.length === 0) {
+                return <p className="text-[9pt] text-tertiary text-center py-4">No clusters available.</p>
+              }
+              const onPick = (id: string) => {
+                if (relAction.kind === 'add-parent') return handleSetParent(id)
+                if (relAction.kind === 'add-child') return handleAddChild(id)
+                return handleSetAssociated([...(clinic.associated_clinic_ids ?? []), id])
+              }
+              return (
+                <div role="listbox">
+                  {filtered.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="option"
+                      onClick={() => onPick(c.id)}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2"
+                    >
+                      <span className="w-7 h-7 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
+                        <Building2 size={14} className="text-themeblue2" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-primary truncate">{c.name}</p>
+                        {c.uics.length > 0 && (
+                          <p className="text-[9pt] text-tertiary truncate">{c.uics.join(' · ')}</p>
+                        )}
+                      </div>
+                      <Plus size={14} className="text-tertiary shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )
+            },
+            footer: onCreateRelatedCluster && clinic && relAction && (relAction.kind === 'add-parent' || relAction.kind === 'add-child' || relAction.kind === 'add-assoc') ? (
+              <FooterPill>
+                <ActionButton
+                  icon={Plus}
+                  label={
+                    relAction.kind === 'add-parent' ? 'Create new parent cluster' :
+                    relAction.kind === 'add-child' ? 'Create new child cluster' :
+                    'Create new associated cluster'
+                  }
+                  onClick={() => {
+                    const kind = relAction.kind
+                    setRelAction(null)
+                    if (kind === 'add-parent') onCreateRelatedCluster({ kind: 'parent-of', childId: clinic.id })
+                    else if (kind === 'add-child') onCreateRelatedCluster({ kind: 'sub-of', parentId: clinic.id })
+                    else onCreateRelatedCluster({ kind: 'associated-with', clinicId: clinic.id })
+                  }}
+                />
+              </FooterPill>
+            ) : undefined,
+          },
+        }}
       />
 
       <ConfirmDialog

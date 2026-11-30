@@ -1,6 +1,6 @@
 import { useCallback, useContext, useMemo, useState } from 'react'
 import { ChevronDown, Package } from 'lucide-react'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { StackNavContext } from '../stackNav'
 import type { PropertyItemOption } from './EventForm'
 
@@ -82,14 +82,6 @@ function EquipmentSelectScreen({ items, initial, filter, onChange }: {
   return <EquipmentRows items={items} filter={filter} selectedSet={selSet} onToggle={toggle} />
 }
 
-/**
- * Equipment selection: a collapsed summary row that reveals a searchable
- * multi-select list. Inside an OverlayStack/Sheet drill stack it MORPHS the surface
- * in place (StackNavContext → pushScreen); with no stack it falls back to its own
- * nested PreviewOverlay. Toggle visuals are identical either way — active row gets
- * bg-themeblue3/8 + a themeblue3 dot. Multi-select commits live, so Back (not a
- * Done) closes the drill.
- */
 export function EquipmentPicker({ items, selectedIds, onChange }: EquipmentPickerProps) {
   const stackNav = useContext(StackNavContext)
   const [visible, setVisible] = useState(false)
@@ -133,17 +125,21 @@ export function EquipmentPicker({ items, selectedIds, onChange }: EquipmentPicke
       </button>
 
       {!stackNav && (
-        <PreviewOverlay
+        <PaneStack
           isOpen={visible}
           onClose={close}
-          anchorRect={null}
-          maxWidth={360}
-          previewMaxHeight="60dvh"
-          title="Equipment"
-          searchPlaceholder="Search equipment…"
-          preview={(filter) => (
-            <EquipmentRows items={items} filter={filter} selectedSet={selectedSet} onToggle={toggle} />
-          )}
+          initial={{ key: 'pick' }}
+          width={360}
+          maxHeight={60}
+          screens={{
+            pick: {
+              title: 'Equipment',
+              searchPlaceholder: 'Search equipment…',
+              render: (_p, _nav, filter) => (
+                <EquipmentRows items={items} filter={filter} selectedSet={selectedSet} onToggle={toggle} />
+              ),
+            },
+          }}
         />
       )}
     </div>

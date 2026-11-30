@@ -1,11 +1,10 @@
-import { useState, useMemo, forwardRef, useImperativeHandle, type RefObject } from 'react'
+import { useState, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { ScanLine, ArrowRightLeft, GitMerge, Check, MessageSquare, Pencil, Trash2, Wrench, PackageMinus, UserCheck, Users, Eye, Printer, Boxes, Package } from 'lucide-react'
 import { SectionCard } from '@/Components/primitives/Section'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
-import { PreviewOverlay } from '../PreviewOverlay'
-import { ActionSheet } from '@/Components/primitives/ActionSheet'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
 import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { PillButton } from '@/Components/primitives/HeaderPill'
@@ -33,10 +32,6 @@ interface ItemActionMenuProps {
   /** Full item set — merge candidates, split destinations, live-item re-resolve. */
   items: LocalPropertyItem[]
   locations: LocalPropertyLocation[]
-  /** The property drawer/pane the co-located overlays (Split/Merge/Expend/PMCS)
-   *  scope to on desktop — they dim/center within it. Null on mobile → centered
-   *  fixed above the sheet. */
-  containerRef?: RefObject<HTMLElement | null>
   /** PMCS morphs into the host's detail card (desktop) or bottom sheet (mobile) instead of opening an overlay. */
   cardHost?: CardMorphHost
   /** Open the item's detail — only emitted (as "View") when the menu is opened with
@@ -102,7 +97,7 @@ function QtyField({
  * call the props.
  */
 export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuProps>(
-  function ItemActionMenu({ items, locations, containerRef, cardHost, onView, onEdit, onDelete, canDelete, onEnroll, onStageTurnIn }, ref) {
+  function ItemActionMenu({ items, locations, cardHost, onView, onEdit, onDelete, canDelete, onEnroll, onStageTurnIn }, ref) {
   const splitItem = usePropertyStore(s => s.splitItem)
   const mergeItems = usePropertyStore(s => s.mergeItems)
   const expendItem = usePropertyStore(s => s.expendItem)
@@ -110,11 +105,6 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
   const isMobile = useIsMobile()
 
-  // This menu is mounted ONCE at the host top level (so tree / detail / custody can't
-  // drift), which puts its co-located overlays OUTSIDE any mobile detail sheet — they
-  // can't inherit that sheet's OverlayStackContext ceiling. On desktop `containerRef`
-  // scopes them into the pane; on mobile there's no scope, so float them explicitly
-  // above the z1200 detail sheet (below the z1500 confirm dialogs). Omit on desktop.
   const overlayZ = isMobile ? 1300 : undefined
 
   // The LATCHED subject: survives the menu closing so an open sheet keeps its item.
@@ -163,9 +153,6 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
     void exportLabels({ items: [{ id: item.id, name: item.name, nsn: item.nsn }], geometry })
   }
 
-  // The picker owns its own PreviewOverlay and takes no containerRef, so it has no
-  // pane to scope into on desktop — pin it to the float tier on both layouts rather
-  // than reusing overlayZ, or the z1200 detail sheet swallows it.
   const { share: shareToChat, picker: shareToChatPicker } = useShareToChat({ zIndex: 1300 })
   const handleShareToChat = () => {
     if (!item) return
@@ -336,7 +323,7 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
       {/* Action menu — the full item action set, opened from any surface's trigger.
           All Move/Merge/Share sheets stay co-located here so the surfaces stay lean. */}
       {anchorRect && (
-        <LiftedRowMenu
+        <AnchoredMenu
           isOpen
           anchorRect={anchorRect}
           onClose={() => setAnchorRect(null)}
@@ -356,83 +343,61 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
         />
       )}
 
-      {/* Split / Move — single primitive PreviewOverlay card matching Expend:
-          primitive TextInput quantity ("of N") + primitive PickerInput destination,
-          Move in the action footer. Drawer-scoped on desktop, centered on mobile. */}
-      <PreviewOverlay
+      <PaneStack
         isOpen={showSplitSheet}
         onClose={() => setShowSplitSheet(false)}
-        anchorRect={null}
-        containerRef={containerRef}
-        zIndex={overlayZ}
-        title={splitTitle}
-        maxWidth={320}
-        rightFooter={
-          <FooterPill side="right">
-            <PillButton
-              icon={ArrowRightLeft}
-              iconSize={16}
-              accent="info"
-              disabled={!splitTargetId}
-              onClick={handleSplit}
-              label={splitQty >= item.quantity ? 'Move all' : `Move ${splitQty}`}
-            />
-          </FooterPill>
-        }
-      >
-        <div className="px-4 py-3 space-y-3">
-          {item.quantity > 1 && (
-            <QtyField value={splitQty} onChange={setSplitInput} total={item.quantity} placeholder="1" />
-          )}
-          <PickerInput
-            value={splitTargetId ?? ''}
-            onChange={setSplitTargetId}
-            options={otherLocations.map(l => ({ value: l.id, label: l.name }))}
-            placeholder="Destination"
-          />
-          {mergeHint}
-        </div>
-      </PreviewOverlay>
+        initial={{ key: 'split' }}
+        zIndex={1300}
+        width={320}
+        screens={{
+          split: {
+            title: splitTitle,
+            headerActions: splitTargetId ? (
+              <PillButton
+                icon={ArrowRightLeft}
+                accent="info"
+                onClick={handleSplit}
+                label={splitQty >= item.quantity ? 'Move all' : `Move ${splitQty}`}
+              />
+            ) : undefined,
+            render: () => (
+              <div className="px-4 py-3 space-y-3">
+                {item.quantity > 1 && (
+                  <QtyField value={splitQty} onChange={setSplitInput} total={item.quantity} placeholder="1" />
+                )}
+                <PickerInput
+                  value={splitTargetId ?? ''}
+                  onChange={setSplitTargetId}
+                  options={otherLocations.map(l => ({ value: l.id, label: l.name }))}
+                  placeholder="Destination"
+                />
+                {mergeHint}
+              </div>
+            ),
+          },
+        }}
+      />
 
-      {/* Merge Like Items — single primitive PreviewOverlay card. */}
-      <PreviewOverlay
+      <PaneSurface
         isOpen={showMergeSheet}
         onClose={() => setShowMergeSheet(false)}
-        anchorRect={null}
-        containerRef={containerRef}
-        zIndex={overlayZ}
+        zIndex={1300}
         title="Merge Like Items"
-        maxWidth={320}
+        width={320}
       >
         <div className="px-4 py-3 space-y-3">
           {mergeIntro}
           <SectionCard>{mergeRows}</SectionCard>
         </div>
-      </PreviewOverlay>
+      </PaneSurface>
 
-      {/* Expend — single primitive PreviewOverlay card: title + close (top-right),
-          the primitive TextInput quantity in the body, and a Check submit in the
-          action footer (rightFooter, bottom-right). */}
-      <PreviewOverlay
+      <PaneSurface
         isOpen={showExpendSheet}
         onClose={() => setShowExpendSheet(false)}
-        anchorRect={null}
-        containerRef={containerRef}
-        zIndex={overlayZ}
+        zIndex={1300}
         title="Expend"
-        maxWidth={320}
-        rightFooter={
-          <FooterPill side="right">
-            <PillButton
-              icon={Check}
-              iconSize={16}
-              accent="success"
-              disabled={!canExpend}
-              onClick={handleExpend}
-              label="Expend"
-            />
-          </FooterPill>
-        }
+        width={320}
+        actions={canExpend ? <PillButton icon={Check} accent="success" onClick={handleExpend} label="Expend" /> : undefined}
       >
         <div className="px-4 py-3">
           <QtyField
@@ -443,16 +408,13 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
             onKeyDown={(e) => { if (e.key === 'Enter') handleExpend() }}
           />
         </div>
-      </PreviewOverlay>
+      </PaneSurface>
 
-      {/* PMCS — preview-overlay launched from the menu (open faults to correct /
-          clean-check / report + editable, deletable history). */}
       <PmcsSheet
         isOpen={showPmcs}
         onClose={() => setShowPmcs(false)}
         subjectId={item.id}
         clinicId={item.clinic_id}
-        containerRef={containerRef}
         zIndex={overlayZ}
         cardHost={cardHost}
       />
@@ -460,15 +422,18 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
       {/* Print label — stock choice then PDF preview, mirroring PropertyDrawer's
           mass-label flow but scoped to this one item (the single-item target that
           the mass "print all labels" flow can't hit). */}
-      <ActionSheet
-        visible={showLabelStock}
-        title="Print label — choose stock"
-        options={[
+      <AnchoredMenu
+        isOpen={showLabelStock}
+        anchorRect={null}
+        centered
+        header="Print label — choose stock"
+        direction="down"
+        layout="list"
+        items={[
           { key: 'standard', label: 'Address (1" × 2⅝")', onAction: () => printLabel('standard') },
           { key: 'fileFolder', label: 'File folder (⅔" × 3‑7/16")', onAction: () => printLabel('fileFolder') },
         ]}
         onClose={() => setShowLabelStock(false)}
-        zIndex={overlayZ}
       />
 
       <PdfPreview

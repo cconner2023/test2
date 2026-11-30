@@ -16,3 +16,5 @@ export const LORA_MESH_ENABLED = false;
  * calculator is available in the Knowledge Base calculators section.
  */
 export const BURN_CALCULATOR_ENABLED = true;
+
+export const KB_TC3_MODE = false;

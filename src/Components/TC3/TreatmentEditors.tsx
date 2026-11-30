@@ -60,11 +60,6 @@ export const TOURNIQUET_TYPES: TourniquetType[] = ['CAT', 'SOFT-T', 'other']
 export const TQ_CATEGORIES: TQCategory[] = ['Extremity', 'Junctional', 'Truncal']
 export const DRESSING_TYPES: DressingType[] = ['Hemostatic', 'Pressure', 'Other']
 
-/* ── Editors ───────────────────────────────────────────────────────
-   The canonical treatment overlays. Hosted inside MARCH's PreviewOverlay
-   AND the body-marker popover, so the editor is written once. `showLocation`
-   is off when the host already owns the pin's location (the marker popover). */
-
 export function TourniquetEditor({ id, showLocation = true }: { id: string; showLocation?: boolean }) {
   const tq = useTC3Store((s) => s.card.march.massiveHemorrhage.tourniquets.find((t) => t.id === id))
   const markers = useTC3Store((s) => s.card.markers)

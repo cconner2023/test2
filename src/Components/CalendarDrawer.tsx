@@ -1,15 +1,17 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { X, Settings as SettingsIcon, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { X, Plus, ChevronLeft, ChevronRight } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
-import { PreviewOverlay } from './PreviewOverlay'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
-import { CalendarPanel } from './Calendar/CalendarPanel'
+import { CalendarPanel, type CalendarPanelActions } from './Calendar/CalendarPanel'
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { MiniCalendar } from './Calendar/MiniCalendar'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { PersonnelRow, PersonnelGroupBand, PersonnelCheck } from '@/Components/primitives/PersonnelRow'
+import { PersonnelRow, PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
+import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
 import { useCalendarStore } from '../stores/useCalendarStore'
 import { useNavigationStore } from '../stores/useNavigationStore'
 import { useIsMobile } from '../Hooks/useIsMobile'
@@ -18,17 +20,10 @@ import { useClinicMedics } from '../Hooks/useClinicMedics'
 import { useClinicGroupedMedics } from '../Hooks/useClinicGroupedMedics'
 import { UserAvatar } from './Settings/UserAvatar'
 import { getDisplayName } from '../Utilities/nameUtils'
-import { CalendarClinicEditor } from './Calendar/CalendarClinicEditor'
+import { CategoryColorSettings } from './Calendar/CategoryColorSettings'
 import { SupervisorClinicFilterPanel, ClusterFilterPanel } from './SupervisorClinicSwitcher'
 import { useSubClusters } from '../Hooks/useSubClusters'
-import type { EventCategory } from '../Types/CalendarTypes'
 import { toDateKey } from '../Utilities/dates'
-
-const CATEGORY_GROUPS: { key: 'huddle' | 'calendar'; label: string; categories: EventCategory[] }[] = [
-  { key: 'huddle',   label: 'Huddle',   categories: ['huddle', 'templated'] },
-  { key: 'calendar', label: 'Calendar', categories: ['training', 'duty', 'range', 'appointment', 'mission', 'medevac', 'leave', 'other'] },
-]
-const ALL_FILTERABLE_CATEGORIES: EventCategory[] = CATEGORY_GROUPS.flatMap(g => g.categories)
 
 interface CalendarDrawerProps {
     isVisible: boolean
@@ -44,7 +39,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         monthLabel, viewMode, rosterSearchQuery, setRosterSearchQuery,
         selectedDate, setSelectedDate,
         hideWeekends,
-        categoryFilter, setCategoryFilter,
     } = useCalendarStore(useShallow(s => ({
         events: s.events,
         personnelFilter: s.personnelFilter,
@@ -58,27 +52,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         selectedDate: s.selectedDate,
         setSelectedDate: s.setSelectedDate,
         hideWeekends: s.hideWeekends,
-        categoryFilter: s.categoryFilter,
-        setCategoryFilter: s.setCategoryFilter,
     })))
-
-    // The category filter only splits Huddle vs Calendar. With no huddle-band
-    // events the split degenerates to "all events" — nothing to filter on — so
-    // the panel is hidden entirely.
-    const HUDDLE_CATEGORIES = CATEGORY_GROUPS.find(g => g.key === 'huddle')?.categories ?? []
-    const hasHuddleEvents = events.some(e => HUDDLE_CATEGORIES.includes(e.category))
-    const categoryActiveSet = categoryFilter === null ? new Set(ALL_FILTERABLE_CATEGORIES) : new Set(categoryFilter)
-    const isCategoryGroupOn = (cats: EventCategory[]) => cats.some(c => categoryActiveSet.has(c))
-    const toggleCategoryGroup = (cats: EventCategory[]) => {
-        const next = new Set(categoryActiveSet)
-        if (isCategoryGroupOn(cats)) {
-            for (const c of cats) next.delete(c)
-        } else {
-            for (const c of cats) next.add(c)
-        }
-        const arr = ALL_FILTERABLE_CATEGORIES.filter(c => next.has(c))
-        setCategoryFilter(arr.length === ALL_FILTERABLE_CATEGORIES.length ? null : arr)
-    }
 
     const [scrollNonce, setScrollNonce] = useState(1)
     const initialDate = useNavigationStore(s => s.calendarDrawerInitialDate)
@@ -96,6 +70,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
 
     const [showDatePopover, setShowDatePopover] = useState(false)
     const [showSettings, setShowSettings] = useState(false)
+    const panelActions = useRef<CalendarPanelActions | null>(null)
     const [controlsDisplayMonth, setControlsDisplayMonth] = useState(() => {
         const [y, m] = selectedDate.split('-').map(Number)
         return new Date(y, m - 1, 1)
@@ -152,58 +127,14 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         setShowDatePopover(false)
     }, [setSelectedDate])
 
-    // Per-view layout prefs (Weekends / Day layout / Troops cells + huddle-only)
+    // Per-view layout prefs (Weekends / Day layout / Troops cells)
     // now live on the calendar's view-config popover (island "view options" button).
     // The settings drawer keeps only clinic-level config (supervisor).
     const layoutSection = isSupervisorRole ? (
         <div className="px-5 py-4">
-            <CalendarClinicEditor variant="calendar" />
+            <CategoryColorSettings />
         </div>
     ) : null
-
-    // Category filter panel — list-item UI matching personnelFilterPanel
-    const categoryFilterPanel = (
-        <div className="flex flex-col min-h-0">
-            <div className="shrink-0 px-4 py-3 border-t border-primary/10">
-                <p className="text-[9pt] font-semibold text-secondary uppercase tracking-wider">Filter Categories</p>
-            </div>
-
-            {/* All Categories — clears filter to null */}
-            <button
-                className={`w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
-                    categoryFilter === null
-                        ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3'
-                        : 'hover:bg-secondary/5'
-                }`}
-                onClick={() => setCategoryFilter(null)}
-            >
-                <span className="text-[10pt] font-medium text-primary truncate flex-1">All Categories</span>
-            </button>
-
-            {/* Group rows */}
-            <div>
-                {CATEGORY_GROUPS.map(g => {
-                    const isSelected = isCategoryGroupOn(g.categories)
-                    return (
-                        <button
-                            key={g.key}
-                            onClick={() => toggleCategoryGroup(g.categories)}
-                            className={`w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
-                                isSelected
-                                    ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3'
-                                    : 'hover:bg-secondary/5'
-                            }`}
-                        >
-                            <span className="text-[10pt] font-medium text-primary truncate flex-1">{g.label}</span>
-                            {isSelected && (
-                                <Check size={14} className="text-themeblue2 shrink-0" />
-                            )}
-                        </button>
-                    )
-                })}
-            </div>
-        </div>
-    )
 
     // Personnel filter sidebar panel — literally the supervisor rail's rows now,
     // via PersonnelRow / PersonnelGroupBand rather than by resemblance. The
@@ -245,7 +176,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 sub={medic.credential}
                 selected={isSelected}
                 onClick={() => togglePersonnelFilter(medic.id)}
-                trailing={isSelected ? <PersonnelCheck /> : undefined}
+                trailing={isSelected ? <SelectedCheck /> : undefined}
             />
         )
     }
@@ -283,7 +214,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                             expanded={!collapsed}
                             onToggle={() => toggleGroupCollapse(group.id)}
                             onSelect={() => togglePersonnelGroup(ids)}
-                            trailing={allSelected ? <PersonnelCheck size={13} /> : undefined}
+                            trailing={allSelected ? <SelectedCheck /> : undefined}
                         />
                         {!collapsed && group.medics.map(renderMedicRow)}
                     </div>
@@ -291,6 +222,15 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
             })}
         </div>
     )
+
+    const headerMenuItems: ContextMenuItem[] = [
+        ...(isMobile || isSupervisorRole ? [{ key: 'settings', label: 'Settings', onAction: () => setShowSettings(true) }] : []),
+        { key: 'data', label: 'Data', submenu: [
+            { key: 'import', label: 'Import CSV', onAction: () => panelActions.current?.openImport() },
+            { key: 'export', label: 'Export .ics', onAction: () => panelActions.current?.exportIcs() },
+            { key: 'export-t2t', label: 'Export Troops-to-Task .csv', onAction: () => panelActions.current?.exportTroopsToTask() },
+        ] },
+    ]
 
     return (
         <BaseDrawer
@@ -302,9 +242,11 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 rightContentFill: isMobile,
                 rightContent: isMobile ? (
                     <div className="flex items-center w-full gap-2">
-                        <HeaderPill>
-                            <PillButton icon={SettingsIcon} onClick={() => setShowSettings(true)} label="Settings" />
-                        </HeaderPill>
+                        <div className="invisible" aria-hidden>
+                            <HeaderPill>
+                                <PillButton icon={Plus} onClick={() => {}} label="" />
+                            </HeaderPill>
+                        </div>
                         <button
                             onClick={() => setShowDatePopover(true)}
                             className="flex-1 text-center text-sm font-semibold text-primary active:opacity-70 transition-opacity"
@@ -312,11 +254,17 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                             {monthLabel}
                         </button>
                         <HeaderPill>
-                            <PillButton icon={X} onClick={onClose} label="Close" />
+                            <HeaderMenuPill items={headerMenuItems} />
                         </HeaderPill>
                     </div>
-                ) : undefined,
-                hideDefaultClose: isMobile,
+                ) : (
+                    <HeaderPill>
+                        <PillButton icon={Plus} onClick={() => panelActions.current?.newEvent()} label="Add event" />
+                        <HeaderMenuPill items={headerMenuItems} />
+                        <PillButton icon={X} onClick={onClose} label="Close" />
+                    </HeaderPill>
+                ),
+                hideDefaultClose: true,
                 extraRow: isMobile && viewMode === 'month' ? (
                     <div
                         className="grid"
@@ -344,8 +292,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                                 value={rosterSearchQuery}
                                 onChange={setRosterSearchQuery}
                                 placeholder="Search personnel"
-                                onSettings={isSupervisorRole ? () => setShowSettings(true) : undefined}
-                                settingsLabel="Calendar settings"
                             />
                             <div className="shrink-0">
                                 <MiniCalendar
@@ -357,25 +303,24 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                             <div className="flex-1 min-h-0 overflow-y-auto">
                                 <SupervisorClinicFilterPanel />
                                 <ClusterFilterPanel />
-                                {hasHuddleEvents && categoryFilterPanel}
-                                {personnelFilterPanel}
+                                                                {personnelFilterPanel}
                             </div>
                         </DesktopRail>
                     )}
 
                     {/* Schedule — right pane (or full width on mobile) */}
                     <div className="flex-1 min-w-0">
-                        <CalendarPanel onBack={onClose} scrollNonce={scrollNonce} onOpenControls={() => setShowDatePopover(true)} />
+                        <CalendarPanel onBack={onClose} scrollNonce={scrollNonce} onOpenControls={() => setShowDatePopover(true)} actionsRef={panelActions} />
                     </div>
 
                 </div>
 
-                {/* Mobile date popover — anchored to the month label in the header */}
-                <PreviewOverlay
+                <PaneSurface
                     isOpen={showDatePopover}
                     onClose={() => setShowDatePopover(false)}
-                    anchorRect={null}
-                    maxWidth={340}
+                    title=""
+                    ariaLabel="Pick a date"
+                    width={340}
                 >
                     <div className="flex items-center justify-between px-3 py-2">
                         {controlsMonthNav}
@@ -390,7 +335,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                             onDisplayMonthChange={setControlsDisplayMonth}
                         />
                     </div>
-                </PreviewOverlay>
+                </PaneSurface>
 
                 {/* Calendar settings — PaneSurface: fit Sheet on mobile (layout +
                     filters), lifted card over the schedule on desktop (layout only;
@@ -407,8 +352,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                             <>
                                 <SupervisorClinicFilterPanel />
                                 <ClusterFilterPanel />
-                                {hasHuddleEvents && categoryFilterPanel}
-                                {personnelFilterPanel}
+                                                                {personnelFilterPanel}
                             </>
                         )}
                     </div>

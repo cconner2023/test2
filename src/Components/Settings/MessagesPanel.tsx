@@ -3,8 +3,9 @@ import { clusterLabel } from '../../Utilities/clusterLabel'
 import type { ReactNode } from 'react'
 import { Trash2, Headset, Play, MessageSquare, ChevronRight, ChevronDown, Pin, Check, Send, Users } from 'lucide-react'
 import { useSpring, animated } from '@react-spring/web'
-import { SearchInput } from '@/Components/primitives/SearchInput'
 import { MobilePageHeader, ConversationTitlePill, ConversationActionsReserve } from '@/Components/primitives/MobilePageHeader'
+import { CardMorphSheet } from '@/Components/primitives/CardMorphSheet'
+import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 import { ConversationIntroCard } from '../Messages/ConversationIntroCard'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
@@ -26,14 +27,15 @@ import { useAuth } from '../../Hooks/useAuth'
 import { useCallActions } from '../../Hooks/CallContext'
 import { useAvatar } from '../../Utilities/AvatarContext'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { LiftedRowMenu } from '@/Components/primitives/LiftedRowMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useClinicGroupedMedics } from '../../Hooks/useClinicGroupedMedics'
 import { useSubClusters } from '../../Hooks/useSubClusters'
 import { usePeerAvailability, type UnavailableReason } from '../../Hooks/usePeerAvailability'
 import { ChatDetailView, type ParticipantStatus } from '../ChatDetailView'
 import { OutsideEntityConversation, type DraftPayload } from '../Messages/OutsideEntityConversation'
-import { PaneStack, type StackNav } from '@/Components/primitives/PaneStack'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import type { StackNav } from '@/Components/stackNav'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { useLongPress } from '../../Hooks/useLongPress'
 import { useIsMobile } from '../../Hooks/useIsMobile'
@@ -108,11 +110,30 @@ type PreviewTarget = {
   isPinned: boolean
 }
 
+const conversationFace = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-conv-face="${CSS.escape(id)}"]`)
+
+function MobileConversationSheet({ open, faceId, onClose, children }: {
+  open: boolean
+  faceId: string | null
+  onClose: () => void
+  children: ReactNode
+}) {
+  const heldId = useHeldWhileOpen(open, faceId)
+  const heldContent = useHeldWhileOpen(open, children)
+  return (
+    <CardMorphSheet faceId={heldId} face={conversationFace} open={open} onClose={onClose} label="Conversation">
+      {(content) => <div className={`flex-1 min-h-0 flex flex-col ${content}`}>{heldContent}</div>}
+    </CardMorphSheet>
+  )
+}
+
 /** Wraps a list item with long-press detection for non-swipeable rows (mobile). */
-function LongPressRow({ children, onLongPress: onLongPressCb, onClick }: {
+function LongPressRow({ children, onLongPress: onLongPressCb, onClick, faceKey }: {
   children: React.ReactNode
   onLongPress: (rect: DOMRect) => void
   onClick: () => void
+  faceKey?: string
 }) {
   const rowRef = useRef<HTMLDivElement>(null)
   const firedRef = useRef(false)
@@ -132,6 +153,7 @@ function LongPressRow({ children, onLongPress: onLongPressCb, onClick }: {
   return (
     <div
       ref={rowRef}
+      data-conv-face={faceKey}
       {...longPressHandlers}
       onClick={handleClick}
       // Right-click also opens the menu (matches the chat-bubble + desktop path).
@@ -273,6 +295,7 @@ function ConversationPane({
     return isMobile ? (
       <LongPressRow
         key={medic.id}
+        faceKey={medic.id}
         onClick={() => onSelectPeer(medic)}
         onLongPress={(rect) => openMenu(rect, item, target)}
       >
@@ -526,6 +549,7 @@ function ConversationPane({
                 <div>
                   {isMobile ? (
                     <LongPressRow
+                      faceKey={selfMedic.id}
                       onClick={() => onSelectPeer(selfMedic)}
                       onLongPress={(rect) => openMenu(rect, selfItem, selfTarget)}
                     >
@@ -586,6 +610,7 @@ function ConversationPane({
                   return isMobile ? (
                     <LongPressRow
                       key={entry.key}
+                      faceKey={entry.key}
                       onClick={handleTap}
                       onLongPress={(rect) => openMenu(rect, listItem, entryTarget)}
                     >
@@ -645,6 +670,7 @@ function ConversationPane({
                     return isMobile ? (
                       <LongPressRow
                         key={group.groupId}
+                        faceKey={group.groupId}
                         onClick={() => onSelectGroup(group)}
                         onLongPress={(rect) => openMenu(rect, item, target)}
                       >
@@ -667,7 +693,7 @@ function ConversationPane({
       </div>
 
       {/* iOS-style lifted-row context menu (long-press on mobile, right-click on desktop) */}
-      <LiftedRowMenu
+      <AnchoredMenu
         isOpen={!!liftedMenu}
         anchorRect={liftedMenu?.rect ?? null}
         row={liftedMenu?.row}
@@ -790,7 +816,7 @@ function ChatDetail({
     <MobilePageHeader
       className="md:hidden"
       onBack={onBack}
-      title={<ConversationTitlePill avatar={peerAvatar('w-11 h-11')} title={title} onClick={openInfo} />}
+      title={<ConversationTitlePill avatar={peerAvatar('w-8 h-8')} title={title} onClick={openInfo} />}
       actions={canCall ? (
         <HeaderPill>
           {onStartVideoCall && (
@@ -1011,7 +1037,7 @@ function GroupChatDetail({
     <MobilePageHeader
       className="md:hidden"
       onBack={onBack}
-      title={<ConversationTitlePill avatar={groupAvatar('w-5 h-5')} title={groupTitle} onClick={() => onShowGroupInfo(true)} />}
+      title={<ConversationTitlePill avatar={groupAvatar('w-4 h-4')} title={groupTitle} onClick={() => onShowGroupInfo(true)} />}
       actions={<ConversationActionsReserve />}
     />
   )
@@ -1081,6 +1107,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   const messagesCtx = useMessagesContext()
   const { medics, loading } = useClinicMedics()
   const callActions = useCallActions()
+  const isMobile = useIsMobile()
   const [showNewMsg, setShowNewMsg] = useState(false)
   const [showGroupInfo, setShowGroupInfo] = useState(false)
   const [showOutsideInfo, setShowOutsideInfo] = useState(false)
@@ -1576,14 +1603,8 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   return (
     <div className="flex h-full relative">
       {/* Conversation pane: full-width on mobile default view, w-80 sidebar on desktop */}
-      {view === 'messages' && (
-        <div className="md:hidden w-full h-full overflow-y-auto overscroll-y-contain">
-          {/* iOS large-title glass: one full-height scroller. Search is the first
-              item — padded to clear the floating glass header (var(--sat)+4.375rem)
-              — so it and the list rows scroll UP behind the frosted header. */}
-          <div className="px-3 pt-[calc(var(--sat,0px)+4.375rem+0.5rem)] pb-2">
-            <SearchInput value={searchQuery} onChange={onSearchChange} placeholder="Search..." />
-          </div>
+      {isMobile && (
+        <div className="w-full h-full overflow-y-auto overscroll-y-contain pt-2">
           {renderPane()}
         </div>
       )}
@@ -1619,14 +1640,24 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       </DesktopRail>
 
       {/* Main content area (chat detail on both, empty state on desktop) */}
-      <div className="flex-1 min-w-0 h-full overflow-hidden">
-        <animated.div
-          className="h-full w-full"
-          style={{ opacity: contentSpring.opacity }}
+      {isMobile ? (
+        <MobileConversationSheet
+          open={view !== 'messages' && !!(selectedGroupId ?? selectedPeerId)}
+          faceId={selectedGroupId ?? selectedPeerId}
+          onClose={() => onBack?.()}
         >
           {mainContent}
-        </animated.div>
-      </div>
+        </MobileConversationSheet>
+      ) : (
+        <div className="flex-1 min-w-0 h-full overflow-hidden">
+          <animated.div
+            className="h-full w-full"
+            style={{ opacity: contentSpring.opacity }}
+          >
+            {mainContent}
+          </animated.div>
+        </div>
+      )}
 
       {/* New Message / New Group / Add-contact — one card that morphs between
           screens (drill-down primitive) instead of a boolean/ternary machine. */}

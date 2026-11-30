@@ -11,7 +11,7 @@ import {
 
 /** Flatten inline content to searchable plain text — string spans verbatim, button
  *  segments contributing their label (or icon key) so "delete button" still matches. */
-const inlineText = (content: GuideInline): string =>
+export const inlineText = (content: GuideInline): string =>
     typeof content === 'string'
         ? content
         : content
@@ -23,7 +23,7 @@ const inlineText = (content: GuideInline): string =>
             .join(' ');
 
 /** True if any p/sub/note text or list/steps item contains the query. */
-const blocksMatch = (blocks: GuideBlock[] | undefined, q: string): boolean =>
+export const blocksMatch = (blocks: GuideBlock[] | undefined, q: string): boolean =>
     (blocks ?? []).some((b) =>
         'text' in b ? inlineText(b.text).toLowerCase().includes(q)
             : 'items' in b ? b.items.some((i) => inlineText(i).toLowerCase().includes(q))

@@ -56,9 +56,9 @@ describe('waypointIconSvg', () => {
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"')
   })
 
-  it('uses the provided color as fill (inline style so CSS vars resolve)', () => {
+  it('uses the provided color as stroke (inline style so CSS vars resolve)', () => {
     const svg = waypointIconSvg('circle', 'var(--color-themeblue2)')
-    expect(svg).toContain('style="fill: var(--color-themeblue2)"')
+    expect(svg).toContain('stroke: var(--color-themeblue2)')
   })
 
   it('respects custom size', () => {
@@ -67,22 +67,22 @@ describe('waypointIconSvg', () => {
     expect(svg).toContain('height="40"')
   })
 
-  it('renders a single shape for circle', () => {
+  it('renders one frame circle and an outline glyph for circle', () => {
     const svg = waypointIconSvg('circle', '#000', 28)
-    // one filled glyph circle (no background disc, no text label)
     expect((svg.match(/<circle /g) ?? []).length).toBe(1)
+    expect((svg.match(/<path /g) ?? []).length).toBe(1)
     expect(svg).not.toContain('<text')
   })
 
-  it('renders two crossed bars for cross', () => {
-    const svg = waypointIconSvg('cross', '#000', 28)
-    expect((svg.match(/<rect /g) ?? []).length).toBe(2)
+  it('renders letter glyphs for landing zones', () => {
+    const svg = waypointIconSvg('lz', '#000', 28)
+    expect(svg).toContain('>H</text>')
   })
 
-  it('renders a single path for triangle', () => {
+  it('renders a single glyph path inside the frame for triangle', () => {
     const svg = waypointIconSvg('triangle', '#000', 28)
     expect((svg.match(/<path /g) ?? []).length).toBe(1)
-    expect(svg).not.toContain('<circle')
+    expect((svg.match(/<circle /g) ?? []).length).toBe(1)
   })
 
   it('adds a selection ring when selected', () => {

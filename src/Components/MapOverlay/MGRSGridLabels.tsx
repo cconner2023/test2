@@ -1,23 +1,15 @@
 import { useEffect, useState } from 'react';
-import L from 'leaflet';
-import { latLngToUTM, utmToLatLng, utmZone } from './utmProjection';
-import {
-  gridIntervalMeters,
-  formatGridLabel,
-  llGridInterval,
-  formatLLLabel,
-  type GridTheme,
-} from './MGRSGridLayer';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import { formatGridLabel, formatLLLabel, type GridCollection, type GridTheme } from './MGRSGridLayer';
 import { mgrsSquareLabel } from '../../lib/mgrsFormat';
+import { latLngToUTM } from './utmProjection';
 import type { CoordDisplay } from '../../stores/useMapPrefsStore';
 
 interface MGRSGridLabelsProps {
-  map: L.Map | null;
+  map: MapLibreMap | null;
+  grid: GridCollection | null;
   theme: GridTheme;
-  /** Drives label format: MGRS (truncated 100km square), UTM (absolute km), or LL (decimal degrees). */
   coordDisplay: CoordDisplay;
-  /** Top-edge offset to clear floating controls / the glass header. Number = px;
-   *  string = any CSS length (e.g. a `calc(var(--drawer-header-h)…)` on mobile). */
   topOffset?: number | string;
 }
 
@@ -26,109 +18,76 @@ interface EdgeLabel {
   text: string;
 }
 
-/**
- * Renders MGRS easting labels along the top edge and northing labels along the
- * right edge of the map container. Recomputes on map move/zoom by sampling the
- * current viewport's UTM extent and projecting each major grid line back to
- * screen coordinates to find its top-edge / right-edge intersection.
- */
-export function MGRSGridLabels({ map, theme, coordDisplay, topOffset = 0 }: MGRSGridLabelsProps) {
+const EDGE = 8;
+
+function cssPx(v: number | string, el: HTMLElement): number {
+  if (typeof v === 'number') return v;
+  const probe = document.createElement('div');
+  probe.style.position = 'absolute';
+  probe.style.top = v;
+  probe.style.visibility = 'hidden';
+  el.appendChild(probe);
+  const px = probe.offsetTop;
+  el.removeChild(probe);
+  return px;
+}
+
+export function MGRSGridLabels({ map, grid, theme, coordDisplay, topOffset = 0 }: MGRSGridLabelsProps) {
   const [eastings, setEastings] = useState<EdgeLabel[]>([]);
   const [northings, setNorthings] = useState<EdgeLabel[]>([]);
   const [cornerLabel, setCornerLabel] = useState('');
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || !grid) { setEastings([]); setNorthings([]); return; }
+    const container = map.getContainer();
+    let topPx = cssPx(topOffset, container) + 10;
 
     const recompute = () => {
-      const size = map.getSize();
-      const bounds = map.getBounds();
-      const center = bounds.getCenter();
-      const zoom = map.getZoom();
-
-      const newEastings: EdgeLabel[] = [];
-      const newNorthings: EdgeLabel[] = [];
-
-      if (coordDisplay === 'latlng') {
-        const interval = llGridInterval(zoom);
-        const minLat = bounds.getSouth();
-        const maxLat = bounds.getNorth();
-        const minLng = bounds.getWest();
-        const maxLng = bounds.getEast();
-        const startLat = Math.floor(minLat / interval) * interval;
-        const startLng = Math.floor(minLng / interval) * interval;
-
-        for (let lng = startLng; lng <= maxLng + interval; lng += interval) {
-          const pt = map.latLngToContainerPoint([maxLat, lng]);
-          if (pt.x >= 8 && pt.x <= size.x - 8) {
-            newEastings.push({ pos: pt.x, text: formatLLLabel(lng, interval) });
+      const w = container.clientWidth, h = container.clientHeight;
+      const center = map.getCenter();
+      const rightX = w - 22;
+      const xs: EdgeLabel[] = [];
+      const ys: EdgeLabel[] = [];
+      const interval = grid.interval;
+      for (const f of grid.features) {
+        const pts = f.geometry.coordinates.map(c => map.project(c));
+        const { axis, value } = f.properties;
+        const text = coordDisplay === 'latlng' ? formatLLLabel(value, interval) : formatGridLabel(value, interval);
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          if (axis === 'x' && (a.y - topPx) * (b.y - topPx) <= 0 && a.y !== b.y) {
+            const x = a.x + ((b.x - a.x) * (topPx - a.y)) / (b.y - a.y);
+            if (x >= EDGE && x <= w - 70) { xs.push({ pos: x, text }); break; }
           }
-        }
-        for (let lat = startLat; lat <= maxLat + interval; lat += interval) {
-          const pt = map.latLngToContainerPoint([lat, maxLng]);
-          if (pt.y >= 8 && pt.y <= size.y - 8) {
-            newNorthings.push({ pos: pt.y, text: formatLLLabel(lat, interval) });
+          if (axis === 'y' && (a.x - rightX) * (b.x - rightX) <= 0 && a.x !== b.x) {
+            const y = a.y + ((b.y - a.y) * (rightX - a.x)) / (b.x - a.x);
+            if (y >= topPx + 24 && y <= h - EDGE) { ys.push({ pos: y, text }); break; }
           }
-        }
-        setCornerLabel(center.lat >= 0 ? 'N/E' : 'S/E');
-      } else {
-        const zone = utmZone(center.lng);
-        const northern = center.lat >= 0;
-        const interval = gridIntervalMeters(zoom);
-
-        const corners = [
-          bounds.getNorthWest(),
-          bounds.getNorthEast(),
-          bounds.getSouthEast(),
-          bounds.getSouthWest(),
-        ].map(c => latLngToUTM(c.lat, c.lng, zone));
-
-        const minE = Math.min(...corners.map(c => c.easting));
-        const maxE = Math.max(...corners.map(c => c.easting));
-        const minN = Math.min(...corners.map(c => c.northing));
-        const maxN = Math.max(...corners.map(c => c.northing));
-
-        const startE = Math.floor(minE / interval) * interval;
-        const startN = Math.floor(minN / interval) * interval;
-
-        // MGRS and UTM share the same edge-label format (2-digit principal
-        // grid square + subdivision); only the corner anchor differs.
-        for (let e = startE; e <= maxE + interval; e += interval) {
-          const [lat, lng] = utmToLatLng(e, maxN, zone, northern);
-          const pt = map.latLngToContainerPoint([lat, lng]);
-          if (pt.x >= 8 && pt.x <= size.x - 8) {
-            newEastings.push({ pos: pt.x, text: formatGridLabel(e, interval) });
-          }
-        }
-        for (let n = startN; n <= maxN + interval; n += interval) {
-          const [lat, lng] = utmToLatLng(maxE, n, zone, northern);
-          const pt = map.latLngToContainerPoint([lat, lng]);
-          if (pt.y >= 8 && pt.y <= size.y - 8) {
-            newNorthings.push({ pos: pt.y, text: formatGridLabel(n, interval) });
-          }
-        }
-
-        if (coordDisplay === 'utm') {
-          setCornerLabel(`${zone}${northern ? 'N' : 'S'}`);
-        } else {
-          setCornerLabel(mgrsSquareLabel(center.lat, center.lng));
         }
       }
-
-      setEastings(newEastings);
-      setNorthings(newNorthings);
+      const spaced = (list: EdgeLabel[], gap: number) => {
+        const out: EdgeLabel[] = [];
+        for (const l of [...list].sort((p, q) => p.pos - q.pos)) {
+          if (!out.length || l.pos - out[out.length - 1].pos >= gap) out.push(l);
+        }
+        return out;
+      };
+      setEastings(spaced(xs, 28));
+      setNorthings(spaced(ys, 20));
+      if (coordDisplay === 'latlng') setCornerLabel(center.lat >= 0 ? 'N/E' : 'S/E');
+      else if (coordDisplay === 'utm') { const u = latLngToUTM(center.lat, center.lng); setCornerLabel(`${u.zone}${u.northern ? 'N' : 'S'}`); }
+      else setCornerLabel(mgrsSquareLabel(center.lat, center.lng));
     };
 
+    const onResize = () => { topPx = cssPx(topOffset, container) + 10; recompute(); };
     recompute();
     map.on('move', recompute);
-    map.on('zoom', recompute);
-    map.on('resize', recompute);
+    map.on('resize', onResize);
     return () => {
       map.off('move', recompute);
-      map.off('zoom', recompute);
-      map.off('resize', recompute);
+      map.off('resize', onResize);
     };
-  }, [map, coordDisplay]);
+  }, [map, grid, coordDisplay, topOffset]);
 
   const labelStyle: React.CSSProperties = {
     background: theme.labelBg,
@@ -138,42 +97,28 @@ export function MGRSGridLabels({ map, theme, coordDisplay, topOffset = 0 }: MGRS
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[800]">
-      {/* Top edge — eastings */}
       <div className="absolute left-0 right-0" style={{ top: topOffset }}>
         {eastings.map((lbl, i) => (
           <span
             key={`e-${i}-${lbl.text}`}
             className="absolute px-1 py-px rounded-sm whitespace-nowrap"
-            style={{
-              ...labelStyle,
-              left: lbl.pos,
-              transform: 'translateX(-50%)',
-            }}
+            style={{ ...labelStyle, left: lbl.pos, transform: 'translateX(-50%)' }}
           >
             {lbl.text}
           </span>
         ))}
       </div>
-      {/* Right edge — northings */}
       <div className="absolute top-0 bottom-0 right-0">
         {northings.map((lbl, i) => (
           <span
             key={`n-${i}-${lbl.text}`}
             className="absolute px-1 py-px rounded-sm whitespace-nowrap"
-            style={{
-              ...labelStyle,
-              top: lbl.pos,
-              right: 2,
-              transform: 'translateY(-50%)',
-            }}
+            style={{ ...labelStyle, top: lbl.pos, right: 2, transform: 'translateY(-50%)' }}
           >
             {lbl.text}
           </span>
         ))}
       </div>
-      {/* Top-right corner anchor — MGRS: GZD + 100km square (e.g. "18S UJ");
-          UTM: zone designator (e.g. "18N"); LL: hemisphere hint. Lets a medic
-          reconstruct any edge-label pair into a full coordinate. */}
       {cornerLabel && (
         <span
           className="absolute px-1.5 py-0.5 rounded-sm whitespace-nowrap"

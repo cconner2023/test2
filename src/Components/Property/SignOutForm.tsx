@@ -1,11 +1,11 @@
 import { useState, useMemo, useCallback, useEffect, useContext, forwardRef, useImperativeHandle } from 'react'
-import { Check, ChevronDown, MapPin } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { StackNavContext } from '@/Components/stackNav'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneStack } from '@/Components/primitives/PaneStack'
 import { ToggleSwitch } from '../Settings/ToggleSwitch'
 import { SignaturePad } from '@/Components/primitives/SignaturePad'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
@@ -34,26 +34,6 @@ interface SignOutFormProps {
   cardHost?: CardMorphHost
 }
 
-/**
- * New DA 2062 — content-only sign-out body: pick a recipient (cluster member or
- * external) + 1..N items (each with a quantity up to the item's on-hand count),
- * write one shared hand receipt, then offer the 2062 PDF.
- *
- * Recipient and items are both primitive PreviewOverlay pickers (the order-sets
- * pattern): a tappable row opens a searchable popover. The recipient picker adds
- * a custom (outside-cluster) recipient via the popover's add-custom row; the item
- * picker is multi-select with a per-item quantity stepper (bounded by the item's
- * stock; the chosen count renders inline in the item-info font). Notes is the
- * standard TextInput primitive.
- *
- * Submit lives in the host header Check pill (calendar EventForm pattern) via the
- * forwarded `submit()` handle, not an in-body button.
- *
- * Hosted by PropertyPanel's detail surface (right pane on desktop / detail sheet
- * on mobile). Provides its own padding so it drops straight into that scroll
- * container.
- * State resets on unmount, so closing the host surface clears the form.
- */
 export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(function SignOutForm({ onClose, onSavingChange, cardHost }, ref) {
   const store = usePropertyStore(
     useShallow((s) => ({
@@ -65,9 +45,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
   )
   const profile = useAuthStore((s) => s.profile)
 
-  // When hosted inside the property sheet's stack engine, the recipient/item pickers
-  // MORPH the sheet in place (pushScreen); on desktop (no stack) they fall back to the
-  // anchored PreviewOverlay popovers below.
   const stackNav = useContext(StackNavContext)
 
   // The party this receipt signs to — a cluster member (id → current_holder_id) or a
@@ -84,7 +61,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
   const [showSignature, setShowSignature] = useState(false)
 
   const [itemsOpen, setItemsOpen] = useState(false)
-  const [itemsAnchor, setItemsAnchor] = useState<DOMRect | null>(null)
 
   const { exportDA2062, da2062Preview, downloadDA2062, clearDA2062Preview, status: da2062Status } = useDA2062Export()
 
@@ -141,7 +117,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       .join(', ')
   }, [quantities, signableItems])
 
-  const openItems = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+  const openItems = useCallback(() => {
     if (stackNav) {
       stackNav.pushScreen({
         title: 'Items',
@@ -165,7 +141,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       })
       return
     }
-    setItemsAnchor(e.currentTarget.getBoundingClientRect())
     setItemsOpen(true)
   }, [stackNav, signableItems, quantities, locationName])
 
@@ -294,7 +269,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
               onClick={() => setMoveToZone((v) => !v)}
               className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0"
             >
-              <MapPin size={16} className="shrink-0 text-tertiary" />
               <span className="flex-1 min-w-0">
                 <span className="block text-base md:text-sm text-primary">Move to recipient's zone</span>
                 <span className="block text-[10pt] text-tertiary">Item physically leaves its location (vs. sign-over)</span>
@@ -308,23 +282,26 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
         </div>
       </div>
 
-      {/* Item picker — multi-select top-level property items (search) */}
-      <PreviewOverlay
+      <PaneStack
         isOpen={itemsOpen}
         onClose={() => setItemsOpen(false)}
-        anchorRect={itemsAnchor}
-        title="Items"
-        searchPlaceholder="Search items…"
-        preview={(filter) => (
-          <ItemRows
-            items={signableItems}
-            filter={filter}
-            quantities={quantities}
-            onToggle={toggleItem}
-            onSetQty={setItemQty}
-            locationName={locationName}
-          />
-        )}
+        initial={{ key: 'items' }}
+        screens={{
+          items: {
+            title: 'Items',
+            searchPlaceholder: 'Search items…',
+            render: (_p, _nav, filter) => (
+              <ItemRows
+                items={signableItems}
+                filter={filter}
+                quantities={quantities}
+                onToggle={toggleItem}
+                onSetQty={setItemQty}
+                locationName={locationName}
+              />
+            ),
+          },
+        }}
       />
 
       <PdfPreview

@@ -146,7 +146,7 @@ export const PrivacyPolicyContent = () => (
               <li><strong className="text-primary">Supabase:</strong> account, authentication, and data storage</li>
               <li><strong className="text-primary">Cloudflare R2:</strong> storage for file attachments, which are encrypted on your device before upload</li>
               <li><strong className="text-primary">Google Firebase Cloud Messaging:</strong> delivery of push notifications, if you enable them</li>
-              <li><strong className="text-primary">Map providers</strong> (OpenStreetMap, OpenTopoMap, Esri ArcGIS, USGS National Map): map tiles and place search, only when you use map features</li>
+              <li><strong className="text-primary">Map providers</strong> (OpenFreeMap, OpenStreetMap, Esri ArcGIS, AWS Terrain Tiles): map tiles and place search, only when you use map features</li>
             </ul>
             <p className="mt-1">The app does not load fonts, scripts, or other content from third-party content delivery networks.</p>
           </Row>

@@ -32,11 +32,12 @@ export function NavIcon({ action, size, className = 'text-primary' }: { action: 
 
 /** Reached from NavTop on desktop (KB button, import field), so the desktop
  *  menu and rail skip them. */
-export const DESKTOP_HIDDEN_ACTIONS = new Set(['knowledgebase', 'import'])
+export const DESKTOP_HIDDEN_ACTIONS = new Set(['knowledgebase', 'import', 'messages'])
 
 /** Open flag and closer per drawer-backed nav action, for the rail's active
  *  state and click-the-open-tool-to-close. */
 export const NAV_OPEN_STATE: Record<string, [keyof NavigationStore, (n: NavigationStore) => void]> = {
+  knowledgebase: ['showKnowledgeBase', (n) => n.setShowKnowledgeBase(false)],
   provider: ['showProviderDrawer', (n) => n.setShowProviderDrawer(false)],
   supervisor: ['showSupervisorDrawer', (n) => n.setShowSupervisorDrawer(false)],
   admin: ['showAdminDrawer', (n) => n.setShowAdminDrawer(false)],

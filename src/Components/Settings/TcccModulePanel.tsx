@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SectionHeader, SectionCard, CardLabel } from '@/Components/primitives/Section'
 import { Sheet } from '@/Components/primitives/Sheet'
-import { PreviewOverlay } from '../PreviewOverlay'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
 import { StepCallout, PerformanceStepItem, TcccSheetHeader } from '../TrainingStepComponents'
 import { tcccModules, getTcccModule, type TcccModule } from '../../Data/TcccModules'
@@ -64,39 +65,22 @@ function TcccList({
 
 // ─── Check on learning ───────────────────────────────────────────────────────
 
-/**
- * The module's check-on-learning, as a card of questions that each open their own answer.
- *
- * Question and answer are deliberately NOT shown together in the list: a visible answer turns a
- * self-test into a read-through. Tapping commits to the question first, then reveals the answer.
- *
- * Desktop opens a PreviewOverlay anchored to the tapped row; mobile opens a Sheet. Both put the
- * question in the header and the answer in the body, and both carry prev/next so a medic can walk
- * the whole set without returning to the list. No action footer — there is nothing to submit.
- */
 function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
     const isMobile = useIsMobile()
     // `open` is tracked separately from `index` on purpose: clearing the index on close would
     // blank the header while the overlay is still animating out.
     const [open, setOpen] = useState(false)
     const [index, setIndex] = useState(0)
-    const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
 
     const current = items[Math.min(index, items.length - 1)]
     // Wrap at both ends instead of stopping. Every arrow stays usable, so neither ever needs a
     // dimmed/disabled state — see the no-disabled-actions rule.
     const step = (delta: number) => setIndex(i => (i + delta + items.length) % items.length)
 
-    const navCx =
-        'w-8 h-8 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all'
     const nav = (
         <>
-            <button onClick={() => step(-1)} className={navCx} aria-label="Previous question">
-                <ChevronLeft size={16} />
-            </button>
-            <button onClick={() => step(1)} className={navCx} aria-label="Next question">
-                <ChevronRight size={16} />
-            </button>
+            <PillButton icon={ChevronLeft} iconSize={18} onClick={() => step(-1)} label="Previous question" />
+            <PillButton icon={ChevronRight} iconSize={18} onClick={() => step(1)} label="Next question" />
         </>
     )
     // Wraps rather than truncates — a truncated question cannot be answered.
@@ -113,8 +97,7 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
                 {items.map((qa, i) => (
                     <button
                         key={i}
-                        onClick={e => {
-                            setAnchorRect(e.currentTarget.getBoundingClientRect())
+                        onClick={() => {
                             setIndex(i)
                             setOpen(true)
                         }}
@@ -128,19 +111,19 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
             </SectionCard>
 
             {isMobile ? (
-                <Sheet isOpen={open} onClose={() => setOpen(false)} titleNode={heading} rightContent={nav} height="fit">
+                <Sheet isOpen={open} onClose={() => setOpen(false)} titleNode={heading} title={current.q} actions={nav} height="fit">
                     {answer}
                 </Sheet>
             ) : (
-                <PreviewOverlay
+                <PaneSurface
                     isOpen={open}
                     onClose={() => setOpen(false)}
-                    anchorRect={anchorRect}
-                    titleNode={heading}
-                    headerActions={nav}
+                    title="Check on learning"
+                    actions={nav}
                 >
+                    <div className="px-4 pt-1 pb-2">{heading}</div>
                     {answer}
-                </PreviewOverlay>
+                </PaneSurface>
             )}
         </>
     )

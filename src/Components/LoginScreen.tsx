@@ -213,7 +213,7 @@ export function LoginScreen() {
           <button
             type="button"
             onClick={forgetIdentity}
-            className="shrink-0 not-italic text-themeblue2 dark:text-themeblue1 hover:underline active:scale-95 transition-transform"
+            className="shrink-0 text-themeblue2 dark:text-themeblue1 hover:underline active:scale-95 transition-transform"
           >
             Not you?
           </button>
@@ -542,27 +542,6 @@ function Disclaimer({ className = '' }: { className?: string }) {
   )
 }
 
-/**
- * HudCardMorph — collapses its whole card to a HUD puck and re-expands when
- * `morphKey` changes, in both directions. Same mechanic as PreviewOverlay's
- * loading morph (declarative spring width/height + HUD/content crossfade), but
- * driven by a key flip (the Password ⇄ Link Device toggle) instead of an async
- * loading flag.
- *
- * Idle = a plain responsive card (natural reflow). On a key change it switches to
- * spring control and collapses to the puck (content fades out, HUD fades in),
- * PARKS there until the incoming content reports `ready` (the QR side withholds
- * `ready` until it has a scannable code or errors into a retry), then expands to
- * the content's live-measured height and drops back to plain layout.
- *
- * Declarative on purpose: the spring targets are derived from `collapsed`, and the
- * expand height tracks a ResizeObserver on the content — so there is no imperative
- * collapse→hold→expand phase chain to get stuck mid-flight or measure at the wrong
- * frame (the failure mode of the earlier version: card dropping to ~0 between the
- * puck and the re-expand, and never recovering for the instantly-ready password
- * side). Content is never frozen — the HUD overlay covers it (opacity 0) through
- * the collapse, so swapping in the incoming children immediately is invisible.
- */
 function HudCardMorph({ morphKey, ready = true, children }: { morphKey: string; ready?: boolean; children: ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
@@ -640,9 +619,6 @@ function HudCardMorph({ morphKey, ready = true, children }: { morphKey: string; 
     config: cfg,
     onRest: () => { if (!collapsed) setActive(false) },
   })
-  // HUD dissolves outward on reveal (scale 1→1.08 + fade); content fades in just
-  // behind it on a short delay — the Sheet/PreviewOverlay crossfade, spring-driven
-  // (not a flat CSS opacity) so it carries the same Face-ID texture.
   const hudFade = useSpring({
     from: { opacity: 0, scale: 1 },
     opacity: collapsed ? 1 : 0,
@@ -725,7 +701,7 @@ function PickerScreen({ screen, nav }: { screen: StackScreen; nav: StackNav }) {
 function SigninFooter({ onGuest, onRequest, onHelp }: { onGuest: () => void; onRequest: () => void; onHelp: () => void }) {
   return (
     <>
-      <div className="flex items-center gap-3 my-4 text-[10pt] text-secondary italic">
+      <div className="flex items-center gap-3 my-4 text-[10pt] text-secondary">
         <div className="flex-1 border-t border-themeblue3/15" />
         or
         <div className="flex-1 border-t border-themeblue3/15" />
