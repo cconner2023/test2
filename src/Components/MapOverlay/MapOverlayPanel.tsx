@@ -1,8 +1,11 @@
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Activity, Pause, Play, Square, Plus, Check, Navigation, Layers, Pencil, Clock, MessageSquare, Share2, Copy, LocateFixed, RadioTower } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Plus, Check, Navigation, Layers, Pencil, Clock, MessageSquare, Share2, Copy, LocateFixed, RadioTower } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AddFab } from '@/Components/primitives/AddFab';
 import { ActionPill } from '@/Components/primitives/ActionPill';
+import { ActionButton } from '@/Components/primitives/ActionButton';
+import { FooterPill } from '@/Components/primitives/FooterPill';
+import { FillBar } from '@/Components/primitives/FillBar';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 
 function waypointGlyphIcon(type: WaypointType): LucideIcon {
@@ -76,7 +79,6 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { useShareToChat } from '../Messages/ShareToChatPicker';
 import { parseGPX, serializeGPX } from '../../lib/gpx';
 import { parseKML, serializeKML } from '../../lib/kml';
-import { useTrackRecorder } from '../../lib/trackRecording';
 import { registerAllImportedBasemaps, importMBTiles, deleteImportedBasemap, type MBTilesImportProgress } from '../../lib/mapImporters/mbtiles';
 import { importGeoPdf, type GeoPdfImportProgress } from '../../lib/mapImporters/geopdf';
 import { TILE_SOURCES } from '../../lib/mapTileService';
@@ -314,6 +316,34 @@ function LocationBody({ fix, shared, label, marker }: {
 }
 
 
+const IMPORT_PHASE_LABELS: Record<string, string> = {
+  parsing: 'Reading file',
+  streaming: 'Writing tiles',
+  done: 'Finishing',
+};
+
+function ImportProgressBar({ progress }: { progress: { name: string; done: number; total: number; phase: string } }) {
+  const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
+  return (
+    <div className="rounded-2xl bg-themewhite2 px-3.5 py-2.5 surface-shadow">
+      <div className="flex items-center gap-2">
+        <p className="flex-1 min-w-0 text-[10pt] font-medium text-primary truncate">{progress.name}</p>
+        <span className="shrink-0 text-[9pt] uppercase tracking-wide text-tertiary">
+          {IMPORT_PHASE_LABELS[progress.phase] ?? progress.phase}
+        </span>
+      </div>
+      <FillBar
+        className="mt-1.5"
+        percent={pct}
+        threshold={0}
+        value={progress.total > 0
+          ? `${progress.done.toLocaleString()} / ${progress.total.toLocaleString()} tiles`
+          : 'Starting…'}
+      />
+    </div>
+  );
+}
+
 interface MapOverlayPanelProps {
   isVisible: boolean;
   onClose: () => void;
@@ -526,7 +556,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         label: userLabels.get(uid) || f.label || f.mgrs || uid.slice(0, 8),
       };
     })
-    .filter((m): m is PresenceMarker => m !== null);
+    .filter((m) => m !== null);
 
   const myLocationShared = user != null
     && (presenceOverlay?.features ?? []).some(f => f.id === presenceFeatureId(user.id));
@@ -656,6 +686,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     if (meta) {
       setImportedReloadKey(k => k + 1);
       setBasemapId(meta.sourceId);
+    } else {
+      setSaveError(`Could not import ${file.name}`);
     }
   }, [setBasemapId]);
 
@@ -682,15 +714,30 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       setImportedReloadKey(k => k + 1);
       setBasemapId(meta.sourceId);
       if (meta.bounds) setTimeout(() => mapRef.current?.fitBounds(meta.bounds!), 320);
+    } else {
+      setSaveError(`Could not import ${file.name}`);
     }
   }, [setBasemapId]);
 
-  const [viewedReceived, setViewedReceived] = useState<{ feature: OverlayFeature; overlayName: string } | null>(null);
+  const importProgress = mbtilesProgress ?? geoPdfProgress;
+  const importedBasemaps = Object.values(TILE_SOURCES).filter(src => src.imported);
+  const [confirmDeleteBasemapId, setConfirmDeleteBasemapId] = useState<string | null>(null);
+  const confirmDeleteBasemapName = confirmDeleteBasemapId
+    ? TILE_SOURCES[confirmDeleteBasemapId]?.name ?? null
+    : null;
+  const handleConfirmDeleteBasemap = useCallback(() => {
+    const id = confirmDeleteBasemapId;
+    setConfirmDeleteBasemapId(null);
+    if (id) handleDeleteImportedBasemap(id);
+  }, [confirmDeleteBasemapId, handleDeleteImportedBasemap]);
+
+  const [viewedReceived, setViewedReceived] = useState<{ feature: OverlayFeature; overlayName: string; overlayId: string } | null>(null);
   const ownSelected = features.find(f => f.id === selectedFeatureId) ?? null;
   const selectedFeature = ownSelected
     ?? (viewedReceived && viewedReceived.feature.id === selectedFeatureId ? viewedReceived.feature : null);
   const selectedIsViewOnly = !!selectedFeature && !ownSelected;
   const selectedOverlayName = selectedIsViewOnly ? viewedReceived!.overlayName : (overlayName.trim() || 'Overlay');
+  const selectedOverlayId = selectedFeature ? (selectedIsViewOnly ? viewedReceived!.overlayId : overlayId) : null;
 
   useEffect(() => {
     if (selectedFeature || tempPoint || tempRoute) handleCloseLocation();
@@ -732,43 +779,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
     return false;
   }, []);
-
-  const recorder = useTrackRecorder({
-    overlayId,
-    gps: gpsPosition ? { lat: gpsPosition.lat, lng: gpsPosition.lng, accuracy: gpsPosition.accuracy } : null,
-  });
-
-  const handleStartRecording = useCallback(async () => {
-    if (recorder.status === 'idle') await recorder.start();
-    else if (recorder.status === 'paused') await recorder.resume();
-  }, [recorder]);
-
-  const handlePauseRecording = useCallback(async () => {
-    await recorder.pause();
-  }, [recorder]);
-
-  const handleStopRecording = useCallback(async () => {
-    if (!overlayId) return;
-    const result = await recorder.stop();
-    if (!result || result.geometry.length < 2) return;
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const recordedFeature: OverlayFeature = {
-      id,
-      overlay_id: overlayId,
-      type: 'route',
-      geometry: result.geometry,
-      label: `Track · ${new Date(result.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-      style: { ...DEFAULT_FEATURE_STYLE },
-      recorded: true,
-      recorded_started_at: result.startedAt,
-      recorded_ended_at: result.endedAt,
-      created_at: now,
-      updated_at: now,
-    };
-    commitNewFeature(recordedFeature);
-    setDrawMode('pan');
-  }, [overlayId, recorder, commitNewFeature]);
 
   useEffect(() => {
     if (!isVisible) {
@@ -841,6 +851,32 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     const bbox = computeOverlayBbox(features);
     if (bbox) mapRef.current?.fitBounds(bbox);
   }, []);
+
+  const userOverlays = useMemo(() => overlays.filter(o => !isPresenceOverlayId(o.id)), [overlays]);
+
+  const personnelOverlay = useMemo(() => (
+    presenceBeta && presenceOverlay && presenceOverlay.features.length > 0
+      ? { ...presenceOverlay, name: PRESENCE_OVERLAY_NAME }
+      : null
+  ), [presenceBeta, presenceOverlay]);
+
+  const treeOverlays = useMemo(
+    () => [...userOverlays, ...receivedOverlays, ...(personnelOverlay ? [personnelOverlay] : [])],
+    [userOverlays, receivedOverlays, personnelOverlay],
+  );
+
+  const readOnlyOverlayIds = useMemo(
+    () => new Set([...receivedIds, ...(personnelOverlay ? [personnelOverlay.id] : [])]),
+    [receivedIds, personnelOverlay],
+  );
+
+  const findAnyFeature = useCallback((featureId: string) => {
+    for (const o of treeOverlays) {
+      const feature = o.features.find(f => f.id === featureId);
+      if (feature) return { feature, overlayId: o.id };
+    }
+    return null;
+  }, [treeOverlays]);
 
   useEffect(() => {
     if (!saveError) return;
@@ -916,7 +952,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [startWatching]);
 
-  const handleExportOverlay = useCallback((overlay: MapOverlay, format: 'gpx' | 'kml') => {
+  const handleExportOverlay = useCallback((overlay: Pick<MapOverlay, 'name' | 'features'>, format: 'gpx' | 'kml') => {
     const text = format === 'gpx'
       ? serializeGPX(overlay.features, overlay.name || 'Overlay')
       : serializeKML(overlay.features, overlay.name || 'Overlay');
@@ -969,7 +1005,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [mapZoom]);
 
-  const handleOpenOverlay = useCallback((overlay: MapOverlay, opts?: { focus?: OverlayFeature }) => {
+  const handleOpenOverlay = useCallback((overlay: MapOverlay, opts?: { focus?: OverlayFeature; select?: OverlayFeature }) => {
     setOverlayId(overlay.id);
     setOverlayName(overlay.name);
     setFeatures(overlay.features);
@@ -988,7 +1024,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setShowPopover(false);
     setVisibleOverlayIds(prev => new Set([...prev, overlay.id]));
     startWatching();
-    if (opts?.focus) {
+    if (opts?.select) {
+      setSelectedFeatureId(opts.select.id);
+    } else if (opts?.focus) {
       setSelectedFeatureId(opts.focus.id);
       focusFeature(opts.focus, 400);
     } else if (overlay.features.length > 0) {
@@ -1241,7 +1279,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const handleMapLongPress = useCallback((lat: number, lng: number) => {
     if (!overlayId) return;
-    if (drawMode === 'route' || drawMode === 'area' || drawMode === 'measure' || drawMode === 'track') return;
+    if (drawMode === 'route' || drawMode === 'area' || drawMode === 'measure') return;
     setSelectedFeatureId(null);
     setTempPoint({ lat, lng });
   }, [overlayId, drawMode]);
@@ -1470,11 +1508,12 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
   }, [user, activeClinicId, overlayId, writeOverlayMetadata]);
 
-  const handleSelectFeatureFromTree = useCallback((feature: OverlayFeature, sourceOverlayId: string) => {
+  const handleSelectFeature = useCallback((feature: OverlayFeature, sourceOverlayId: string, opts?: { focus?: boolean }) => {
     if (drawMode === 'route' || drawMode === 'area') return;
+    const focus = opts?.focus ?? true;
     if (isPresenceOverlayId(sourceOverlayId)) {
       const point = feature.geometry[0];
-      if (point) mapRef.current?.flyTo(point[0], point[1], Math.max(mapZoom, 15));
+      if (focus && point) mapRef.current?.flyTo(point[0], point[1], Math.max(mapZoom, 15));
       const uid = parsePresenceUserId(feature.id);
       handleCloseTempPoint();
       handleCloseTempRoute();
@@ -1484,52 +1523,67 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     }
     if (receivedIds.has(sourceOverlayId)) {
       const src = receivedOverlays.find(o => o.id === sourceOverlayId);
-      setViewedReceived({ feature, overlayName: src?.name || 'Overlay' });
+      setTempPoint(null);
+      setViewedReceived({ feature, overlayName: src?.name || 'Overlay', overlayId: sourceOverlayId });
       setSelectedFeatureId(feature.id);
-      focusReceived([feature]);
+      if (focus) focusFeature(feature);
       return;
     }
     const switching = sourceOverlayId !== overlayId;
+    setTempPoint(null);
     setSelectedFeatureId(feature.id);
     if (switching) {
       const target = overlays.find(o => o.id === sourceOverlayId);
-      if (target) handleOpenOverlay(target as MapOverlay, { focus: feature });
-    } else {
+      if (target) handleOpenOverlay(target as MapOverlay, focus ? { focus: feature } : { select: feature });
+    } else if (focus) {
       focusFeature(feature);
     }
-  }, [drawMode, overlayId, overlays, mapZoom, user, handleCloseTempPoint, handleCloseTempRoute, handleOpenOverlay, focusFeature, receivedIds, receivedOverlays, focusReceived]);
+  }, [drawMode, overlayId, overlays, mapZoom, user, handleCloseTempPoint, handleCloseTempRoute, handleOpenOverlay, focusFeature, receivedIds, receivedOverlays]);
+
+  const handlePresenceClick = useCallback((userId: string) => {
+    handleCloseTempPoint();
+    handleCloseTempRoute();
+    setSelectedFeatureId(null);
+    setLocationSubjectUserId(userId !== user?.id ? userId : null);
+    setShowMyLocation(true);
+  }, [user, handleCloseTempPoint, handleCloseTempRoute]);
 
   const handleUpdateSelectedFeature = useCallback((updated: OverlayFeature) => {
     setFeatures(prev => prev.map(f => f.id === updated.id ? updated : f));
   }, []);
 
   const handleFeatureClick = useCallback((featureId: string) => {
+    const own = features.find(f => f.id === featureId) ?? null;
+    const hit = own ? { feature: own, overlayId: overlayId ?? '' } : findAnyFeature(featureId);
     if (tempRoute) {
-      const feature = features.find(f => f.id === featureId);
-      if (feature && feature.geometry.length > 0) {
-        const [lat, lng] = feature.geometry[0];
+      if (hit && hit.feature.geometry.length > 0) {
+        const [lat, lng] = hit.feature.geometry[0];
         handleMapClick(lat, lng);
         return;
       }
     }
     if (drawMode !== 'pan' && drawMode !== 'drag') {
       if (drawMode === 'route' || drawMode === 'area' || drawMode === 'measure') {
-        const feature = features.find(f => f.id === featureId);
-        if (feature && feature.geometry.length > 0) {
-          const [lat, lng] = feature.geometry[0];
+        if (hit && hit.feature.geometry.length > 0) {
+          const [lat, lng] = hit.feature.geometry[0];
           handleMapClick(lat, lng);
         }
       }
       return;
     }
-    setTempPoint(null);
-    const selecting = selectedFeatureId !== featureId;
-    setSelectedFeatureId(selecting ? featureId : null);
-    if (selecting) {
-      const feature = features.find(f => f.id === featureId);
-      if (feature) focusFeature(feature);
+    if (selectedFeatureId === featureId) {
+      setTempPoint(null);
+      setSelectedFeatureId(null);
+      return;
     }
-  }, [drawMode, features, handleMapClick, tempRoute, selectedFeatureId, focusFeature]);
+    if (own || !hit) {
+      setTempPoint(null);
+      setSelectedFeatureId(featureId);
+      if (own) focusFeature(own);
+      return;
+    }
+    handleSelectFeature(hit.feature, hit.overlayId, { focus: false });
+  }, [drawMode, features, overlayId, handleMapClick, tempRoute, selectedFeatureId, focusFeature, findAnyFeature, handleSelectFeature]);
 
   const handleFeatureGeometryChange = useCallback((featureId: string, geometry: [number, number][]) => {
     setFeatures(prev => prev.map(f => f.id === featureId
@@ -1787,27 +1841,12 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const isDrawInProgress = (drawMode === 'route' || drawMode === 'area') && inProgressFeatureId.current !== null;
 
-  const userOverlays = useMemo(() => overlays.filter(o => !isPresenceOverlayId(o.id)), [overlays]);
-
-  const personnelOverlay = useMemo(() => (
-    presenceBeta && presenceOverlay && presenceOverlay.features.length > 0
-      ? { ...presenceOverlay, name: PRESENCE_OVERLAY_NAME }
-      : null
-  ), [presenceBeta, presenceOverlay]);
-
-  const treeOverlays = useMemo(
-    () => [...userOverlays, ...receivedOverlays, ...(personnelOverlay ? [personnelOverlay] : [])],
-    [userOverlays, receivedOverlays, personnelOverlay],
+  const visibleReadOnlyFeatures = useMemo(
+    () => [...userOverlays, ...receivedOverlays]
+      .filter(o => visibleOverlayIds.has(o.id) && o.id !== overlayId)
+      .flatMap(o => o.features),
+    [userOverlays, receivedOverlays, visibleOverlayIds, overlayId],
   );
-
-  const readOnlyOverlayIds = useMemo(
-    () => new Set([...receivedIds, ...(personnelOverlay ? [personnelOverlay.id] : [])]),
-    [receivedIds, personnelOverlay],
-  );
-
-  const visibleReadOnlyFeatures = [...userOverlays, ...receivedOverlays]
-    .filter(o => visibleOverlayIds.has(o.id) && o.id !== overlayId)
-    .flatMap(o => o.features);
 
   const activeOverlayHidden = overlayId != null && !visibleOverlayIds.has(overlayId);
   const renderedFeatures = activeOverlayHidden ? [] : features;
@@ -1828,7 +1867,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     return { tree: make('tree'), location: make('location'), tempPoint: make('tempPoint'), tempRoute: make('tempRoute') };
   }, []);
   const fabLiftRef = useRestingBottom<HTMLDivElement>();
-  const trackLiftRef = useRestingBottom<HTMLDivElement>();
   const measureLiftRef = useRestingBottom<HTMLDivElement>();
 
   const requestClose = useCallback(() => {
@@ -1839,36 +1877,34 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     onClose();
   }, [isDirty, onClose]);
 
-  const drawModeActive = drawMode === 'pin' || drawMode === 'route' || drawMode === 'area' || drawMode === 'track' || drawMode === 'measure';
+  const drawModeActive = drawMode === 'pin' || drawMode === 'route' || drawMode === 'area' || drawMode === 'measure';
   const drawModeIcon = drawMode === 'pin' ? MapPin
     : drawMode === 'route' ? Route
     : drawMode === 'area' ? Pentagon
-    : drawMode === 'track' ? Activity
     : drawMode === 'measure' ? Ruler
     : Plus;
   const drawModeLabel = drawMode === 'pin' ? 'Exit pin mode'
     : drawMode === 'route' ? 'Exit route mode'
     : drawMode === 'area' ? 'Exit area mode'
-    : drawMode === 'track' ? 'Exit track mode'
     : drawMode === 'measure' ? 'Exit measure mode'
     : 'Add to map';
 
   const addMenuItems: ContextMenuItem[] = [
-    { key: 'new-overlay', label: 'New overlay', onAction: () => handleNewOverlay() },
-    { key: 'new-feature', label: 'New feature', submenu: [
+    { key: 'new-overlay', label: 'New overlay', icon: Layers, onAction: () => handleNewOverlay() },
+    { key: 'new-feature', label: 'New feature', icon: Plus, submenu: [
       {
         key: 'pin',
         label: 'Drop pin',
+        icon: waypointGlyphIcon(pinType),
         onAction: () => {
           const idx = Math.max(0, PIN_GLYPHS.indexOf(pinType));
           setPinPickerPage(Math.floor(idx / 3));
           handleModeChange('pin');
         },
       },
-      { key: 'route', label: 'Route', onAction: () => handleModeChange('route') },
-      { key: 'area', label: 'Area', onAction: () => handleModeChange('area') },
-      { key: 'measure', label: 'Measure', onAction: () => handleModeChange('measure') },
-      { key: 'track', label: 'Track GPS', onAction: () => handleModeChange('track') },
+      { key: 'route', label: 'Route', icon: Route, onAction: () => handleModeChange('route') },
+      { key: 'area', label: 'Area', icon: Pentagon, onAction: () => handleModeChange('area') },
+      { key: 'measure', label: 'Measure', icon: Ruler, onAction: () => handleModeChange('measure') },
     ] },
   ];
 
@@ -1906,6 +1942,17 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       : []),
     ...(selectedIsViewOnly ? [] : [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true as const, onAction: handleDeleteSelected }]),
   ];
+
+  const featureFooter = selectedFeature && !isFeatureEditMode && selectedFeature.geometry.length > 0 ? (
+    <FooterPill>
+      <ActionButton
+        icon={Navigation}
+        label="Directions"
+        href={`https://www.google.com/maps/dir/?api=1&destination=${selectedFeature.geometry[0][0]},${selectedFeature.geometry[0][1]}`}
+        external
+      />
+    </FooterPill>
+  ) : undefined;
 
   const drawerHeader = isMobile
       ? {
@@ -1948,7 +1995,14 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const desktopCard: Omit<PaneCardProps, 'isOpen'> = showPopover ? {
     title: 'Map settings',
     onClose: () => setShowPopover(false),
-    children: <MapSettingsBody showGrid={showGrid} onToggleGrid={() => setShowGrid(prev => !prev)} />,
+    children: (
+      <MapSettingsBody
+        showGrid={showGrid}
+        onToggleGrid={() => setShowGrid(prev => !prev)}
+        importedBasemaps={importedBasemaps}
+        onDeleteImportedBasemap={setConfirmDeleteBasemapId}
+      />
+    ),
   } : geoPdfFormOpen ? {
     title: 'Import geo-PDF',
     onClose: () => setGeoPdfFormOpen(false),
@@ -1979,6 +2033,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     ),
     actions: isFeatureEditMode ? (
       <PillButton icon={Check} iconSize={18} onClick={handleSaveAndExitEdit} label="Save" accent="success" />
+    ) : undefined,
+    footer: featureFooter ? (
+      <div className="flex items-center justify-between gap-2 pr-2 py-1">{featureFooter}</div>
     ) : undefined,
     children: (
       <FeatureEditor
@@ -2056,6 +2113,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
       isVisible={isVisible}
       onClose={requestClose}
       mobilePanel
+      searchScope="map"
       fullHeight="95dvh"
       header={drawerHeader}
       glassHeader={isMobile}
@@ -2106,16 +2164,19 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 activeOverlayId={overlayId}
                 visibleOverlayIds={visibleOverlayIds}
                 selectedFeatureId={selectedFeatureId}
+                selectedOverlayId={selectedOverlayId}
                 onMakeActive={(o) => isPresenceOverlayId(o.id) ? handleFocusPersonnel() : receivedIds.has(o.id) ? focusReceived(o.features) : handleOpenOverlay(o as MapOverlay)}
                 onToggleVisible={handleToggleVisible}
                 onRenameOverlay={handleRenameOverlay}
                 onDeleteOverlay={handleDeleteOverlay}
-                onSelectFeature={handleSelectFeatureFromTree}
+                onSelectFeature={handleSelectFeature}
                 onNewOverlay={handleNewOverlay}
                 tileMeta={tileMetaMap}
                 downloadingId={downloadingId}
+                downloadProgress={downloadProgress}
                 onDownloadTiles={(o) => handleDownloadTiles(o as MapOverlay)}
                 onEvictTiles={handleEvictTiles}
+                onExportOverlay={handleExportOverlay}
                 linkedOverlayIds={linkedOverlayIds}
                 onJumpToLinkedEvent={handleJumpToLinkedEvent}
                 onDeleteFeature={handleDeleteFeatureFromTree}
@@ -2124,9 +2185,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
             </DesktopRail>
           )}
           <div ref={mapRootRef} className="flex flex-col flex-1 min-w-0 relative">
-            {saveError && (
-              <div className={`px-4 pt-2 ${isMobile ? 'absolute left-0 right-0 z-[1002] top-[calc(var(--drawer-header-h,4rem)+0.5rem)]' : ''}`}>
-                <ErrorDisplay type="error" message={saveError} />
+            {(saveError || importProgress) && (
+              <div className={`px-4 pt-2 flex flex-col gap-2 ${isMobile ? 'absolute left-0 right-0 z-[1002] top-[calc(var(--drawer-header-h,4rem)+0.5rem)]' : ''}`}>
+                {saveError && <ErrorDisplay type="error" message={saveError} />}
+                {importProgress && <ImportProgressBar progress={importProgress} />}
               </div>
             )}
 
@@ -2158,6 +2220,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 overlayId={overlayId ?? undefined}
                 tilesCached={overlayId ? tileMetaMap.has(overlayId) : false}
                 presenceMarkers={presenceMarkers}
+                onPresenceClick={handlePresenceClick}
                 selectedPresenceUserId={showMyLocation ? (locationSubjectUserId ?? user?.id ?? null) : null}
                 myLocationShared={myLocationShared}
                 onOpenMyLocation={() => {
@@ -2198,7 +2261,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   maxHeight={MAP_SHEET_VH}
                   maxBodyHeight={MAP_SHEET_BODY_PX}
                   onHeightChange={sheetLift.tree}
-                  hideClose={!mobileTreeStep && isFeatureEditMode}
                   backdrop="none"
                   zIndex={1200}
                   title={
@@ -2243,18 +2305,20 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                       <OverlayHeaderMenu items={featureMenuItems} align="left" />
                     ) : undefined
                   }
-                  rightContent={
+                  footer={
+                    !mobileTreeStep && featureFooter
+                      ? <div className="flex items-center">{featureFooter}</div>
+                      : undefined
+                  }
+                  actions={
                     !mobileTreeStep && isFeatureEditMode ? (
-                      <HeaderPill>
-                        <PillButton
-                          icon={Check}
-                          iconSize={18}
-                          onClick={handleSaveAndExitEdit}
-                          label="Save"
-                          accent="success"
-                        />
-                        <PillButton icon={X} iconSize={18} onClick={handleCloseFeatureEditor} label="Close" />
-                      </HeaderPill>
+                      <PillButton
+                        icon={Check}
+                        iconSize={18}
+                        onClick={handleSaveAndExitEdit}
+                        label="Save"
+                        accent="success"
+                      />
                     ) : undefined
                   }
                 >
@@ -2265,6 +2329,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                         <MapSettingsBody
                           showGrid={showGrid}
                           onToggleGrid={() => setShowGrid(prev => !prev)}
+                          importedBasemaps={importedBasemaps}
+                          onDeleteImportedBasemap={setConfirmDeleteBasemapId}
                         />
                       </section>
                       <section>
@@ -2276,6 +2342,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           activeOverlayId={overlayId}
                           visibleOverlayIds={visibleOverlayIds}
                           selectedFeatureId={selectedFeatureId}
+                          selectedOverlayId={selectedOverlayId}
                           onMakeActive={(o) => {
                             if (isPresenceOverlayId(o.id)) handleFocusPersonnel();
                             else if (receivedIds.has(o.id)) focusReceived(o.features);
@@ -2286,14 +2353,16 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           onRenameOverlay={handleRenameOverlay}
                           onDeleteOverlay={handleDeleteOverlay}
                           onSelectFeature={(feature, ovId) => {
-                            handleSelectFeatureFromTree(feature, ovId);
+                            handleSelectFeature(feature, ovId);
                             if (isPresenceOverlayId(ovId)) setShowMobileTree(false);
                           }}
                           onNewOverlay={() => { handleNewOverlay(); setShowMobileTree(false); }}
                           tileMeta={tileMetaMap}
                           downloadingId={downloadingId}
+                          downloadProgress={downloadProgress}
                           onDownloadTiles={(o) => handleDownloadTiles(o as MapOverlay)}
                           onEvictTiles={handleEvictTiles}
+                          onExportOverlay={handleExportOverlay}
                           linkedOverlayIds={linkedOverlayIds}
                           onJumpToLinkedEvent={(id) => { handleJumpToLinkedEvent(id); setShowMobileTree(false); }}
                           onDeleteFeature={(ov, fid) => { handleDeleteFeatureFromTree(ov, fid); setShowMobileTree(false); }}
@@ -2475,9 +2544,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                     onClick={() => handleModeChange('pan')}
                     icon={drawModeIcon}
                     label={drawModeLabel}
-                    badge={recorder.status === 'recording' ? (
-                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-themeredred animate-pulse" />
-                    ) : undefined}
                   />
                 )}
               </div>
@@ -2531,81 +2597,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
               />
 
               <LoadingOverlay visible={searchPending} zClassName="z-[1002]" />
-
-              {(drawMode === 'track' || recorder.status !== 'idle') && (
-                <div
-                  ref={trackLiftRef}
-                  style={{ transform: SHEET_LIFT_TRANSFORM('--map-sheet-h') }}
-                  className="absolute bottom-3 left-3 z-[1000] flex items-center gap-3
-                  bg-themewhite2/95 dark:bg-themewhite3/95 backdrop-blur-sm
-                  px-3 py-2 rounded-lg shadow-sm transition-transform duration-300 ease-out">
-                  <div className="relative w-10 h-10 rounded-full bg-themewhite shrink-0 flex items-center justify-center">
-                    <Activity size={18} className={recorder.status === 'recording' ? 'text-themeredred' : 'text-themeblue3'} />
-                    {recorder.status === 'recording' && (
-                      <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-themeredred animate-pulse" />
-                    )}
-                  </div>
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-[9pt] text-tertiary">
-                      {recorder.status === 'idle' && 'Track recorder'}
-                      {recorder.status === 'recording' && `Recording · ${recorder.points.length} pts`}
-                      {recorder.status === 'paused' && `Paused · ${recorder.points.length} pts`}
-                    </span>
-                    <span className="text-[11pt] font-medium text-primary tabular-nums">
-                      {recorder.distanceM >= 1000
-                        ? `${(recorder.distanceM / 1000).toFixed(2)} km`
-                        : `${Math.round(recorder.distanceM)} m`}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 ml-1">
-                    {recorder.status === 'idle' && (
-                      <button
-                        type="button"
-                        onClick={handleStartRecording}
-                        disabled={!gpsPosition}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-themewhite bg-themeblue3 disabled:opacity-30 active:scale-95 transition-all"
-                        aria-label="Start recording"
-                        title={gpsPosition ? 'Start recording' : 'Waiting for GPS'}
-                      >
-                        <Play size={15} />
-                      </button>
-                    )}
-                    {recorder.status === 'recording' && (
-                      <button
-                        type="button"
-                        onClick={handlePauseRecording}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                        aria-label="Pause"
-                        title="Pause"
-                      >
-                        <Pause size={15} />
-                      </button>
-                    )}
-                    {recorder.status === 'paused' && (
-                      <button
-                        type="button"
-                        onClick={handleStartRecording}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-themewhite bg-themeblue3 active:scale-95 transition-all"
-                        aria-label="Resume"
-                        title="Resume"
-                      >
-                        <Play size={15} />
-                      </button>
-                    )}
-                    {recorder.status !== 'idle' && (
-                      <button
-                        type="button"
-                        onClick={handleStopRecording}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-themewhite bg-themeredred active:scale-95 transition-all"
-                        aria-label="Stop and save"
-                        title="Stop and save"
-                      >
-                        <Square size={13} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
 
               {drawMode === 'measure' && measureResult && measurePoints.length === 2 && (
                 <div
@@ -2665,6 +2656,16 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         variant="danger"
         onConfirm={handleConfirmDeleteFeature}
         onCancel={() => setConfirmDeleteFeature(null)}
+        zIndex={1300}
+      />
+      <ConfirmDialog
+        visible={!!confirmDeleteBasemapId}
+        title="Delete this imported basemap?"
+        subtitle={`${confirmDeleteBasemapName ?? 'This basemap'} and its stored tiles will be removed from this device. The map falls back to OpenStreetMap.`}
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={handleConfirmDeleteBasemap}
+        onCancel={() => setConfirmDeleteBasemapId(null)}
         zIndex={1300}
       />
       <ConfirmDialog

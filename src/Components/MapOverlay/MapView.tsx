@@ -28,6 +28,7 @@ import {
 import { contourTileUrl, DEM_MAX_ZOOM, DEM_TILE_URL } from './contourTile';
 import { useRestingBottom } from '../../Hooks/useRestingBottom';
 import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet';
+import { isLowPowerRenderer } from './renderTier';
 
 const BASEMAP_ICONS: Record<string, LucideIcon> = {
   osm: MapIcon,
@@ -71,6 +72,7 @@ interface MapViewProps {
   tilesCached?: boolean;
   presenceMarkers?: PresenceMarker[];
   selectedPresenceUserId?: string | null;
+  onPresenceClick?: (userId: string) => void;
   readOnlyFeatures?: OverlayFeature[];
   selectedAnchor?: { lat: number; lng: number } | null;
   onLongPress?: (lat: number, lng: number) => void;
@@ -88,7 +90,10 @@ const MEASURE_COLOR = '#F59E0B';
 const PITCH_3D = 60;
 const DEM_ATTRIBUTION = 'Elevation: Terrain Tiles (AWS Open Data)';
 const PROGRAMMATIC = { programmatic: true };
+const motion = (ms: number) => (isLowPowerRenderer() ? 0 : ms);
+const LOW_POWER_OPTIONS = { pixelRatio: 1, maxTileCacheSize: 64, renderWorldCopies: false };
 const DRAW_MODES: DrawMode[] = ['pin', 'route', 'area', 'measure'];
+const HIT_LAYERS = ['ov-route-hit', 'ov-area-fill', 'ro-route-hit', 'ro-area-fill'];
 const LAYER_GROUPS: Record<MapLayerKey, string[]> = {
   hillshade: ['hillshade'],
   contours: ['contours'],
@@ -124,9 +129,10 @@ function formatLegDistance(m: number): string {
   return m >= 1000 ? `${(m / 1000).toFixed(2)}km` : `${Math.round(m)}m`;
 }
 
-function chipElement(text: string, variant: 'leg' | 'label' | 'measure' | 'ring' = 'label'): HTMLDivElement {
+function chipElement(text: string, variant: 'leg' | 'label' | 'measure' | 'ring' = 'label', dim = false): HTMLDivElement {
   const el = document.createElement('div');
   el.className = `map-chip is-${variant}`;
+  if (dim) el.style.opacity = '0.6';
   el.textContent = text;
   return el;
 }
@@ -200,6 +206,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   tilesCached = false,
   presenceMarkers,
   selectedPresenceUserId,
+  onPresenceClick,
   readOnlyFeatures,
   selectedAnchor,
   onLongPress,
@@ -239,12 +246,12 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const hoverLabelsRef = useRef<Map<string, string>>(new Map());
   const featuresRef = useRef<OverlayFeature[]>(features);
   featuresRef.current = features;
-  const cbRef = useRef({ onMapClick, onFeatureClick, onFeatureVertexInsert, onLongPress, onMoveEnd, selectedFeatureId, drawMode });
-  cbRef.current = { onMapClick, onFeatureClick, onFeatureVertexInsert, onLongPress, onMoveEnd, selectedFeatureId, drawMode };
+  const cbRef = useRef({ onMapClick, onFeatureClick, onFeatureVertexInsert, onLongPress, onMoveEnd, onPresenceClick, selectedFeatureId, drawMode });
+  cbRef.current = { onMapClick, onFeatureClick, onFeatureVertexInsert, onLongPress, onMoveEnd, onPresenceClick, selectedFeatureId, drawMode };
 
   const [centerLatLng, setCenterLatLng] = useState<{ lat: number; lng: number } | null>(null);
   const [showAttribution, setShowAttribution] = useState(false);
-  const attributionTimer = useRef<ReturnType<typeof setTimeout>>();
+  const attributionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [showReadout, setShowReadout] = useState(false);
   const [showBasemapPicker, setShowBasemapPicker] = useState(false);
@@ -272,8 +279,8 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   }, []);
 
   const controlsLiftRef = useRestingBottom<HTMLDivElement>();
-  const handleZoomIn = useCallback(() => { mapRef.current?.zoomIn(); }, []);
-  const handleZoomOut = useCallback(() => { mapRef.current?.zoomOut(); }, []);
+  const handleZoomIn = useCallback(() => { mapRef.current?.zoomIn({ duration: motion(300) }); }, []);
+  const handleZoomOut = useCallback(() => { mapRef.current?.zoomOut({ duration: motion(300) }); }, []);
 
   const gpsPositionRef = useRef(gpsPosition);
   useEffect(() => { gpsPositionRef.current = gpsPosition; }, [gpsPosition]);
@@ -282,7 +289,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     const pos = gpsPositionRef.current;
     const map = mapRef.current;
     if (!pos || !map) return;
-    map.flyTo({ center: [pos.lng, pos.lat], zoom: Math.max(map.getZoom(), toLibreZoom(15)), duration: 1000 });
+    map.flyTo({ center: [pos.lng, pos.lat], zoom: Math.max(map.getZoom(), toLibreZoom(15)), duration: motion(1000) });
   }, []);
 
   const toggleAttribution = useCallback(() => {
@@ -395,6 +402,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         pitchWithRotate: false,
         touchPitch: false,
         fadeDuration: 0,
+        ...(isLowPowerRenderer() ? LOW_POWER_OPTIONS : {}),
       });
     } catch {
       setMapError(true);
@@ -445,11 +453,12 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         cb.onMapClick(e.lngLat.lat, e.lngLat.lng);
         return;
       }
-      const layers = ['ov-route-hit', 'ov-area-fill'].filter(id => map.getLayer(id));
+      const layers = HIT_LAYERS.filter(id => map.getLayer(id));
       const hits = layers.length
         ? map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers })
         : [];
-      const id = hits[0]?.properties?.id as string | undefined;
+      const hit = hits.find(h => h.layer.id.startsWith('ov-')) ?? hits[0];
+      const id = hit?.properties?.id as string | undefined;
       if (id) {
         const f = featuresRef.current.find(x => x.id === id);
         if (f?.type === 'route' && id === cb.selectedFeatureId && cb.drawMode === 'drag' && cb.onFeatureVertexInsert) {
@@ -479,13 +488,13 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     });
 
     map.on('mousemove', (e: MapMouseEvent) => {
-      const layers = ['ov-route-hit', 'ov-area-fill', 'ro-route-line', 'ro-route-line-dash', 'ro-area-fill'].filter(id => map.getLayer(id));
+      const layers = HIT_LAYERS.filter(id => map.getLayer(id));
       const hits = layers.length
         ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers })
         : [];
-      const hit = hits[0];
+      const hit = hits.find(h => h.layer.id.startsWith('ov-')) ?? hits[0];
       const id = hit?.properties?.id as string | undefined;
-      const interactive = !!hit && (hit.layer.id === 'ov-route-hit' || hit.layer.id === 'ov-area-fill');
+      const interactive = !!hit;
       const mode = cbRef.current.drawMode;
       if (!DRAW_MODES.includes(mode)) map.getCanvas().style.cursor = interactive ? 'pointer' : mode === 'drag' ? 'grab' : '';
       const key = id && hit?.layer.id.startsWith('ro-') ? `ro:${id}` : id;
@@ -587,14 +596,14 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       map.touchZoomRotate.enableRotation();
       map.touchPitch.enable();
       map.keyboard.enableRotation();
-      if (prev !== true && Math.abs(map.getPitch() - PITCH_3D) > 0.5) map.easeTo({ pitch: PITCH_3D, duration: 900 }, PROGRAMMATIC);
+      if (prev !== true && Math.abs(map.getPitch() - PITCH_3D) > 0.5) map.easeTo({ pitch: PITCH_3D, duration: motion(900) }, PROGRAMMATIC);
     } else {
       map.setTerrain(null);
       map.dragRotate.disable();
       map.touchZoomRotate.disableRotation();
       map.touchPitch.disable();
       map.keyboard.disableRotation();
-      if (prev === true && (map.getPitch() > 0.01 || Math.abs(map.getBearing()) > 0.01)) map.easeTo({ pitch: 0, bearing: 0, duration: 700 }, PROGRAMMATIC);
+      if (prev === true && (map.getPitch() > 0.01 || Math.abs(map.getBearing()) > 0.01)) map.easeTo({ pitch: 0, bearing: 0, duration: motion(700) }, PROGRAMMATIC);
     }
   }, [is3d, styleReady]);
 
@@ -613,23 +622,34 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady) return;
+    const ro = readOnlyFeatures ?? [];
     setOverlayData(map, 'ov', features, selectedFeatureId);
+    setOverlayData(map, 'ro', ro, selectedFeatureId);
     clearGroup('wp');
+    clearGroup('ro');
     clearGroup('labels');
     clearGroup('handles');
     clearGroup('selection');
     const hover = hoverLabelsRef.current;
-    for (const [k] of hover) if (!k.startsWith('ro:')) hover.delete(k);
+    hover.clear();
 
     const container = map.getContainer();
     const gps = gpsPositionRef.current;
-    let selectedPin: { marker: Marker; el: HTMLElement } | null = null;
+    let selectedPin: { marker: Marker; el: HTMLElement; group: MarkerGroup } | null = null;
 
-    for (const feature of features) {
+    const merged: { feature: OverlayFeature; readOnly: boolean }[] = [
+      ...ro.map(feature => ({ feature, readOnly: true })),
+      ...features.map(feature => ({ feature, readOnly: false })),
+    ];
+
+    for (const { feature, readOnly } of merged) {
       const isSelected = feature.id === selectedFeatureId;
       const color = resolveColor(feature.style.color);
-      const isDraggable = isSelected && drawMode === 'drag';
+      const isDraggable = !readOnly && isSelected && drawMode === 'drag';
       const permanent = labelMode === 'always' || isSelected;
+      const pinGroup: MarkerGroup = readOnly ? 'ro' : 'wp';
+      const labelGroup: MarkerGroup = readOnly ? 'ro' : 'labels';
+      const hoverKey = readOnly ? `ro:${feature.id}` : feature.id;
 
       if (feature.type === 'waypoint' && feature.geometry.length > 0) {
         const [lat, lng] = feature.geometry[0];
@@ -637,6 +657,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           selected: isSelected,
           tracking: feature.tracking,
           tall: is3d,
+          dim: readOnly && !isSelected,
           label: labelMode === 'always' && !isSelected ? feature.label : null,
         });
         pin.el.addEventListener('click', (ev) => {
@@ -653,7 +674,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           });
         }
         if (isSelected) {
-          selectedPin = { marker, el: pin.el };
+          selectedPin = { marker, el: pin.el, group: pinGroup };
           addToGroup('selection', new Marker({ element: createReticleElement(color), pitchAlignment: 'map', rotationAlignment: 'map' }).setLngLat([lng, lat]));
           const pt = map.project([lng, lat]);
           const side = pt.x > container.clientWidth * 0.55 ? 'left' : 'right';
@@ -669,7 +690,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           const callout = createCalloutElement(lines, side, color);
           addToGroup('selection', new Marker({ element: callout, anchor: 'top-left', offset: [0, -(pin.anchorY - pin.topY)] }).setLngLat([lng, lat]));
         } else {
-          addToGroup('wp', marker);
+          addToGroup(pinGroup, marker);
         }
       }
 
@@ -698,9 +719,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         } else if (feature.label) {
           if (permanent) {
             const [mLat, mLng] = lineCenter(feature.geometry);
-            addToGroup('labels', new Marker({ element: chipElement(feature.label), anchor: 'bottom', offset: [0, -8] }).setLngLat([mLng, mLat]));
+            addToGroup(labelGroup, new Marker({ element: chipElement(feature.label, undefined, readOnly), anchor: 'bottom', offset: [0, -8] }).setLngLat([mLng, mLat]));
           } else {
-            hover.set(feature.id, feature.label);
+            hover.set(hoverKey, feature.label);
           }
         }
       }
@@ -715,13 +736,13 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         ], side, color);
         callout.classList.add('is-area');
         callout.querySelector('svg')?.insertAdjacentHTML('beforeend', `<circle cx="0" cy="0" r="3" style="fill: ${safeCssColor(color)}"/>`);
-        addToGroup('labels', new Marker({ element: callout, anchor: 'top-left' }).setLngLat([aLng, aLat]));
+        addToGroup('selection', new Marker({ element: callout, anchor: 'top-left' }).setLngLat([aLng, aLat]));
       } else if (feature.type === 'area' && feature.geometry.length >= 3 && feature.label) {
         const [cLat, cLng] = polygonCentroid(feature.geometry);
         if (permanent) {
-          addToGroup('labels', new Marker({ element: chipElement(feature.label) }).setLngLat([cLng, cLat]));
+          addToGroup(labelGroup, new Marker({ element: chipElement(feature.label, undefined, readOnly) }).setLngLat([cLng, cLat]));
         } else {
-          hover.set(feature.id, feature.label);
+          hover.set(hoverKey, feature.label);
         }
       }
 
@@ -741,42 +762,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     }
     if (selectedPin) {
       selectedPin.el.style.zIndex = '3';
-      addToGroup('wp', selectedPin.marker);
+      addToGroup(selectedPin.group, selectedPin.marker);
     }
-  }, [styleReady, features, selectedFeatureId, drawMode, onFeatureGeometryChange, bearingReference, labelMode, is3d, clearGroup, addToGroup, swallowClick]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !styleReady) return;
-    const ro = readOnlyFeatures ?? [];
-    setOverlayData(map, 'ro', ro);
-    clearGroup('ro');
-    const hover = hoverLabelsRef.current;
-    for (const [k] of hover) if (k.startsWith('ro:')) hover.delete(k);
-    for (const feature of ro) {
-      const color = resolveColor(feature.style.color);
-      if (feature.type === 'waypoint' && feature.geometry.length > 0) {
-        const [lat, lng] = feature.geometry[0];
-        const pin = createPinElement(feature.waypoint_type, color, {
-          tracking: feature.tracking,
-          tall: is3d,
-          dim: true,
-          label: labelMode === 'always' ? feature.label : null,
-        });
-        pin.el.style.pointerEvents = 'none';
-        addToGroup('ro', new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY] }).setLngLat([lng, lat]));
-      } else if (feature.label && (feature.type === 'area' ? feature.geometry.length >= 3 : feature.type === 'route' && feature.geometry.length >= 2)) {
-        if (labelMode === 'always') {
-          const [lat, lng] = feature.type === 'area' ? polygonCentroid(feature.geometry) : lineCenter(feature.geometry);
-          const chip = chipElement(feature.label);
-          chip.style.opacity = '0.6';
-          addToGroup('ro', new Marker({ element: chip }).setLngLat([lng, lat]));
-        } else {
-          hover.set(`ro:${feature.id}`, feature.label);
-        }
-      }
-    }
-  }, [styleReady, readOnlyFeatures, labelMode, is3d, clearGroup, addToGroup]);
+  }, [styleReady, features, readOnlyFeatures, selectedFeatureId, drawMode, onFeatureGeometryChange, bearingReference, labelMode, is3d, clearGroup, addToGroup, swallowClick]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -856,6 +844,16 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       lab.className = 'map-presence-label';
       lab.textContent = selected ? `${marker.label ?? 'Field'} · ${ageLabel}` : (marker.label ?? '');
       el.appendChild(lab);
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        suppressClickUntilRef.current = Date.now() + 350;
+        const cb = cbRef.current;
+        if (DRAW_MODES.includes(cb.drawMode)) {
+          cb.onMapClick(marker.lat, marker.lng);
+          return;
+        }
+        cb.onPresenceClick?.(marker.userId);
+      });
       addToGroup('presence', new Marker({ element: el }).setLngLat([marker.lng, marker.lat]));
     }
   }, [styleReady, presenceMarkers, selectedPresenceUserId, clearGroup, addToGroup]);
@@ -924,7 +922,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     flyTo: (lat: number, lng: number, z?: number) => {
       const map = mapRef.current;
       if (!map) return;
-      map.flyTo({ center: [lng, lat], zoom: z != null ? toLibreZoom(z) : map.getZoom(), duration: 1200 });
+      map.flyTo({ center: [lng, lat], zoom: z != null ? toLibreZoom(z) : map.getZoom(), duration: motion(1200) });
     },
     fitBounds: (bbox: [number, number, number, number]) => {
       mapRef.current?.fitBounds(bboxBounds(bbox), { padding: 40, maxZoom: toLibreZoom(15) });
@@ -1031,7 +1029,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         {is3d && Math.abs(bearing) > 0.5 && (
           <button
             type="button"
-            onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 500 })}
+            onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: motion(500) })}
             className={CTRL_BTN}
             aria-label="Reset north"
             title="Reset north"

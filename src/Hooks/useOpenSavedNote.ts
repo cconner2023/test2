@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Eye, Pencil, Trash2 } from 'lucide-react'
 import { useNavigationStore } from '../stores/useNavigationStore'
 import { useSavedNotesStore } from '../stores/useSavedNotesStore'
+import { useTC3Store } from '../stores/useTC3Store'
 import { decodeSavedNote, savedNoteErrorMessage } from '../Utilities/savedNoteCodec'
 import { emitErrorToast } from '../lib/errorFeedback'
 import { logError } from '../Utilities/ErrorHandler'
@@ -19,12 +20,17 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 export function useOpenSavedNote() {
   const openWriteNote = useNavigationStore(s => s.openWriteNote)
   const openProviderNote = useNavigationStore(s => s.openProviderNote)
+  const openExportForCard = useTC3Store(s => s.openExportForCard)
 
   return useCallback(async (saved: SavedNote, mode: 'view' | 'edit' = 'view'): Promise<boolean> => {
     try {
       const decoded = await decodeSavedNote(saved)
       if (decoded.kind === 'provider') {
         openProviderNote({ savedNoteId: saved.id, payload: decoded.ascii })
+        return true
+      }
+      if (decoded.kind === 'tc3') {
+        openExportForCard(decoded.card)
         return true
       }
       const { parsed } = decoded
@@ -56,7 +62,7 @@ export function useOpenSavedNote() {
       emitErrorToast('Couldn’t open note', savedNoteErrorMessage(e, 'This note could not be opened. It is still saved — try again.'))
       return false
     }
-  }, [openWriteNote, openProviderNote])
+  }, [openWriteNote, openProviderNote, openExportForCard])
 }
 
 /**
@@ -73,7 +79,7 @@ export function useSavedNoteActions() {
     const open = (mode: 'view' | 'edit') => async () => { if (await openSavedNote(note, mode)) onOpened?.() }
     return [
       ...(note.kind === 'provider' ? [] : [{ key: 'view', label: 'View', icon: Eye, onAction: open('view') }]),
-      { key: 'edit', label: 'Edit', icon: Pencil, onAction: open('edit') },
+      ...(note.kind === 'tc3' ? [] : [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: open('edit') }]),
       { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => { void removeSavedNote(note.id) } },
     ]
   }, [openSavedNote, removeSavedNote])

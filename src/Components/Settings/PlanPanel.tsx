@@ -877,12 +877,14 @@ function OrderSetEditPopover({
                     </div>
                 </div>
             )}
-            <PlanAllBlocksPreview
-                categories={categories}
-                filter={filter}
-                onToggleTag={(catKey, tag) => { togglePreset(catKey as PlanBlockKey, tag); clearFilter(); }}
-                activeTab={null}
-            />
+            <div className="px-4">
+                <PlanAllBlocksPreview
+                    categories={categories}
+                    filter={filter}
+                    onToggleTag={(catKey, tag) => { togglePreset(catKey as PlanBlockKey, tag); clearFilter(); }}
+                    activeTab={null}
+                />
+            </div>
         </div>
     );
 

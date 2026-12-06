@@ -40,7 +40,6 @@ interface CanvasEditOverlayProps {
   /** Canvas scale — edit overlay matches the view-mode canvas size */
   scale?: number
   onSave: (tags: (Omit<LocationTag, 'id'> & { id?: string })[], lineage: (string[] | null)[]) => void
-  onCancel: () => void
   /** Called when an existing zone is deleted — triggers cascade delete of the location + children */
   onDeleteZone?: (targetId: string, label: string) => void
   /** Imperative handle for triggering save from parent */
@@ -93,7 +92,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   moveMode = false,
   scale = 1,
   onSave,
-  onCancel,
   onDeleteZone,
   editRef,
   onSelectionChange,
@@ -122,7 +120,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   const [dragAction, setDragAction] = useState<DragAction | null>(null)
   // Name prompt shown after drawing a new zone
   const [namingIndex, setNamingIndex] = useState<number | null>(null)
-  const [nameInput, setNameInput] = useState('')
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set())
   const containerRef = useRef<HTMLDivElement>(null)
   // Records an empty-canvas press (not on a zone/handle) while NOT drawing, so a
@@ -355,15 +352,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     [tags],
   )
 
-  const handleDelete = useCallback((idx: number) => {
-    const tag = editTags[idx]
-    if (tag && existingTargetIds.has(tag.target_id) && onDeleteZone) {
-      // Existing zone — trigger cascade delete confirmation
-      onDeleteZone(tag.target_id, tag.label || 'Unnamed')
-    }
-    setEditTags((prev) => prev.filter((_, i) => i !== idx))
-  }, [editTags, existingTargetIds, onDeleteZone])
-
   const handleDuplicate = useCallback((idx: number) => {
     setEditTags((prev) => {
       const original = prev[idx]
@@ -523,7 +511,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     const idx = [...selectedIndices][0]
     const tag = editTags[idx]
     if (!tag) return
-    setNameInput(tag.label)
     setNamingIndex(idx)
   }, [selectedIndices, editTags])
 
@@ -553,7 +540,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       })
     }
     setNamingIndex(null)
-    setNameInput('')
   }, [namingIndex, editTags])
 
   const cancelNameExternal = useCallback(() => {
@@ -562,7 +548,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       setEditTags((prev) => prev.filter((_, i) => i !== namingIndex))
     }
     setNamingIndex(null)
-    setNameInput('')
   }, [namingIndex, editTags])
 
   // Expose save + split/merge/duplicate/delete/rename to parent via imperative handle

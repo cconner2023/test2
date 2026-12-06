@@ -1,6 +1,6 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import { Check, ChevronRight, Lock, BookOpen } from 'lucide-react'
-import { SectionHeader, SectionCard, CardLabel } from '@/Components/primitives/Section'
+import { SectionHeader, CardLabel } from '@/Components/primitives/Section'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { StepCallout, PerformanceStepItem, TcccSheetHeader } from '../TrainingStepComponents'
 import { ictl68wSL1, ICTL_APPROVED_DATE } from '../../Data/ICTL'
@@ -15,7 +15,6 @@ export interface IctlTaskRow {
     areaName: string
 }
 
-/** Flatten the ICTL roster into { subjectArea -> tasks }, preserving packet order. */
 export function buildIctlByArea(): Map<string, IctlTaskRow[]> {
     const grouped = new Map<string, IctlTaskRow[]>()
     ictl68wSL1.forEach(level => {
@@ -28,8 +27,6 @@ export function buildIctlByArea(): Map<string, IctlTaskRow[]> {
     })
     return grouped
 }
-
-// ─── Browse list (nested by subject area) ────────────────────────────────────
 
 function IctlList({
     onSelectTask,
@@ -49,7 +46,7 @@ function IctlList({
                         <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{tasks.length}</span>}>
                             {areaName}
                         </SectionHeader>
-                        <SectionCard>
+                        <div>
                             {tasks.map((task, idx) => {
                                 const hasData = !!getIctlTaskData(task.taskId)
                                 return (
@@ -79,24 +76,13 @@ function IctlList({
                                     </button>
                                 )
                             })}
-                        </SectionCard>
+                        </div>
                     </div>
                 ))}
         </div>
     )
 }
 
-// ─── TCCC module expansion (inline graded steps) ─────────────────────────────
-
-/**
- * Always-open label for a run of section steps. A medic walking the task needs the steps in
- * front of them, not behind a tap.
- */
-/**
- * A section-scoped ref (`<module>#<section>`) — the skill sheet's graded steps rendered inline
- * under its substep. This is the ICTL's referenced TCCC component; the module's didactic teaching
- * (complications, key points, check-on-learning) lives only in the TCCC module surface.
- */
 function TcccSectionBlock({ section }: { section: TcccSection }) {
     return (
         <div className="ml-6 mt-1.5 mb-2">
@@ -110,14 +96,6 @@ function TcccSectionBlock({ section }: { section: TcccSection }) {
     )
 }
 
-/**
- * What a performance step's `tcccModuleRef` renders beneath it. Four cases, and every one has to
- * put something on screen — a ref that silently renders nothing reads to the medic as "this step
- * has no detail", which is the opposite of what a ref means.
- *
- * `isFirstMention` suppresses repeats: a packet often points several substeps at the same module
- * (0238 has four, 0122 three), and the same whole-module block under each is pure noise.
- */
 function StepTcccBlock({
     moduleRef,
     resolved,
@@ -130,25 +108,16 @@ function StepTcccBlock({
     const { module, section } = resolved
     const label = `${module.name}${module.module ? ` (${module.module})` : ''}`
 
-    // 1. The module's source has not been transcribed at all.
     if (module.pending) {
         return isFirstMention ? <StepCallout type="note" text={`Detailed steps come from the ${label} — coming soon.`} /> : null
     }
-    // 2. The ref names a sheet the transcribed source does not contain — e.g. 0120 asks for
-    //    #finger-thoracostomy but the Module 08 skill instructions publish only Chest Seal and
-    //    NDC. Say so per step rather than per module: it is one missing sheet, not a missing module.
     if (moduleRef.includes('#') && !section) {
         return <StepCallout type="note" text={`This skill sheet is not in the transcribed ${label} source — coming soon.`} />
     }
-    // 3. Section-scoped and resolved — the ordinary case.
     if (section) return <TcccSectionBlock section={section} />
-    // 4. Bare ref on a transcribed module: the whole module applies, so render every sheet.
     return isFirstMention ? <>{module.sections.map(s => <TcccSectionBlock key={s.key} section={s} />)}</> : null
 }
 
-// ─── Read-only task detail (the approved ICTL packet) ────────────────────────
-
-/** A packet task statement that actually says something — "None" means the block is absent. */
 function stated(text: string | undefined): string | undefined {
     if (!text) return undefined
     const t = text.trim().replace(/\.$/, '')
@@ -168,7 +137,6 @@ function IctlTaskDetail({
     const danger = stated(taskData.danger)
     const warning = stated(taskData.warning)
     const caution = stated(taskData.caution)
-    // Step index of each module's first mention — see StepTcccBlock for what it suppresses.
     const firstModuleMention = new Map<string, number>()
     taskData.performanceSteps.forEach((step, i) => {
         const key = step.tcccModuleRef?.split('#')[0]
@@ -176,7 +144,6 @@ function IctlTaskDetail({
     })
     return (
         <div className="px-4 py-3 md:p-5 pb-12">
-            {/* Header */}
             <div className="mb-4">
                 <p className="text-[9pt] text-tertiary font-mono">{taskData.taskNumber}</p>
                 <h3 className="text-lg font-semibold text-primary">{taskData.title}</h3>
@@ -189,20 +156,16 @@ function IctlTaskDetail({
                 </div>
             </div>
 
-            {/* Conditions */}
             <div className="mb-5">
                 <SectionHeader>Conditions</SectionHeader>
                 <p className="text-sm text-primary leading-relaxed">{taskData.conditions}</p>
             </div>
 
-            {/* Standards */}
             <div className="mb-5">
                 <SectionHeader>Standards</SectionHeader>
                 <p className="text-sm text-primary leading-relaxed">{taskData.standards}</p>
             </div>
 
-            {/* Danger / Warning / Caution callouts, in doctrinal severity order. Packets spell an
-                absent block as the literal "None" — omit those rather than render an empty box. */}
             {(danger || warning || caution) && (
                 <div className="mb-5 space-y-2">
                     {danger && <StepCallout type="danger" text={danger} />}
@@ -211,8 +174,6 @@ function IctlTaskDetail({
                 </div>
             )}
 
-            {/* Deep-link to the referenced TCCC training module — the complete gradable
-                component this task rolls up. Its didactic/check-on-learning lives there. */}
             {tcccModule && (
                 <button
                     onClick={() => onOpenTccc(tcccModule.key)}
@@ -227,8 +188,6 @@ function IctlTaskDetail({
                 </button>
             )}
 
-            {/* Graded performance measures — same numbered-row grammar as the steps below,
-                so the measure and the step that satisfies it read as one sequence. */}
             <div className="mb-5">
                 <SectionHeader>Performance Measures</SectionHeader>
                 {taskData.performanceMeasures.map(m => (
@@ -236,7 +195,6 @@ function IctlTaskDetail({
                 ))}
             </div>
 
-            {/* Performance steps (narrative; some defer to a JTS skill sheet) */}
             <div className="mb-5">
                 <SectionHeader>Performance Steps</SectionHeader>
                 <div className="divide-y divide-tertiary/8">
@@ -258,43 +216,39 @@ function IctlTaskDetail({
                 </div>
             </div>
 
-            {/* Knowledges */}
             {taskData.knowledges && taskData.knowledges.length > 0 && (
                 <div className="mb-5">
                     <SectionHeader>Knowledges</SectionHeader>
-                    <SectionCard>
+                    <div>
                         {taskData.knowledges.map((k, idx) => (
                             <div key={k.id} className={`px-4 py-3 ${idx > 0 ? 'border-t border-tertiary/8' : ''}`}>
                                 <p className="text-sm text-primary">{k.name}</p>
                                 <p className="text-[9pt] text-tertiary font-mono mt-0.5">{k.id}</p>
                             </div>
                         ))}
-                    </SectionCard>
+                    </div>
                 </div>
             )}
 
-            {/* Skills */}
             {taskData.skills && taskData.skills.length > 0 && (
                 <div className="mb-5">
                     <SectionHeader>Skills</SectionHeader>
-                    <SectionCard>
+                    <div>
                         {taskData.skills.map((s, idx) => (
                             <div key={s.id} className={`px-4 py-3 ${idx > 0 ? 'border-t border-tertiary/8' : ''}`}>
                                 <p className="text-sm text-primary">{s.name}</p>
                                 <p className="text-[9pt] text-tertiary font-mono mt-0.5">{s.id}</p>
                             </div>
                         ))}
-                    </SectionCard>
+                    </div>
                 </div>
             )}
 
-            {/* Supporting references */}
             {taskData.references && taskData.references.length > 0 && (
                 <div className="mb-5">
                     <SectionHeader>Supporting References</SectionHeader>
-                    <SectionCard>
+                    <div>
                         {[...taskData.references]
-                            // Primary references first, then the rest alphabetically by name.
                             .sort((a, b) => (a.primary === b.primary ? a.refName.localeCompare(b.refName) : a.primary ? -1 : 1))
                             .map((r, idx) => (
                                 <ListItemRow
@@ -317,14 +271,12 @@ function IctlTaskDetail({
                                     }
                                 />
                             ))}
-                    </SectionCard>
+                    </div>
                 </div>
             )}
         </div>
     )
 }
-
-// ─── Exported panel ──────────────────────────────────────────────────────────
 
 interface IctlPanelProps {
     view: IctlView

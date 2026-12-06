@@ -65,7 +65,7 @@ export function SettingsRail({
     );
 
     const renderOption = (item: Option) => row(
-        item.key ?? item.id,
+        item.key ?? String(item.id),
         item.label,
         activeId != null && PANEL_TARGET[item.id] === activeId && (item.activeWhen ?? true),
         () => { item.action(); onItemClick(item.id); },

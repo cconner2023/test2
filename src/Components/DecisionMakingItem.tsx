@@ -85,7 +85,7 @@ function ContentSection({
     onMedicationClick
 }: {
     item: decisionMakingType;
-    onMedicationClick: (medication: medListTypes) => void;
+    onMedicationClick: (medication: medListTypes, anchorRect: DOMRect) => void;
 }) {
     const getAncillaryLabel = (type?: string) => {
         const labels: Record<string, string> = {

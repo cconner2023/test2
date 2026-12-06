@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Settings, Plus, MoreHorizontal, X, Check } from 'lucide-react'
+import { Settings, Plus, MoreHorizontal, X, Check, ScanLine } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { ComponentCard } from '@/Components/primitives/ComponentCard'
 import { PaneSurface, PaneCard } from '@/Components/primitives/PaneCard'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import { FooterPill } from '@/Components/primitives/FooterPill'
+import { ActionButton } from '@/Components/primitives/ActionButton'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { GlassBand } from '@/Components/primitives/GlassBand'
-import { AddFab } from '@/Components/primitives/AddFab'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { AddFab } from '@/Components/primitives/AddFab'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useEscBackout } from '../../Hooks/useEscBackout'
@@ -25,6 +28,7 @@ import {
     TrackingCategoryBar, TrackingCardList, filterByCategory, buildTrackingMenuItems,
     filterEntries, type TrackingEntry, type TrackingCategory,
     TrackingEditForm, TrackingCheckInFields, TrackingSheetForm, CommentComposer,
+    TrackingCheckInQueue, draftHasContent, discardDraftAttachments,
     draftFromEntry, draftIsValid, draftIsDirty, emptyDraft, type TrackingEditDraft, TrackingBoardScope,
 } from './TrackingBoardPanel'
 import {
@@ -32,6 +36,7 @@ import {
     type TrackingTarget,
 } from './trackingModel'
 import { TrackingCardSheet } from './TrackingCardSheet'
+import { BrnCacScanner } from './BrnCacScanner'
 import type { LinkedFeatureRef } from '../../Types/MissionTypes'
 
 interface TrackingBoardDrawerProps {
@@ -44,35 +49,30 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const { viewerId, viewerIds, originFilter, net, events, links, setLink, relatedIds } = useTrackingBoardData(isVisible)
     const trackingClusterFilter = useCalendarStore(s => s.trackingClusterFilter)
     const setTrackingClusterFilter = useCalendarStore(s => s.setTrackingClusterFilter)
-    // Re-read on every board change so expiry / dwell track the data.
     const now = useMemo(() => Date.now(), [isVisible, events]) // eslint-disable-line react-hooks/exhaustive-deps
     const { checkIn, updateEntry, deleteEntry: removeEntry } = useTrackingWrite()
     const { reconcileTargets } = useMapOverlayWrite()
     const canManageSharing = useAuthStore(s => s.isSupervisorRole || s.isDevRole)
-    // Link changes reach this cluster's stations here. Compares locally first, so
-    // an unchanged set sends nothing.
     useEffect(() => {
         if (relatedIds && viewerId) void reconcileTargets(viewerId, relatedIds)
     }, [relatedIds, viewerId, reconcileTargets])
     const scope = useMemo(() => ({ net, viewerId }), [net, viewerId])
-    // Board = fanned to any of my clusters (origin + ancestors), narrowed by
-    // check-in origin, unexpired, newest-per-BRN, capped.
     const board = useMemo(() => boardEntries(events, net, viewerIds, now, originFilter), [events, net, viewerIds, now, originFilter])
     const [query, setQuery] = useState('')
     const entries = useMemo(() => (isMobile ? board : filterEntries(board, query)), [board, query, isMobile])
-    // By id, so the open detail reflects moves made from its own menu.
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const selected = useMemo(() => board.find(e => e.id === selectedId) ?? null, [board, selectedId])
     const lastSelected = useRef<TrackingEntry | null>(null)
     if (selected) lastSelected.current = selected
     const [showSettings, setShowSettings] = useState(false)
-    // Non-null = check-in popover open (create draft; Save in its header).
     const [checkInDraft, setCheckInDraft] = useState<TrackingEditDraft | null>(null)
+    const [checkInQueue, setCheckInQueue] = useState<TrackingEditDraft[]>([])
+    const [checkInSeq, setCheckInSeq] = useState(0)
     const [checkInBusy, setCheckInBusy] = useState(false)
+    const [showCacScan, setShowCacScan] = useState(false)
     const showCheckIn = !!checkInDraft
     const [category, setCategory] = useState<TrackingCategory>('all')
     const cards = useMemo(() => filterByCategory(entries, category, net, viewerId), [entries, category, net, viewerId])
-    // Open-BRN ellipsis menu (anchor rect) + its delete confirm + in-flight write.
     const [moreRect, setMoreRect] = useState<DOMRect | null>(null)
     const moreBtnRef = useRef<HTMLDivElement>(null)
     const [pendingDelete, setPendingDelete] = useState<TrackingEntry | null>(null)
@@ -80,19 +80,20 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const [editDraft, setEditDraft] = useState<TrackingEditDraft | null>(null)
     const [confirmDiscard, setConfirmDiscard] = useState(false)
 
-    // Card Delete, after ConfirmDialog — 'd' to every board in the chain.
+    const discardCheckIn = () => {
+        for (const d of [...checkInQueue, ...(checkInDraft ? [checkInDraft] : [])]) discardDraftAttachments(d)
+        setCheckInQueue([])
+        setCheckInDraft(null)
+        setShowCacScan(false)
+    }
+
     const deleteEntry = (entry: TrackingEntry) => removeEntry(entry.id)
 
-    // Move to any station in the origin's chain. Moving up an echelon is just a
-    // move into a station the parent cluster uses.
     const moveEntry = (entry: TrackingEntry, to: TrackingTarget) =>
         updateEntry(entry.id, d => moveData(d, to, Date.now()))
-    // Transit marker: "leaving → destination" (null clears). The patient stays put.
     const transitEntry = (entry: TrackingEntry, to: LinkedFeatureRef | null) =>
         updateEntry(entry.id, d => transitData(d, to, me, Date.now()))
 
-    // Final action on the OPEN BRN: hold the loading morph / overlay through the
-    // write. closeAfter = the entry is gone → close the detail.
     const runAction = async (apply: () => Promise<void> | void, closeAfter = false) => {
         setBusy(true)
         try { await apply() } finally {
@@ -105,9 +106,8 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         setSelectedId(e.id)
         setEditDraft(null)
         setMoreRect(null)
-        // One card at a time: a BRN takes the slot from settings / check-in.
         setShowSettings(false)
-        if (!checkInBusy) setCheckInDraft(null)
+        if (!checkInBusy) discardCheckIn()
     }
     const detailMenuItems = selected ? buildTrackingMenuItems(selected, {
         onMove: (e, to) => { void runAction(() => moveEntry(e, to)) },
@@ -126,12 +126,9 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         </div>
     )
 
-    // Stamped with the checking-in member's cluster (origin → drives visibility).
     const ownRank = useAuthStore(s => s.profile?.rank) ?? ''
     const ownLast = useAuthStore(s => s.profile?.lastName) ?? ''
     const me = [ownRank, ownLast].filter(Boolean).join(' ') || 'Member'
-    // Edit Save — loading morph / overlay through the write, then back to the
-    // detail. Comments union-merge across clusters; removed = soft-deleted.
     const saveEdit = () => {
         const d = editDraft
         if (!d || !selected || !draftIsValid(d)) return
@@ -141,16 +138,42 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             setEditDraft(null)
         })
     }
-    // Check-in Save — popover loading morph through the write. Origin = the
-    // checker's operating cluster (drives visibility up the chain).
     const userId = useAuthStore(s => s.user?.id) ?? ''
-    const saveCheckIn = async () => {
+    const checkInDrafts = useMemo(
+        () => [...checkInQueue, ...(checkInDraft && draftHasContent(checkInDraft) ? [checkInDraft] : [])],
+        [checkInQueue, checkInDraft],
+    )
+    const checkInCanSave = checkInDrafts.length > 0 && checkInDrafts.every(draftIsValid)
+    const stageCheckIn = () => {
         const d = checkInDraft
-        if (!d || !draftIsValid(d) || !viewerId) return
+        if (!d || !draftIsValid(d)) return
+        setCheckInQueue(q => [...q, d])
+        setCheckInDraft(emptyDraft())
+        setCheckInSeq(n => n + 1)
+    }
+    const editQueued = (i: number) => {
+        const next = checkInQueue[i]
+        if (!next) return
+        const live = checkInDraft
+        const keepLive = !!live && draftHasContent(live)
+        setCheckInQueue(q => (keepLive ? q.map((d, j) => (j === i ? live! : d)) : q.filter((_, j) => j !== i)))
+        setCheckInDraft(next)
+        setCheckInSeq(n => n + 1)
+    }
+    const removeQueued = (i: number) => {
+        const gone = checkInQueue[i]
+        if (gone) discardDraftAttachments(gone)
+        setCheckInQueue(q => q.filter((_, j) => j !== i))
+    }
+    const saveCheckIn = async () => {
+        if (!viewerId || !checkInCanSave) return
         setCheckInBusy(true)
         try {
-            const at = Date.now()
-            await checkIn(viewerId, draftData(newTrackingData(d.brn, at), { ...d, comments: [] }, me, at), userId)
+            for (const d of checkInDrafts) {
+                const at = Date.now()
+                await checkIn(viewerId, draftData(newTrackingData(d.brn, at), { ...d, comments: [] }, me, at), userId)
+            }
+            setCheckInQueue([])
             setCheckInDraft(null)
         } finally {
             setCheckInBusy(false)
@@ -158,8 +181,8 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     }
 
     const clear = () => { setSelectedId(null); setMoreRect(null); setEditDraft(null) }
-    const handleClose = () => { clear(); setShowSettings(false); setCheckInDraft(null); onClose() }
-    const openSettings = () => { clear(); setCheckInDraft(null); setShowSettings(true) }
+    const handleClose = () => { clear(); setShowSettings(false); discardCheckIn(); onClose() }
+    const openSettings = () => { clear(); discardCheckIn(); setShowSettings(true) }
     const sheetDirty = !!selected && !!editDraft && draftIsDirty(editDraft, selected)
     const requestClose = () => {
         if (busy) return
@@ -169,14 +192,10 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     useEscBackout(!isMobile && !!selected && !showSettings && !showCheckIn && !moreRect && !pendingDelete && !confirmDiscard && !busy, requestClose)
     const swipeBack = useSwipeBack(selected ? requestClose : handleClose, isMobile)
 
-    // Mobile panel stays mounted (App slide), and a backdrop tap closes it
-    // without going through handleClose — reset so it reopens on the list.
     useEffect(() => {
-        if (!isVisible) { setSelectedId(null); setShowSettings(false); setCheckInDraft(null); setMoreRect(null); setPendingDelete(null); setEditDraft(null); setConfirmDiscard(false) }
+        if (!isVisible) { setSelectedId(null); setShowSettings(false); setCheckInDraft(null); setCheckInQueue([]); setShowCacScan(false); setMoreRect(null); setPendingDelete(null); setEditDraft(null); setConfirmDiscard(false) }
     }, [isVisible])
 
-    // Deep link (mission overview widget): open that BRN — or its Edit — once
-    // the board has it. Waits while the entry is still hydrating.
     const pendingEntry = useNavigationStore(s => s.trackingDrawerEntry)
     const clearPendingEntry = useNavigationStore(s => s.clearTrackingDrawerEntry)
     useEffect(() => {
@@ -187,12 +206,13 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         openEntry(e)
     }, [isVisible, pendingEntry, board]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Deep link (mission overview add button): straight into check-in.
     const pendingCheckIn = useNavigationStore(s => s.trackingDrawerCheckIn)
     const clearPendingCheckIn = useNavigationStore(s => s.clearTrackingDrawerCheckIn)
     useEffect(() => {
         if (!isVisible || !pendingCheckIn) return
         clearPendingCheckIn()
+        setCheckInQueue([])
+        setCheckInSeq(n => n + 1)
         setCheckInDraft(emptyDraft())
     }, [isVisible, pendingCheckIn, clearPendingCheckIn])
 
@@ -209,7 +229,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         />
     )
 
-    // Must be a CHILD of the card overlay to stack above it (it publishes the z ceiling).
     const deleteConfirm = (
         <ConfirmDialog
             visible={!!pendingDelete}
@@ -237,9 +256,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         />
     )
 
-    // Settings + check-in share the board's one card slot (PaneSurface: lifted
-    // card over the grid pane on desktop, fit Sheet on mobile). Opening one
-    // closes the other and any open BRN.
     const clusterFilterPanel = <ClusterFilterPanel value={trackingClusterFilter} onChange={setTrackingClusterFilter} allowedIds={viewerIds} />
     const settingsSurface = (
         <PaneSurface
@@ -247,50 +263,69 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             onClose={() => setShowSettings(false)}
             title="Tracking board settings"
         >
-            <TrackingBoardSettings links={canManageSharing ? links : null} onSetLink={(id, next) => { void setLink(id, next) }} />
-            {/* Calendar idiom: scope panels ride the settings sheet on mobile;
-                desktop has them in the rail. Both render null without a loan. */}
             {isMobile && (
-                <div className="pb-4">
+                <div className="pb-2">
                     <SupervisorClinicFilterPanel />
                     {clusterFilterPanel}
                 </div>
             )}
+            <TrackingBoardSettings links={canManageSharing ? links : null} onSetLink={(id, next) => { void setLink(id, next) }} />
         </PaneSurface>
     )
 
-    const closeCheckIn = () => { if (!checkInBusy) setCheckInDraft(null) }
+    const closeCheckIn = () => { if (!checkInBusy) discardCheckIn() }
+    const canStage = !!checkInDraft && draftIsValid(checkInDraft)
+    const batch = checkInDrafts.length
     const checkInSurface = (
-        <PaneSurface
+        <PaneStack
             isOpen={showCheckIn}
             onClose={closeCheckIn}
-            title="Check in"
             loading={checkInBusy}
-            actions={checkInDraft && draftIsValid(checkInDraft) ? (
-                <PillButton icon={Check} iconSize={18} accent="success" onClick={() => { void saveCheckIn() }} label="Check in" />
-            ) : undefined}
-        >
-            <div className="px-4 pt-1 pb-6">
-                {checkInDraft && <TrackingCheckInFields draft={checkInDraft} onChange={setCheckInDraft} />}
-            </div>
-        </PaneSurface>
+            maxHeight={80}
+            zIndex={1200}
+            initial={{ key: 'checkin' }}
+            screens={{
+                checkin: {
+                    title: batch > 1 ? `Check in · ${batch}` : 'Check in',
+                    footer: checkInBusy ? undefined : (
+                        <FooterPill>
+                            <ActionButton icon={ScanLine} label="Scan a CAC" onClick={() => setShowCacScan(true)} />
+                            {canStage && <ActionButton icon={Plus} label="Add another BRN" onClick={stageCheckIn} />}
+                        </FooterPill>
+                    ),
+                    headerActions: !checkInBusy && checkInCanSave ? (
+                        <PillButton
+                            icon={Check}
+                            iconSize={18}
+                            accent="success"
+                            label={batch > 1 ? `Check in ${batch}` : 'Check in'}
+                            onClick={() => { void saveCheckIn() }}
+                        />
+                    ) : undefined,
+                    render: () => (
+                        <div className="px-4 pt-1 pb-6">
+                            <TrackingCheckInQueue drafts={checkInQueue} onEdit={editQueued} onRemove={removeQueued} />
+                            {checkInDraft && <TrackingCheckInFields key={checkInSeq} draft={checkInDraft} onChange={setCheckInDraft} />}
+                            <BrnCacScanner
+                                isOpen={showCacScan}
+                                onClose={() => setShowCacScan(false)}
+                                onBrn={brn => setCheckInDraft(d => (d ? { ...d, brn } : d))}
+                            />
+                        </div>
+                    ),
+                },
+            }}
+        />
     )
 
-    const openCheckIn = () => { clear(); setShowSettings(false); setCheckInDraft(emptyDraft()) }
+    const openCheckIn = () => { clear(); setShowSettings(false); setCheckInQueue([]); setCheckInSeq(n => n + 1); setCheckInDraft(emptyDraft()) }
 
-    // Mobile bypasses BaseDrawer, same as MessagesDrawer: App.tsx owns the
-    // horizontal slide-in, which BaseDrawer's vertical drawer model would fight.
     const cardEntry = selected ?? lastSelected.current
     const liveDraft = editDraft ?? (selected ? draftFromEntry(selected) : null)
     const lastDraft = useRef<TrackingEditDraft | null>(null)
     if (liveDraft) lastDraft.current = liveDraft
     const sheetDraft = liveDraft ?? lastDraft.current
     const sheetCanSave = sheetDirty && !!editDraft && draftIsValid(editDraft)
-    // A decoded note (MessageBubble's decode affordance) opens the app-level
-    // ImportedNoteDrawer (z-60), far under this overlay (z 1200+). Rather than
-    // re-stack app surfaces, the card collapses back into its list card while
-    // the note is up and grows out again once it closes.
-    // Selection and any edit draft are kept throughout.
     const noteOpen = useNavigationStore(s => !!s.importPreview) && isMobile
     const cardSheet = (
         <TrackingCardSheet
@@ -312,8 +347,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         </TrackingCardSheet>
     )
 
-    // Desktop BRN detail. Esc stays with the drawer's useEscBackout (edit → detail
-    // before close), so the card's own Esc is off.
     const paneCard = (
         <PaneCard
             isOpen={!!selected}
@@ -339,13 +372,14 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                 isVisible={isVisible}
                 onClose={handleClose}
                 title="Tracking Board"
+                searchScope="tracking"
                 actions={<PillButton icon={Settings} onClick={openSettings} label="Settings" />}
             >
             <div className="flex-1 min-h-0 relative isolate bg-themewhite" {...swipeBack}>
                 <div className="h-full isolate">
                     <div
                         className="h-full overflow-y-auto overscroll-y-contain"
-                        style={{ paddingTop: '0.25rem', paddingBottom: 'calc(5rem + var(--sab,0px))' }}
+                        style={{ paddingTop: '0.25rem', paddingBottom: 'calc(5.5rem + var(--sab,0px))' }}
                     >
                         <div className="px-3 pb-3">
                             <TrackingCategoryBar entries={entries} value={category} onChange={setCategory} />
@@ -353,10 +387,11 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                         <TrackingCardList entries={cards} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
                     </div>
                 </div>
-                <div className="absolute bottom-0 inset-x-0 z-10 h-[calc(2rem+var(--sab,0px))] pointer-events-none">
+                <div
+                    className="absolute bottom-0 inset-x-0 z-10 flex justify-end px-6 pt-8 pointer-events-none"
+                    style={{ paddingBottom: 'max(1.5rem, calc(var(--sab,0px) + 1.5rem))' }}
+                >
                     <GlassBand edge="bottom" className="inset-0" />
-                </div>
-                <div className="absolute bottom-4 right-4 z-20 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
                     <AddFab label="Check in" onClick={openCheckIn} />
                 </div>
                 {cardSheet}
@@ -369,7 +404,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         )
     }
 
-    // ── Desktop: BaseDrawer overlay ──
     return (
         <TrackingBoardScope value={scope}>
         <BaseDrawer
@@ -387,7 +421,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         >
             <div className="relative h-full">
                 <div className="flex absolute inset-0 overflow-hidden">
-                    {/* Left rail — mirrors the Messaging left pane: search + bare gear, then the grouped list */}
                     <DesktopRail>
                         <RailSearchRow value={query} onChange={setQuery} placeholder="Search..." onSettings={openSettings} settingsLabel="Tracking board settings" />
                         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
@@ -405,7 +438,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                         </div>
                     </DesktopRail>
 
-                    {/* Main pane — the grid, always; a row opens the centered card overlay */}
                     <div className="relative flex-1 min-w-0 bg-themewhite">
                         <TrackingGrid entries={entries} now={now} activeId={activeId} onSelect={openEntry} />
                         {paneCard}

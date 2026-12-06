@@ -1625,6 +1625,7 @@ export type Database = {
           id: string
           is_serialized: boolean
           item_type: string
+          layout_at: string | null
           lin: string | null
           location_id: string | null
           location_tag_id: string | null
@@ -1637,11 +1638,15 @@ export type Database = {
           parent_item_id: string | null
           photo_ref: Json | null
           photo_url: string | null
+          pin_x_cm: number | null
+          pin_y_cm: number | null
+          placed: string | null
           quantity: number
           quantity_authorized: number | null
           represents_location_id: string | null
           serial_number: string | null
           signed_out_external: boolean
+          slot_index: number | null
           sub_cluster_id: string | null
           target_clinic_ids: string[]
           turn_in_origin_location_id: string | null
@@ -1660,6 +1665,7 @@ export type Database = {
           id?: string
           is_serialized?: boolean
           item_type?: string
+          layout_at?: string | null
           lin?: string | null
           location_id?: string | null
           location_tag_id?: string | null
@@ -1672,11 +1678,15 @@ export type Database = {
           parent_item_id?: string | null
           photo_ref?: Json | null
           photo_url?: string | null
+          pin_x_cm?: number | null
+          pin_y_cm?: number | null
+          placed?: string | null
           quantity?: number
           quantity_authorized?: number | null
           represents_location_id?: string | null
           serial_number?: string | null
           signed_out_external?: boolean
+          slot_index?: number | null
           sub_cluster_id?: string | null
           target_clinic_ids?: string[]
           turn_in_origin_location_id?: string | null
@@ -1695,6 +1705,7 @@ export type Database = {
           id?: string
           is_serialized?: boolean
           item_type?: string
+          layout_at?: string | null
           lin?: string | null
           location_id?: string | null
           location_tag_id?: string | null
@@ -1707,11 +1718,15 @@ export type Database = {
           parent_item_id?: string | null
           photo_ref?: Json | null
           photo_url?: string | null
+          pin_x_cm?: number | null
+          pin_y_cm?: number | null
+          placed?: string | null
           quantity?: number
           quantity_authorized?: number | null
           represents_location_id?: string | null
           serial_number?: string | null
           signed_out_external?: boolean
+          slot_index?: number | null
           sub_cluster_id?: string | null
           target_clinic_ids?: string[]
           turn_in_origin_location_id?: string | null
@@ -1756,12 +1771,16 @@ export type Database = {
           clinic_id: string
           created_at: string
           created_by: string
+          d_cm: number | null
           deleted_at: string | null
+          elev_cm: number
+          h_cm: number | null
           holder_user_id: string | null
           id: string
           is_default_zone: boolean
           is_turn_in_zone: boolean
           kind: string
+          layout_at: string | null
           name: string
           ordinal: number
           overlay_feature_id: string | null
@@ -1769,19 +1788,29 @@ export type Database = {
           parent_id: string | null
           photo_data: string | null
           photo_ref: Json | null
+          placed: string | null
+          px_cm: number | null
+          py_cm: number | null
+          shape: Json | null
           target_clinic_ids: string[]
           updated_at: string
+          w_cm: number | null
+          yaw_deg: number
         }
         Insert: {
           clinic_id: string
           created_at?: string
           created_by: string
+          d_cm?: number | null
           deleted_at?: string | null
+          elev_cm?: number
+          h_cm?: number | null
           holder_user_id?: string | null
           id?: string
           is_default_zone?: boolean
           is_turn_in_zone?: boolean
           kind?: string
+          layout_at?: string | null
           name: string
           ordinal?: number
           overlay_feature_id?: string | null
@@ -1789,19 +1818,29 @@ export type Database = {
           parent_id?: string | null
           photo_data?: string | null
           photo_ref?: Json | null
+          placed?: string | null
+          px_cm?: number | null
+          py_cm?: number | null
+          shape?: Json | null
           target_clinic_ids?: string[]
           updated_at?: string
+          w_cm?: number | null
+          yaw_deg?: number
         }
         Update: {
           clinic_id?: string
           created_at?: string
           created_by?: string
+          d_cm?: number | null
           deleted_at?: string | null
+          elev_cm?: number
+          h_cm?: number | null
           holder_user_id?: string | null
           id?: string
           is_default_zone?: boolean
           is_turn_in_zone?: boolean
           kind?: string
+          layout_at?: string | null
           name?: string
           ordinal?: number
           overlay_feature_id?: string | null
@@ -1809,8 +1848,14 @@ export type Database = {
           parent_id?: string | null
           photo_data?: string | null
           photo_ref?: Json | null
+          placed?: string | null
+          px_cm?: number | null
+          py_cm?: number | null
+          shape?: Json | null
           target_clinic_ids?: string[]
           updated_at?: string
+          w_cm?: number | null
+          yaw_deg?: number
         }
         Relationships: [
           {

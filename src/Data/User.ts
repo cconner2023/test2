@@ -248,6 +248,29 @@ export const ranksByComponent: Record<Component, readonly string[]> = {
     USAF: ['AB', 'Amn', 'A1C', 'SrA', 'SSgt', 'TSgt', 'MSgt', 'SMSgt', 'CMSgt', '2d Lt', '1st Lt', 'Capt', 'Maj', 'Lt Col', 'Col'],
 };
 
+export const payGradeByRank: Record<Component, Readonly<Record<string, string>>> = {
+    USA: {
+        PV1: 'E-1', PV2: 'E-2', PFC: 'E-3', SPC: 'E-4', CPL: 'E-4', SGT: 'E-5', SSG: 'E-6',
+        SFC: 'E-7', MSG: 'E-8', '1SG': 'E-8', SGM: 'E-9', CSM: 'E-9',
+        '2LT': 'O-1', '1LT': 'O-2', CPT: 'O-3', MAJ: 'O-4', LTC: 'O-5', COL: 'O-6',
+    },
+    USN: {
+        SR: 'E-1', SA: 'E-2', SN: 'E-3', PO3: 'E-4', PO2: 'E-5', PO1: 'E-6',
+        CPO: 'E-7', SCPO: 'E-8', MCPO: 'E-9',
+        ENS: 'O-1', LTJG: 'O-2', LT: 'O-3', LCDR: 'O-4', CDR: 'O-5', CAPT: 'O-6',
+    },
+    USMC: {
+        Pvt: 'E-1', PFC: 'E-2', LCpl: 'E-3', Cpl: 'E-4', Sgt: 'E-5', SSgt: 'E-6',
+        GySgt: 'E-7', MSgt: 'E-8', '1stSgt': 'E-8', MGySgt: 'E-9', SgtMaj: 'E-9',
+        '2ndLt': 'O-1', '1stLt': 'O-2', Capt: 'O-3', Maj: 'O-4', LtCol: 'O-5', Col: 'O-6',
+    },
+    USAF: {
+        AB: 'E-1', Amn: 'E-2', A1C: 'E-3', SrA: 'E-4', SSgt: 'E-5', TSgt: 'E-6',
+        MSgt: 'E-7', SMSgt: 'E-8', CMSgt: 'E-9',
+        '2d Lt': 'O-1', '1st Lt': 'O-2', Capt: 'O-3', Maj: 'O-4', 'Lt Col': 'O-5', Col: 'O-6',
+    },
+};
+
 /** Flat ranks array — first 12 entries preserve legacy encoding indices */
 export const ranks: string[] = (() => {
     const legacy = ['PV1', 'PV2', 'PFC', 'SPC', 'SGT', 'SSG', 'SFC', 'MSG', '1LT', 'CPT', 'MAJ', 'LTC'];

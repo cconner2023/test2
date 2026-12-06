@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import { FileText, FileImage, FileVideo, FileAudio, FileArchive, File as FileIcon, Download, Share2, ExternalLink } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FileText, FileImage, FileVideo, FileAudio, FileArchive, File as FileIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { FileContent } from '../../lib/signal/messageContent'
-import { downloadDecryptedAttachment } from '../../lib/signal/attachmentService'
+import { downloadDecryptedAttachment, attachmentIsLocal } from '../../lib/signal/attachmentService'
 import { downloadBlob } from '../../Utilities/downloadUtils'
 import { formatBytes } from '@/Components/primitives/UploadProgress'
 
@@ -21,60 +21,80 @@ function iconFor(mime: string): LucideIcon {
  * xml) would run as the app; only inert raster/media/pdf/plain text qualify.
  */
 const SAFE_INLINE = /^(image\/(png|jpe?g|gif|webp|heic|heif|avif|bmp)|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+|application\/pdf|text\/plain)$/i
-const previewable = (mime: string) => SAFE_INLINE.test(mime)
+export const previewable = (mime: string) => SAFE_INLINE.test(mime)
 /** Everything else is materialised as octet-stream so the browser downloads it. */
 const blobType = (mime: string) => (SAFE_INLINE.test(mime) ? mime : 'application/octet-stream')
 
 type Phase = 'idle' | 'loading' | 'ready' | 'gone' | 'error'
 
 /**
- * Received or sent arbitrary file. Download is two taps on purpose: the first fetches
- * and decrypts, the second opens/shares. iOS Safari refuses navigator.share and
- * window.open once the user activation from the first tap has been spent on an
- * async download, so the action must hang off a fresh tap.
+ * Received or sent arbitrary file. The card carries one tap: the first fetches and
+ * decrypts, the next views. iOS Safari refuses navigator.share and window.open once
+ * the user activation from the first tap has been spent on an async download, so the
+ * view must hang off a fresh tap. Share, Save and Send in app live in the message's
+ * context menu, which prepares its own copy from the ciphertext cache.
  */
-export function FileAttachmentBubble({ content, isOwn }: { content: FileContent; isOwn: boolean }) {
+export function FileAttachmentBubble({ content, isOwn }: {
+  content: FileContent
+  isOwn: boolean
+}) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [file, setFile] = useState<File | null>(null)
   const [url, setUrl] = useState<string | null>(null)
+  const [local, setLocal] = useState(false)
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
 
+  const inFlight = useRef(false)
+
   const fetchFile = useCallback(async () => {
-    if (phase === 'loading' || !content.path) return
+    if (inFlight.current || !content.path) return
+    inFlight.current = true
     setPhase('loading')
     const res = await downloadDecryptedAttachment(content.path, content.key, content.store, content.mime)
+    inFlight.current = false
     if (!res.ok) { setPhase(res.error === 'not_found' ? 'gone' : 'error'); return }
     const f = new File([res.data], content.name, { type: blobType(content.mime) })
     setFile(f)
     setUrl(URL.createObjectURL(f))
     setPhase('ready')
-  }, [phase, content])
+  }, [content])
 
-  const canShareFile = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })
+  const autoTried = useRef<string | null>(null)
+  const fetchRef = useRef(fetchFile)
+  fetchRef.current = fetchFile
 
-  const share = useCallback(() => {
-    if (!file) return
-    navigator.share({ files: [file], title: file.name }).catch(() => {})
-  }, [file])
+  useEffect(() => {
+    const path = content.path
+    if (!path || autoTried.current === path) return
+    autoTried.current = path
+    let live = true
+    void attachmentIsLocal(path, content.store).then(cached => {
+      if (!live || !cached) return
+      setLocal(true)
+      void fetchRef.current()
+    })
+    return () => { live = false }
+  }, [content.path, content.store])
 
-  const save = useCallback(() => {
-    if (!file) return
+  const primary = useCallback(() => {
+    if (phase === 'idle' || phase === 'error') { void fetchFile(); return }
+    if (phase !== 'ready' || !file) return
+    if (previewable(content.mime) && url) { window.open(url, '_blank', 'noopener'); return }
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: file.name }).catch(() => {})
+      return
+    }
     downloadBlob(file, content.name)
-  }, [file, content.name])
-
-  const open = useCallback(() => {
-    if (url) window.open(url, '_blank', 'noopener')
-  }, [url])
+  }, [phase, fetchFile, file, url, content.mime, content.name])
 
   const Icon = iconFor(content.mime)
   const sub = isOwn ? 'text-white/70' : 'text-tertiary'
-  const btn = `w-8 h-8 rounded-full flex items-center justify-center active:scale-95 ${isOwn ? 'bg-white/20 text-white' : 'bg-themeblue2/10 text-themeblue2'}`
 
   return (
     <div className="flex items-center gap-2.5 min-w-[200px] max-w-[280px]" onClick={e => e.stopPropagation()}>
       <button
-        onClick={phase === 'idle' || phase === 'error' ? fetchFile : undefined}
+        onClick={primary}
         className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isOwn ? 'bg-white/20' : 'bg-themeblue2/10'}`}
       >
         {phase === 'loading' ? (
@@ -83,24 +103,16 @@ export function FileAttachmentBubble({ content, isOwn }: { content: FileContent;
           <Icon size={18} className={isOwn ? 'text-white' : 'text-themeblue2'} />
         )}
       </button>
-      <div className="min-w-0 flex-1">
+      <button onClick={primary} className="min-w-0 flex-1 text-left">
         <p className="text-[10pt] font-medium truncate">{content.name}</p>
         <p className={`text-[9pt] ${sub}`}>
           {phase === 'gone' ? 'No longer available'
             : phase === 'error' ? 'Couldn’t open. Tap to retry.'
-            : phase === 'idle' ? `${formatBytes(content.size)} · Tap to download`
+            : phase === 'idle' ? `${formatBytes(content.size)}${local ? '' : ' · Tap to download'}`
+            : phase === 'ready' ? `${formatBytes(content.size)} · ${previewable(content.mime) ? 'Tap to view' : 'Tap to save'}`
             : formatBytes(content.size)}
         </p>
-      </div>
-      {phase === 'ready' && previewable(content.mime) && (
-        <button onClick={open} className={btn} aria-label="Open"><ExternalLink size={14} /></button>
-      )}
-      {phase === 'ready' && canShareFile && (
-        <button onClick={share} className={btn} aria-label="Share"><Share2 size={14} /></button>
-      )}
-      {phase === 'ready' && !canShareFile && (
-        <button onClick={save} className={btn} aria-label="Save"><Download size={14} /></button>
-      )}
+      </button>
     </div>
   )
 }

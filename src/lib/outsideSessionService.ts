@@ -8,7 +8,7 @@
  */
 
 import { supabase } from './supabase'
-import { callRpc, type Result } from './result'
+import { asJson, callRpc, type Result } from './result'
 import { createLogger } from '../Utilities/Logger'
 import { sealToOutsidePub } from './outsideSeal'
 
@@ -30,7 +30,7 @@ export async function sendOutsideSessionReply(
     () => supabase.rpc('send_outside_session_reply', {
       p_session_id: sessionId,
       p_text: text,
-      p_sealed: sealed,
+      p_sealed: asJson(sealed),
     }),
     'sendOutsideSessionReply', logger,
   )
@@ -51,7 +51,7 @@ export async function ringOutsideSession(
     () => supabase.rpc('ring_outside_session', {
       p_session_id: sessionId,
       p_call_id: callId,
-      p_offer_sdp: offer,
+      p_offer_sdp: asJson(offer),
     }),
     'ringOutsideSession', logger,
   )

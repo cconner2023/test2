@@ -1,16 +1,20 @@
 import { Fragment, useCallback, useMemo, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { Check, Plus, Users } from 'lucide-react'
+import { Check, Mail, Plus, Users } from 'lucide-react'
 import { FooterPill } from '../primitives/FooterPill'
 import { ActionButton } from '../primitives/ActionButton'
 import { PillButton } from '../primitives/HeaderPill'
+import { TextInput } from '../primitives/FormInputs'
 import { UserAvatar } from '../Settings/UserAvatar'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { useMessageRoster } from '../../Hooks/useMessageRoster'
 import { useMessagingStore } from '../../stores/useMessagingStore'
+import { useOutboundAllowed } from '../../Hooks/useOutboundAllowed'
 import { useOffRosterAdd } from './useOffRosterAdd'
 import { getDisplayName } from '../../Utilities/nameUtils'
 import { displayGroupName, type GroupInfo } from '../../lib/signal/groupTypes'
+import { isMilEmail, MIL_UNSUPPORTED_MESSAGE } from '../../lib/outsideEntityService'
+import type { OutsideEntityChannel } from '../../lib/outsideEntityChannelStore'
 import type { StackNav, StackScreen } from '../stackNav'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 
@@ -35,6 +39,29 @@ import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 export type ContactPickerTarget =
   | { kind: 'contact'; medic: ClinicMedic }
   | { kind: 'group'; group: GroupInfo }
+  | { kind: 'entity'; channel: OutsideEntityChannel }
+  | { kind: 'email'; email: string }
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const emailKey = (email: string) => `mailto:${email}`
+
+export function contactTargetId(t: ContactPickerTarget): string {
+  switch (t.kind) {
+    case 'group': return t.group.groupId
+    case 'entity': return t.channel.entity_id
+    case 'email': return emailKey(t.email)
+    default: return t.medic.id
+  }
+}
+
+export function contactTargetName(t: ContactPickerTarget): string {
+  switch (t.kind) {
+    case 'group': return displayGroupName(t.group.name)
+    case 'entity': return t.channel.recipient_email
+    case 'email': return t.email
+    default: return getDisplayName(t.medic)
+  }
+}
 
 export interface ContactPickerOptions {
   /** Shared nav of the host OverlayStack — off-roster resets the card through it. */
@@ -52,6 +79,8 @@ export interface ContactPickerOptions {
   extraPeers?: ClinicMedic[]
   /** List existing (non-system) groups alongside contacts. */
   includeGroups?: boolean
+  outsideChannels?: OutsideEntityChannel[]
+  allowOutsideEmail?: boolean
   /** Offer the New Group builder in the footer. */
   allowCreateGroup?: boolean
   /** Fires after createGroup resolves. The host decides what happens next —
@@ -73,9 +102,6 @@ export interface ContactPicker {
   /** Multi-select: what is currently checked, resolved to contacts / groups. */
   selectedTargets: ContactPickerTarget[]
   selectedCount: number
-  /** Open the card straight into the New Group builder (a "New Group" entry point
-   *  outside this card, e.g. a conversation-list action). */
-  openGroupMode: () => void
   /** Tear down selection, group draft and lookup state (call from onClose / on open). */
   reset: () => void
 }
@@ -89,6 +115,8 @@ export function useContactPicker({
   selfLabel,
   extraPeers,
   includeGroups = false,
+  outsideChannels,
+  allowOutsideEmail = false,
   allowCreateGroup = false,
   onGroupCreated,
   hideAdd = false,
@@ -104,6 +132,11 @@ export function useContactPicker({
   // Peers resolved by QR / email / user code. They join the roster for this card
   // only; useOffRosterAdd has already persisted the profile.
   const [foundPeers, setFoundPeers] = useState<ClinicMedic[]>([])
+
+  const [emailDrafts, setEmailDrafts] = useState<string[]>([])
+  const [outEmail, setOutEmail] = useState('')
+  const [outError, setOutError] = useState<string | null>(null)
+  const outboundAllowed = useOutboundAllowed(allowOutsideEmail)
 
   const [groupName, setGroupName] = useState('')
   const [groupMemberIds, setGroupMemberIds] = useState<Set<string>>(new Set())
@@ -135,6 +168,10 @@ export function useContactPicker({
     })
   }, [])
 
+  const toggleOn = useCallback((id: string) => {
+    setSelected(prev => (prev.has(id) ? prev : new Set(prev).add(id)))
+  }, [])
+
   const toggleGroupMember = useCallback((id: string) => {
     setGroupMemberIds(prev => {
       const next = new Set(prev)
@@ -153,6 +190,24 @@ export function useContactPicker({
     else onPick?.({ kind: 'contact', medic })
   }, [mode, multiSelect, onPick, toggle, toggleGroupMember])
 
+  const handleAddEmail = useCallback(() => {
+    const email = outEmail.trim().toLowerCase()
+    if (!EMAIL_RE.test(email)) { setOutError('Enter a valid email address'); return }
+    if (isMilEmail(email)) { setOutError(MIL_UNSUPPORTED_MESSAGE); return }
+    const live = (outsideChannels ?? []).find(c => c.recipient_email.toLowerCase() === email)
+    if (live) {
+      if (multiSelect) toggleOn(live.entity_id)
+      else onPick?.({ kind: 'entity', channel: live })
+    } else {
+      setEmailDrafts(prev => (prev.includes(email) ? prev : [...prev, email]))
+      if (multiSelect) toggleOn(emailKey(email))
+      else onPick?.({ kind: 'email', email })
+    }
+    setOutEmail('')
+    setOutError(null)
+    navRef.current?.reset()
+  }, [outEmail, outsideChannels, multiSelect, onPick, toggleOn, navRef])
+
   const offRoster = useOffRosterAdd({ navRef, onFound: handleFound })
   const resetOffRoster = offRoster.reset
 
@@ -160,6 +215,9 @@ export function useContactPicker({
     setMode('contacts')
     setSelected(new Set())
     setFoundPeers([])
+    setEmailDrafts([])
+    setOutEmail('')
+    setOutError(null)
     setGroupName('')
     setGroupMemberIds(new Set())
     setGroupCreating(false)
@@ -204,10 +262,12 @@ export function useContactPicker({
   const selectedTargets = useMemo<ContactPickerTarget[]>(() => {
     if (!multiSelect) return []
     const out: ContactPickerTarget[] = []
+    for (const e of emailDrafts) if (selected.has(emailKey(e))) out.push({ kind: 'email', email: e })
+    for (const c of outsideChannels ?? []) if (selected.has(c.entity_id)) out.push({ kind: 'entity', channel: c })
     for (const g of groupList) if (selected.has(g.groupId)) out.push({ kind: 'group', group: g })
     for (const m of roster) if (selected.has(m.id)) out.push({ kind: 'contact', medic: m })
     return out
-  }, [multiSelect, groupList, roster, selected])
+  }, [multiSelect, emailDrafts, outsideChannels, groupList, roster, selected])
 
   // ── Rows ────────────────────────────────────────────────────────────
   // One row shape for contacts and groups: avatar, name, and a trailing check
@@ -238,6 +298,12 @@ export function useContactPicker({
       lastName={medic.lastName}
       className="w-8 h-8"
     />
+  )
+
+  const entityAvatar = () => (
+    <div className="w-8 h-8 rounded-full bg-themeyellow/15 flex items-center justify-center shrink-0">
+      <Mail size={14} className="text-themeyellow" />
+    </div>
   )
 
   const groupAvatar = (label: string) => (
@@ -278,13 +344,36 @@ export function useContactPicker({
     const groups = includeGroups
       ? groupList.filter(g => !q || displayGroupName(g.name).toLowerCase().includes(q))
       : []
+    const entities = (outsideChannels ?? [])
+      .filter(c => !q || c.recipient_email.toLowerCase().includes(q))
+    const drafts = emailDrafts.filter(e => !q || e.includes(q))
 
-    if (contacts.length === 0 && groups.length === 0) {
+    if (contacts.length === 0 && groups.length === 0 && entities.length === 0 && drafts.length === 0) {
       return <p className="text-[10pt] text-tertiary text-center py-6">{emptyText}</p>
     }
 
     return (
       <div className="py-1">
+        {drafts.map(email =>
+          row(
+            emailKey(email),
+            entityAvatar(),
+            email,
+            selected.has(emailKey(email)),
+            () => (multiSelect ? toggle(emailKey(email)) : onPick?.({ kind: 'email', email })),
+            multiSelect,
+          ),
+        )}
+        {entities.map(channel =>
+          row(
+            channel.entity_id,
+            entityAvatar(),
+            channel.recipient_email,
+            selected.has(channel.entity_id),
+            () => (multiSelect ? toggle(channel.entity_id) : onPick?.({ kind: 'entity', channel })),
+            multiSelect,
+          ),
+        )}
         {groups.map(group => {
           const label = displayGroupName(group.name)
           return row(
@@ -319,6 +408,16 @@ export function useContactPicker({
     if (!hideAdd) {
       buttons.push(<ActionButton key="add" icon={Plus} label="Add" onClick={() => offRoster.openMethods(nav)} />)
     }
+    if (mode === 'contacts' && allowOutsideEmail && outboundAllowed) {
+      buttons.push(
+        <ActionButton
+          key="email"
+          icon={Mail}
+          label="Email"
+          onClick={() => { setOutEmail(''); setOutError(null); nav.push('addoutside') }}
+        />,
+      )
+    }
     if (mode === 'contacts') {
       const extra = extraFooter?.(nav)
       if (extra) buttons.push(<Fragment key="extra">{extra}</Fragment>)
@@ -350,11 +449,35 @@ export function useContactPicker({
     render: (_p: unknown, _nav: StackNav, filter: string) => body(filter),
   }
 
+  const outsideScreen: StackScreen = {
+    title: 'Email Contact',
+    onBack: (nav) => { setOutEmail(''); setOutError(null); nav.pop() },
+    ...(EMAIL_RE.test(outEmail.trim().toLowerCase()) && !isMilEmail(outEmail)
+      ? {
+          headerActions: (
+            <PillButton icon={Check} iconSize={18} accent="success" label="Add" onClick={handleAddEmail} />
+          ),
+        }
+      : {}),
+    render: () => (
+      <div className="px-1 py-1">
+        <TextInput
+          label="Email"
+          value={outEmail}
+          onChange={(v) => { setOutEmail(v); if (outError) setOutError(null) }}
+          placeholder="name@example.com"
+          type="email"
+          inputMode="email"
+          hint={isMilEmail(outEmail) ? MIL_UNSUPPORTED_MESSAGE : outError}
+        />
+      </div>
+    ),
+  }
+
   return {
-    screens: { main, ...offRoster.screens },
+    screens: { main, ...offRoster.screens, ...(allowOutsideEmail ? { addoutside: outsideScreen } : {}) },
     selectedTargets,
     selectedCount: selected.size,
-    openGroupMode: enterGroupMode,
     reset,
   }
 }

@@ -271,7 +271,7 @@ export function ClusterRosterSection<T>({
           {/* NOTE: no blanket empty state. A cluster with sub-units but no
               members must still render its group headers — they're the only
               manage surface. */}
-          {loading && members.length === 0 ? <SkeletonRows count={4} variant="avatar" /> : groups.map((g, idx) => {
+          {loading && members.length === 0 ? <SkeletonRows count={4} variant="text" /> : groups.map((g, idx) => {
             const rows = (
               <div className={itemsClassName}>
                 {g.items.length === 0

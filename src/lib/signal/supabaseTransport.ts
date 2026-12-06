@@ -59,12 +59,12 @@ export class SupabaseTransport implements SignalTransport {
       () => supabase.rpc('send_signal_message', {
         p_id: params.id,
         p_recipient_id: params.recipientId,
-        p_sender_device_id: params.senderDeviceId ?? null,
-        p_recipient_device_id: params.recipientDeviceId ?? null,
+        p_sender_device_id: params.senderDeviceId ?? undefined,
+        p_recipient_device_id: params.recipientDeviceId ?? undefined,
         p_message_type: params.messageType,
         p_payload: params.payload as Json,
-        p_group_id: params.groupId ?? null,
-        p_origin_id: params.originId ?? null,
+        p_group_id: params.groupId ?? undefined,
+        p_origin_id: params.originId ?? undefined,
       }),
       'sendMessage',
     )
@@ -144,7 +144,7 @@ export class SupabaseTransport implements SignalTransport {
     return this.runQuery(
       () => supabase.rpc('mark_signal_messages_read', {
         p_message_ids: messageIds,
-        p_recipient_id: recipientId ?? null,
+        p_recipient_id: recipientId ?? undefined,
       }),
       'markRead',
     )

@@ -4,23 +4,11 @@ import { RefreshCw } from 'lucide-react'
 import { useLinkeeChannel } from '../Hooks/useDeviceLink'
 import { LoadingSpinner } from '@/Components/primitives/LoadingSpinner'
 
-/**
- * Linkee side of a device link: subscribes to Realtime and shows the QR another
- * logged-in device scans to hand this one a session.
- *
- * Hosted by LoginScreen (qr mode) and by the lock screens, which is the case that
- * matters — a browser holding a stale session never reaches LoginScreen, so this
- * is the only recovery lane left when both the password and the PIN are gone.
- */
 export function DeviceLinkQrView({ onSettledChange }: { onSettledChange?: (settled: boolean) => void }) {
   const { channelId, status, error, channelState, regenerate, handoffPublicKey } = useLinkeeChannel()
-  // Wait for the handoff public key too, so the QR always carries a seal target.
+
   const ready = channelState === 'ready' && !!handoffPublicKey
 
-  // Bound the connection wait. A relay that never comes up would park the HUD
-  // forever, so if we haven't gone ready (or errored) within the window, treat it
-  // as a failure and surface the SAME "try again" affordance a channel error does
-  // — no password fallback, no inline error. Tapping retry regenerates + clears it.
   const [timedOut, setTimedOut] = useState(false)
   const LINK_CONNECT_TIMEOUT_MS = 5000
   useEffect(() => {
@@ -30,18 +18,11 @@ export function DeviceLinkQrView({ onSettledChange }: { onSettledChange?: (settl
   }, [ready, channelState, timedOut])
   const retry = useCallback(() => { setTimedOut(false); regenerate() }, [regenerate])
 
-  // Failure = the channel errored, or the connection window elapsed.
   const failed = channelState === 'error' || timedOut
 
-  // Tell the host when there's something to reveal — the QR is up, or it failed
-  // into a retry. The HUD morph parks until this flips so we never expand onto the
-  // bare "Connecting…" state.
   const settled = ready || failed
   useEffect(() => { onSettledChange?.(settled) }, [settled, onSettledChange])
 
-  // Once the channel is ready, flip `reveal` on the next frame so the QR panel
-  // fades + slides up via CSS transition instead of snapping in after load. Height
-  // is owned by the enclosing StackBody (ResizeObserver), so no max-h juggling here.
   const [reveal, setReveal] = useState(false)
   useEffect(() => {
     if (!ready) { setReveal(false); return }
@@ -53,23 +34,21 @@ export function DeviceLinkQrView({ onSettledChange }: { onSettledChange?: (settl
     if (!canvas || !channelId || !handoffPublicKey) return
     try {
       bwipjs.toCanvas(canvas, {
-        // Device-link payload (Option A): channelId + the linkee's ephemeral handoff
-        // public key. The scanner (SessionsDevicesPanel) parses this JSON.
+
         bcid: 'qrcode',
         text: JSON.stringify({ v: 1, c: channelId, k: handoffPublicKey }),
         scale: 4,
-        padding: 3,
+        paddingwidth: 3,
+        paddingheight: 3,
       })
     } catch {
-      // non-critical
+
     }
   }, [channelId, handoffPublicKey])
 
   return (
     <div className="relative">
-      {/* Connecting / try-again placeholder — fades out as the QR reveals. While
-          connecting it spins; on failure (error or timeout) it becomes a bare
-          tap-to-try-again (no inline error copy). */}
+
       <div
         className={`flex flex-col items-center justify-center gap-2 transition-opacity duration-300 ease-out ${
           ready ? 'absolute inset-0 opacity-0 pointer-events-none' : 'py-4 opacity-100'
@@ -88,7 +67,6 @@ export function DeviceLinkQrView({ onSettledChange }: { onSettledChange?: (settl
         )}
       </div>
 
-      {/* QR panel — fades up (opacity + translate) on ready; height morph is the StackBody's job */}
       {ready && (
         <div
           className={`transition-all duration-500 ease-out ${

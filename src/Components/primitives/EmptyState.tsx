@@ -14,6 +14,7 @@
 import type { ReactNode } from 'react'
 import { useRef } from 'react'
 import type { LucideIcon } from 'lucide-react'
+import { GradientDashedBorder } from './GradientBorderCard'
 
 interface EmptyStateAction {
     icon: LucideIcon
@@ -80,8 +81,9 @@ export const EmptyState = ({
                 ref={anchorRef}
                 onClick={() => anchorRef.current && action.onClick(anchorRef.current)}
                 aria-label={action.label}
-                className={`flex items-center justify-center gap-1.5 w-full py-3 rounded-2xl border border-dashed border-themeblue2 text-themeblue2 text-[10pt] font-medium hover:text-primary hover:border-primary hover:bg-themeblue2/5 active:text-primary active:border-primary active:scale-[0.98] transition-all ${className}`}
+                className={`relative flex items-center justify-center gap-1.5 w-full py-3 rounded-2xl text-themeblue2 text-[10pt] font-medium hover:text-primary hover:bg-themeblue2/5 active:text-primary active:scale-[0.98] transition-all ${className}`}
             >
+                <GradientDashedBorder radius={16} />
                 <Glyph className="w-4 h-4" />
             </button>
         )

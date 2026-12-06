@@ -6,11 +6,8 @@ import { getTileFromCache, getTileSource } from '../../lib/mapTileService';
 type RGB = [number, number, number];
 
 export interface TileTheme {
-  /** Light pixels (land, open areas) map to this color */
   background: RGB;
-  /** Dark pixels (roads, labels, boundaries) map to this color */
   foreground: RGB;
-  /** Mid-range pixels (water, parks, features) map to this color */
   accent: RGB;
 }
 
@@ -38,44 +35,42 @@ export function getTileTheme(name: ThemeName, mode: ThemeMode): TileTheme {
   return TILE_THEMES[`${name}-${mode}`] ?? TILE_THEMES[`default-${mode}`];
 }
 
-// Backward-compat aliases
 export const TILE_THEME_LIGHT: TileTheme = TILE_THEMES['default-light'];
 export const TILE_THEME_DARK: TileTheme  = TILE_THEMES['default-dark'];
 
 
-export function recolorPixels(data: Uint8ClampedArray, colors: TileTheme): void {
+const luts = new WeakMap<TileTheme, Uint8ClampedArray>();
+
+function themeLut(colors: TileTheme): Uint8ClampedArray {
+  const hit = luts.get(colors);
+  if (hit) return hit;
   const { background: bg, foreground: fg, accent: ac } = colors;
-
-  for (let i = 0; i < data.length; i += 4) {
-    const lum = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 255;
-
-    let r: number, g: number, b: number;
-
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let n = 0; n < 256; n++) {
+    const lum = n / 255;
+    let from: RGB, to: RGB, k: number;
     if (lum < 0.42) {
-      // Dark pixels (text, road outlines, labels) → foreground.
-      // OSM text is typically #333–#555 (lum 0.20–0.35), not pure black —
-      // the old 0.10 threshold was too low and mapped those to accent.
-      const t = lum / 0.42;
-      r = fg[0] + (ac[0] - fg[0]) * t * 0.20;
-      g = fg[1] + (ac[1] - fg[1]) * t * 0.20;
-      b = fg[2] + (ac[2] - fg[2]) * t * 0.20;
+      from = fg; to = ac; k = (lum / 0.42) * 0.20;
     } else if (lum < 0.62) {
-      // Anti-aliasing / mid-tones → blend fg → ac
-      const t = (lum - 0.42) / 0.20;
-      r = fg[0] + (ac[0] - fg[0]) * (0.20 + t * 0.80);
-      g = fg[1] + (ac[1] - fg[1]) * (0.20 + t * 0.80);
-      b = fg[2] + (ac[2] - fg[2]) * (0.20 + t * 0.80);
+      from = fg; to = ac; k = 0.20 + ((lum - 0.42) / 0.20) * 0.80;
     } else {
-      // Light pixels (land, buildings, roads) → accent to background
-      const t = (lum - 0.62) / 0.38;
-      r = ac[0] + (bg[0] - ac[0]) * t;
-      g = ac[1] + (bg[1] - ac[1]) * t;
-      b = ac[2] + (bg[2] - ac[2]) * t;
+      from = ac; to = bg; k = (lum - 0.62) / 0.38;
     }
+    lut[n * 3] = from[0] + (to[0] - from[0]) * k;
+    lut[n * 3 + 1] = from[1] + (to[1] - from[1]) * k;
+    lut[n * 3 + 2] = from[2] + (to[2] - from[2]) * k;
+  }
+  luts.set(colors, lut);
+  return lut;
+}
 
-    data[i] = r;
-    data[i + 1] = g;
-    data[i + 2] = b;
+export function recolorPixels(data: Uint8ClampedArray, colors: TileTheme): void {
+  const lut = themeLut(colors);
+  for (let i = 0; i < data.length; i += 4) {
+    const n = ((data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8) * 3;
+    data[i] = lut[n];
+    data[i + 1] = lut[n + 1];
+    data[i + 2] = lut[n + 2];
   }
 }
 
@@ -90,16 +85,24 @@ interface ThemedTileConfig {
 const configs = new Map<string, ThemedTileConfig>();
 let protocolReady = false;
 
+const blanks = new Map<string, Promise<ImageBitmap>>();
+
 function blankTile(theme: TileTheme): Promise<ImageBitmap> {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = `rgb(${theme.background[0]},${theme.background[1]},${theme.background[2]})`;
-    ctx.fillRect(0, 0, 256, 256);
+  const key = theme.background.join(',');
+  let base = blanks.get(key);
+  if (!base) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = `rgb(${key})`;
+      ctx.fillRect(0, 0, 256, 256);
+    }
+    base = createImageBitmap(c);
+    blanks.set(key, base);
   }
-  return createImageBitmap(c);
+  return base.then(b => createImageBitmap(b));
 }
 
 async function themedBitmap(blob: Blob, cfg: ThemedTileConfig): Promise<ImageBitmap> {

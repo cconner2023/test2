@@ -11,6 +11,7 @@ interface SheetMorphView {
   headerActions?: ReactNode
   headerLeft?: ReactNode
   rightFooter?: ReactNode
+  footer?: ReactNode
   body: ReactNode
 }
 
@@ -30,7 +31,7 @@ export function createSheetMorphStore(): SheetMorphStore {
   }
 }
 
-type Part = 'back' | 'title' | 'actions' | 'right' | 'body'
+type Part = 'back' | 'title' | 'actions' | 'right' | 'footer' | 'body'
 
 /** One piece of the published view, dropped into the matching Sheet prop. */
 export function SheetMorphSlot({ store, part }: { store: SheetMorphStore; part: Part }) {
@@ -52,6 +53,8 @@ export function SheetMorphSlot({ store, part }: { store: SheetMorphStore; part: 
       return <>{view.headerActions}</>
     case 'right':
       return <>{view.rightFooter}</>
+    case 'footer':
+      return <>{view.footer}</>
     case 'body':
       return <>{view.body}</>
   }

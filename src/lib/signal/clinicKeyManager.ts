@@ -60,7 +60,7 @@ export async function getClinicLocalIdentity(): Promise<StoredLocalIdentity | nu
  */
 export async function ensureClinicDeviceIdentity(
   userId: string,
-  clinicId: string,
+  _clinicId: string,
   personalDeviceId: string,
 ): Promise<StoredLocalIdentity> {
   const clinicDeviceId = makeClinicDeviceId(userId, personalDeviceId)

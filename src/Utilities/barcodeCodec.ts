@@ -398,7 +398,8 @@ export function renderBarcodeToCanvas(
     text: binary ? bytesToLatin1(base64ToUint8(encodedData.slice(ENCRYPTED_PREFIX.length))) : encodedData,
     ...(binary ? { binarytext: true } : {}),
     scale: options?.scale ?? 2,
-    padding: options?.padding ?? 3,
+    paddingwidth: options?.padding ?? 3,
+    paddingheight: options?.padding ?? 3,
     ...(options?.backgroundcolor ? { backgroundcolor: options.backgroundcolor } : {}),
   })
 }
@@ -437,7 +438,8 @@ export function renderBarcodeSymbol(
     text: symbol.text,
     ...(symbol.binary ? { binarytext: true } : {}),
     scale: options?.scale ?? 2,
-    padding: options?.padding ?? 3,
+    paddingwidth: options?.padding ?? 3,
+    paddingheight: options?.padding ?? 3,
     ...(options?.backgroundcolor ? { backgroundcolor: options.backgroundcolor } : {}),
   })
 }

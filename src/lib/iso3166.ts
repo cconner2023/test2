@@ -228,6 +228,14 @@ export const ISO_COUNTRIES: Iso3166Country[] = [
     name: 'Lithuania',
     subdivisions: [],
   },
+  {
+    code: 'RU',
+    name: 'Russia',
+    subdivisions: [
+      { code: 'SPE', name: 'Saint Petersburg' }, { code: 'LEN', name: 'Leningrad Oblast' },
+      { code: 'MOW', name: 'Moscow' }, { code: 'MOS', name: 'Moscow Oblast' },
+    ],
+  },
 ]
 
 const COUNTRY_BY_CODE = new Map(ISO_COUNTRIES.map(c => [c.code, c]))

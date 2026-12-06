@@ -9,12 +9,6 @@ interface IntakeRejectDialogProps {
   onDismiss: () => void
 }
 
-/**
- * Mirrors the main-app ConfirmDialog (notifyOnly + danger variant) visually
- * without importing it — the anon intake bundle stays isolated from
- * src/Components/(non-Public). Centered card on desktop, full-width sheet
- * on small viewports via the same Tailwind utility set scanned by intake.css.
- */
 export function IntakeRejectDialog({
   visible,
   title,

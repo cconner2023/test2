@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback } from 'react'
 import { ChevronRight, ChevronDown, MoreHorizontal } from 'lucide-react'
 import type { LocalPropertyLocation, LocalPropertyItem, HolderInfo } from '../../Types/PropertyTypes'
 import { itemAlert } from '../../Types/PropertyTypes'
-import { itemPassesLens, itemIsMine } from '../../Utilities/subCluster'
+import { itemPassesLens } from '../../Utilities/subCluster'
 import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/propertyAuthorized'
 
 interface PropertyLocationTreeProps {
@@ -27,15 +27,7 @@ interface PropertyLocationTreeProps {
   activeLocationId?: string | null
   onSelectAll?: () => void
   allSelected?: boolean
-  /** "My property" filter: when on, prune the tree to items the user OWNS
-   *  (`owner_user_id`), HOLDS by custody (`current_holder_id`), or STORES in their
-   *  member-zone (`myZoneIds`), plus the zones on their path. */
-  mineOnly?: boolean
-  /** The viewer's user id — needed to evaluate the "My property" filter. */
   currentUserId?: string | null
-  /** The viewer's member-zone location ids (self + descendants), from
-   *  `collectHolderZoneIds`. Items placed in these zones count as "mine". */
-  myZoneIds?: Set<string> | null
   /** Pre-resolved sub-cluster (platoon/squad) lens: an array narrows the tree to
    *  items in those sub-clusters (HQ/common items always pass); null/undefined =
    *  no narrowing. Render-only; see Utilities/subCluster.ts + v2/supervisor. */
@@ -71,9 +63,7 @@ export function PropertyLocationTree({
   activeLocationId,
   onSelectAll,
   allSelected,
-  mineOnly,
   currentUserId,
-  myZoneIds,
   subClusterLens,
   primaryClinicId,
   onOpenItemMenu,
@@ -190,11 +180,10 @@ export function PropertyLocationTree({
   // matching descendants). Mirrors PropertySearchOverlay's match fields.
   const q = (searchQuery ?? '').trim().toLowerCase()
   const isSearching = q.length > 0
-  const mineActive = !!currentUserId && !!mineOnly
   // Sub-cluster (platoon/squad) lens: an array narrows; null/undefined = show all.
   const subActive = Array.isArray(subClusterLens)
   const { displayRoots, displayMembers, displayUnassigned, displayRootItems } = useMemo(() => {
-    if (!isSearching && !mineActive && !subActive) return { displayRoots: roots, displayMembers: memberNodes, displayUnassigned: unassignedItems, displayRootItems: rootItems }
+    if (!isSearching && !subActive) return { displayRoots: roots, displayMembers: memberNodes, displayUnassigned: unassignedItems, displayRootItems: rootItems }
 
     const locName = (id: string | null) => (id ? locations.find(l => l.id === id)?.name ?? null : null)
     const matchesSearch = (i: LocalPropertyItem) => {
@@ -210,29 +199,22 @@ export function PropertyLocationTree({
         !!locName(i.location_id ?? null)?.toLowerCase().includes(q)
       )
     }
-    // "My property" = owned by the viewer (owner_user_id), held via custody
-    // (current_holder_id), OR stored in the viewer's member-zone (myZoneIds).
-    // Shared with displayItems via itemIsMine so tree + map can't drift.
-    const isMine = (i: LocalPropertyItem) => itemIsMine(i, { currentUserId, myZoneIds })
     // Squad lens — shared with the map canvas via itemPassesLens so the two surfaces
     // can't drift. Cross-cluster (foreign clinic_id), viewer-owned/held, and HQ/common
     // (sub_cluster_id == null) items always bypass; null lens = no narrowing.
     const inSubLens = (i: LocalPropertyItem) =>
-      itemPassesLens(i, { lens: subClusterLens, primaryClinicId, currentUserId })
+      itemPassesLens(i, { lens: subClusterLens ?? null, primaryClinicId, currentUserId })
     // Staged turn-in stock is a clinic-wide operational state, not squad property — it
-    // bypasses the mine/sub narrowings so the (system) Pending Turn-In zone never empties
+    // bypasses the sub narrowing so the (system) Pending Turn-In zone never empties
     // out from under the viewer (the authorized-split clone loses its owner_user_id bypass).
     // Search still applies. Mirrors PropertyPanel.displayItems + the unfiltered turn-in list.
     const turnInZoneIds = new Set(locations.filter(l => l.is_turn_in_zone).map(l => l.id))
     const atTurnIn = (i: LocalPropertyItem) => i.location_id != null && turnInZoneIds.has(i.location_id)
     const showItem = (i: LocalPropertyItem) =>
-      (!isSearching || matchesSearch(i)) && (atTurnIn(i) || ((!mineActive || isMine(i)) && inSubLens(i)))
+      (!isSearching || matchesSearch(i)) && (atTurnIn(i) || inSubLens(i))
 
     const filterNode = (node: TreeNode): TreeNode | null => {
-      // A location NAME hit keeps its whole subtree — but ONLY for a pure search. The
-      // "Mine" filter must never surface items the viewer doesn't own/hold just because
-      // a zone name matched, so the shortcut is disabled when mineActive.
-      if (isSearching && !mineActive && !subActive && node.location.name.toLowerCase().includes(q)) return node
+      if (isSearching && !subActive && node.location.name.toLowerCase().includes(q)) return node
       const children = node.children.map(filterNode).filter((n): n is TreeNode => n !== null)
       const nodeItems = node.items.filter(showItem)
       if (children.length === 0 && nodeItems.length === 0) return null
@@ -244,7 +226,7 @@ export function PropertyLocationTree({
       displayUnassigned: unassignedItems.filter(showItem),
       displayRootItems: rootItems.filter(showItem),
     }
-  }, [isSearching, mineActive, subActive, subClusterLens, primaryClinicId, currentUserId, myZoneIds, q, roots, memberNodes, unassignedItems, rootItems, locations, holders])
+  }, [isSearching, subActive, subClusterLens, primaryClinicId, currentUserId, q, roots, memberNodes, unassignedItems, rootItems, locations, holders])
 
   // Ellipsis button — hover-revealed in the desktop rail, always shown elsewhere.
   const actionBtnCls = `w-7 h-7 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all shrink-0 ${
@@ -259,7 +241,7 @@ export function PropertyLocationTree({
   ) {
     return (
       <div className="px-6 py-8 text-center text-[10pt] text-tertiary">
-        {isSearching ? 'No matches.' : mineActive ? 'Nothing owned or signed to you.' : rootId ? 'Nothing here yet' : 'No locations or items yet.'}
+        {isSearching ? 'No matches.' : rootId ? 'Nothing here yet' : 'No locations or items yet.'}
       </div>
     )
   }

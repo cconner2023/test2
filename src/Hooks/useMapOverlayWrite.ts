@@ -17,7 +17,7 @@ import { getOverlayTombstones } from '../lib/mapOverlayRouting'
 import { invalidate } from '../stores/useInvalidationStore'
 import { supabase } from '../lib/supabase'
 import type { LocalMapOverlay, MapOverlay, OverlayFeature } from '../Types/MapOverlayTypes'
-import type { MapOverlayPayload, MapFeaturePayload } from '../lib/signal/messageContent'
+import type { MapOverlayPayload } from '../lib/signal/messageContent'
 import { createLogger } from '../Utilities/Logger'
 
 const logger = createLogger('MapOverlayWrite')

@@ -91,12 +91,15 @@ export function ReactionChips({
       {active.map(code => {
         const ids = reactions[code] ?? []
         const count = ids.length
+        const mine = !!myUserId && ids.includes(myUserId)
         return (
           <button
             key={code}
             onClick={e => { e.stopPropagation(); onToggle?.(code) }}
             aria-label={`${REACTION_LABELS[code]}${count > 1 ? ` (${count})` : ''}`}
+            aria-pressed={mine}
             className={`flex items-center justify-center gap-0.5 h-6 rounded-full bg-themewhite shadow-md active:scale-95 transition-all
+                       ring-1 ${mine ? 'ring-themeblue3' : 'ring-black/5'}
                        ${count > 1 ? 'px-1.5 min-w-[1.5rem]' : 'w-6'}`}
           >
             <ReactionGlyph code={code} size={14} />

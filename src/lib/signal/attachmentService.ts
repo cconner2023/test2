@@ -25,7 +25,7 @@ import { aesGcmEncrypt, aesGcmDecrypt } from '../aesGcm'
 import { supabase } from '../supabase'
 import { ok, err, type Result } from '../result'
 import { padAttachment, unpadAttachment, isPaddedKey } from '../attachmentPadding'
-import { cacheKeyFor, getCachedCiphertext, putCachedCiphertext, deleteCachedCiphertext } from '../attachmentCache'
+import { cacheKeyFor, getCachedCiphertext, putCachedCiphertext, hasCachedCiphertext, deleteCachedCiphertext } from '../attachmentCache'
 
 const logger = createLogger('Attachments')
 
@@ -206,6 +206,8 @@ export async function uploadEncryptedAttachment(
       return err('network')
     }
 
+    if (opts.class !== 'cert') await putCachedCiphertext(cacheKeyFor(put.data.key), combined)
+
     logger.info(`Uploaded attachment ${put.data.key} (${combined.byteLength} bytes)`)
     return ok({ path: put.data.key, key: keyBase64, store: 'r2', size: plainBytes.byteLength })
   } catch (e) {
@@ -216,6 +218,11 @@ export async function uploadEncryptedAttachment(
 }
 
 // ---- Download (fetch + decrypt) ----
+
+export async function attachmentIsLocal(path: string, store?: AttachmentStore, version?: string): Promise<boolean> {
+  if (store !== 'r2') return false
+  return hasCachedCiphertext(cacheKeyFor(path, version))
+}
 
 /** Fetch the stored ciphertext for one object, cache first. */
 async function fetchCiphertext(path: string, store?: AttachmentStore, version?: string): Promise<Result<Uint8Array, string>> {

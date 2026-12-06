@@ -225,6 +225,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       <SignaturePad
         isOpen={showSignature}
         zIndex={1500}
+        cardHost={cardHost}
         title="Recipient signature"
         subtitle={recipientLabel ? `${recipientLabel} — sign to acknowledge receipt` : 'Sign to acknowledge receipt'}
         onClose={() => setShowSignature(false)}

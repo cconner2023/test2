@@ -40,3 +40,12 @@ export function formatDtgTime(iso: string): string {
   if (isNaN(d.getTime())) return '—'
   return `${pad2(d.getDate())}${pad2(d.getHours())}${pad2(d.getMinutes())}${MONTHS_UPPER[d.getMonth()]}${pad2(d.getFullYear() % 100)}`
 }
+
+export function formatShortDate(iso: string): string {
+  const d = new Date(iso.length <= 10 ? `${iso}T00:00:00` : iso)
+  if (!Number.isFinite(d.getTime())) return iso
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  return d.toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }),
+  })
+}

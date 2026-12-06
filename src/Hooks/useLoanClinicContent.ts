@@ -33,9 +33,16 @@ export function useLoanClinicContent(clinicIds: string[]): ClinicNoteContent[] {
         const hit = cache.get(id)
         if (hit) return hit
         const res = await getClinicNoteContent(id)
-        if (res.ok) {
-          cache.set(id, res.data)
-          return res.data
+        if (res.success) {
+          const content: ClinicNoteContent = {
+            textExpanders: res.textExpanders,
+            planOrderTags: res.planOrderTags,
+            planInstructionTags: res.planInstructionTags,
+            planOrderSets: res.planOrderSets,
+            clinicName: res.clinicName,
+          }
+          cache.set(id, content)
+          return content
         }
         return null
       }),

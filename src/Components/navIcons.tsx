@@ -1,5 +1,5 @@
 import type { NavigationStore } from '../stores/useNavigationStore'
-import { Upload, BookOpen, Package, ClipboardCheck, Settings, HelpCircle, UserCog, Radio, Map as MapIcon, CalendarDays, Stethoscope, MessageSquare, Crosshair, createLucideIcon, type LucideIcon } from 'lucide-react'
+import { Upload, GraduationCap, Package, Settings, HelpCircle, UserCog, Radio, Map as MapIcon, CalendarDays, MessageSquare, Crosshair, Plus, createLucideIcon, type LucideIcon } from 'lucide-react'
 
 /** lucide v1 `playing-cards-fan` — not in our 0.562 build. */
 export const PlayingCardsFan = createLucideIcon('playing-cards-fan', [
@@ -10,11 +10,10 @@ export const PlayingCardsFan = createLucideIcon('playing-cards-fan', [
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   import: Upload,
-  knowledgebase: BookOpen,
+  knowledgebase: GraduationCap,
   messages: MessageSquare,
   property: Package,
-  provider: Stethoscope,
-  supervisor: ClipboardCheck,
+  provider: Plus,
   settings: Settings,
   userGuide: HelpCircle,
   admin: UserCog,
@@ -30,16 +29,15 @@ export function NavIcon({ action, size, className = 'text-primary' }: { action: 
   return <Icon size={size} className={className} />
 }
 
-/** Reached from NavTop on desktop (KB button, import field), so the desktop
+/** Reached from NavTop on desktop (import field, messages), so the desktop
  *  menu and rail skip them. */
-export const DESKTOP_HIDDEN_ACTIONS = new Set(['knowledgebase', 'import', 'messages'])
+export const DESKTOP_HIDDEN_ACTIONS = new Set(['import', 'messages'])
 
 /** Open flag and closer per drawer-backed nav action, for the rail's active
  *  state and click-the-open-tool-to-close. */
 export const NAV_OPEN_STATE: Record<string, [keyof NavigationStore, (n: NavigationStore) => void]> = {
   knowledgebase: ['showKnowledgeBase', (n) => n.setShowKnowledgeBase(false)],
   provider: ['showProviderDrawer', (n) => n.setShowProviderDrawer(false)],
-  supervisor: ['showSupervisorDrawer', (n) => n.setShowSupervisorDrawer(false)],
   admin: ['showAdminDrawer', (n) => n.setShowAdminDrawer(false)],
   tc3: ['showTC3Drawer', (n) => n.setShowTC3Drawer(false)],
   calendar: ['showCalendarDrawer', (n) => n.setShowCalendarDrawer(false)],

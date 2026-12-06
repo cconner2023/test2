@@ -8,9 +8,7 @@ import { HudLoader } from '@/Components/primitives/HudLoader'
 import { UserAvatar } from '../Settings/UserAvatar'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
-import { useContactPicker, type ContactPickerTarget } from './useContactPicker'
-import { getDisplayName } from '../../Utilities/nameUtils'
-import { displayGroupName } from '../../lib/signal/groupTypes'
+import { useContactPicker, contactTargetId, contactTargetName, type ContactPickerTarget } from './useContactPicker'
 import { packBundle, bundleSourceToBundle, type BundleSource } from '../../lib/objectBundle'
 import type { SharedRefContent, SharedBundleContent } from '../../lib/signal/messageContent'
 
@@ -35,10 +33,6 @@ interface SendResult {
   ok: boolean
 }
 
-const targetId = (t: ContactPickerTarget) => (t.kind === 'group' ? t.group.groupId : t.medic.id)
-const targetName = (t: ContactPickerTarget) =>
-  t.kind === 'group' ? displayGroupName(t.group.name) : getDisplayName(t.medic)
-
 /**
  * Centered modal that lets a user share a SharedRefContent (calendar event,
  * map overlay, map feature, or property item) into one or more conversations —
@@ -60,7 +54,7 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
   const ctx = useMessagesContext()
   const userId = useAuthStore(s => s.user?.id ?? null)
   const myClinicId = useAuthStore(s => s.clinicId)
-  const myClinicName = useAuthStore(s => s.user?.clinicName ?? null)
+  const myClinicName = useAuthStore(s => s.profile.clinicName ?? null)
 
   const [phase, setPhase] = useState<Phase>('pick')
   const [results, setResults] = useState<SendResult[]>([])
@@ -77,7 +71,7 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
    *  differ. Same-cluster (or unknown) → live ref; cross-cluster → frozen bundle.
    *  Groups are always same-cluster. */
   const isCrossCluster = useCallback((t: ContactPickerTarget): boolean => {
-    if (t.kind === 'group') return false
+    if (t.kind !== 'contact') return false
     return !!t.medic.clinicId && !!myClinicId && t.medic.clinicId !== myClinicId
   }, [myClinicId])
 
@@ -122,6 +116,10 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
         const useBundle = bundleOnly || isCrossCluster(target)
         const payload = useBundle ? bundleContent : content
         if (!payload) { out.push({ target, ok: false }); continue }
+        if (target.kind === 'entity' || target.kind === 'email') {
+          out.push({ target, ok: false })
+          continue
+        }
         if (target.kind === 'group') {
           const ok = await ctx.sendGroupStructured(target.group.groupId, payload, originId, payload.label)
           out.push({ target, ok })
@@ -195,10 +193,10 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
         {succeeded.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {succeeded.map(r => {
-              const name = targetName(r.target)
+              const name = contactTargetName(r.target)
               return (
-                <div key={targetId(r.target)} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-themewhite2">
-                  {r.target.kind === 'group' ? (
+                <div key={contactTargetId(r.target)} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-themewhite2">
+                  {r.target.kind !== 'contact' ? (
                     <div className="w-5 h-5 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
                       <span className="text-[8pt] font-semibold text-themeblue2 uppercase">{name.slice(0, 2)}</span>
                     </div>
@@ -229,7 +227,7 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
             </p>
             <ul className="mt-2 space-y-0.5">
               {failed.map(r => (
-                <li key={targetId(r.target)} className="text-[10pt] text-primary truncate">{targetName(r.target)}</li>
+                <li key={contactTargetId(r.target)} className="text-[10pt] text-primary truncate">{contactTargetName(r.target)}</li>
               ))}
             </ul>
           </div>
@@ -279,7 +277,7 @@ export function ShareToChatPicker({ isOpen, content, bundleSource, onClose, zInd
       screens={{ ...picker.screens, main: phase === 'pick' ? pickScreen : phaseScreen }}
       navRef={navRef}
       maxWidth={360}
-      previewMaxHeight="55dvh"
+      previewMaxHeight="90dvh"
       {...(zIndex !== undefined ? { zIndex } : {})}
     />
   )

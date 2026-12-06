@@ -1,69 +1,60 @@
 import { Fragment, useState, type ReactNode } from 'react';
+import { Maximize2 } from 'lucide-react';
 import { PaneSurface } from '@/Components/primitives/PaneCard';
-import type { GuideBlock, GuideButtonRef, GuideChapter, GuideInline } from '../../Data/UserGuide';
+import { useAuth } from '@/Hooks/useAuth';
+import { canUseHotkey, hotkeyKeys } from '@/Hooks/useDesktopHotkeys';
+import type { GuideBlock, GuideButtonRef, GuideChapter, GuideHotkey, GuideInline } from '../../Data/UserGuide';
 import { GuideIconRegistry } from './guideIcons';
 
 interface UserGuideBodyProps {
-    /** Already role-gated + search-filtered chapters. */
     chapters: GuideChapter[];
     isMobile: boolean;
+    onAction?: (action: string) => void;
 }
 
-/** State for the mobile figure preview overlay. */
 interface PreviewState {
     src: string;
     alt: string;
     caption?: string;
 }
 
-/**
- * Resolve an image block's `src` to a loadable URL. A bare filename (or path) is
- * treated as living in `public/userGuide/` and prefixed with the deploy base
- * (BASE_URL is '/test2/' on GitHub Pages — a leading-slash path would 404). An
- * absolute/data/blob URL is used verbatim. So in the data you write just the
- * filename: `{ kind: 'image', src: 'calendar-month.png', alt: '…' }`.
- */
 const resolveGuideSrc = (src: string): string =>
     /^(https?:|data:|blob:|\/)/.test(src) ? src : `${import.meta.env.BASE_URL}userGuide/${src}`;
 
-/** Desktop inline figure — floats into the paragraph; degrades to a "pending"
- *  placeholder so a referenced-but-not-yet-added screenshot never breaks layout.
- *  When `onOpen` is set the image is clickable and opens full-size in the preview overlay. */
-function GuideFigure({ block, onOpen }: { block: Extract<GuideBlock, { kind: 'image' }>; onOpen?: () => void }) {
+function GuideFigure({ block, src, thumb, onOpen }: { block: Extract<GuideBlock, { kind: 'image' }>; src: string; thumb?: boolean; onOpen?: () => void }) {
     const [failed, setFailed] = useState(false);
-    // Always float right: list/step bars live in the left gutter, so a left-floated
-    // figure would collide with them. `block.side` is intentionally ignored to keep
-    // the bar ↔ figure layout consistent across every section.
     return (
-        <figure className="w-2/5 max-w-[280px] mb-2 float-right ml-5">
+        <figure className={`float-right mb-2 ${thumb ? 'w-24 ml-3' : 'w-2/5 max-w-[280px] ml-5'}`}>
             {failed ? (
-                <div className="flex flex-col items-center justify-center gap-1 h-40 rounded-xl border border-dashed border-tertiary/25 bg-tertiary/5">
-                    <p className="text-[8.5pt] text-tertiary">Image pending · {block.src}</p>
+                <div className={`flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-tertiary/25 bg-tertiary/5 ${thumb ? 'h-20 px-1' : 'h-40'}`}>
+                    <p className="text-[8.5pt] text-tertiary text-center leading-tight">Image pending</p>
                 </div>
             ) : (
                 <button
                     type="button"
                     onClick={onOpen}
                     aria-label={`Enlarge image: ${block.alt}`}
-                    className="block w-full cursor-zoom-in rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-themeblue2/50"
+                    className="relative block w-full cursor-zoom-in rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-themeblue2/50 active:scale-95 transition-transform"
                 >
                     <img
-                        src={resolveGuideSrc(block.src)}
+                        src={resolveGuideSrc(src)}
                         alt={block.alt}
                         loading="lazy"
                         onError={() => setFailed(true)}
                         className="w-full rounded-xl border border-tertiary/15 transition-opacity hover:opacity-90"
                     />
+                    <span className="absolute bottom-1 right-1 inline-flex items-center justify-center w-5 h-5 rounded-full bg-themeblue2 text-white shadow-md">
+                        <Maximize2 className="w-3 h-3" />
+                    </span>
                 </button>
             )}
-            {block.caption && (
+            {block.caption && !thumb && (
                 <figcaption className="mt-1 text-[9pt] text-tertiary leading-snug">{block.caption}</figcaption>
             )}
         </figure>
     );
 }
 
-/** The figure shown inside the mobile preview overlay, with the same fallback. */
 function GuidePreviewImg({ preview }: { preview: PreviewState }) {
     const [failed, setFailed] = useState(false);
     return failed ? (
@@ -75,20 +66,14 @@ function GuidePreviewImg({ preview }: { preview: PreviewState }) {
     );
 }
 
-/** Variant colors lifted from primitives/ActionButton so the replica reads as the real control. */
 const GUIDE_BTN_STYLES: Record<NonNullable<Exclude<GuideButtonRef, string>['variant']>, string> = {
     default: 'bg-themeblue2/8 text-primary',
     danger: 'bg-themeredred/8 text-themeredred',
     success: 'bg-themeblue2 text-white',
 };
 
-/** Humanize an icon key for the fallback tooltip/label ('trash-2' → 'Trash 2'). */
 const humanizeIcon = (key: string) => key.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
-/**
- * Decorative, icon-only replica of a real ActionButton, sized in `em` so it rides
- * the text line. Not interactive (role="img"); `label` drives tooltip + a11y.
- */
 function GuideButtonGlyph({ btn }: { btn: GuideButtonRef }) {
     const b = typeof btn === 'string' ? { icon: btn } : btn;
     const Icon = GuideIconRegistry[b.icon];
@@ -105,7 +90,49 @@ function GuideButtonGlyph({ btn }: { btn: GuideButtonRef }) {
     );
 }
 
-/** A string renders verbatim; a segment array interleaves text with button replicas. */
+const GUIDE_KBD_CLS =
+    'min-w-6 h-6 px-1.5 inline-flex items-center justify-center rounded-md bg-themewhite border border-tertiary/20 border-b-2 font-[inherit] text-[10pt] font-semibold text-tertiary';
+
+function GuideHotkeyRows({ items, onAction }: { items: GuideHotkey[]; onAction?: (action: string) => void }) {
+    const { isAuthenticated, isSupervisorRole, isDevRole, clinicId } = useAuth();
+    const rows = items
+        .map((item) => ({ ...item, keys: hotkeyKeys(item.action) }))
+        .filter((item): item is GuideHotkey & { keys: string[] } =>
+            !!item.keys && canUseHotkey(item.action, { isAuthenticated, isSupervisorRole, isDevRole, clinicId }));
+    if (rows.length === 0) return null;
+    const rowCls = 'w-full flex items-center gap-3 py-1.5 pl-3 pr-2 border-l-2 border-themeblue2/30 text-left';
+    return (
+        <ul className="mb-2.5 space-y-1">
+            {rows.map((row) => {
+                const inner = (
+                    <>
+                        <span className="flex items-center gap-1 shrink-0">
+                            {row.keys.map((k) => <kbd key={k} className={GUIDE_KBD_CLS}>{k}</kbd>)}
+                        </span>
+                        <span className="min-w-0 truncate text-[10pt] text-secondary">{row.label}</span>
+                    </>
+                );
+                return (
+                    <li key={row.action}>
+                        {onAction ? (
+                            <button
+                                type="button"
+                                onClick={() => onAction(row.action)}
+                                aria-label={`Open ${row.label}`}
+                                className={`${rowCls} rounded-r-lg hover:bg-secondary/5 active:scale-[0.99] transition-all`}
+                            >
+                                {inner}
+                            </button>
+                        ) : (
+                            <div className={rowCls}>{inner}</div>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
 function renderInline(content: GuideInline): ReactNode {
     if (typeof content === 'string') return content;
     return content.map((seg, i) =>
@@ -115,30 +142,18 @@ function renderInline(content: GuideInline): ReactNode {
     );
 }
 
-export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
+export function UserGuideBody({ chapters, isMobile, onAction }: UserGuideBodyProps) {
     const [preview, setPreview] = useState<PreviewState | null>(null);
 
     const renderImage = (block: Extract<GuideBlock, { kind: 'image' }>, key: number): ReactNode => {
-        if (isMobile) {
-            // Mobile: no room to float — surface a link that opens the figure large.
-            // Prefer the mobile-specific shot; fall back to the desktop src when the
-            // section has only one image.
-            const mobileSrc = block.srcMobile ?? block.src;
-            return (
-                <button
-                    key={key}
-                    onClick={() => setPreview({ src: mobileSrc, alt: block.alt, caption: block.caption })}
-                    className="inline-flex items-center gap-1.5 my-1 text-[10pt] font-medium text-themeblue2 active:scale-95 transition-transform"
-                >
-                    {block.caption || block.alt || 'Image'}
-                </button>
-            );
-        }
+        const src = isMobile ? block.srcMobile ?? block.src : block.src;
         return (
             <GuideFigure
                 key={key}
                 block={block}
-                onOpen={() => setPreview({ src: block.src, alt: block.alt, caption: block.caption })}
+                src={src}
+                thumb={isMobile}
+                onOpen={() => setPreview({ src, alt: block.alt, caption: block.caption })}
             />
         );
     };
@@ -152,8 +167,6 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
             case 'p':
                 return <p key={key} className="text-[10pt] text-secondary leading-relaxed mb-2.5">{renderInline(block.text)}</p>;
             case 'list':
-                // Per-item bar: each item carries its own left bar segment so the
-                // group reads as discrete points rather than one continuous rule.
                 return (
                     <ul key={key} className="mb-2.5 space-y-2">
                         {block.items.map((item, i) => (
@@ -164,7 +177,6 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
                     </ul>
                 );
             case 'steps':
-                // Ordered, but rendered like lists: per-item bar segments, no numbers.
                 return (
                     <ol key={key} className="mb-2.5 space-y-2">
                         {block.items.map((item, i) => (
@@ -174,9 +186,9 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
                         ))}
                     </ol>
                 );
+            case 'hotkeys':
+                return <GuideHotkeyRows key={key} items={block.items} onAction={onAction} />;
             case 'note':
-                // Level-2 aside: a further addition to the block above it. Indented deeper
-                // than the level-1 bar and given a lighter bar so it reads as nested.
                 return (
                     <p key={key} className="text-[10pt] text-secondary leading-relaxed mb-2.5 ml-5 pl-3 border-l-2 border-themeblue2/15">
                         {renderInline(block.text)}
@@ -194,10 +206,7 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
                             {chapter.label}
                         </p>
                         {chapter.sections.map((section) => (
-                            // scroll-mt clears the floating header so anchored jumps land below it.
                             <div key={section.id} id={`guide-${section.id}`} data-guide-anchor={section.id} className="scroll-mt-24 mb-6">
-                                {/* h2/h3 stay headings for the document outline; the styling is
-                                    the app SectionHeader grammar, matching every other panel. */}
                                 <h2 className="text-[9pt] font-semibold text-primary uppercase tracking-wider mb-2.5">{section.title}</h2>
                                 <div className="overflow-hidden">
                                     {section.blocks?.map((block, i) => renderBlock(block, i))}
@@ -216,16 +225,19 @@ export function UserGuideBody({ chapters, isMobile }: UserGuideBodyProps) {
                 ))}
             </article>
 
-            {/* Figure preview — mobile "Image" link and desktop click-to-enlarge both open it. */}
             <PaneSurface
                 isOpen={!!preview}
                 onClose={() => setPreview(null)}
-                title={preview?.caption || preview?.alt || ''}
-                maxHeight={70}
+                title={preview?.alt || preview?.caption || ''}
+                maxHeight={88}
+                width={760}
             >
                 {preview && (
                     <div className="p-2">
                         <GuidePreviewImg preview={preview} />
+                        {preview.caption && (
+                            <p className="mt-2 px-1 text-[9.5pt] text-tertiary leading-snug">{preview.caption}</p>
+                        )}
                     </div>
                 )}
             </PaneSurface>

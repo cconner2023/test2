@@ -1,4 +1,4 @@
-import { Download, Share2 } from 'lucide-react'
+import { Download, Send, Share2 } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -14,11 +14,21 @@ export function PdfPreviewBody({ preview }: { preview: PdfPreviewData }) {
 }
 
 /** Header ellipsis: Download (then close), Share when the OS accepts files. */
-export function PdfSaveAction({ preview, onSave }: { preview: PdfPreviewData; onSave: () => void }) {
-  const file = new File([preview.bytes], preview.filename, { type: 'application/pdf' })
+export function PdfSaveAction({ preview, onSave, onSendInApp }: {
+  preview: PdfPreviewData
+  onSave: () => void
+  onSendInApp?: () => void
+}) {
+  const file = new File([new Uint8Array(preview.bytes)], preview.filename, { type: 'application/pdf' })
   const canShare = typeof navigator !== 'undefined' && !!navigator.canShare?.({ files: [file] })
   const items: ContextMenuItem[] = [
     { key: 'download', label: 'Download', icon: Download, onAction: onSave },
+    ...(onSendInApp ? [{
+      key: 'send-in-app',
+      label: 'Send in app',
+      icon: Send,
+      onAction: onSendInApp,
+    }] : []),
     ...(canShare ? [{
       key: 'share',
       label: 'Share',

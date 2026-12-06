@@ -1,4 +1,4 @@
-import type { MouseEvent, RefObject } from 'react';
+import type { RefObject } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import type { getColorClasses } from '../Utilities/ColorUtilities';
 import type { TextExpander } from '../Data/User';
@@ -7,7 +7,6 @@ import type { useTextExpander } from '../Hooks/useTextExpander';
 import { TextExpanderSuggestion } from './TextExpanderSuggestion';
 import { TemplateOverlay } from './TemplateOverlay';
 import { AddFab } from '@/Components/primitives/AddFab'
-import { GlassBand } from '@/Components/primitives/GlassBand'
 
 // ---------------------------------------------------------------------------
 // Utility: apply text + cursor to a textarea, batching with rAF cursor sync.
@@ -87,7 +86,7 @@ export function createHPIKeyDownHandler(deps: HPIKeyDownDeps) {
             }
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                if (deps.templateSession.showDropdown && deps.templateSession.selectedChoiceIndex >= 0 && activeNode.options) {
+                if (deps.templateSession.showDropdown && deps.templateSession.selectedChoiceIndex >= 0 && activeNode.type !== 'step') {
                     const opts = activeNode.options.filter((o) => o.trim() !== '');
                     if (deps.templateSession.selectedChoiceIndex < opts.length) {
                         const result = deps.fillCurrentAndAdvance(deps.note, opts[deps.templateSession.selectedChoiceIndex]);
@@ -283,34 +282,25 @@ export const NoteHPIEditor = ({
         )}
     </div>
 );
-// NoteWizardFooter — floating glass footer with the bottom-right advance FAB.
-// Shared note-wizard UI component. Renders on every page: the AddFab advances
-// (ChevronRight) on non-terminal pages and finishes (Check → onDone) on the last.
-// Pins to the drawer bottom over a feathered glass band; the host owns bottom
-// scroll padding so content clears it. Sits inside the drawer's `relative` shell.
-// Every note's terminal output page (WriteNote, Provider, later TC3 / imported)
-// finishes through this Check FAB, never a header Done pill; the header keeps
-// only Close/Back. Host: `h-full relative flex flex-col`, own scroller, `pb-32`,
-// `handleNext={handleDone}`; on a BaseDrawer set `scrollDisabled`.
 
 export const NoteWizardFooter = ({
     currentPage, visiblePages, slideDirection,
-    handleNext, isMobile,
+    handleNext, advanceRef,
 }: {
     currentPage: number;
     visiblePages: { id: string; label: string }[];
     slideDirection: 'left' | 'right' | '';
-    handleNext: (e: MouseEvent<HTMLButtonElement>) => void;
-    isMobile: boolean;
+    handleNext: () => void;
+    advanceRef?: RefObject<HTMLDivElement | null>;
 }) => {
     const isLast = currentPage >= visiblePages.length - 1;
     return (
-        <div
-            className={`absolute bottom-0 inset-x-0 z-20 flex justify-end pointer-events-none pt-8 ${isMobile ? 'px-6' : 'px-4'}`}
-            style={{ paddingBottom: isMobile ? 'max(1.5rem, calc(var(--sab, 0px) + 1.5rem))' : '1rem' }}
-        >
-            <GlassBand edge="bottom" className="inset-0" />
-            <div key={currentPage} className={`pointer-events-auto ${slideDirection === 'left' ? 'animate-footer-btn-left' : slideDirection === 'right' ? 'animate-footer-btn-right' : ''}`}>
+        <div className="sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none">
+            <div
+                ref={advanceRef}
+                key={currentPage}
+                className={slideDirection === 'left' ? 'animate-footer-btn-left' : slideDirection === 'right' ? 'animate-footer-btn-right' : undefined}
+            >
                 <AddFab
                     onClick={handleNext}
                     icon={isLast ? Check : ChevronRight}

@@ -199,7 +199,6 @@ describe('Category and laterality roundtrip', () => {
 
 describe('Abnormal item roundtrip', () => {
     it('single abnormal on gen block preserved', () => {
-        const genBlock = MASTER_BLOCK_LIBRARY['gen'];
         const state = makeState({
             items: {
                 gen: {

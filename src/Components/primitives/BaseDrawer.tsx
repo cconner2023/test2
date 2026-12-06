@@ -1,4 +1,3 @@
-// components/BaseDrawer.tsx
 import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import { useDrag } from '@use-gesture/react';
 import { X, ChevronLeft } from 'lucide-react';
@@ -10,34 +9,24 @@ import { DRAWER_FADE_TRANSITION, DRAWER_SLIDE_TRANSITION, DRAWER_TIMING } from '
 import { useIsMobile } from '@/Hooks/useIsMobile';
 import { drawerShift, useDrawerPushStore, type DrawerSide } from '@/stores/useDrawerPushStore';
 import { ComponentCard, ShellCardContext } from '@/Components/primitives/ComponentCard';
+import type { ShellSearchScope } from '@/Hooks/search/searchScope';
 import { DrawerTravelContext, type DrawerTravel } from '@/Components/primitives/BaseOverlay';
 
-/** Render prop type: children can receive handleClose for animated close */
 type DrawerRenderProp = (handleClose: () => void) => ReactNode;
 
-/** Configuration for the optional built-in drawer header */
 interface DrawerHeaderConfig {
     title: string;
     showBack?: boolean;
     onBack?: () => void;
     badge?: string;
-    /** Optional content rendered before the back button / title on the left */
     leftContent?: ReactNode;
-    /** Optional content rendered on the right side of the header (before the close button) */
     rightContent?: ReactNode;
-    /** When true, the built-in close button is hidden (rightContent handles closing) */
     hideDefaultClose?: boolean;
-    /** When true, rightContent fills the header width (title collapses) */
     rightContentFill?: boolean;
-    /** Optional content rendered below the title row */
     extraRow?: ReactNode;
-    /** When provided, replaces the read-only `<h2>{title}</h2>` slot — lets the
-     *  host render an editable input or other interactive title. `title` is
-     *  still used as the drawer's aria-label. */
     titleNode?: ReactNode;
 }
 
-/** Private header component rendered by BaseDrawer when header config is provided */
 function DrawerHeader({
     title,
     showBack = false,
@@ -55,48 +44,21 @@ function DrawerHeader({
     mobileFullScreen,
     glass,
 }: DrawerHeaderConfig & { onClose: () => void; isMobile: boolean; headerFaded?: boolean; mobileFullScreen?: boolean; glass?: boolean }) {
-    // ONE header COLOUR, two backings. Either way the header resolves to the
-    // drawer's own surface (themewhite) with no divider, so it reads as the top
-    // of the content and never as a separate band:
-    //   glass=false — header sits in flow; paint it opaque themewhite.
-    //   glass=true  — header FLOATS over content, so it must NOT be opaque or it
-    //                 degrades to a static bar that just hides what passes under
-    //                 it. GlassBand backs it instead: its 'content' surface is
-    //                 `bg-themewhite/15`, which over a themewhite surface
-    //                 composites to exactly themewhite where nothing is behind
-    //                 it, and to blurred content where something is. Seamless in
-    //                 BOTH themes only while the frost tint and the surface name
-    //                 the same token — that mismatch is what made glass drift
-    //                 light vs dark before.
     const verticalPad = isMobile
-        // Glass keeps a bottom feather zone so the masked blur fades to nothing
-        // below the button row instead of ending on a hard CSS line.
         ? (mobileFullScreen
             ? `pt-[max(0.75rem,var(--sat,0px))] ${glass ? 'pb-4' : 'pb-2.5'}`
             : (glass ? 'pb-4' : 'pb-2.5'))
         : (glass ? 'pt-2.5 pb-4' : 'py-2.5');
-    // Match the content gutters (px-4 mobile / px-5 desktop) so the header's
-    // left edge lines up with the body underneath it.
     const horizontalPad = isMobile ? 'px-4' : 'px-5';
-    // Desktop only: a hairline under the header so the panel reads as a titled
-    // window rather than one undifferentiated slab. Mobile keeps the seamless
-    // look (the drag handle already marks the top), and glass never gets a line
-    // — a floating frosted band that ends on a hard rule stops reading as glass.
-    // Suppressed while faded so a collapsed header doesn't leave a stray rule.
     const desktopBorder = !isMobile && !glass && !headerFaded ? ' border-b border-tertiary/10' : '';
     return (
         <div className={`shrink-0 ${glass ? 'relative' : 'bg-themewhite'}${desktopBorder}`}>
-            {/* Glass: one frosted+masked backdrop covering the WHOLE header (drag
-             * handle + title row) so the blur hugs the drawer's top edge and
-             * feathers to nothing at the bottom — no transparent strip up top. */}
             {glass && <GlassBand edge="top" className="inset-0" />}
-            {/* Drag handle — visible on mobile, hidden for full-screen drawers */}
             {isMobile && !mobileFullScreen && (
                 <div className="flex justify-center pt-1.5 pb-1" data-drag-zone style={{ touchAction: 'none' }}>
                     <div className="w-9 h-1 rounded-full bg-tertiary/25" />
                 </div>
             )}
-            {/* Title row — fades when headerFaded is true */}
             <div
                 className="overflow-hidden"
                 data-drag-zone
@@ -116,7 +78,7 @@ function DrawerHeader({
                             <div
                                 className="shrink-0 overflow-hidden transition-all duration-200"
                                 style={{
-                                    width: showBack && onBack ? (isMobile ? 45 : 36) : 0,
+                                    width: showBack && onBack ? (isMobile ? 48 : 36) : 0,
                                     opacity: showBack && onBack ? 1 : 0,
                                 }}
                             >
@@ -146,7 +108,6 @@ function DrawerHeader({
                     </div>
                 </div>
             </div>
-            {/* Extra row — persists below the title row */}
             {extraRow}
         </div>
     );
@@ -155,79 +116,28 @@ function DrawerHeader({
 interface BaseDrawerProps {
     isVisible: boolean;
     onClose: () => void;
-    /** Children can be ReactNode or a render function receiving handleClose */
     children: ReactNode | DrawerRenderProp;
     fullHeight?: string;
     disableDrag?: boolean;
-    /** Desktop edge the panel enters from; it pushes what's beneath toward the
-     *  opposite edge. Default 'right' */
     desktopPosition?: DrawerSide;
-    /** Desktop panel size. 'half' (left 45%, right 55%) pushes what's beneath by
-     *  its own width and dims it, like the root left-nav. Default 'full' */
     desktopSize?: 'full' | 'half';
-    /** If true, only render mobile drawer (no desktop panel). Default false */
     mobileOnly?: boolean;
-    /** Extra className for the mobile drawer container */
     mobileClassName?: string;
-    /** z-index class for mobile backdrop and drawer. Default 'z-60' */
     zIndex?: string;
-    /** Optional header config. When provided, BaseDrawer renders a standardized
-     *  header with drag handle (mobile), title, back button (optional), and
-     *  close button (always). Children render below the header. */
     header?: DrawerHeaderConfig;
-    /** When true, mobile drawer expands to 100dvh with no border-radius,
-     *  drag is disabled, and the built-in header is hidden (children provide their own). */
     mobileFullScreen?: boolean;
-    /** When true on mobile, the drawer floats as an inset card with margin,
-     *  full border-radius, and elevated shadow instead of sitting flush at the bottom. */
     mobileFloating?: boolean;
-    /** When true, fades the DrawerHeader content row (title, buttons) while keeping the drag handle visible. */
     headerFaded?: boolean;
-    /** When true, the header floats as a frosted OVERLAY above the content
-     *  (rather than taking flow space) and content scrolls up behind it, blurred
-     *  — iOS large-title style. Use for drawers whose content owns the full box:
-     *  a map, a canvas, a custom scroller. The frost is NOT decoration — a
-     *  floating header that is opaque merely hides what passes under it, which
-     *  is a static bar with extra steps. See DrawerHeader for why the tint is
-     *  seamless in both themes. The
-     *  measured height is published as the `--drawer-header-h` CSS var on the
-     *  panel root so consumers that own their scroll container (scrollDisabled)
-     *  can pad their content with `pt-[var(--drawer-header-h)]`. Opt-in so the
-     *  rest of the app keeps the static-header behavior. Default false. */
     glassHeader?: boolean;
-    /** When this value changes, BaseDrawer's built-in scroll container resets to
-     *  the top. Use for multi-view drawers that reuse one scroller across internal
-     *  navigation (mimics the fresh-scroller-per-panel reset that scrollDisabled
-     *  layouts get for free). No-op when scrollDisabled (consumer owns scroll). */
     scrollResetKey?: string | number;
-    /** Skip the built-in scroll container. Header renders fixed above children.
-     *  Use for sidebar layouts that manage per-pane scroll. Default false. */
     scrollDisabled?: boolean;
-    /** Padding preset applied inside the scroll container.
-     *  'standard' = 'px-4 py-3 md:p-5 pb-8'
-     *  'compact'  = 'px-4 pb-6'
-     *  Default: no padding (children handle their own). */
     contentPadding?: 'standard' | 'compact';
-    /** Mobile drawer's initial open position as a percentage of `fullHeight`
-     *  (20–100). Default 100 = fully open. Use a smaller value (e.g. 50) to
-     *  land partially open — user drags up to expand, down to dismiss. */
     initialPosition?: number;
-    /** When true, drag-release settles back to `initialPosition` instead of
-     *  snapping to fully-open. Down-fling-to-close still works. Use for
-     *  drawers that should stay at their partial height even when the user
-     *  taps a header pill or starts a stray drag. */
     lockPosition?: boolean;
-    /** Peek-style two-snap behavior. When set, the drawer lands at this
-     *  percentage on open (overrides `initialPosition`), drag-down release
-     *  settles back to peek instead of closing, and drag-up release snaps
-     *  to fully-open (100). Down-fling-to-close still works. Range 10–60. */
     peekPosition?: number;
-    /** Disable drag-to-dismiss. Drawer can still be expanded/minimized via
-     *  drag (between peek and 100), but a downward fling or release past the
-     *  dismiss threshold snaps back to peek instead of closing. The only path
-     *  to onClose is the X button. Requires `peekPosition` to be set. */
     noDragDismiss?: boolean;
     mobilePanel?: boolean;
+    searchScope?: ShellSearchScope;
 }
 
 export function BaseDrawer({
@@ -254,6 +164,7 @@ export function BaseDrawer({
     peekPosition,
     noDragDismiss = false,
     mobilePanel = false,
+    searchScope,
 }: BaseDrawerProps) {
     const restPosition = peekPosition ?? initialPosition;
     const dragMin = peekPosition !== undefined ? Math.max(10, peekPosition) : 20;
@@ -268,8 +179,6 @@ export function BaseDrawer({
     const isMobile = useIsMobile();
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-    // Glass-header prototype: measure the floating header so content can be
-    // padded to clear it (and slide behind it). Published as --drawer-header-h.
     const headerRef = useRef<HTMLDivElement>(null);
     const [headerHeight, setHeaderHeight] = useState(0);
     useEffect(() => {
@@ -282,7 +191,6 @@ export function BaseDrawer({
         return () => ro.disconnect();
     }, [glassHeader, isVisible, headerFaded, isMobile]);
 
-    // Reset the built-in scroller to top when the consumer's view key changes.
     useEffect(() => {
         if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
     }, [scrollResetKey]);
@@ -291,8 +199,6 @@ export function BaseDrawer({
     const panelMode = mobilePanel && useMobileLayout;
     const fullScreen = mobileFullScreen || mobilePanel;
 
-    // Desktop push: register before paint so an entering drawer's first frame
-    // already sits off its own edge.
     const drawerId = useId();
     const pushSeq = useRef(0);
     const stack = useDrawerPushStore((s) => s.stack);
@@ -309,20 +215,16 @@ export function BaseDrawer({
     const stackIndex = stack.findIndex((d) => d.id === drawerId);
     const drawersAbove = stackIndex >= 0 ? stack.slice(stackIndex + 1) : [];
     const newestDrawer = stack[stack.length - 1];
-    // Closing because a newer drawer replaced this one: leave the way it pushes,
-    // all the way off, however wide the new drawer is.
     const replacedShift = !isVisible && newestDrawer && newestDrawer.seq > pushSeq.current
         ? (newestDrawer.side === 'left' ? 1 : -1)
         : 0;
     const shift = replacedShift || drawersAbove.reduce((total, d) => total + drawerShift(d), 0);
-    // translateX percentages resolve against this panel's own width.
     const desktopTranslate = shift
         ? `${(shift / panelWidth) * 100}%`
         : desktopOpen
             ? '0'
             : (desktopPosition === 'left' ? '-100%' : '100%');
     const desktopHalf = isHalf && !useMobileLayout;
-    // Above full panels so its scrim dims the parent whatever the mount order.
     const panelZIndex = desktopHalf ? 'z-[65]' : zIndex;
     const halfClass = desktopPosition === 'left' ? 'left-0 w-[45%]' : 'right-0 w-[55%]';
 
@@ -338,18 +240,14 @@ export function BaseDrawer({
             setDismissing(false);
             document.body.style.overflow = 'hidden';
 
-            // Animate mobile drawer in (desktop ignores drawerPosition)
             setTimeout(() => {
                 setDrawerPosition(restPosition);
             }, DRAWER_TIMING.OPEN_DELAY);
 
-            // Desktop: delay open state so the closed frame renders first,
-            // allowing the CSS transition to animate.
             desktopOpenRef.current = window.setTimeout(() => {
                 setDesktopOpen(true);
             }, DRAWER_TIMING.OPEN_DELAY);
         } else {
-            // Start closing animation
             setDrawerPosition(0);
             setDismissing(true);
             setDesktopOpen(false);
@@ -357,7 +255,7 @@ export function BaseDrawer({
             timeoutRef.current = setTimeout(() => {
                 setIsMounted(false);
                 document.body.style.overflow = '';
-            }, DRAWER_TIMING.TRANSITION); // Match animation duration
+            }, DRAWER_TIMING.TRANSITION);
         }
 
         return () => {
@@ -384,7 +282,6 @@ export function BaseDrawer({
         const animate = (timestamp: number) => {
             const elapsed = timestamp - startTime;
             const progress = Math.min(elapsed / duration, 1);
-            // Cubic ease-out: 1 - (1 - t)^3
             const easeProgress = 1 - Math.pow(1 - progress, 3);
             const currentPosition = startPosition + (targetPosition - startPosition) * easeProgress;
 
@@ -409,7 +306,6 @@ export function BaseDrawer({
 
     const bindDrawerDrag = useDrag(
         ({ active, first, movement: [, my], velocity: [, vy], direction: [, dy], event, cancel }) => {
-            // Only allow drag from drag-zone elements
             if (first) {
                 const target = event?.target as HTMLElement;
                 if (!target?.closest('[data-drag-zone]')) {
@@ -428,10 +324,6 @@ export function BaseDrawer({
                 setIsDragging(false);
                 const flungDown = vy > GESTURE_THRESHOLDS.DRAWER_FLING_VELOCITY && dy > 0;
                 if (peekPosition !== undefined) {
-                    // Peek mode: fling-down closes (unless noDragDismiss); otherwise
-                    // snap to peek or fully open. With noDragDismiss the drawer can
-                    // be minimized to peek but never dismissed by drag — only the X
-                    // button calls onClose.
                     if (flungDown && !noDragDismiss) {
                         animateToPosition(0);
                     } else {
@@ -453,7 +345,6 @@ export function BaseDrawer({
         }
     );
 
-    // Mobile: animated slide-down close; Desktop: immediate close
     const mobileHandleClose = useCallback(() => {
         animateToPosition(0);
     }, [animateToPosition]);
@@ -462,7 +353,6 @@ export function BaseDrawer({
         onClose();
     }, [onClose]);
 
-    // Stable close handler that always dispatches to the current layout's handler
     const closeHandlerRef = useRef(mobileHandleClose);
     closeHandlerRef.current = useMobileLayout && !panelMode ? mobileHandleClose : desktopHandleClose;
     const handleClose = useCallback(() => { closeHandlerRef.current(); }, []);
@@ -480,6 +370,7 @@ export function BaseDrawer({
                 onBack={header?.onBack}
                 extraRow={header?.extraRow}
                 glass={glassHeader}
+                searchScope={searchScope}
             >
                 {(close) => {
                     const content = typeof children === 'function' ? (children as DrawerRenderProp)(close) : children;
@@ -504,7 +395,6 @@ export function BaseDrawer({
         }
         : null;
 
-    // Resolve children ONCE — single React tree, no duplicate component instances
     const resolvedChildren = (
         <ShellCardContext.Provider value={null}>
             <DrawerTravelContext.Provider value={travel}>
@@ -519,9 +409,6 @@ export function BaseDrawer({
 
     return (
         <>
-            {/* Backdrop. Desktop half panels dim the pushed content,
-                and drop it under a full panel above.
-                Desktop full panels have none: nothing is left to dim. */}
             {desktopHalf && (
                 <Scrim
                     progress={desktopOpen && !drawersAbove.some((d) => d.width === 1) ? 1 : 0}
@@ -531,9 +418,6 @@ export function BaseDrawer({
                 />
             )}
             {useMobileLayout && (
-                // progress is the drawer's TRAVEL fraction (0 -> 1), not a dim
-                // level — the tint lives in Scrim's class. Parking this below 1
-                // at rest would composite the paint away. See Scrim.tsx.
                 <Scrim
                     progress={drawerPosition / 100}
                     zIndexClass={zIndex}
@@ -542,9 +426,6 @@ export function BaseDrawer({
                 />
             )}
 
-            {/* Drawer / Panel — single container that adapts to viewport.
-                Desktop: flat, pushes what's beneath toward the opposite edge on
-                the same transition as the root left-nav. */}
             <div
                 ref={mobileRef}
                 className={useMobileLayout
@@ -581,9 +462,6 @@ export function BaseDrawer({
                 onClick={useMobileLayout ? undefined : (e) => e.stopPropagation()}
             >
                 {header ? (() => {
-                    /* Header rendered once. With glassHeader it floats as a
-                     * frosted overlay so content scrolls up behind it; otherwise
-                     * it takes flow space, opaque. Same colour either way. */
                     const headerElement = (
                         <div
                             ref={glassHeader ? headerRef : undefined}
@@ -612,9 +490,6 @@ export function BaseDrawer({
                         </div>
                     );
                     return scrollDisabled ? (
-                        /* Fixed header + raw children (sidebar layouts manage their own scroll).
-                         * With a floating header the consumer pads its own scroller
-                         * via pt-[var(--drawer-header-h)]. */
                         <>
                             {headerElement}
                             <div className={`flex-1 min-h-0${glassHeader ? ' isolate' : ''}`}>
@@ -622,7 +497,6 @@ export function BaseDrawer({
                             </div>
                         </>
                     ) : (
-                        /* Static header + scrollable content */
                         <>
                                 {headerElement}
                             <div

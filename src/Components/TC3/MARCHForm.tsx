@@ -535,9 +535,10 @@ export const MARCHForm = memo(function MARCHForm() {
         } else {
           addMarker({
             id: draftIV.id, x: center.x, y: center.y, bodyRegion: region,
-            injuries: [], treatments: [], procedures: [draftIV.type as 'IV' | 'IO'],
+            kind: 'intervention', code: draftIV.type,
             gauge: draftIV.gauge, tqType: 'CAT', tqCategory: 'Extremity',
-            dressingType: 'Hemostatic', priority: '',
+            dressingType: 'Hemostatic',
+            dose: '', volume: '', route: '', medCategory: '', side: '', detail: '', accessId: '', priority: '',
             dateTime: draftIV.time
               ? `${new Date().toISOString().slice(0, 11)}${draftIV.time}`
               : new Date().toISOString().slice(0, 16),

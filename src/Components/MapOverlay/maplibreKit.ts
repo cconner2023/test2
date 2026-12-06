@@ -230,11 +230,11 @@ export function addOverlayLayers(map: MapLibreMap, prefix: string, opts: { readO
       },
     });
   }
+  map.addLayer({
+    id: `${prefix}-route-hit`, type: 'line', source: `${prefix}-routes`,
+    paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 10 },
+  });
   if (!opts.readOnly) {
-    map.addLayer({
-      id: `${prefix}-route-hit`, type: 'line', source: `${prefix}-routes`,
-      paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 10 },
-    });
     map.addSource(`${prefix}-vertices`, { type: 'geojson', data: emptyCollection() as never });
     for (const [suffix, size, color] of [['', 0.9, ['get', 'color']], ['-core', 0.6, VERTEX_BG]] as const) {
       map.addLayer({

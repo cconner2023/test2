@@ -61,7 +61,7 @@ export function importMBTiles(
 
     onProgress({ phase: 'parsing', done: 0, total: 0, sizeBytes: 0 })
 
-    return await new Promise<ImportedBasemapMeta | null>((resolve, reject) => {
+    return await new Promise<ImportedBasemapMeta | null>((resolve) => {
       const cleanup = () => { worker?.terminate(); worker = null }
 
       const rollback = async () => {
@@ -96,7 +96,7 @@ export function importMBTiles(
             break
           }
           case 'tile': {
-            const blob = new Blob([msg.data], { type: mime })
+            const blob = new Blob([msg.data as BlobPart], { type: mime })
             bytes += blob.size
             try {
               await db.put('importedBasemapTiles', {

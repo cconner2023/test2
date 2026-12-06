@@ -11,7 +11,6 @@ interface UseNavItemsReturn {
   hidden: string[]
   hiddenCount: number
   currentActionOrder: string[]
-  isDefaultOrder: boolean
   starred: string[]
   toggleStar: (action: string) => void
   toggleHide: (action: string) => void
@@ -20,7 +19,7 @@ interface UseNavItemsReturn {
 }
 
 export function useNavItems(): UseNavItemsReturn {
-  const { isAuthenticated, isSupervisorRole, isDevRole, isProviderRole, clinicId, supervisingClinicId } = useAuth()
+  const { isAuthenticated, isSupervisorRole, isDevRole, clinicId, supervisingClinicId } = useAuth()
 
   const { customOrder, starred, hidden, toggleStar, toggleHide, moveItem, resetToDefault } =
     useNavPreferencesStore(useShallow((s) => ({
@@ -36,10 +35,9 @@ export function useNavItems(): UseNavItemsReturn {
   const accessChecks: Record<AccessLevel, boolean> = useMemo(() => ({
     public: true,
     authenticated: isAuthenticated,
-    provider: isProviderRole,
     supervisor: isSupervisorRole,
     admin: isDevRole,
-  }), [isAuthenticated, isProviderRole, isSupervisorRole, isDevRole])
+  }), [isAuthenticated, isSupervisorRole, isDevRole])
 
   const gatedItems = useMemo(
     // Beta items are dev-role only until released (drop `stage` to release); a
@@ -86,8 +84,6 @@ export function useNavItems(): UseNavItemsReturn {
     return hidden.filter(a => gatedActions.has(a)).length
   }, [gatedItems, hidden])
 
-  const isDefaultOrder = customOrder === null && starred.length === 0
-
   const currentActionOrder = useMemo(() => visibleItems.map(i => i.action), [visibleItems])
 
   return {
@@ -95,7 +91,6 @@ export function useNavItems(): UseNavItemsReturn {
     hidden,
     hiddenCount,
     currentActionOrder,
-    isDefaultOrder,
     starred,
     toggleStar,
     toggleHide,

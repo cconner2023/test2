@@ -70,7 +70,7 @@ const UNIT_OF_ISSUE_OPTIONS: { value: UnitOfIssue; label: string }[] = [
   { value: 'PK', label: 'PK — pack' },
   { value: 'TUB', label: 'TUB — tube' },
 ]
-const ITEM_TYPE_PICKER = [{ value: '', label: 'Durable' }, ...ITEM_TYPE_OPTIONS]
+const ITEM_TYPE_PICKER = [{ value: '', label: 'Consumable' }, ...ITEM_TYPE_OPTIONS]
 const UNIT_PICKER = [{ value: '', label: 'EA' }, ...UNIT_OF_ISSUE_OPTIONS]
 
 // Mobile stays 16px (iOS won't zoom on focus); desktop drops to the 10pt grid floor to
@@ -628,7 +628,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
                               value={row.itemType ?? ''}
                               onChange={v => updateRow(row._rid, { itemType: (v || null) as ItemType | null })}
                               options={ITEM_TYPE_PICKER}
-                              placeholder="Durable"
+                              placeholder="Consumable"
                             />
                           </td>
                           <td className="px-1 [&_button]:md:!text-[10pt] [&_button]:!px-2 [&_button]:!py-2">

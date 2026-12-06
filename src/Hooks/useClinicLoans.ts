@@ -27,10 +27,12 @@ function fetchLoans(clinicId: string, key: string): Promise<ClinicMedic[]> {
   const existing = inflight.get(key)
   if (existing) return existing
 
-  const p = supabase
-    .from('profile_clinic_loans')
-    .select(LOANS_SELECT)
-    .eq('clinic_id', clinicId)
+  const p = Promise.resolve(
+    supabase
+      .from('profile_clinic_loans')
+      .select(LOANS_SELECT)
+      .eq('clinic_id', clinicId)
+  )
     .then(({ data, error }) => {
       inflight.delete(key)
       if (error) {

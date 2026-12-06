@@ -1,14 +1,18 @@
-import { Grid3X3, Tag, Compass, MapPin, Mountain, Layers, Trees, Waves, Building2, Route } from 'lucide-react';
+import { Grid3X3, Tag, Compass, MapPin, Mountain, Layers, Trees, Waves, Building2, Route, Map as MapIcon, Trash2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useMapPrefsStore, type MapLayerKey } from '../../stores/useMapPrefsStore';
-import { SectionCard } from '@/Components/primitives/Section';
+import { SectionCard, ListGroupLabel } from '@/Components/primitives/Section';
+import { ActionButton } from '@/Components/primitives/ActionButton';
 import { SettingsRow, SettingsToggleRow } from '../Settings/SettingsToggleRow';
 import type { BearingReference } from '../../lib/declination';
 import type { CoordDisplay } from '../../stores/useMapPrefsStore';
+import type { TileSource } from '../../lib/mapTileService';
 
 interface MapSettingsBodyProps {
   showGrid: boolean;
   onToggleGrid: () => void;
+  importedBasemaps?: TileSource[];
+  onDeleteImportedBasemap?: (sourceId: string) => void;
 }
 
 const BEARING_REFS: { value: BearingReference; label: string; sub: string; desc: string }[] = [
@@ -59,7 +63,7 @@ function Segments<T extends string>({ options, value, onChange }: {
   );
 }
 
-export function MapSettingsBody({ showGrid, onToggleGrid }: MapSettingsBodyProps) {
+export function MapSettingsBody({ showGrid, onToggleGrid, importedBasemaps, onDeleteImportedBasemap }: MapSettingsBodyProps) {
   const bearingReference = useMapPrefsStore(s => s.bearingReference);
   const setBearingReference = useMapPrefsStore(s => s.setBearingReference);
   const coordDisplay = useMapPrefsStore(s => s.coordDisplay);
@@ -115,6 +119,31 @@ export function MapSettingsBody({ showGrid, onToggleGrid }: MapSettingsBodyProps
           />
         ))}
       </SectionCard>
+      {onDeleteImportedBasemap && importedBasemaps && importedBasemaps.length > 0 && (
+        <div className="mt-4">
+          <ListGroupLabel inset={false}>Imported basemaps</ListGroupLabel>
+          <SectionCard>
+            {importedBasemaps.map((src, i) => (
+              <SettingsRow
+                key={src.id}
+                icon={MapIcon}
+                label={src.name}
+                subtitle={src.description ?? 'Imported basemap'}
+                divided={i > 0}
+                trailing={(
+                  <ActionButton
+                    icon={Trash2}
+                    label={`Delete ${src.name}`}
+                    variant="danger"
+                    iconSize={15}
+                    onClick={() => onDeleteImportedBasemap(src.id)}
+                  />
+                )}
+              />
+            ))}
+          </SectionCard>
+        </div>
+      )}
     </div>
   );
 }

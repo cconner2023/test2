@@ -24,6 +24,7 @@ export const DRAWER_TIMING = {
     OPEN_DELAY: 10,
     /** Delay after close animation before unmounting (ms) */
     CLOSE_UNMOUNT_DELAY: 50,
+    UNMOUNT_HOLD: 650,
 } as const;
 
 /** Shared slide and scrim fade for the root left-nav and desktop drawers. */

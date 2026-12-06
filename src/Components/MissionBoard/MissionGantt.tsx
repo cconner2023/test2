@@ -85,22 +85,6 @@ export function offsetDate(base: Date, days: number): Date {
   return d
 }
 
-function assignLanes(events: CalendarEvent[]): number[] {
-  const sorted = [...events]
-    .map((e, i) => ({ e, i }))
-    .sort((a, b) => a.e.start_time.localeCompare(b.e.start_time))
-  const laneEnds: number[] = []
-  const result = new Array<number>(events.length)
-  for (const { e, i } of sorted) {
-    const start = timeToHour(e.start_time)
-    let lane = laneEnds.findIndex(end => end <= start)
-    if (lane === -1) lane = laneEnds.length
-    laneEnds[lane] = timeToHour(e.end_time)
-    result[i] = lane
-  }
-  return result
-}
-
 // ─── Status context menu items ────────────────────────────────────────────────
 
 const STATUS_TRIGGER_ICON: Record<EventStatus, LucideIcon> = {

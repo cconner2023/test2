@@ -42,8 +42,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
     const [searchQuery, setSearchQuery] = useState('')
     const [lens, setLens] = useState<MessagingLens>('chat')
     const [showSettings, setShowSettings] = useState(false)
-    // Desktop: settings and conversation info share one PaneCard. Opening either
-    // swaps the card's content; last opened wins.
     const [paneStore] = useState(createPaneHostStore)
     const paneHost = useMemo<PaneHost>(() => ({
         store: paneStore,
@@ -61,7 +59,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
     }, [paneStore])
     const handleScrollConsumed = useCallback(() => setPendingScrollMsgId(null), [])
 
-    // Clear search when navigating between views (e.g., clicking a search result)
     useEffect(() => { setSearchQuery('') }, [view])
 
     const messagesCtx = useMessagesContext()
@@ -70,18 +67,10 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
     const settingsClinicId = supervisingClinicId ?? assignedClinicId
     const { profile } = useUserProfile()
 
-    // Pre-warm the settings popover's reads (outside-contact status, on-call
-    // roster, and — for supervisors — the intake credential) the moment the
-    // drawer mounts, so the gear opens to a fully-painted card instead of a
-    // blank frame while those fetches resolve. See messagingSettingsWarm.ts.
     useEffect(() => {
         if (!isVisible || !settingsClinicId) return
         void prewarmMessagingSettings(settingsClinicId, isSupervisorRole)
     }, [isVisible, settingsClinicId, isSupervisorRole])
-    // Outbound outside-contact (email) channels are not callable — the peer id is a
-    // synthetic entity, not a device owner — so the desktop header drops the call
-    // pills. Read off the peer profile (not the selection handler) so a deep link
-    // into one of these conversations is judged the same way.
     const selectedPeerIsOutside = useMessagingStore(
         s => !!(selectedPeerId && s.peerProfiles[selectedPeerId]?.outsideFromLabel),
     )
@@ -89,7 +78,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
     const isMobile = useIsMobile()
     const isTouch = useIsTouch()
     const callActions = useCallActions()
-    // Apply deep-link when drawer opens
     useMemo(() => {
         if (!isVisible) return false
         if (initialGroupId) {
@@ -129,8 +117,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         setSelectedGroupId(null)
         setPendingScrollMsgId(null)
         const isSelf = medic.id === user?.id
-        // Outbound outside-contact channels title the conversation with the cluster
-        // name (what the recipient sees as the sender); the list row stays the email.
         const name = medic.outsideFromLabel
             ? medic.outsideFromLabel
             : isSelf
@@ -148,9 +134,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         setView('messages-group-chat')
     }, [])
 
-    // ChatDetailView registers a closer here while a thread is open. Back (both
-    // the mobile conversation header and the desktop BaseDrawer header route
-    // through handleBack) pops the thread first, then leaves the conversation.
     const threadBackRef = useRef<(() => boolean) | null>(null)
     const registerThreadBack = useCallback((closer: (() => boolean) | null) => {
         // eslint-disable-next-line react-hooks/immutability
@@ -181,17 +164,10 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         onClose()
     }, [onClose, activePeerRef])
 
-    // Left-edge swipe-back to close messages panel (contacts list view only)
     const contactsSwipeBack = useSwipeBack(view === 'messages' ? handleClose : undefined, isMobile)
 
     const isConversationView = view === 'messages-chat' || view === 'messages-group-chat'
 
-    // The open conversation only counts as "being read" while the drawer is
-    // shown and the tab is foregrounded. Closing via swipe / Esc / another
-    // drawer bypasses handleClose and the view state survives, so without this
-    // activePeerRef stays set and later messages are silently auto-read with no
-    // toast. Also re-marks when unread lands while open (IDB hydrate on a
-    // cold-start deep link, vault drain) since ChatDetailView only marks on mount.
     const markAsRead = messagesCtx?.markAsRead
     const openKey = isConversationView ? (selectedGroupId ?? selectedPeerId) : null
     const openUnread = useMessagingStore(s => (openKey ? s.unreadCounts[openKey] ?? 0 : 0))
@@ -203,7 +179,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
                 ownedActiveKeyRef.current = openKey
                 markAsRead(openKey)
             } else if (ownedActiveKeyRef.current && activePeerRef.current === ownedActiveKeyRef.current) {
-                // Only clear a key this drawer set — the admin system view owns its own.
                 // eslint-disable-next-line react-hooks/immutability
                 activePeerRef.current = null
                 ownedActiveKeyRef.current = null
@@ -214,7 +189,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         return () => document.removeEventListener('visibilitychange', sync)
     }, [isVisible, openKey, openUnread, activePeerRef, markAsRead])
 
-    // ── Shared panel content ──────────────────────────────────────────────
     const panelContent = (
         <MessagesPanel
             ref={panelRef}
@@ -224,7 +198,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
             onSelectPeer={handleSelectPeer}
             onSelectGroup={handleSelectGroup}
             onBack={handleBack}
-            onCloseDrawer={handleClose}
             searchQuery={searchQuery}
             onSearchClear={() => setSearchQuery('')}
             onSearchChange={setSearchQuery}
@@ -237,7 +210,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         />
     )
 
-    // ── Desktop header config (must be before any conditional returns) ──────
     const desktopHeaderConfig = useMemo(() => {
         if (view === 'messages-chat' && selectedPeerId) {
             return {
@@ -280,11 +252,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         }
     }, [view, selectedPeerId, selectedGroupId, selectedPeerName, selectedPeerIsOutside, handleBack, handleClose, callActions])
 
-    // Messaging settings — PaneSurface (fit Sheet) on mobile; on desktop the
-    // fallback content of the shared HostedPaneCard. Layout matches
-    // Calendar Settings: text-tertiary section headers + themewhite2 cards.
-    // On-call roster is open to all cluster members; the Outside-contact card
-    // self-gates to supervisor inside MessagingOncallSettings.
     const settingsContent = (
         <div className="px-5 py-4 space-y-6">
             <MessagingOncallSettings />
@@ -309,6 +276,7 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
                 isVisible={isVisible}
                 onClose={handleClose}
                 title={isConversationView ? (selectedPeerName ?? 'Messages') : 'Messages'}
+                searchScope="comms"
                 actions={view === 'messages' ? <PillButton icon={Settings} onClick={openSettings} label="Messaging settings" /> : undefined}
             >
                 <div className="flex-1 min-h-0 relative bg-themewhite" {...contactsSwipeBack}>
@@ -334,7 +302,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
         )
     }
 
-    // ── Desktop: BaseDrawer overlay ───────────────────────────────────────
 
     return (
         <BaseDrawer
@@ -344,7 +311,6 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
             header={desktopHeaderConfig}
             mobileFullScreen={isConversationView}
         >
-            {/* relative: the shared card floats over the conversation pane (right edge). */}
             <PaneHostContext.Provider value={paneHost}>
                 <div className="h-full relative">
                     {panelContent}

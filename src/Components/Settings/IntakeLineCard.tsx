@@ -103,7 +103,7 @@ export function IntakeLineCard({
   const qrSetter = useCallback((canvas: HTMLCanvasElement | null) => {
     if (!canvas) return
     try {
-      bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: intakeUrl(line.passcode), scale: 4, padding: 2 })
+      bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: intakeUrl(line.passcode), scale: 4, paddingwidth: 2, paddingheight: 2 })
     } catch {
       // QR render failure is non-critical
     }

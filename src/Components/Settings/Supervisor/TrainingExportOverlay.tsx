@@ -17,24 +17,13 @@ const logger = createLogger('TrainingExportOverlay')
 interface TrainingExportOverlayProps {
   isOpen: boolean
   onClose: () => void
-  /** What the export covers, e.g. a cluster, soldier, or subject-area name. */
   scopeLabel: string
-  /** Feeds the filename slug; usually the scope label. */
   filenameStem: string
-  /** Completions already narrowed to the scope. Result/type filtering happens here. */
   completions: TrainingCompletionUI[]
   resolveName: (userId: string) => string
-  /** Restrict to these training item ids (subject-area exports). */
   taskIds?: ReadonlySet<string>
 }
 
-/**
- * Date-bounded Soldier/Task/Date export prompt, shared by the cluster, soldier
- * and subject-area supervisor surfaces.
- *
- * Both dates start empty so the supervisor states the pull window rather than
- * inheriting one; the Export action only exists once the window is valid.
- */
 export function TrainingExportOverlay({
   isOpen,
   onClose,
@@ -75,7 +64,6 @@ export function TrainingExportOverlay({
       await shareTrainingCompletionCsv(rows, trainingCompletionCsvFilename(filenameStem, startDate, endDate))
       onClose()
     } catch (e) {
-      // A cancelled Web Share sheet lands here too, so this is not surfaced.
       logger.warn('export failed:', e instanceof Error ? e.message : e)
     } finally {
       setExporting(false)

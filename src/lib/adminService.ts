@@ -9,6 +9,7 @@
  */
 
 import { supabase } from './supabase'
+import { terminateUserProperty } from './propertyService'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useInvalidationStore } from '../stores/useInvalidationStore'
 import type { AccountRequest } from './accountRequestService'
@@ -23,7 +24,7 @@ import {
 import { provisionClinicVaultAsAdmin } from './signal/clinicVaultDevice'
 import { validatePasswordComplexity } from './constants'
 import { getErrorMessage } from '../Utilities/errorUtils'
-import { succeed, fail, type ServiceResult } from './result'
+import { succeed, fail, rpcNullable, type ServiceResult } from './result'
 import { classifySupabaseError, ErrorCode } from './errorCodes'
 import { validateRpcResult, validateRpcArray } from './validators'
 import {
@@ -154,8 +155,8 @@ async function fetchAccountRequests(
       rank: row.rank,
       component: row.component,
       uic: row.uic,
-      status: row.status,
-      request_type: row.request_type || 'new_account',
+      status: row.status as AccountRequest['status'],
+      request_type: (row.request_type || 'new_account') as AccountRequest['request_type'],
       status_check_token: row.status_check_token || null,
       user_id: row.user_id,
       requested_at: row.requested_at,
@@ -553,10 +554,9 @@ export async function resetUserPassword(
 }
 
 /**
- * Delete a user and all associated data (dev only).
- * Calls admin_delete_user RPC which removes notes, training
- * completions, sync queue entries, account requests, profile,
- * auth identity, and auth user. Prevents self-deletion.
+ * Delete a user and all associated data (dev only). Property is vault-backed, so
+ * the deleted user's zone subtree + owned items are torn down client-side (fanned
+ * deletes + tombstones) before the RPC drops the profile and auth rows.
  */
 export async function deleteUser(
   userId: string
@@ -566,6 +566,8 @@ export async function deleteUser(
     if (!currentUser) return fail('Not authenticated')
 
     if (currentUser.id === userId) return fail('Cannot delete your own account')
+
+    await terminateUserProperty(userId, currentUser.id)
 
     const { error } = await supabase.rpc('admin_delete_user', {
       p_target_user_id: userId,
@@ -776,7 +778,7 @@ export async function updateLocation(
     lon?: number | null
     parent_id?: string | null
   }
-): Promise<ServiceResult<Record<string, never>>> {
+): Promise<ServiceResult> {
   try {
     const { error } = await supabase
       .from('locations')
@@ -784,7 +786,7 @@ export async function updateLocation(
       .eq('id', id)
     if (error) return fail(error.message)
     await commitLocationsMutation()
-    return succeed({})
+    return succeed()
   } catch (error) {
     logger.error('Failed to update location:', error)
     return fail(getErrorMessage(error))
@@ -795,7 +797,7 @@ export async function updateLocation(
  * Archive a location (soft-delete — locations are never hard-deleted because
  * clinics.location_id FK is ON DELETE RESTRICT). Sets archived_at = now().
  */
-export async function archiveLocation(id: string): Promise<ServiceResult<Record<string, never>>> {
+export async function archiveLocation(id: string): Promise<ServiceResult> {
   try {
     const { error } = await supabase
       .from('locations')
@@ -803,7 +805,7 @@ export async function archiveLocation(id: string): Promise<ServiceResult<Record<
       .eq('id', id)
     if (error) return fail(error.message)
     await commitLocationsMutation()
-    return succeed({})
+    return succeed()
   } catch (error) {
     logger.error('Failed to archive location:', error)
     return fail(getErrorMessage(error))
@@ -1026,7 +1028,7 @@ export async function clinicHasVault(clinicId: string): Promise<boolean> {
  */
 export async function rescueClinicVault(
   clinicId: string,
-): Promise<ServiceResult<void>> {
+): Promise<ServiceResult> {
   try {
     const { data: row, error } = await supabase
       .from('clinics')
@@ -1038,7 +1040,7 @@ export async function rescueClinicVault(
     }
     const result = await provisionClinicVaultAsAdmin(clinicId, row.encryption_key)
     if (!result.ok) return fail(result.error)
-    return succeed(undefined)
+    return succeed()
   } catch (error) {
     logger.error('rescueClinicVault failed:', error)
     return fail(getErrorMessage(error))
@@ -1208,7 +1210,7 @@ export async function setUserClinic(
 
     const { error } = await supabase.rpc('admin_set_clinic', {
       p_target_user_id: userId,
-      p_clinic_id: clinicId,
+      p_clinic_id: rpcNullable(clinicId),
     })
 
     if (error) return fail(error.message)

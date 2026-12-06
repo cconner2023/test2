@@ -4,7 +4,7 @@
  * message; the stored row is never touched on failure.
  */
 
-import { isEncryptedBarcode, decryptBarcode, parseNoteEncoding, findAlgorithmByCode, findSymptomByCode, reconstructCardStates } from './NoteCodec'
+import { isEncryptedBarcode, decryptBarcode, parseNoteEncoding, parseTC3Encoding, findAlgorithmByCode, findSymptomByCode, reconstructCardStates } from './NoteCodec'
 import { decodePEState } from './peCodec'
 import { getBarcodeKey } from '../lib/cryptoService'
 import { withTimeout } from './withTimeout'
@@ -13,15 +13,20 @@ import type { SavedNote } from '../lib/savedNotesDb'
 import type { AlgorithmOptions, dispositionType } from '../Types/AlgorithmTypes'
 import type { CardState } from '../Hooks/useAlgorithm'
 import type { PEState } from '../Types/PETypes'
+import type { TC3Card } from '../Types/TC3Types'
 
 export class SavedNoteError extends Error {
-  constructor(readonly userMessage: string, detail: string) {
+  readonly userMessage: string
+
+  constructor(userMessage: string, detail: string) {
     super(detail)
+    this.userMessage = userMessage
   }
 }
 
 export type DecodedSavedNote =
   | { kind: 'provider'; ascii: string }
+  | { kind: 'tc3'; ascii: string; card: TC3Card }
   | {
       kind: 'medic'
       ascii: string
@@ -67,6 +72,12 @@ export async function decodeSavedNote(saved: DecodeInput): Promise<DecodedSavedN
         : new SavedNoteError('Could not unlock this note — connect to the network and try again.', 'barcode key unavailable')
     }
     ascii = decrypted
+  }
+
+  if (saved.kind === 'tc3') {
+    const result = parseTC3Encoding(ascii)
+    if (!result) throw new SavedNoteError('This note could not be read.', 'unparseable TC3 card')
+    return { kind: 'tc3', ascii, card: result.card }
   }
 
   if (saved.kind === 'provider') {

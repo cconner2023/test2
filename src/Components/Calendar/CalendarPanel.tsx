@@ -1,9 +1,8 @@
 import { useState, useCallback, useMemo, useRef, useEffect, type MutableRefObject } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import { Clock, Users2, CalendarDays, X, Check, CalendarPlus, CalendarOff, Square, Columns3, ListChecks, Grid2x2, CalendarRange, SlidersHorizontal, ChevronLeft, MoreHorizontal } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import { ActionPill } from '@/Components/primitives/ActionPill'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { buildEventMenuItems, buildEventStatusReactions } from './eventMenu'
 import { exportEventConop, gatherLinkedGeometry } from '../../lib/conop/exportEventConop'
 import { getTileTheme } from '../MapOverlay/ThemedTileLayer'
@@ -103,47 +102,7 @@ function DayClone({ dateKey }: { dateKey: string }) {
   )
 }
 
-/** One labeled icon-toggle row inside the view-config popover. Mirrors the
- *  CalendarDrawer settings idiom (label + ActionPill of icon options) so the
- *  controls read identically wherever they surface. */
-function ConfigRow<T extends string | number | boolean>({ label, options, current, onPick }: {
-  label: string
-  options: { value: T; icon: LucideIcon; ariaLabel: string; text: string }[]
-  current: T
-  onPick: (v: T) => void
-}) {
-  const selected = options.find(o => o.value === current)
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-primary">{label}</p>
-        {selected && <p className="text-[10pt] text-tertiary truncate">{selected.text}</p>}
-      </div>
-      <ActionPill shadow="sm" className="shrink-0">
-        {options.map(opt => {
-          const isActive = current === opt.value
-          const Icon = opt.icon
-          return (
-            <button
-              key={String(opt.value)}
-              onClick={() => onPick(opt.value)}
-              aria-label={opt.ariaLabel}
-              aria-pressed={isActive}
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                isActive ? 'bg-themeblue2 text-white' : 'bg-themeblue2/8 text-primary'
-              }`}
-            >
-              <Icon size={16} />
-            </button>
-          )
-        })}
-      </ActionPill>
-    </div>
-  )
-}
-
 interface CalendarPanelProps {
-  onBack: () => void
   scrollNonce?: number
   onOpenControls?: () => void
   actionsRef?: MutableRefObject<CalendarPanelActions | null>
@@ -156,14 +115,10 @@ export interface CalendarPanelActions {
   exportTroopsToTask: () => void
 }
 
-export function CalendarPanel({ onBack, scrollNonce, onOpenControls, actionsRef }: CalendarPanelProps) {
+export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: CalendarPanelProps) {
   const isMobile = useIsMobile()
   const [panelView, setPanelView] = useState<PanelView>('calendar')
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null)
-  // View-config popover — opened by the island's leading "view options" button.
-  // Holds the active view's layout/sub-scope options so they live on the island
-  // instead of buried in the settings drawer.
-  const [showViewConfig, setShowViewConfig] = useState(false)
 
   const calendarDrawerEventId = useNavigationStore(s => s.calendarDrawerEventId)
   const calendarDrawerEventEditMode = useNavigationStore(s => s.calendarDrawerEventEditMode)
@@ -491,14 +446,10 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls, actionsRef 
     }
   }, [viewMode, moveModeEventId, setSelectedDate, setViewMode])
 
-  // View pills only switch the view now — the sub-scope options live behind the
-  // island's dedicated "view options" button (setShowViewConfig). Switching view
-  // closes any open config so the popover never shows a stale view's options.
+  // View pills only switch the view — the sub-scope options live behind the
+  // "view options" FAB beside the island, which owns its own anchored menu.
   const selectView = useCallback((v: 'month' | 'day' | 'troops') => {
-    if (viewMode !== v) {
-      setViewMode(v)
-      setShowViewConfig(false)
-    }
+    if (viewMode !== v) setViewMode(v)
   }, [viewMode, setViewMode])
 
   const handlePrevDay = useCallback(() => {
@@ -858,6 +809,32 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls, actionsRef 
   const handleDayContextMenu = useCallback((dateKey: string, rect: DOMRect) => {
     setDayContextMenu({ dateKey, rect: compactAnchorRect(rect, 200, 44) })
   }, [])
+
+  const viewOptions = useMemo<{ header: string; items: ContextMenuItem[] }>(() => {
+    if (viewMode === 'day') return {
+      header: 'Layout',
+      items: [
+        { key: 'day-1', label: 'Single day', icon: Square, selected: daySpan === 1, onAction: () => setDaySpan(1) },
+        { key: 'day-3', label: 'Triple day', icon: Columns3, selected: daySpan === 3, onAction: () => setDaySpan(3) },
+        { key: 'day-summary', label: 'Summary', icon: ListChecks, selected: daySpan === 'summary', onAction: () => setDaySpan('summary') },
+      ],
+    }
+    if (viewMode === 'troops') return {
+      header: 'Cells',
+      items: [
+        { key: 't2t-hour', label: 'Hourly', icon: Clock, selected: t2tZoom === 'hour', onAction: () => setT2TZoom('hour') },
+        { key: 't2t-expanded', label: '20-minute', icon: Grid2x2, selected: t2tZoom === 'expanded', onAction: () => setT2TZoom('expanded') },
+        { key: 't2t-day', label: 'Daily', icon: CalendarRange, selected: t2tZoom === 'day', onAction: () => setT2TZoom('day') },
+      ],
+    }
+    return {
+      header: 'Weekends',
+      items: [
+        { key: 'weekends-shown', label: 'Shown', icon: CalendarDays, selected: !hideWeekends, onAction: () => setHideWeekends(false) },
+        { key: 'weekends-hidden', label: 'Hidden', icon: CalendarOff, selected: hideWeekends, onAction: () => setHideWeekends(true) },
+      ],
+    }
+  }, [viewMode, daySpan, setDaySpan, t2tZoom, setT2TZoom, hideWeekends, setHideWeekends])
 
   // "Move" from the event menu: enter move mode and drop to the month grid so the
   // next day tap relocates the event (replaces touch drag-to-reschedule).
@@ -1252,75 +1229,30 @@ export function CalendarPanel({ onBack, scrollNonce, onOpenControls, actionsRef 
             )}
           </div>
 
-          {/* View-config popover — floats above the island, centered. Holds the
-              active view's sub-scope options; opened by the island "View options"
-              icon (the rail's last stop). Offset tracks the rail height (40px)
-              plus the island's bottom inset. */}
-          {/* No backdrop — the popover is non-blocking: the calendar stays live and
-              scrollable underneath. Dismiss by re-tapping the options button. */}
-          {showViewConfig && (
-              <div className="absolute bottom-[4rem] inset-x-0 z-50 flex items-end justify-center px-4 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
-                <div className="pointer-events-auto w-full max-w-xs rounded-2xl bg-themewhite shadow-lg border border-tertiary/15 p-3 space-y-2.5 animate-fadeIn">
-                  {viewMode === 'month' && (
-                    <ConfigRow<boolean>
-                      label="Weekends"
-                      options={[
-                        { value: false, icon: CalendarDays, ariaLabel: 'Show weekends', text: 'Shown' },
-                        { value: true, icon: CalendarOff, ariaLabel: 'Hide weekends', text: 'Hidden' },
-                      ]}
-                      current={hideWeekends}
-                      onPick={setHideWeekends}
-                    />
-                  )}
-                  {viewMode === 'day' && (
-                    <ConfigRow<typeof daySpan>
-                      label="Layout"
-                      options={[
-                        { value: 1, icon: Square, ariaLabel: 'Single day', text: 'Single day' },
-                        { value: 3, icon: Columns3, ariaLabel: 'Triple day', text: 'Triple day' },
-                        { value: 'summary', icon: ListChecks, ariaLabel: 'Summary', text: 'Summary' },
-                      ]}
-                      current={daySpan}
-                      onPick={setDaySpan}
-                    />
-                  )}
-                  {viewMode === 'troops' && (
-                    <ConfigRow<typeof t2tZoom>
-                      label="Cells"
-                      options={[
-                        { value: 'hour', icon: Clock, ariaLabel: 'Hourly cells', text: 'Hourly' },
-                        { value: 'expanded', icon: Grid2x2, ariaLabel: '20-minute cells', text: '20-minute' },
-                        { value: 'day', icon: CalendarRange, ariaLabel: 'Daily cells', text: 'Daily' },
-                      ]}
-                      current={t2tZoom}
-                      onPick={setT2TZoom}
-                    />
-                  )}
-                </div>
-              </div>
-          )}
-
-          {/* View switcher rail. The options toggle rides the same rail as a
-              momentary stop past a hairline, so a drag sweeping across it cannot
-              pop the panel open — only a tap or a release on it can. While the
-              panel is open the thumb parks there; picking a view closes it so the
-              thumb always sits on what is actually showing. */}
+          {/* View switcher rail. View options ride the island's `trail` slot — a
+              rail-faced cell inside the same shell past a hairline, never a stop,
+              so a slider drag can't reach it. */}
           <BottomIsland
             glass
             z="z-20"
             ariaLabel="Calendar view"
-            activeId={showViewConfig ? 'options' : viewMode}
-            onSelect={(id) => {
-              if (id === 'options') { setShowViewConfig(o => !o); return }
-              setShowViewConfig(false)
-              selectView(id as 'month' | 'day' | 'troops')
-            }}
+            activeId={viewMode}
+            onSelect={(id) => selectView(id as 'month' | 'day' | 'troops')}
             stops={[
               { id: 'month', title: 'Month', icon: <CalendarDays className="w-5 h-5" /> },
               { id: 'day', title: 'Day', icon: <Clock className="w-5 h-5" /> },
               { id: 'troops', title: 'Troops to Task', icon: <Users2 className="w-5 h-5" /> },
-              { id: 'options', title: 'View options', icon: <SlidersHorizontal className="w-5 h-5" />, momentary: true, dividerBefore: true },
             ]}
+            trail={
+              <AddFab
+                tone="island"
+                tray={false}
+                icon={SlidersHorizontal}
+                label="View options"
+                items={viewOptions.items}
+                menuHeader={viewOptions.header}
+              />
+            }
             fab={isMobile ? (
               <AddFab
                 label="Add event"

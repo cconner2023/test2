@@ -13,7 +13,7 @@ export interface SavedNote {
   /** Owner auth id; null for guest-written notes. */
   userId: string | null
   /** Which surface reopens it; absent = medic (pre-provider entries). */
-  kind?: 'medic' | 'provider'
+  kind?: 'medic' | 'provider' | 'tc3'
   encodedText: string
   symptomIcon: string
   symptomText: string

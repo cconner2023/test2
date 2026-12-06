@@ -19,17 +19,37 @@
 ## Catalogue — reach for these
 
 **Actions** — an action item is one icon button; the container it rides depends on what
-it floats over. Over the scrim, `FooterPill` (raised-surface token). Over a surface,
-`ActionPill` / `HeaderPill` / `AddFab` (canvas token plus hairline). Light themes alias
-the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
+it floats over. Over a surface, `ActionPill` / `HeaderPill` / `AddFab` (canvas token plus
+hairline). Light themes alias the surface tokens, so mixing them only shows up in dark.
+See App.css ELEVATION. A footer is NOT one of these containers: it sits inside the card
+and carries no bg, hairline or opacity of its own — `Sheet` / `PaneCard` /
+`SearchDropdownCard` pin it as a `shrink-0` sibling below the scroll region (`Sheet` takes
+a `footer` prop; `PaneStack`, `OverlayStack` and `sheetMorph`'s `footer` part publish into
+it), so footer rows read as the last rows of the card.
 
-- `ActionButton` — icon (± label) action tile. The atom for card/footer actions.
-  `variant="success"` is blue: it names the active-toggle state. A commit takes
-  `variant="confirm"` (green, matches `PillButton accent="success"`).
-- `FooterPill` — one slot of an action footer. Left takes destructive and secondary
-  actions, danger first, capped at two; overflow goes to the header ellipsis
-  (`OverlayHeaderMenu`). Right takes the single primary, or the dismiss X.
-  `ActionPill` and `HeaderPill` do not belong in a footer slot.
+- `ActionRow` — **the** labelled action row: full-width, transparent, label left
+  (`text-base md:text-sm`, regular weight, `text-tertiary`), 16px icon right,
+  `justify-between`. Born as the property forms' "Add photo" row; every footer action row
+  and every form-card action row is this one shape. `pad` defaults to the form-row
+  `px-4 py-3`, `divider` adds the card hairline. Do not hand-roll it.
+- `ActionButton` — icon action tile; the atom for card/footer actions. In a
+  `FooterPill` LEFT slot it delegates to `ActionRow` at `useRowDensity().pad` / `press`
+  (so it lines up with the card's own rows) — so secondary footer verbs read as a list,
+  not a cluster of unlabelled circles. In a RIGHT slot that sits in a sheet header it
+  renders as a `PillButton` (confirm/success → `accent="success"`); in menus and on cards
+  it stays the icon tile. `variant="success"` is blue: it names the active-toggle state.
+  A commit takes `variant="confirm"` (green, matches `PillButton accent="success"`).
+- `FooterPill` — one slot of an action footer. LEFT is a row list: it publishes footer
+  context (`useFooterSlot`) and stacks its children as hairline-divided rows. Takes
+  destructive and secondary actions, danger first, capped at two; overflow goes to the
+  header ellipsis (`OverlayHeaderMenu`). RIGHT holds the single primary (or the dismiss
+  X) as our icon primitive — never a label, never a row — and takes its chrome from where
+  it lands: inside a `DesktopChrome` header (the mobile `StackSheet` hands `rightFooter`
+  to the Sheet's `rightContent`) it is a `HeaderPill`, so it reads as part of the sheet
+  header's icon row; in a real footer (desktop `PaneCard`) it is a bare cluster of icon
+  tiles — no capsule, nothing raised. `FooterSlotReset` turns both renderings off for anything mounted from
+  inside a footer (`AnchoredMenu` already does it). `ActionPill` and `HeaderPill` do not
+  belong in a footer slot.
 - `ActionPill` — on-surface action cluster. `placement="overlay"` rides a card's top edge
   (`-translate-y-1/2`); `placement="inline"` sits in flow. Use for custom clusters
   `OverlayActionMenu` can't express.
@@ -58,6 +78,11 @@ the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
 - `TextArea` — multi-line sibling of `TextInput` (same self-row, `rows`, optional `autoGrow`).
   Never a raw `<textarea>`; use `bare` + `inputClassName` for boxed/dense embeds.
 - `PasswordInput` · `PickerInput` (long lists → overlay) · `MultiPickerInput` · `DatePickerInput` / `DatePickerCalendar` · `TimeInput`
+- `CounterInput` — **the** set-value quantity field: minus / value / plus stepper, `min`
+  (default 0) / `max` (value reads `n / max`; `showMax={false}` for a bare count). Never a
+  raw `<input type="number">` for a small whole number — the number field remounts its
+  host row on change, which drops focus and dismisses the iOS keyboard, so the sheet reads
+  as closing on focus. Receipt line qty (DA2062, item picker) and 9-line patient counts use it.
 - Standalone: `SearchInput` · `MobileSearchBar` · `ExpandableInput` (multiline + text-expander/template
   machinery — note editors only; plain multi-line fields want `TextArea`) · `PinKeypad` · `SignaturePad`
 
@@ -70,6 +95,7 @@ the two tokens, so mixing them only shows up in dark. See App.css ELEVATION.
 
 **Layout / structure**
 - `Section` (exports `SectionCard` chrome + titled `Section`) · `ContentWrapper` · `GlassBand`
+- `PanelFade` — ColumnA's panel motion (opacity + 12px directional shift, `PANEL_MS`) for a stack that mounts only the active panel. Replaces a per-navigation slide.
 - `DesktopRail` — the desktop left rail of a rail/detail split; the detail floats as a `PaneCard` over the main pane.
 - `PaneHeader` — the header row for a `side="right"` detail pane: optional back, eyebrow/title/subtitle,
   `leading` slot, `actions` slot (pass a `HeaderPill`). A detail pane owns its own chrome — do NOT hoist a

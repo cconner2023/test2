@@ -3,6 +3,7 @@ import {
   fetchPeerDevices,
   sendMessageFanOut,
   fetchPeerBundleForDevice,
+  fetchPeerBundlePublic,
 } from './signal/signalService'
 import {
   hasClinicSession,
@@ -15,6 +16,13 @@ import type { PeerDevice, FanOutMessageInput, PeerBundleRpcResult } from './sign
 import type { PublicKeyBundle } from './signal/types'
 
 const logger = createLogger('ClinicFanOut')
+
+export const VAULT_DEVICE_ID = 'vault'
+
+export interface ClinicEncryptResult {
+  inputs: FanOutMessageInput[]
+  missingDeviceIds: string[]
+}
 
 export function rpcResultToBundle(rpc: PeerBundleRpcResult): PublicKeyBundle {
   return {
@@ -36,18 +44,23 @@ export async function encryptForAllClinicDevices(
   peerDevices: PeerDevice[],
   serialized: string,
   senderUuid: string,
-): Promise<FanOutMessageInput[]> {
+): Promise<ClinicEncryptResult> {
   const results: FanOutMessageInput[] = []
+  const missingDeviceIds: string[] = []
   for (const device of peerDevices) {
+    const isVault = device.deviceId === VAULT_DEVICE_ID
     try {
-      if (device.deviceId === 'vault') {
-        await deleteClinicSession(clinicId, 'vault')
+      if (isVault) {
+        await deleteClinicSession(clinicId, VAULT_DEVICE_ID)
       }
       const sessionExists = await hasClinicSession(clinicId, device.deviceId)
       if (!sessionExists) {
-        const bundleResult = await fetchPeerBundleForDevice(clinicId, device.deviceId)
+        const bundleResult = isVault
+          ? await fetchPeerBundlePublic(clinicId, device.deviceId)
+          : await fetchPeerBundleForDevice(clinicId, device.deviceId)
         if (!bundleResult.ok) {
           logger.warn(`No bundle for clinic device ${clinicId}:${device.deviceId}, skipping`)
+          missingDeviceIds.push(device.deviceId)
           continue
         }
         const bundle = rpcResultToBundle(bundleResult.data)
@@ -67,9 +80,10 @@ export async function encryptForAllClinicDevices(
       }
     } catch (e) {
       logger.warn(`Failed to encrypt for clinic device ${clinicId}:${device.deviceId}:`, e instanceof Error ? e.message : e)
+      missingDeviceIds.push(device.deviceId)
     }
   }
-  return results
+  return { inputs: results, missingDeviceIds }
 }
 
 export interface FanOutOutcome {
@@ -97,14 +111,23 @@ export async function fanOutToClinics(
       }
       await pruneClinicSessions(targetClinicId, new Set(devicesResult.data.map(d => d.deviceId)))
       const targetDevices = devicesResult.data.filter(d => d.deviceId !== clinicDeviceId)
-      if (targetDevices.length === 0) continue
-      const inputs = await encryptForAllClinicDevices(targetClinicId, targetDevices, serialized, userId)
+      if (targetDevices.length === 0) {
+        logger.warn(`No peer devices for ${what} fan-out to ${targetClinicId}`)
+        failed.push(targetClinicId)
+        continue
+      }
+      const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, serialized, userId)
       if (inputs.length === 0) {
         failed.push(targetClinicId)
         continue
       }
+      const vaultMissing =
+        targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID) && missingDeviceIds.includes(VAULT_DEVICE_ID)
       const res = await sendMessageFanOut(userId, clinicDeviceId, targetClinicId, inputs, targetClinicId, originId, true)
-      if (res.ok) {
+      if (res.ok && vaultMissing) {
+        logger.warn(`Fan-out of ${what} to ${targetClinicId} reached members but not the clinic vault`)
+        failed.push(targetClinicId)
+      } else if (res.ok) {
         landed.push(targetClinicId)
       } else {
         logger.warn(`Fan-out of ${what} to ${targetClinicId} failed:`, res.error)

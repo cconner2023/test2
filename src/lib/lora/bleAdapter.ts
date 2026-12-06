@@ -268,8 +268,8 @@ export class BleAdapter implements MeshAdapter {
    * Chunk outgoing data for BLE MTU.
    * First chunk includes a 2-byte big-endian length prefix.
    */
-  private chunkForBle(data: Uint8Array): Uint8Array[] {
-    const chunks: Uint8Array[] = []
+  private chunkForBle(data: Uint8Array): Uint8Array<ArrayBuffer>[] {
+    const chunks: Uint8Array<ArrayBuffer>[] = []
 
     // First chunk: 2-byte length header + data
     const firstPayloadSize = this.mtu - 2

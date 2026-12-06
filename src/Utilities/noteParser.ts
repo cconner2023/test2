@@ -483,7 +483,7 @@ function decodeAlgorithmCompact(
     const rfSelections: number[] = [];
     const cardEntries: { index: number; selections: number[]; answerIndex: number }[] = [];
     const screenerEntries: ScreenerEntry[] = [];
-    const actionEntries: { index: number; status: 'performed' | 'deferred' }[] = [];
+    const actionEntries: { index: number; status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop' }[] = [];
 
     // An empty compact is still a valid flow (e.g. no red flags + "No" to every card
     // encodes zero groups) — replay it rather than returning early.
@@ -577,7 +577,7 @@ function decodeCompactAction(
     groupMap: Map<number, string>,
     cardEntries: { index: number; selections: number[]; answerIndex: number }[],
     screenerEntries: ScreenerEntry[],
-    actionEntries: { index: number; status: 'performed' | 'deferred' }[],
+    actionEntries: { index: number; status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop' }[],
 ): void {
     if (!groupMap.has(ci)) return;
     const rest = groupMap.get(ci)!;

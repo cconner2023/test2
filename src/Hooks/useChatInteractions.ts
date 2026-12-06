@@ -23,6 +23,7 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import type { DecryptedSignalMessage } from '../lib/signal/transportTypes'
+import type { MessageContent } from '../lib/signal/messageContent'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
 import type { SwipeAction } from '../Utilities/swipeActions'
 import { copyText } from '../Utilities/clipboardUtils'
@@ -48,6 +49,8 @@ export interface ChatInteractionsOptions {
   inputRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>
   /** Called to send a message to a specific peer (for forward flow). */
   sendMessage: (peerId: string, text: string) => Promise<boolean>
+  /** Forwards an attachment by reference when the message carries one. */
+  sendStructured?: (peerId: string, content: MessageContent, originId: string, preview: string) => Promise<boolean>
 }
 
 export interface ChatInteractionsResult {
@@ -58,6 +61,10 @@ export interface ChatInteractionsResult {
   handleCopy: () => void
   handleStartEdit: () => void
   handleSaveImage: () => Promise<void>
+  /** Decrypted file for the file message under the context menu, once ready. */
+  contextFile: File | null
+  /** Decrypt it on demand when the menu's prepare has not finished. */
+  prepareContextFile: () => Promise<File | null>
   closeContextMenu: () => void
 
   // ── Edit mode ──
@@ -108,6 +115,7 @@ export function useChatInteractions({
   deleteMessages,
   inputRef,
   sendMessage,
+  sendStructured,
 }: ChatInteractionsOptions): ChatInteractionsResult {
   // ── Context menu ──
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number; rect?: DOMRect; cloneHtml?: string } | null>(null)
@@ -152,12 +160,50 @@ export function useChatInteractions({
     return last
   }, [messages])
 
+  const ghostRoots = useMemo(() => {
+    const live = new Set<string>()
+    for (const m of messages) {
+      live.add(m.id)
+      if (m.originId) live.add(m.originId)
+    }
+    const earliest = new Map<string, DecryptedSignalMessage>()
+    for (const m of messages) {
+      if (!m.threadId || live.has(m.threadId)) continue
+      const first = earliest.get(m.threadId)
+      if (!first || m.createdAt < first.createdAt) earliest.set(m.threadId, m)
+    }
+    return [...earliest].map(([threadId, first]): DecryptedSignalMessage => ({
+      id: threadId,
+      originId: threadId,
+      senderId: '',
+      recipientId: '',
+      plaintext: '',
+      messageType: 'message',
+      createdAt: first.createdAt,
+      readAt: first.readAt,
+      _deletedRoot: true,
+    }))
+  }, [messages])
+
   const threadMessages = useMemo(() => {
     if (!activeThreadId) return []
-    return messages.filter(m => m.id === activeThreadId || m.originId === activeThreadId || m.threadId === activeThreadId)
-  }, [activeThreadId, messages])
+    const inThread = messages.filter(m => m.id === activeThreadId || m.originId === activeThreadId || m.threadId === activeThreadId)
+    const rootAt = inThread.findIndex(m => m.id === activeThreadId || m.originId === activeThreadId)
+    if (rootAt >= 0) return [inThread[rootAt], ...inThread.filter((_, i) => i !== rootAt)]
+    const ghost = ghostRoots.find(g => g.id === activeThreadId)
+    return ghost ? [ghost, ...inThread] : inThread
+  }, [activeThreadId, messages, ghostRoots])
 
-  const mainViewMessages = useMemo(() => messages.filter(m => !m.threadId), [messages])
+  const mainViewMessages = useMemo(() => {
+    const top = messages.filter(m => !m.threadId)
+    if (ghostRoots.length === 0) return top
+    const out = [...top]
+    for (const ghost of ghostRoots) {
+      const at = out.findIndex(m => m.createdAt > ghost.createdAt)
+      out.splice(at < 0 ? out.length : at, 0, ghost)
+    }
+    return out
+  }, [messages, ghostRoots])
 
   const contextMsg = contextMenu ? messages.find(m => m.id === contextMenu.messageId) ?? null : null
 
@@ -198,6 +244,43 @@ export function useChatInteractions({
     })()
     return () => { cancelled = true }
   }, [contextImageId, contextImagePath, contextImageKey, contextImageStore])
+
+  const contextFileContent = contextMsg?.content?.type === 'file' ? contextMsg.content : null
+  const contextFileId = contextFileContent ? contextMsg?.id ?? null : null
+  const [contextFile, setContextFile] = useState<File | null>(null)
+  const contextFilePath = contextFileContent?.path
+  const contextFileKey = contextFileContent?.key
+  const contextFileStore = contextFileContent?.store
+  const contextFileName = contextFileContent?.name
+  const contextFileMime = contextFileContent?.mime
+
+  const decryptContextFile = useCallback(async (): Promise<File | null> => {
+    if (!contextFilePath || !contextFileKey || !contextFileName || !contextFileMime) return null
+    const { downloadDecryptedAttachment } = await import('../lib/signal/attachmentService')
+    const result = await downloadDecryptedAttachment(contextFilePath, contextFileKey, contextFileStore, contextFileMime)
+    if (!result.ok) return null
+    return new File([result.data], contextFileName, { type: contextFileMime })
+  }, [contextFilePath, contextFileKey, contextFileStore, contextFileName, contextFileMime])
+
+  useEffect(() => {
+    setContextFile(null)
+    if (!contextFileId || !contextFilePath) return
+    let cancelled = false
+    void (async () => {
+      const { attachmentIsLocal } = await import('../lib/signal/attachmentService')
+      if (cancelled || !(await attachmentIsLocal(contextFilePath, contextFileStore))) return
+      const f = await decryptContextFile()
+      if (!cancelled && f) setContextFile(f)
+    })()
+    return () => { cancelled = true }
+  }, [contextFileId, contextFilePath, contextFileStore, decryptContextFile])
+
+  const prepareContextFile = useCallback(async (): Promise<File | null> => {
+    if (contextFile) return contextFile
+    const f = await decryptContextFile()
+    if (f) setContextFile(f)
+    return f
+  }, [contextFile, decryptContextFile])
 
   const handleSaveImage = useCallback(async () => {
     if (!contextMsg || contextMsg.content?.type !== 'image') return
@@ -248,12 +331,21 @@ export function useChatInteractions({
   }, [contextMsg])
 
   const handleForwardSelect = useCallback(async (medic: ClinicMedic) => {
-    if (forwardingMessage) {
-      await sendMessage(medic.id, forwardingMessage.plaintext)
-    }
+    const msg = forwardingMessage
     setShowForwardPicker(false)
     setForwardingMessage(null)
-  }, [forwardingMessage, sendMessage])
+    if (!msg) return
+    const content = msg.content
+    if (sendStructured && content && (content.type === 'image' || content.type === 'voice' || content.type === 'file')) {
+      const forwarded = { ...content }
+      delete (forwarded as { replyTo?: unknown }).replyTo
+      const preview = msg.plaintext
+        || (content.type === 'file' ? content.name : content.type === 'image' ? 'Photo' : 'Voice message')
+      await sendStructured(medic.id, forwarded as MessageContent, crypto.randomUUID(), preview)
+      return
+    }
+    await sendMessage(medic.id, msg.plaintext)
+  }, [forwardingMessage, sendMessage, sendStructured])
 
   const closeForwardPicker = useCallback(() => {
     setShowForwardPicker(false)
@@ -320,6 +412,8 @@ export function useChatInteractions({
     handleCopy,
     handleStartEdit,
     handleSaveImage,
+    contextFile,
+    prepareContextFile,
     closeContextMenu,
     // Edit mode
     editingMessageId,

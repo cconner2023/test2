@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronRight, ChevronDown, MoreHorizontal } from 'lucide-react'
+import { useIsMobile } from '@/Hooks/useIsMobile'
 
 /**
  * The surfaceless two-level list row shared by the property book's report surfaces —
@@ -60,6 +61,7 @@ export function TreeRow({
   onOpenMenu,
   menuLabel = 'Row actions',
 }: TreeRowProps) {
+  const isMobile = useIsMobile()
   const lines = (sub ?? []).filter(Boolean) as string[]
   const identity = (
     <>
@@ -73,7 +75,7 @@ export function TreeRow({
   )
   return (
     <div
-      className={`flex items-center gap-2 py-2 pr-3 border-l-2 transition-colors ${
+      className={`flex items-center gap-2 py-2 ${isMobile ? 'pr-[27px]' : 'pr-[21px]'} border-l-2 transition-colors ${
         active ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
       }`}
       style={{ paddingLeft: indentOf(depth) }}

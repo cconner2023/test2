@@ -77,8 +77,7 @@ export const services = {
   // ─── Property ──────────────────────────────────────────────────
   propertyService: {
     path: 'lib/propertyService.ts',
-    tables: { reads: ['property_items', 'property_locations', 'location_tags', 'custody_ledger'],
-              writes: ['property_items', 'property_locations', 'location_tags', 'custody_ledger'] },
+    tables: { reads: [], writes: [] },
     idb: ['packagebackend-offline:propertyItems', 'packagebackend-offline:propertyLocations',
           'packagebackend-offline:propertyDiscrepancies', 'packagebackend-offline:locationTags'],
     exports: ['fetchPropertyItems', 'createPropertyItem', 'updatePropertyItem',
@@ -155,8 +154,7 @@ export const services = {
   },
   syncService: {
     path: 'lib/syncService.ts',
-    tables: { reads: [], writes: ['training_completions', 'property_items', 'property_locations',
-              'location_tags', 'custody_ledger', 'discrepancies'] },
+    tables: { reads: [], writes: [] },
     idb: ['packagebackend-offline'],
     exports: ['processSyncQueue', 'isOnline', 'resetFailedItems', 'cleanupSyncedItems', 'retryFailedItems'],
   },
@@ -198,7 +196,7 @@ export const services = {
     path: 'lib/cryptoService.ts',
     tables: { reads: ['clinics', 'app_keys'], writes: [] },
     idb: ['packagebackend-keystore'],
-    exports: ['encryptNote', 'decryptNote', 'generateClinicKeyBase64',
+    exports: ['generateClinicKeyBase64',
               'encryptWithRawKey', 'decryptWithRawKey', 'encryptClinicField',
               'decryptClinicField', 'getOrFetchClinicKey', 'prefetchClinicKeys',
               'rotateClinicKey', 'clearKeyCache'],

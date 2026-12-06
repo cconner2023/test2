@@ -36,7 +36,7 @@ import type { StepResult } from './StepResults'
 import { useUserActions } from './useUserActions'
 import { useEntityForm } from '../../Hooks/useEntityForm'
 import { rankForComponent } from '../../Utilities/rank'
-import { ASSIGNABLE_ROLES, roleOptions, type AssignableRole } from '../../Utilities/roles'
+import { ASSIGNABLE_ROLES, isAssignableRole, roleOptions } from '../../Utilities/roles'
 import { drainSystemInbox } from '../../lib/signal/systemIdentity'
 import { createLogger } from '../../Utilities/Logger'
 
@@ -307,7 +307,7 @@ export function AdminUserDetail({
         // "Create user"); existing-user edit keeps the current assignment.
         clinicId: user?.clinic_id || (user === null ? (prefillClinicId || '') : ''),
         loanClinicIds: new Set(),
-        roles: user?.roles?.filter(r => ASSIGNABLE_ROLES.includes(r as AssignableRole)) ?? ['medic'],
+        roles: user?.roles?.filter(isAssignableRole) ?? ['medic'],
         section: currentSection,
       })
       // Current loans for the multi-select. Goes through the dev RPC so loans
@@ -338,7 +338,7 @@ export function AdminUserDetail({
   }, [setField])
 
   const handleSave = useCallback(async () => {
-    const chosenRoles = editRoles
+    const chosenRoles = editRoles.filter(isAssignableRole)
     if (chosenRoles.length === 0) {
       setError('Select at least one role.')
       return
@@ -369,7 +369,11 @@ export function AdminUserDetail({
         roles: chosenRoles,
       })
       setSaving(false)
-      if (result.success && result.userId) {
+      if (!result.success) {
+        setError(result.error || 'Failed to create user')
+        return
+      }
+      if (result.userId) {
         // Assign clinic if selected
         if (editClinicId) {
           await setUserClinic(result.userId, editClinicId)
@@ -404,7 +408,7 @@ export function AdminUserDetail({
         onCreated?.(optimistic)
         invalidate('users', 'clinics')
       } else {
-        setError(result.error || 'Failed to create user')
+        setError('Failed to create user')
       }
       return
     }
@@ -502,7 +506,7 @@ export function AdminUserDetail({
     }
 
     if (rolesChanged && !alreadyOk('roles')) {
-      const r = await setUserRoles(user.id, chosenRoles as ('medic' | 'supervisor' | 'dev' | 'provider')[])
+      const r = await setUserRoles(user.id, chosenRoles)
       upsert({
         key: 'roles',
         label: `Roles set (${chosenRoles.join(', ')})`,
@@ -796,9 +800,6 @@ export function AdminUserDetail({
       ) : user ? (
         <div className="rounded-2xl bg-themewhite2 overflow-hidden">
             <UserRow
-              avatarId={user.avatar_id}
-              avatarBlob={user.avatar_ref ?? user.avatar_blob}
-              userId={user.id}
               firstName={user.first_name}
               lastName={user.last_name}
               middleInitial={user.middle_initial}
@@ -811,7 +812,6 @@ export function AdminUserDetail({
                   {user.supervisor_created && <SupervisorCreatedBadge />}
                 </div>
               )}
-              size="md"
               showChevron={false}
               right={<span className="text-[9pt] text-tertiary/50 shrink-0">{formatLastActive(user.last_active_at)}</span>}
             />

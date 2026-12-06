@@ -44,17 +44,17 @@ function SheetStackPublisher({ stack, host, sheet, onClose, loading }: {
       headerActions: stack.headerActions,
       headerLeft: stack.headerLeft,
       rightFooter: stack.rightFooter,
+      footer: stack.footer ? (
+        <StackNavContext.Provider value={stack.nav}>
+          <div className="flex items-center">{stack.footer}</div>
+        </StackNavContext.Provider>
+      ) : undefined,
       body: (
         <StackNavContext.Provider value={stack.nav}>
           <div className="relative">
             <LoadingOverlay visible={!!loading} />
             <LayeredStackBody frames={stack.frames} searchPlaceholder={stack.searchPlaceholder} />
           </div>
-          {stack.footer && (
-            <div className="sticky bottom-0 bg-themewhite3 border-t border-tertiary/10 flex items-center px-2 py-2">
-              {stack.footer}
-            </div>
-          )}
         </StackNavContext.Provider>
       ),
     })
@@ -100,7 +100,7 @@ function CardStackShell({ stack, host, onClose, loading }: {
           />
         }
         footer={hasFooter ? (
-          <div className="flex items-center justify-between px-2 py-2">
+          <div className="flex items-center justify-between gap-2 pr-2 py-1">
             {stack.footer ?? <div />}
             {stack.rightFooter}
           </div>

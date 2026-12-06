@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
 import { ArrowRightLeft, ArrowRight, CircleCheck, Trash2, Ban, Pencil, Navigation, MapPinCheck, MapPin, X, ArrowUp, Plus, Copy } from 'lucide-react'
 import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
-import { ROW_META } from '@/Components/primitives/rowDensity'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
 import { PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
 import { BrnPinInput, BRN_PATTERN } from '@/Components/DomainInputs'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
@@ -131,6 +132,7 @@ export function TrackingGrid({ entries, activeId, onSelect }: ListProps) {
         {entries.map(e => {
           const active = activeId === e.id
           const tint = tintFor(e)
+          const row = rowTintFor(e)
           return (
             <button
               key={e.id}
@@ -140,10 +142,9 @@ export function TrackingGrid({ entries, activeId, onSelect }: ListProps) {
               className="grid w-full text-left border-b border-primary/5"
               style={{ gridTemplateColumns: cols, height: ROW_HEIGHT }}
             >
-              <div className={`sticky left-0 z-[5] flex items-center gap-2 px-2 border-r border-primary/10 ${
-                active ? 'bg-themeblue3/20' : 'bg-themewhite'
-              }`}>
-                <span className="text-[10pt] font-mono font-medium text-primary truncate flex-1">{e.brnLabel}</span>
+              <div className="sticky left-0 z-[5] flex items-center gap-2 px-2 border-r border-primary/10 bg-themewhite">
+                {active && <span className={`absolute inset-0 ${row}`} />}
+                <span className="relative text-[10pt] font-mono font-medium text-primary truncate flex-1">{e.brnLabel}</span>
               </div>
               {/* Current cell wears the place tint — same shell + text as the cards */}
               {columns.map(c => {
@@ -151,7 +152,7 @@ export function TrackingGrid({ entries, activeId, onSelect }: ListProps) {
                 return (
                   <div
                     key={c.key}
-                    className={`flex items-center px-2 border-l border-l-primary/5 ${here ? tint.shell : ''}`}
+                    className={`flex items-center px-2 border-l border-l-primary/5 ${here ? tint.shell : active ? row : ''}`}
                   >
                     {here && (e.transit
                       ? <span className={`text-[9pt] font-semibold truncate ${tint.foot}`}>→ {destinationLabel(net, e.transit.to)}</span>
@@ -298,6 +299,22 @@ export function tintFor(e: TrackingEntry): CardTint {
   const p = positionOf(e)
   if (!p) return PENDING_TINT
   return STATION_TINTS[tintIndex(p.feature_id)]
+}
+
+const PENDING_ROW = 'bg-themegray1/15'
+const COMPLETE_ROW = 'bg-themegreen/15'
+const STATION_ROWS = [
+  'bg-themeblue1/15',
+  'bg-themeyellow/15',
+  'bg-themeblue2/15',
+  'bg-themepurple/15',
+  'bg-themered/15',
+]
+export function rowTintFor(e: TrackingEntry): string {
+  if (isComplete(e)) return COMPLETE_ROW
+  const p = positionOf(e)
+  if (!p) return PENDING_ROW
+  return STATION_ROWS[tintIndex(p.feature_id)]
 }
 
 // Hash of the place id — stable on every device and board, no lookup, and a
@@ -674,6 +691,61 @@ export const draftIsValid = (d: TrackingEditDraft) => BRN_PATTERN.test(d.brn)
 export const draftIsDirty = (d: TrackingEditDraft, e: TrackingEntry) =>
   d.brn !== e.brn || (d.added?.length ?? 0) > 0 || !!d.staged || !!d.newComment.trim()
   || d.comments.some(c => c.removed || c.text !== e.comments.find(x => x.id === c.id)?.text)
+
+/** A check-in draft worth keeping: a BRN started, or a note typed / sent / staged. */
+export const draftHasContent = (d: TrackingEditDraft) =>
+  !!d.brn || !!d.newComment.trim() || !!d.staged || (d.added?.length ?? 0) > 0
+
+const draftNoteCount = (d: TrackingEditDraft) =>
+  (d.added?.length ?? 0) + (d.staged ? 1 : 0) + (d.newComment.trim() ? 1 : 0)
+
+/** Drop a draft that never became an entry: its uploads are referenced by
+ *  nothing, so the objects go now rather than waiting on a lifecycle reap. */
+export function discardDraftAttachments(d: TrackingEditDraft) {
+  const paths = [...(d.added ?? []).map(a => a.attachment?.path), d.staged?.path].filter((x): x is string => !!x)
+  if (paths.length > 0) void deleteAttachments(paths)
+}
+
+/** Batch check-in: every draft already filled in sits collapsed above the live
+ *  BRN fields. Tap one to pull it back into the fields (the live draft takes its
+ *  slot); X drops it. */
+export function TrackingCheckInQueue({ drafts, onEdit, onRemove }: {
+  drafts: TrackingEditDraft[]
+  onEdit: (index: number) => void
+  onRemove: (index: number) => void
+}) {
+  const row = useRowDensity()
+  if (drafts.length === 0) return null
+  return (
+    <div className="-mx-4 mb-3 divide-y divide-primary/6">
+      {drafts.map((d, i) => {
+        const notes = draftNoteCount(d)
+        return (
+          <ListItemRow
+            key={i}
+            as="div"
+            onClick={() => onEdit(i)}
+            className={`${row.pad} ${row.press} cursor-pointer transition-all`}
+            center={
+              <>
+                <p className={`${row.label} font-mono font-medium text-primary truncate`}>{d.brn}</p>
+                <p className={`${ROW_META} truncate`}>{notes > 0 ? `${notes} note${notes > 1 ? 's' : ''}` : 'No notes'}</p>
+              </>
+            }
+            right={
+              <PillButton
+                icon={X}
+                iconSize={18}
+                onClick={e => { e.stopPropagation(); onRemove(i) }}
+                label={`Remove ${d.brn}`}
+              />
+            }
+          />
+        )
+      })}
+    </div>
+  )
+}
 
 export function TrackingCheckInFields({ draft, onChange }: {
   draft: TrackingEditDraft

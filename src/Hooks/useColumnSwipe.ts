@@ -14,8 +14,8 @@ interface UseColumnSwipeOptions {
 
 export const PANEL_MS = 220
 const PANEL_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
-const PANEL_SHIFT_PX = 12
-const PANEL_TRANSITION = `opacity ${PANEL_MS}ms ${PANEL_EASE}, transform ${PANEL_MS}ms ${PANEL_EASE}`
+export const PANEL_SHIFT_PX = 12
+export const PANEL_TRANSITION = `opacity ${PANEL_MS}ms ${PANEL_EASE}, transform ${PANEL_MS}ms ${PANEL_EASE}`
 const PANEL_HIDE_TRANSITION = `${PANEL_TRANSITION}, visibility 0s linear ${PANEL_MS}ms`
 
 const BACK_FOLLOW = 0.2

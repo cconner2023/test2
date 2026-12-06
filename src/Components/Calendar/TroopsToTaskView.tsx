@@ -7,10 +7,8 @@ import { toDateKey, formatShortDayLabel } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { snapshotHtml } from './menuPress'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
-import { UserAvatar } from '../Settings/UserAvatar'
 import { useIsMobile } from '../../Hooks/useIsMobile'
-import { DatePickerCalendar } from '@/Components/primitives/FormInputs'
-import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { DatePickerPane } from '@/Components/primitives/FormInputs'
 import { getDisplayName } from '../../Utilities/nameUtils'
 
 interface TroopsToTaskViewProps {
@@ -478,7 +476,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
           className={`sticky left-0 z-[5] shrink-0 flex items-center border-r border-primary/10 bg-themewhite ${isMobile ? 'gap-3 px-3' : 'gap-2 px-2'}`}
           style={{ width: NAME_COL_WIDTH }}
         >
-          <UserAvatar avatarId={medic.avatarId} avatarBlob={medic.avatarBlob} userId={medic.id} firstName={medic.firstName} lastName={medic.lastName} className={isMobile ? 'w-10 h-10' : 'w-7 h-7'} />
           <div className="min-w-0">
             <p className={`font-medium text-primary truncate ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{getDisplayName(medic)}</p>
             {medic.credential && (
@@ -696,17 +693,13 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
         <div className="h-20" />
       </div>
 
-      <PaneSurface
+      <DatePickerPane
         isOpen={pickerOpen}
         onClose={() => setPickerOpen(false)}
+        value={toDateKey(date)}
+        onChange={handlePickerChange}
         title="Jump to date"
-      >
-        <DatePickerCalendar
-          value={toDateKey(date)}
-          onChange={handlePickerChange}
-          onClose={() => setPickerOpen(false)}
-        />
-      </PaneSurface>
+      />
     </div>
   )
 }

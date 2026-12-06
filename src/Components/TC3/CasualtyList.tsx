@@ -30,7 +30,7 @@ function casualtyFace(card: TC3Card) {
   const mech = card.mechanism.types
     .map((t) => (t === 'Other' && card.mechanism.otherDescription ? card.mechanism.otherDescription : t))
     .join(', ')
-  const note = [casualtyName(card) || 'Unknown', mech].filter(Boolean).join(' · ')
+  const note = [casualtyName(card), mech].filter(Boolean).join(' · ')
   const inj = card.casualty.dateTimeOfInjury
   const stamp = inj ? `Inj ${fmtDtgTime(inj)}` : `Since ${fmtDtgTime(card.createdAt)}`
   return { meta, note, stamp }
@@ -63,7 +63,7 @@ function CasualtyRailRow({ card, code, active = false, onMore }: { card: TC3Card
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
           <span className={`${top} truncate`}>{code}</span>
           <span className={`${top} text-right`}>{card.casualty.battleRosterNo}</span>
-          <span className={`${ROW_META} truncate`}>{meta.label} · {note}</span>
+          <span className={`${ROW_META} truncate`}>{[meta.label, note].filter(Boolean).join(' · ')}</span>
           <span className={`${ROW_META} font-mono text-right`}>{stamp}</span>
         </div>
       }
@@ -99,7 +99,6 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<{ cardId: string; rect: DOMRect } | null>(null)
 
-  // Triage order: sort by evac-priority band, then creation time within a band.
   const all = useMemo(
     () =>
       orderByPriority([
@@ -113,10 +112,9 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
     const q = query.trim().toLowerCase()
     if (!q) return all
     return all.filter(({ card: c }) =>
-      `${casualtyName(c) || 'unknown'} ${c.casualty.battleRosterNo}`.toLowerCase().includes(q))
+      `${casualtyName(c)} ${c.casualty.battleRosterNo}`.toLowerCase().includes(q))
   }, [all, query])
 
-  // Evac-priority label (U1, P1, R2, …) per casualty — same convention as the slider.
   const labelById = useMemo(
     () => new Map(buildCasualtyStops(all.map(({ card: c }) => c)).map((s) => [s.id, s.label])),
     [all],

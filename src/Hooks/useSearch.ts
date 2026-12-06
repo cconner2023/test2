@@ -1,4 +1,3 @@
-// Hooks/useSearch.ts
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { clusterLabel } from '../Utilities/clusterLabel'
 import { useShallow } from 'zustand/react/shallow'
@@ -26,39 +25,47 @@ import { useAdminSearchResults } from './search/useAdminSearchResults'
 import { useRosterSearchResults } from './search/useRosterSearchResults'
 import { useKbSearchResults } from './search/useKbSearchResults'
 import { useMapPlaceSearchResults } from './search/useMapPlaceSearchResults'
-import type { SearchResultType } from '../Types/CatTypes'
+import { useSettingsSearchResults } from './search/useSettingsSearchResults'
+import { useFeatureGate } from '../lib/featureGate'
+import { allowsDomain, allowsType, compareBuckets, type SearchDomain } from './search/searchScope'
+import { useShellStore } from '../stores/useShellStore'
+import { useNavigationStore } from '../stores/useNavigationStore'
+import type { GuidelineType, SearchResultType } from '../Types/CatTypes'
 import type { LocalPropertyItem, LocalPropertyLocation } from '../Types/PropertyTypes'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
 
-/**
- * Provides debounced search across categories, symptoms, medications, training tasks, and guidelines.
- * Builds a search index on first render and filters with type-priority sorting.
- */
+const KB_HOSTED_TYPES = new Set<string>(['kb-entry', 'medication', 'training', 'screener', 'calculator', 'roster-member'])
+
 export function useSearch() {
     const [searchInput, setSearchInput] = useState('')
     const [staticResults, setStaticResults] = useState<SearchResultType[]>([])
     const [isSearching, setIsSearching] = useState(false)
     const searchTimeoutRef = useRef<number>(0)
 
-    // ── Live chat search inputs (authenticated only) ─────────────────
     const { isAuthenticated, user, profile, clinicId } = useAuth()
     const userId = user?.id ?? null
+
+    const kbEnabled = useFeatureGate('knowledgeBase')
+    const isMobile = useNavigationStore(s => s.isMobile)
+    const shellScope = useShellStore(s => s.cards[s.cards.length - 1]?.searchScope ?? null)
+    const scope = isMobile ? shellScope : null
+    const scoped = useCallback(
+        (domain: SearchDomain) => (allowsDomain(scope, domain) ? searchInput : ''),
+        [scope, searchInput],
+    )
+    const commsQuery = scoped('comms')
+    const calendarQuery = scoped('calendar')
+    const mapQuery = scoped('map')
+    const propertyQuery = scoped('property')
     const { medics } = useClinicMedics()
     const conversations = useMessagingStore(useShallow(s => s.conversations))
     const groups = useMessagingStore(useShallow(s => s.groups))
     const deletedConversations = useMessagingStore(useShallow(s => s.deletedConversations))
 
-    // ── Live calendar + map search inputs ────────────────────────────
     const calendarEvents = useCalendarStore(useShallow(s => s.events))
     useMapOverlaysCache(isAuthenticated ? clinicId : null)
     const overlays = useMapOverlaysStore(useShallow(s => s.overlays))
 
-    // ── Property search inputs ───────────────────────────────────────
-    // Items + zones read straight from the IDB projection (offline-first, and
-    // store-independent so global search works before the property drawer has
-    // ever been opened — warm devices already have property in IDB via the clinic
-    // snapshot). DA 2062 receipts ride useHandReceipts, which is dev-gated to match
-    // the Custody surface (pass null when non-dev → it skips the ledger fetch).
     const isDevRole = useAuthStore(s => s.isDevRole)
     const propertiesGen = useInvalidation('properties')
     const [propItems, setPropItems] = useState<LocalPropertyItem[]>([])
@@ -81,16 +88,14 @@ export function useSearch() {
             : null
     ), [userId, profile.firstName, profile.lastName, profile.rank])
 
-    // Build search index once with references
     const searchIndex = useMemo(() => {
         const items: SearchResultType[] = []
 
-        // Helper to add guideline items
         const addGuidelines = (
             guidelines: Array<{ id?: number; icon?: string; text?: string }> | undefined,
             category: typeof catData[0],
             symptom: NonNullable<typeof catData[0]['contents']>[0],
-            guidelineType: string,
+            guidelineType: GuidelineType,
             resultType: 'training' | 'DDX',
             defaultIcon: string
         ) => {
@@ -114,7 +119,6 @@ export function useSearch() {
             })
         }
 
-        // Categories
         catData.forEach(category => {
             items.push({
                 type: 'category',
@@ -128,10 +132,8 @@ export function useSearch() {
             })
         })
 
-        // Symptoms and guidelines
         catData.forEach(category => {
             category.contents?.forEach(symptom => {
-                // Symptom itself
                 items.push({
                     type: 'CC',
                     id: symptom.id,
@@ -145,13 +147,11 @@ export function useSearch() {
                     }
                 })
 
-                // Guidelines
                 addGuidelines(symptom.DDX, category, symptom, 'DDX', 'DDX', 'DDX')
                 addGuidelines(symptom.medcom, category, symptom, 'medcom', 'training', '💊')
             })
         })
 
-        // Medications
         medList.forEach((medication, index) => {
             items.push({
                 type: 'medication',
@@ -164,7 +164,6 @@ export function useSearch() {
             })
         })
 
-        // Build reverse map: task ID → first symptom/category context from catData
         const taskSymptomMap = new Map<string, { categoryId: number; symptomId: number; categoryRef: typeof catData[0]; symptomRef: NonNullable<typeof catData[0]['contents']>[0] }>()
         catData.forEach(category => {
             category.contents?.forEach(symptom => {
@@ -181,7 +180,6 @@ export function useSearch() {
             })
         })
 
-        // STP Training Tasks (deduplicated — same task can appear in multiple skill levels)
         const seenTaskIds = new Set<string>()
         stp68wTraining.forEach(skillLevelEntry => {
             skillLevelEntry.subjectArea.forEach(area => {
@@ -212,7 +210,6 @@ export function useSearch() {
             })
         })
 
-        // Screeners & Calculators from KB categories
         kbCategories.forEach((cat, index) => {
             if (cat.comingSoon) return
             if (cat.group === 'screening') {
@@ -255,7 +252,6 @@ export function useSearch() {
         searchTimeoutRef.current = window.setTimeout(() => {
             const lowerValue = value.toLowerCase()
 
-            // Filter and sort
             const typePriority: Record<string, number> = {
                 'category': 1,
                 'CC': 2,
@@ -293,9 +289,8 @@ export function useSearch() {
         }
     }, [])
 
-    // ── Reactive chat search — runs on every keystroke against live IDB state ──
     const chatResults = useMemo<SearchResultType[]>(() => {
-        const q = searchInput.trim().toLowerCase()
+        const q = commsQuery.trim().toLowerCase()
         if (!q || !isAuthenticated || !userId) return []
 
         const allMedics: ClinicMedic[] = selfMedic ? [selfMedic, ...medics] : medics
@@ -305,7 +300,6 @@ export function useSearch() {
         const out: SearchResultType[] = []
         const matchedKeys = new Set<string>()
 
-        // 1. Contact matches by name / rank / credential / clinic
         for (const m of allMedics) {
             const haystacks = [
                 m.firstName,
@@ -333,7 +327,6 @@ export function useSearch() {
             }
         }
 
-        // 2. Group matches by name
         for (const g of Object.values(groups)) {
             if (g.systemType) continue
             const gName = displayGroupName(g.name)
@@ -353,7 +346,6 @@ export function useSearch() {
             }
         }
 
-        // 3. Message content matches — first hit per conversation
         for (const [key, msgs] of Object.entries(conversations)) {
             if (matchedKeys.has(key)) continue
             if (groups[key]?.systemType) continue
@@ -388,10 +380,10 @@ export function useSearch() {
         }
 
         return out.slice(0, 40)
-    }, [searchInput, isAuthenticated, userId, selfMedic, medics, groups, conversations, deletedConversations])
+    }, [commsQuery, isAuthenticated, userId, selfMedic, medics, groups, conversations, deletedConversations])
 
     const calendarResults = useMemo<SearchResultType[]>(() => {
-        const q = searchInput.trim().toLowerCase()
+        const q = calendarQuery.trim().toLowerCase()
         if (!q || !isAuthenticated) return []
 
         const out: SearchResultType[] = []
@@ -413,10 +405,10 @@ export function useSearch() {
             if (out.length >= 20) break
         }
         return out
-    }, [searchInput, isAuthenticated, calendarEvents])
+    }, [calendarQuery, isAuthenticated, calendarEvents])
 
     const mapResults = useMemo<SearchResultType[]>(() => {
-        const q = searchInput.trim().toLowerCase()
+        const q = mapQuery.trim().toLowerCase()
         if (!q || !isAuthenticated) return []
 
         const out: SearchResultType[] = []
@@ -457,12 +449,10 @@ export function useSearch() {
             if (out.length >= 20) break
         }
         return out
-    }, [searchInput, isAuthenticated, overlays])
+    }, [mapQuery, isAuthenticated, overlays])
 
-    // Property zones + items + DA 2062s. Predicates mirror the in-drawer
-    // PropertySearchOverlay so global and scoped search agree on what matches.
     const propertyResults = useMemo<SearchResultType[]>(() => {
-        const q = searchInput.trim().toLowerCase()
+        const q = propertyQuery.trim().toLowerCase()
         if (!q || !isAuthenticated) return []
 
         const locNameById = new Map<string, string>()
@@ -470,7 +460,6 @@ export function useSearch() {
 
         const out: SearchResultType[] = []
 
-        // Zones (exclude the invisible root + tombstoned)
         for (const loc of propLocs) {
             if (loc.deleted_at || loc.name === ROOT_LOCATION_NAME) continue
             if (!loc.name.toLowerCase().includes(q)) continue
@@ -484,8 +473,6 @@ export function useSearch() {
             if (out.length >= 20) break
         }
 
-        // Items — real physical stock, incl. LIN sub-components (mirrors the drawer overlay).
-        // Skip off-the-books rows and abstract authorized targets (tracked, no location).
         let itemCount = 0
         for (const item of propItems) {
             if (itemCount >= 20) break
@@ -515,8 +502,6 @@ export function useSearch() {
             itemCount++
         }
 
-        // DA 2062 hand receipts (dev-only; receipts is empty for non-dev). Match by
-        // recipient OR any signed-out item's name / serial / nsn.
         let receiptCount = 0
         for (const r of receipts) {
             if (receiptCount >= 20) break
@@ -542,20 +527,23 @@ export function useSearch() {
         }
 
         return out
-    }, [searchInput, isAuthenticated, propItems, propLocs, receipts, receiptItemsById])
+    }, [propertyQuery, isAuthenticated, propItems, propLocs, receipts, receiptItemsById])
 
-    const callResults = useCallSearchResults(searchInput)
-    const trackingResults = useTrackingSearchResults(searchInput)
-    const guideResults = useGuideSearchResults(searchInput)
-    const adminResults = useAdminSearchResults(searchInput)
-    const rosterResults = useRosterSearchResults(searchInput)
-    const kbResults = useKbSearchResults(searchInput)
-    const mapPlaceResults = useMapPlaceSearchResults(searchInput)
+    const callResults = useCallSearchResults(commsQuery)
+    const trackingResults = useTrackingSearchResults(scoped('tracking'))
+    const guideResults = useGuideSearchResults(scoped('guide'))
+    const adminResults = useAdminSearchResults(scoped('admin'))
+    const rosterResults = useRosterSearchResults(scoped('roster'))
+    const kbResults = useKbSearchResults(kbEnabled ? scoped('kb') : '')
+    const mapPlaceResults = useMapPlaceSearchResults(mapQuery)
+    const settingsResults = useSettingsSearchResults(scoped('settings'))
 
-    const searchResults = useMemo<SearchResultType[]>(
-        () => [...chatResults, ...callResults, ...trackingResults, ...guideResults, ...rosterResults, ...adminResults, ...kbResults, ...calendarResults, ...mapResults, ...mapPlaceResults, ...propertyResults, ...staticResults],
-        [chatResults, callResults, trackingResults, guideResults, rosterResults, adminResults, kbResults, calendarResults, mapResults, mapPlaceResults, propertyResults, staticResults],
-    )
+    const searchResults = useMemo<SearchResultType[]>(() => {
+        return [...staticResults, ...kbResults, ...trackingResults, ...chatResults, ...callResults, ...calendarResults, ...propertyResults, ...mapResults, ...mapPlaceResults, ...settingsResults, ...guideResults, ...rosterResults, ...adminResults]
+            .filter(r => kbEnabled || !KB_HOSTED_TYPES.has(r.type))
+            .filter(r => allowsType(scope, r.type))
+            .sort((a, b) => compareBuckets(a.type, b.type))
+    }, [chatResults, callResults, trackingResults, guideResults, rosterResults, adminResults, kbResults, calendarResults, mapResults, mapPlaceResults, propertyResults, settingsResults, staticResults, scope, kbEnabled])
 
     return {
         searchInput,

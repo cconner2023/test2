@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
-import { ok, err, succeed, fail, type Result, type ServiceResult } from './result'
+import { ok, err, succeed, fail, rpcNullable, type Result, type ServiceResult } from './result'
 import { getErrorMessage } from '../Utilities/errorUtils'
 
 /**
@@ -69,7 +69,7 @@ export async function deleteSubCluster(id: string): Promise<ServiceResult> {
 export async function setMemberSubCluster(userId: string, subClusterId: string | null): Promise<ServiceResult> {
   const { error } = await supabase.rpc('supervisor_set_sub_cluster', {
     p_user_id: userId,
-    p_sub_cluster_id: subClusterId,
+    p_sub_cluster_id: rpcNullable(subClusterId),
   })
   if (error) {
     logger.error('setMemberSubCluster failed:', error.message)
@@ -114,7 +114,7 @@ export async function fetchClinicSubClusters(clinicId: string): Promise<Result<S
 export async function adminSetMemberSubCluster(userId: string, subClusterId: string | null): Promise<ServiceResult> {
   const { error } = await supabase.rpc('admin_set_sub_cluster', {
     p_user_id: userId,
-    p_sub_cluster_id: subClusterId,
+    p_sub_cluster_id: rpcNullable(subClusterId),
   })
   if (error) {
     logger.error('adminSetMemberSubCluster failed:', error.message)

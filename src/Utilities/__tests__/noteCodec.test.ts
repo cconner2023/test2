@@ -612,7 +612,7 @@ describe('Provider Note encoding', () => {
                 peNote: '',
                 assessmentNote: '',
                 planNote: '',
-                user: { firstName: 'Jane', lastName: 'Smith', middleInitial: 'A', rank: 'CPT', credential: 'PA-C', component: 'Active Duty' },
+                user: { firstName: 'Jane', lastName: 'Smith', middleInitial: 'A', rank: 'CPT', credential: 'PA-C', component: 'USA' },
             });
             const parsed = parseNoteEncoding(encoded);
             expect(parsed).not.toBeNull();

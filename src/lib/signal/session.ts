@@ -91,8 +91,13 @@ async function replenishPreKeysIfNeeded(myUserId: string): Promise<void> {
  * session-reset recovery instead of string-matching the message.
  */
 export class NoSessionError extends Error {
-  constructor(readonly peerId: string, readonly peerDeviceId: string) {
+  readonly peerId: string
+  readonly peerDeviceId: string
+
+  constructor(peerId: string, peerDeviceId: string) {
     super(`No session with ${peerId}:${peerDeviceId}`)
+    this.peerId = peerId
+    this.peerDeviceId = peerDeviceId
     this.name = 'NoSessionError'
   }
 }
@@ -104,8 +109,13 @@ export class NoSessionError extends Error {
  * a fresh handshake (session reset).
  */
 export class SessionMismatchError extends Error {
-  constructor(readonly peerId: string, readonly peerDeviceId: string) {
+  readonly peerId: string
+  readonly peerDeviceId: string
+
+  constructor(peerId: string, peerDeviceId: string) {
     super(`No session with ${peerId}:${peerDeviceId} could decrypt the message`)
+    this.peerId = peerId
+    this.peerDeviceId = peerDeviceId
     this.name = 'SessionMismatchError'
   }
 }

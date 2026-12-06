@@ -44,7 +44,6 @@ export const hooks = {
 
   // ─── Training ──────────────────────────────────────────────────
   useTrainingCompletions: { path: 'Hooks/useTrainingCompletions.ts', stores: ['useTrainingStore'], services: ['trainingService', 'offlineDb', 'syncService'], purpose: 'Training CRUD, offline-first IDB, Supabase sync' },
-  useRealtimeTrainingCompletions: { path: 'Hooks/useRealtimeTrainingCompletions.ts', stores: [], services: ['trainingService'], purpose: 'Realtime subscription for training INSERT/UPDATE/DELETE' },
 
   // ─── Certifications ────────────────────────────────────────────
   useCertifications:      { path: 'Hooks/useCertifications.ts',      stores: ['useAuthStore'], services: ['certificationService'], purpose: 'Certification CRUD, primary cert sync' },

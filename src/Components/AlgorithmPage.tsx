@@ -6,6 +6,7 @@ import { Algorithm as AlgorithmData } from '../Data/Algorithms';
 import { QuestionCard } from './QuestionCard';
 import { ScreenerDrawer } from './ScreenerDrawer';
 import { getColorClasses } from '../Utilities/ColorUtilities';
+import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard';
 import { AlgorithmTrace, type TraceNode } from './AlgorithmTrace';
 import { ALGORITHM_TIMING } from '../Utilities/constants';
 import { useNavigationStore } from '../stores/useNavigationStore';
@@ -213,7 +214,7 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
             <div
                 ref={containerRef}
                 className="h-full overflow-y-auto"
-                style={isMobile ? { paddingTop: 'calc(var(--sat, 0px) + 4rem)' } : undefined}
+                style={isMobile ? { paddingTop: 'calc(var(--sat, 0px) + var(--nav-h,4rem) + 4px)' } : undefined}
             >
                 <div className={isMobile ? 'w-full' : 'w-full max-w-[calc(min(45cqw,560px)+92px)] ml-auto'}>
                     <AlgorithmTrace
@@ -240,10 +241,10 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
                                     key={`dispo-${currentDisposition.type}-${currentDisposition.text}`}
                                     className="w-full animate-cardFadeUp"
                                 >
-                                    <div
+                                    <GradientBorderCard
                                         data-trace-card={`dispo:${currentDisposition.type}:${currentDisposition.text}`}
-                                        className={`flex flex-col rounded-2xl w-full overflow-hidden shadow-sm
-                                            bg-themewhite2 border ${colors.badgeBorder}`}>
+                                        accent={colors.accent}
+                                    >
                                         <div className="p-4">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center space-x-3">
@@ -274,7 +275,7 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
                                                 </ActionPill>
                                             </div>
                                         </div>
-                                    </div>
+                                    </GradientBorderCard>
                                     {currentDisposition.screenRefs && currentDisposition.screenRefs.length > 0 && (
                                         <div className="w-full mt-2 flex flex-col">
                                             {currentDisposition.screenRefs.map((ref) => (

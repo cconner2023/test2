@@ -63,8 +63,9 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     }
     if (unresolved.length === 0) return
     for (const id of unresolved) inflightRef.current.add(id)
-    supabase
-      .rpc('fetch_profiles_by_ids', { user_ids: unresolved })
+    Promise.resolve(
+      supabase.rpc('fetch_profiles_by_ids', { user_ids: unresolved })
+    )
       .then(({ data, error }) => {
         if (error || !data) return
         for (const p of data as Array<{

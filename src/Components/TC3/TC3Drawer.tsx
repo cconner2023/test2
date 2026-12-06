@@ -1,8 +1,10 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
-import { Users, Plus, Download, X } from 'lucide-react'
+import { Plus, RotateCcw, Trash2, Users, X } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard } from '@/Components/primitives/PaneCard'
 import { useIsMobile } from '../../Hooks/useIsMobile'
@@ -26,7 +28,8 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
   const casualtyQueue = useTC3Store((s) => s.casualtyQueue)
   const pushToQueue = useTC3Store((s) => s.pushToQueue)
   const restoreFromQueue = useTC3Store((s) => s.restoreFromQueue)
-  const openExportForCards = useTC3Store((s) => s.openExportForCards)
+  const resetCard = useTC3Store((s) => s.resetCard)
+  const discardActive = useTC3Store((s) => s.discardActive)
 
   const rosterCount = casualtyQueue.length + 1
   const isMASCAL = rosterCount > 1
@@ -46,18 +49,30 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
   )
 
   const paneRef = useRef<HTMLDivElement>(null)
-  const [detailCount, setDetailCount] = useState(0)
-  const registerDetail = useCallback(
-    (open: boolean) => setDetailCount((c) => Math.max(0, c + (open ? 1 : -1))),
-    [],
-  )
-  const detailOpen = detailCount > 0
-  const detailValue = useMemo<TC3DetailValue>(() => ({ paneRef, registerDetail }), [registerDetail])
-
-  const allCards = useMemo(
-    () =>
-      [card, ...casualtyQueue.map((e) => e.card)].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [card, casualtyQueue],
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const activeRef = useRef<string | null>(null)
+  const evictors = useRef(new Map<string, () => void>())
+  const claimDetail = useCallback((id: string, onEvict: () => void) => {
+    const prev = activeRef.current
+    if (prev && prev !== id) {
+      const evict = evictors.current.get(prev)
+      evictors.current.delete(prev)
+      evict?.()
+    }
+    evictors.current.set(id, onEvict)
+    activeRef.current = id
+    setActiveId(id)
+  }, [])
+  const releaseDetail = useCallback((id: string) => {
+    evictors.current.delete(id)
+    if (activeRef.current !== id) return
+    activeRef.current = null
+    setActiveId(null)
+  }, [])
+  const detailOpen = activeId !== null
+  const detailValue = useMemo<TC3DetailValue>(
+    () => ({ paneRef, activeId, claimDetail, releaseDetail }),
+    [activeId, claimDetail, releaseDetail],
   )
 
   const handleNew = () => {
@@ -65,24 +80,21 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
     if (isMobile) setRosterOpen(false)
   }
 
-  const handleExportAll = () => {
-    openExportForCards(allCards)
-    if (isMobile) setRosterOpen(false)
-  }
+  const rosterActions = <PillButton icon={Plus} onClick={handleNew} label="New casualty" />
 
-  const rosterActions = (
-    <>
-      <PillButton icon={Plus} onClick={handleNew} label="New casualty" />
-      {isMASCAL && <PillButton icon={Download} onClick={handleExportAll} label="Export all" />}
-    </>
-  )
+  const mobileMenuItems: ContextMenuItem[] = [
+    { key: 'roster', label: 'Casualties', icon: Users, onAction: () => setRosterOpen(true) },
+    { key: 'new', label: 'New casualty', icon: Plus, onAction: handleNew },
+    { key: 'reset', label: 'Reset card', icon: RotateCcw, onAction: resetCard },
+    { key: 'discard', label: 'Delete', icon: Trash2, destructive: true, onAction: discardActive },
+  ]
 
   const header = isMobile
     ? {
         title: 'TC3',
-        leftContent: (
+        rightContent: (
           <HeaderPill>
-            <PillButton icon={Users} onClick={() => setRosterOpen(true)} label="Casualties" />
+            <HeaderMenuPill items={mobileMenuItems} />
           </HeaderPill>
         ),
         hideDefaultClose: true,

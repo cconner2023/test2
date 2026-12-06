@@ -81,7 +81,7 @@ export interface ParsedRow {
   quantityAuthorized: number | null
   serialNumber: string
   location: string
-  /** Accountability class. null = column blank → createItem defaults to 'DI'. */
+  /** Accountability class. null = column blank → createItem defaults to 'CI'. */
   itemType: ItemType | null
   /** Unit of issue. null = column blank. */
   unitOfIssue: UnitOfIssue | null
@@ -94,7 +94,9 @@ export interface ParsedRow {
 /** Logical column → accepted header names (lowercased, trimmed). The parser maps by
  *  header NAME, not position, so legacy 6-column exports (no Quantity Authorized /
  *  Serial Number) still import unchanged and column order is irrelevant. */
-const COLUMN_ALIASES: Record<keyof ParsedRow, string[]> = {
+type CsvColumn = Exclude<keyof ParsedRow, 'itemId'>
+
+const COLUMN_ALIASES: Record<CsvColumn, string[]> = {
   name: ['item name', 'name'],
   nomenclature: ['nomenclature'],
   nsn: ['nsn'],
@@ -135,7 +137,7 @@ function parseCSVText(text: string): ParseResult {
   // Build a header-name → column-index map from the first line, so column order
   // is irrelevant and legacy files (missing the newer columns) still import.
   const headerFields = parseCSVRow(lines[0]).map((h) => h.trim().toLowerCase())
-  const colIndex = (key: keyof ParsedRow): number => {
+  const colIndex = (key: CsvColumn): number => {
     for (const alias of COLUMN_ALIASES[key]) {
       const idx = headerFields.indexOf(alias)
       if (idx !== -1) return idx

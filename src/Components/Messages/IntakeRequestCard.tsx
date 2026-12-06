@@ -14,6 +14,7 @@ import { createLogger } from '../../Utilities/Logger'
 import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
 import type { IntakeRequestContent } from '../../lib/signal/messageContent'
 import type { CalendarEvent } from '../../Types/CalendarTypes'
+import { serverNowIso } from '../../lib/serverClock'
 
 const logger = createLogger('IntakeRequestCard')
 
@@ -71,7 +72,7 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
   const stripLocal = useCallback((originIds: string[]) => {
     if (originIds.length === 0) return
     useMessagingStore.getState().removeMessagesByOriginIds(originIds)
-    deleteMessagesByOriginIdFromDb(originIds, new Date().toISOString()).catch(() => {})
+    deleteMessagesByOriginIdFromDb(originIds, serverNowIso()).catch(() => {})
   }, [])
 
   // A real <a href> anchor (built here, applied on the menu item) is the only form
@@ -97,7 +98,7 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
       // the event row preserves the linkage for forensics. The requester detail
       // moves from the (E2E-encrypted) wire message into the clinic-internal
       // (vault-encrypted) calendar event on explicit supervisor approval.
-      const now = new Date().toISOString()
+      const now = serverNowIso()
       const newEvent: CalendarEvent = {
         id: crypto.randomUUID(),
         clinic_id: clinicId,
@@ -106,7 +107,7 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
           ? `Outside intake from ${content.requester_org} (${content.requester_email})`
           : `Outside intake — ${content.requester_email}`,
         category: 'appointment',
-        status: 'scheduled',
+        status: 'pending',
         start_time: content.requested_start,
         end_time: content.requested_end,
         all_day: false,

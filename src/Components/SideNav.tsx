@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
-import { Eye, Pin, ChevronUp, ChevronDown, EyeOff, FileText, MoreHorizontal, PanelLeftClose, LogOut, Workflow } from 'lucide-react'
+import { Eye, Pin, ChevronUp, ChevronDown, EyeOff, MoreHorizontal, X, LogOut, Workflow } from 'lucide-react'
 import { NavIcon, DESKTOP_HIDDEN_ACTIONS, NAV_OPEN_STATE } from './navIcons'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigationStore } from '../stores/useNavigationStore'
@@ -17,6 +17,9 @@ import { useSavedNotesStore } from '../stores/useSavedNotesStore'
 import { useOpenSavedNote, useSavedNoteActions } from '../Hooks/useOpenSavedNote'
 import { useSafeTriangle } from '../Hooks/useSafeTriangle'
 import { hotkeyKeys } from '../Hooks/useDesktopHotkeys'
+import { ListGroupLabel } from '@/Components/primitives/Section'
+import { useRowDensity } from './primitives/rowDensity'
+import { SavedNoteRow, savedNoteMeta } from './SavedNoteRow'
 import { PaneCard } from './primitives/PaneCard'
 import { ConfirmDialog } from './primitives/ConfirmDialog'
 import { clearServiceWorkerCaches } from '../lib/cacheService'
@@ -25,7 +28,8 @@ import type { SavedNote } from '../lib/savedNotesDb'
 const BETA_ACTIONS = new Set(['lora'])
 /** Pinned to the foot of the desktop rail and exempt from reorder / hide. */
 const SYSTEM_ACTIONS = new Set(['userGuide', 'settings'])
-const MOBILE_MAIN_ACTIONS = new Set(['tc3'])
+const MOBILE_MAIN_ORDER = ['provider', 'adtmc', 'tc3']
+const MOBILE_MAIN_ACTIONS = new Set(MOBILE_MAIN_ORDER.filter(a => a !== 'adtmc'))
 
 const subscribeOnline = (cb: () => void) => {
   window.addEventListener('online', cb)
@@ -57,7 +61,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
 
 
   const {
-    visibleItems, hidden, hiddenCount, currentActionOrder, isDefaultOrder,
+    visibleItems, hidden, hiddenCount, currentActionOrder,
     starred, toggleStar, toggleHide, moveItem,
   } = useNavItems()
 
@@ -78,6 +82,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
   const savedNotes = useSavedNotesStore(s => s.notes)
   const loadSavedNotes = useSavedNotesStore(s => s.load)
   const openSavedNote = useOpenSavedNote()
+  const density = useRowDensity()
   const noteActions = useSavedNoteActions()
   const [liftedNote, setLiftedNote] = useState<({ note: SavedNote } & LiftSnapshot) | null>(null)
   const [noteMenu, setNoteMenu] = useState<{ note: SavedNote; rect: DOMRect } | null>(null)
@@ -95,11 +100,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
 
   const makeHandlers = useCallback((action: string, label: string) =>
     liftPressHandlers((snap) => setLifted({ action, label, ...snap }), pressRef), [])
-
-  const handleClick = useCallback((action: string) => {
-    if (pressRef.current?.fired) return
-    handleItemClick(action)
-  }, [onMenuItemClick, onClose])
 
   const handleProfileClick = () => {
     // Guests have no profile — this card is a logout affordance, matching the
@@ -231,10 +231,10 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
           aria-pressed={active}
           onMouseEnter={collapsed ? (e) => showTip(e, item.text, hotkeyKeys(item.action)) : undefined}
           onMouseLeave={() => { if (!tipAim.active()) setRailTip(null) }}
-          className={`relative flex items-center mx-2 w-[calc(100%-1rem)] h-10 px-1 shrink-0 rounded-full text-left hover:bg-secondary/5 active:scale-95 transition-all`}
+          className={`relative flex items-center mx-2 w-[calc(100%-1rem)] h-10 px-1 shrink-0 rounded-full text-left ${active ? 'bg-primary/5' : ''} hover:bg-secondary/5 active:scale-95 transition-all`}
         >
           <span className="relative w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-themewhite2">
-            <NavIcon action={item.action} size={16} className={active ? 'stroke-themeblue3 fill-themeblue3/25' : 'stroke-themeblue1'} />
+            <NavIcon action={item.action} size={16} className={active ? 'stroke-primary fill-themeblue2/25' : 'stroke-themeblue1'} />
             {item.badge && totalUnread > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full bg-themeredred text-white text-[9pt] font-bold leading-none">
                 {totalUnread > 99 ? '99+' : totalUnread}
@@ -244,7 +244,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
               <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-themeredred" aria-label="Unvoted feature cycle" />
             )}
           </span>
-          <span className={`ml-3 text-[10pt] font-medium text-primary whitespace-nowrap ${reveal}`}>
+          <span className={`ml-3 text-[10pt] text-primary whitespace-nowrap ${active ? 'font-semibold' : 'font-medium'} ${reveal}`}>
             {item.text}
           </span>
         </button>
@@ -291,7 +291,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
           aria-label="Collapse menu"
           className={`w-8 h-8 mr-3 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 ${reveal}`}
         >
-          <PanelLeftClose size={16} />
+          <X size={16} />
         </button>
         </div>
 
@@ -322,7 +322,7 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
               )}
               {savedNotes.map(note => {
                 const label = note.symptomText
-                const meta = [note.kind === 'provider' ? 'Provider' : note.dispositionType, new Date(note.savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })].filter(Boolean).join(' · ')
+                const meta = savedNoteMeta(note)
                 return (
                   <div
                     key={note.id}
@@ -336,23 +336,15 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
                       onMouseLeave={collapsed ? (e) => tipAim.track(e) : undefined}
                       className="relative flex items-center flex-1 min-w-0 h-10 px-1 rounded-full text-left active:scale-95 transition-all"
                     >
-                      <span className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-themeblue2/10">
-                        {note.symptomIcon
-                          ? <span className="text-[11pt] leading-none">{note.symptomIcon}</span>
-                          : <FileText size={15} className="text-themeblue2" />}
-                      </span>
-                      <div className={`ml-3 min-w-0 flex-1 ${reveal}`}>
-                        <div className="text-[10pt] text-primary font-medium truncate">{label}</div>
-                        <div className="text-[9pt] text-tertiary truncate leading-tight">{meta}</div>
-                      </div>
+                      <SavedNoteRow note={note} density={density} textClassName={reveal} />
                     </button>
                     {!collapsed && (
                       <button
                         onClick={(e) => setNoteMenu({ note, rect: e.currentTarget.getBoundingClientRect() })}
                         aria-label="Note actions"
-                        className={`w-7 h-7 mr-1.5 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 ${reveal}`}
+                        className={`w-8 h-8 mr-1.5 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 ${reveal}`}
                       >
-                        <MoreHorizontal size={15} />
+                        <MoreHorizontal size={density.iconSize} />
                       </button>
                     )}
                   </div>
@@ -483,10 +475,9 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
   const mobileSections = [
     { key: 'utility', rows: mainItems.filter(i => i.group === 'utility' && !MOBILE_MAIN_ACTIONS.has(i.action)).map(mobileItemRow) },
     { key: 'roles', rows: mainItems.filter(i => i.group === 'roles').map(mobileItemRow) },
-    { key: 'main', rows: [
-      mobileRow('adtmc', <Workflow size={18} />, 'ADTMC', !mobileActive, handleBaseClick),
-      ...mainItems.filter(i => MOBILE_MAIN_ACTIONS.has(i.action)).map(mobileItemRow),
-    ] },
+    { key: 'main', rows: MOBILE_MAIN_ORDER.flatMap(a => a === 'adtmc'
+      ? [mobileRow('adtmc', <Workflow size={18} />, 'ADTMC', !mobileActive, handleBaseClick)]
+      : mainItems.filter(i => i.action === a).map(mobileItemRow)) },
     { key: 'modules', rows: mainItems.filter(i => i.group === 'modules').map(mobileItemRow) },
   ].filter(s => s.rows.length > 0)
 
@@ -545,28 +536,24 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
         {savedNotes.length > 0 && (
           <>
             {separator('sep-notes')}
-            <p className="pb-1 text-[8pt] font-semibold text-tertiary uppercase tracking-wider">My Notes</p>
+            <ListGroupLabel inset={false}>My Notes</ListGroupLabel>
             <ul className="flex flex-col gap-0.5">
               {savedNotes.map(note => (
                 <li key={note.id} className="flex items-center">
                   <button
                     onClick={() => handleNoteClick(note)}
                     {...liftPressHandlers((snap) => setLiftedNote({ note, ...snap }), pressRef)}
-                    className="flex-1 min-w-0 text-left py-2 active:scale-95 transition-transform"
+                    aria-label={note.symptomText}
+                    className="flex-1 min-w-0 text-left py-2.5 active:scale-95 transition-transform"
                   >
-                    <div className="text-[10pt] text-primary font-medium truncate">
-                      {note.symptomIcon ? `${note.symptomIcon} ` : ''}{note.symptomText}
-                    </div>
-                    <div className="text-[8.5pt] text-tertiary truncate">
-                      {[note.kind === 'provider' ? 'Provider' : note.dispositionType, new Date(note.savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })].filter(Boolean).join(' · ')}
-                    </div>
+                    <SavedNoteRow note={note} density={density} />
                   </button>
                   <button
                     onClick={(e) => setNoteMenu({ note, rect: e.currentTarget.getBoundingClientRect() })}
                     aria-label="Note actions"
                     className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
                   >
-                    <MoreHorizontal size={16} />
+                    <MoreHorizontal size={density.iconSize} />
                   </button>
                 </li>
               ))}

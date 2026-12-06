@@ -39,7 +39,7 @@ import { secureSet, secureGet, secureRemove, persistSupabaseAuth, destroySecureS
 import { clearOutboundQueue, destroyOutboundQueue } from '../lib/signal/outboundQueue'
 import { clearCalendarEvents, clearAllPendingVaultSends } from '../lib/calendarEventStore'
 import { clearAllPendingOverlaySends } from '../lib/mapOverlayEventStore'
-import { clearAllPendingPropertySends } from '../lib/propertyEventStore'
+import { clearAllPendingPropertySends, clearAllPendingAuditSends } from '../lib/propertyEventStore'
 import { useCalendarStore } from './useCalendarStore'
 import { invalidate } from './useInvalidationStore'
 import { clearBackupKey, createBackup, scheduleBackup, restoreBackup } from '../lib/signal/backupService'
@@ -53,7 +53,10 @@ import { registerSessionCleanup, updateCleanupToken, updateCleanupDeviceId, upda
 import { attemptSilentRestore } from '../lib/sessionRestore'
 import { deferWhileHolding } from '../lib/authLinkGate'
 import type { User, Session } from '@supabase/supabase-js'
-import type { UserTypes, TextExpander } from '../Data/User'
+import type { UserTypes, TextExpander, PlanOrderTags, PlanOrderSet } from '../Data/User'
+import { PLAN_ORDER_CATEGORIES } from '../Data/User'
+import type { TemplateNode } from '../Data/TemplateTypes'
+import type { Json } from '../Types/database.types'
 import type { AvatarBlob } from '../Types/SupervisorTestTypes'
 import type { DeviceRole } from '../lib/signal/transportTypes'
 import { emptyMedevacRequest } from '../Types/MedevacTypes'
@@ -325,6 +328,103 @@ function applyProfileAppContent(p: UserTypes, c: ProfileAppContent) {
   if (c.providerNoteTemplates != null) p.providerNoteTemplates = c.providerNoteTemplates
 }
 
+function asJsonObject(value: Json | undefined): { [key: string]: Json | undefined } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  return value
+}
+
+function asStringArray(value: Json | undefined): string[] | null {
+  if (!Array.isArray(value)) return null
+  const out: string[] = []
+  for (const entry of value) if (typeof entry === 'string') out.push(entry)
+  return out
+}
+
+function parseTemplateNodes(value: Json | undefined): TemplateNode[] | null {
+  if (!Array.isArray(value)) return null
+  const out: TemplateNode[] = []
+  for (const entry of value) {
+    const o = asJsonObject(entry)
+    if (!o) continue
+    if (o.type === 'text') {
+      if (typeof o.content === 'string') out.push({ type: 'text', content: o.content })
+      continue
+    }
+    if (o.type === 'step') {
+      if (typeof o.label === 'string') out.push({ type: 'step', label: o.label })
+      continue
+    }
+    if (o.type === 'choice') {
+      const options = asStringArray(o.options)
+      if (typeof o.label !== 'string' || !options) continue
+      const node: TemplateNode = { type: 'choice', label: o.label, options }
+      if (typeof o.defaultValue === 'string') node.defaultValue = o.defaultValue
+      if (typeof o.noInsert === 'boolean') node.noInsert = o.noInsert
+      out.push(node)
+      continue
+    }
+    if (o.type === 'branch') {
+      const rawBranches = asJsonObject(o.branches)
+      if (typeof o.triggerField !== 'string' || !rawBranches) continue
+      const branches: Record<string, TemplateNode[]> = {}
+      for (const [key, nested] of Object.entries(rawBranches)) {
+        branches[key] = parseTemplateNodes(nested) ?? []
+      }
+      const node: TemplateNode = { type: 'branch', triggerField: o.triggerField, branches }
+      if (typeof o.label === 'string') node.label = o.label
+      const options = asStringArray(o.options)
+      if (options) node.options = options
+      out.push(node)
+    }
+  }
+  return out
+}
+
+function parseTextExpanders(value: Json | undefined): TextExpander[] | null {
+  if (!Array.isArray(value)) return null
+  const out: TextExpander[] = []
+  for (const entry of value) {
+    const o = asJsonObject(entry)
+    if (!o || typeof o.abbr !== 'string' || typeof o.expansion !== 'string') continue
+    const expander: TextExpander = { abbr: o.abbr, expansion: o.expansion }
+    const template = parseTemplateNodes(o.template)
+    if (template) expander.template = template
+    out.push(expander)
+  }
+  return out
+}
+
+function parsePlanOrderTags(value: Json | undefined): PlanOrderTags | null {
+  const o = asJsonObject(value)
+  if (!o) return null
+  const tags: PlanOrderTags = { referral: [], meds: [], radiology: [], lab: [], followUp: [] }
+  for (const category of PLAN_ORDER_CATEGORIES) {
+    tags[category] = asStringArray(o[category]) ?? []
+  }
+  return tags
+}
+
+function parsePlanOrderSets(value: Json | undefined): PlanOrderSet[] | null {
+  if (!Array.isArray(value)) return null
+  const out: PlanOrderSet[] = []
+  for (const entry of value) {
+    const o = asJsonObject(entry)
+    if (!o || typeof o.id !== 'string' || typeof o.name !== 'string') continue
+    const rawPresets = asJsonObject(o.presets)
+    const presets: PlanOrderSet['presets'] = {}
+    if (rawPresets) {
+      for (const category of PLAN_ORDER_CATEGORIES) {
+        const list = asStringArray(rawPresets[category])
+        if (list) presets[category] = list
+      }
+      const instructions = asStringArray(rawPresets.instructions)
+      if (instructions) presets.instructions = instructions
+    }
+    out.push({ id: o.id, name: o.name, presets })
+  }
+  return out
+}
+
 // ---- Roles helpers ----
 
 /** Sync load from localStorage for instant hydration of role-gated features. */
@@ -545,10 +645,10 @@ async function fetchProfileFromSupabase(userId: string): Promise<{ profile: User
         .single()
 
       if (clinicData && !clinicError) {
-        if (clinicData.text_expanders != null) clinicTextExpanders = clinicData.text_expanders as TextExpander[]
-        if (clinicData.plan_order_tags != null) clinicPlanOrderTags = clinicData.plan_order_tags as UserTypes['planOrderTags']
+        if (clinicData.text_expanders != null) clinicTextExpanders = parseTextExpanders(clinicData.text_expanders) ?? []
+        if (clinicData.plan_order_tags != null) clinicPlanOrderTags = parsePlanOrderTags(clinicData.plan_order_tags)
         if (clinicData.plan_instruction_tags != null) clinicPlanInstructionTags = clinicData.plan_instruction_tags as string[]
-        if (clinicData.plan_order_sets != null) clinicPlanOrderSets = clinicData.plan_order_sets as UserTypes['planOrderSets']
+        if (clinicData.plan_order_sets != null) clinicPlanOrderSets = parsePlanOrderSets(clinicData.plan_order_sets) ?? []
         appCache.clinics = {
           ...(appCache.clinics ?? {}),
           [clinicId]: {
@@ -747,6 +847,7 @@ export const useAuthStore = create<AuthState & AuthActions>()((set, get) => {
     // are wiped by clearAllUserData below; property tombstones live in the
     // adtmc-property-events DB and must be preserved across logout.
     clearAllPendingPropertySends().catch(() => {})
+    clearAllPendingAuditSends().catch(() => {})
 
     // Wipe in-memory messaging state. clearAll() resets conversations,
     // unreadCounts, peerProfiles, etc. — without this, a subsequent signIn
@@ -884,7 +985,6 @@ export const useAuthStore = create<AuthState & AuthActions>()((set, get) => {
         return
       }
       _pipelineRun = { userId, at: now }
-      const isFirstSession = !get().localSession
       startHeartbeat(userId)
       // Login owns clinic-vault provisioning below (with the calendar-replay
       // prune). Tell refreshProfile to skip its mid-session provisioning so the

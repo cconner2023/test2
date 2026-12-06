@@ -4,6 +4,7 @@ import { catData } from '../Data/CatData'
 import { useAppAnimate } from '../Utilities/AnimationConfig'
 import { useNavigationStore } from '../stores/useNavigationStore'
 import { SectionHeader, SectionCard } from '@/Components/primitives/Section'
+import { useFeatureGate } from '../lib/featureGate'
 
 // Shared shape for guideline-like items (DDX, medcom, stp, gen all have text + optional id)
 export interface GuidelineItemData {
@@ -31,6 +32,8 @@ export function SymptomGuidelines({
         category: catDataTypes
     ) => SearchResultType
 }) {
+    const kbEnabled = useFeatureGate('knowledgeBase')
+
     // General info rendered in the header card
     const genItems = symptom.gen as GuidelineItemData[] | undefined
     const genText = genItems?.filter(item => item.text)
@@ -44,12 +47,12 @@ export function SymptomGuidelines({
     }
 
     const medcomItems = symptom.medcom as GuidelineItemData[] | undefined
-    if (medcomItems && medcomItems.length > 0) {
+    if (kbEnabled && medcomItems && medcomItems.length > 0) {
         sections.push({ key: 'medcom', label: 'MEDCOM Training', type: 'medcom', items: medcomItems })
     }
 
     const stpItems = symptom.stp as GuidelineItemData[] | undefined
-    if (stpItems && stpItems.length > 0) {
+    if (kbEnabled && stpItems && stpItems.length > 0) {
         sections.push({ key: 'stp', label: 'STP Training', type: 'stp', items: stpItems })
     }
 

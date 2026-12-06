@@ -39,13 +39,16 @@ import { ImportedNoteDrawer } from './Components/ImportedNoteDrawer'
 import { useProfileAvatar } from './Hooks/useProfileAvatar'
 import { useProfileRealtime } from './Hooks/useProfileRealtime'
 import { useVaultSendDrains } from './Hooks/useVaultSendDrains'
+import { usePropertyVault } from './Hooks/usePropertyVault'
 import { useAuth } from './Hooks/useAuth'
+import { useFeatureGate } from './lib/featureGate'
 import { useAuthStore, loadLocalSessionSync } from './stores/useAuthStore'
 import { supabase } from './lib/supabase'
 import { holdLinkExchange, resolveForeignLink, releaseLinkGate } from './lib/authLinkGate'
 import { ForeignLinkSwitchScreen } from './Components/ForeignLinkSwitchScreen'
 import { LockGate } from './Components/LockGate'
 import { ErrorBoundary } from './Components/ErrorBoundary'
+import { DrawerMount } from '@/Components/primitives/DrawerMount'
 import { MessagesProvider, useMessagesContext } from './Hooks/MessagesContext'
 import { CallProvider } from './Hooks/CallContext'
 import { CallOverlay } from './Components/Settings/CallOverlay'
@@ -60,20 +63,20 @@ import type { MessageNotification } from './Hooks/useMessageNotifications'
 
 import { MissionBoardPanel } from './Components/MissionBoard/MissionBoardPanel'
 import { Settings } from './Components/Settings'
+import type { SettingsPanelTarget } from './Components/Settings/SettingsTypes'
 import { FeatureVotePrompt } from './Components/FeatureVoting/FeatureVotePrompt'
 import { BetweenAssignmentsBanner } from './Components/BetweenAssignmentsBanner'
-import { KnowledgeBaseDrawer } from './Components/KnowledgeBaseDrawer'
-import { TrainingDrawer } from './Components/TrainingDrawer'
+import { TrainingPanel } from './Components/Training/TrainingPanel'
 import { MessagesDrawer } from './Components/MessagesDrawer'
 import { PropertyDrawer } from './Components/PropertyDrawer'
 import { UserGuideDrawer } from './Components/UserGuide/UserGuideDrawer'
 import { AdminDrawer } from './Components/AdminDrawer'
-import { SupervisorDrawer } from './Components/SupervisorDrawer'
 import { ProviderDrawer } from './Components/ProviderDrawer'
 import MapOverlayDrawer from './Components/MapOverlay/MapOverlayPanel'
 import { CalendarDrawer } from './Components/CalendarDrawer'
 import { WriteNotePage } from './Components/WriteNotePage'
 import { SymptomInfoDrawer } from './Components/SymptomInfoDrawer'
+import { TrainingTaskPane } from './Components/Training/TrainingTaskPane'
 
 // PWA App Shortcut: capture ?view= URL parameter once at module load time
 const _initialViewParam = (() => {
@@ -133,14 +136,15 @@ function AppContent() {
 
   const navigation = useNavigation()
   const search = useSearch()
-  const { user, isAuthenticated, isProviderRole, isSupervisorRole, isDevRole } = useAuth()
+  const { user, isAuthenticated, isSupervisorRole, isDevRole } = useAuth()
+  const kbEnabled = useFeatureGate('knowledgeBase')
 
   useProfileRealtime(user?.id)
   const avatarState = useProfileAvatar(user?.id)
   useVaultSendDrains()
+  usePropertyVault()
   const showTC3Export = useTC3Store((s) => s.showExport)
   const tc3ExportCard = useTC3Store((s) => s.exportCard)
-  const tc3ExportCards = useTC3Store((s) => s.exportCards)
   const closeTC3Export = useTC3Store((s) => s.closeExport)
 
   const drawerPushOffset = useDrawerPushStore((s) => s.stack.reduce((total, d) => total + drawerShift(d), 0))
@@ -156,8 +160,9 @@ function AppContent() {
     onClose: navigation.closeMenu,
   })
 
-  const [settingsInitialPanel, setSettingsInitialPanel] = useState<'main' | 'release-notes' | 'user-profile' | 'feedback' | 'feature-votes' | 'clinic'>('main')
+  const [settingsInitialPanel, setSettingsInitialPanel] = useState<SettingsPanelTarget>('main')
   const [initialTrainingTaskId, setInitialTrainingTaskId] = useState<string | null>(null)
+  const [trainingTaskPaneId, setTrainingTaskPaneId] = useState<string | null>(null)
 
 
   const handleMessagesClose = useCallback(() => {
@@ -183,7 +188,6 @@ function AppContent() {
     const t = window.setTimeout(() => setHostLatched(false), DRAWER_TIMING.TRANSITION + 50)
     return () => window.clearTimeout(t)
   }, [menuShown])
-  const [postUpdatePending, setPostUpdatePending] = useState(!!_postUpdateNav)
 
   const importPreview = useNavigationStore(s => s.importPreview)
   const setImportPreview = useNavigationStore(s => s.setImportPreview)
@@ -202,11 +206,22 @@ function AppContent() {
 
   const barcodeImport = useBarcodeImport({ onDecoded: handleImportDecoded })
 
+  const drawerSeq = useNavigationStore((s) => s.drawerSeq)
+  const barcodeResetRef = useRef(barcodeImport.reset)
+  barcodeResetRef.current = barcodeImport.reset
+  useEffect(() => {
+    if (!drawerSeq) return
+    closeTC3Export()
+    setTrainingTaskPaneId(null)
+    barcodeResetRef.current()
+  }, [drawerSeq, closeTC3Export])
+
   const handleOpenMedevac = useCallback((req: MedevacRequest) => {
+    if (!kbEnabled) return
     setImportPreview(null)
     barcodeImport.reset()
     navigation.setShowKnowledgeBase(true, 'report-9line', null, null, req)
-  }, [barcodeImport, navigation.setShowKnowledgeBase])
+  }, [kbEnabled, barcodeImport, navigation.setShowKnowledgeBase])
 
   useEffect(() => {
     hydrateTC3Store()
@@ -222,9 +237,9 @@ function AppContent() {
     } else if (_initialViewParam === 'import') {
       navigation.toggleImportExpanded()
     } else if (_initialViewParam === 'training') {
-      navigation.setShowKnowledgeBase(true, 'training')
+      if (kbEnabled) navigation.setShowKnowledgeBase(true, 'training')
     } else if (_initialViewParam === 'kb') {
-      navigation.setShowKnowledgeBase(true)
+      if (kbEnabled) navigation.setShowKnowledgeBase(true)
     } else if (_initialViewParam === 'tracking') {
 
       navigation.setShowTrackingBoardDrawer(true)
@@ -247,9 +262,10 @@ function AppContent() {
 
 
   const openTrainingTask = useCallback((taskId: string) => {
+    if (!kbEnabled) return
     setInitialTrainingTaskId(taskId)
     navigation.setShowKnowledgeBase(true, 'training-detail')
-  }, [navigation.setShowKnowledgeBase])
+  }, [kbEnabled, navigation.setShowKnowledgeBase])
 
   const resetSettingsPanel = useCallback(() => {
     setSettingsInitialPanel('main')
@@ -258,7 +274,7 @@ function AppContent() {
   // Cross-drawer deep-link: dispatch a window event with `{ panel }` to open Settings at a panel
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ panel?: 'main' | 'release-notes' | 'user-profile' | 'feedback' | 'feature-votes' | 'clinic' }>).detail
+      const detail = (e as CustomEvent<{ panel?: SettingsPanelTarget }>).detail
       if (!detail?.panel) return
       setSettingsInitialPanel(detail.panel)
       navigation.setShowSettings(true)
@@ -268,9 +284,10 @@ function AppContent() {
   }, [navigation.setShowSettings])
 
   const handleKnowledgeBaseClick = useCallback(() => {
+    if (!kbEnabled) return
     setInitialTrainingTaskId(null)
     navigation.setShowKnowledgeBase(true)
-  }, [navigation.setShowKnowledgeBase])
+  }, [kbEnabled, navigation.setShowKnowledgeBase])
 
   const handleMessagesClick = useCallback(() => {
     navigation.clearMessagesConversation()
@@ -294,10 +311,6 @@ function AppContent() {
     navigation.setShowAdminDrawer(true)
   }, [navigation.setShowAdminDrawer])
 
-  const handleSupervisorClick = useCallback(() => {
-    navigation.setShowSupervisorDrawer(true)
-  }, [navigation.setShowSupervisorDrawer])
-
   const handleMenuItemClick = useCallback((action: string) => {
     switch (action) {
       case 'import':
@@ -314,9 +327,6 @@ function AppContent() {
         break
       case 'provider':
         navigation.setShowProviderDrawer(true)
-        break
-      case 'supervisor':
-        handleSupervisorClick()
         break
       case 'admin':
         handleAdminClick()
@@ -348,13 +358,12 @@ case 'mapOverlay':
         navigation.setShowSettings(true)
         break
     }
-  }, [navigation.isMobile, navigation.toggleImportExpanded, navigation.setShowSettings, navigation.setShowUserGuideDrawer, navigation.setShowTC3Drawer, navigation.setShowTrackingBoardDrawer, handleKnowledgeBaseClick, handleMessagesClick, handlePropertyClick, handleMapOverlayClick, handleCalendarClick, handleSupervisorClick, handleAdminClick])
+  }, [navigation.isMobile, navigation.toggleImportExpanded, navigation.setShowSettings, navigation.setShowUserGuideDrawer, navigation.setShowTC3Drawer, navigation.setShowTrackingBoardDrawer, handleKnowledgeBaseClick, handleMessagesClick, handlePropertyClick, handleMapOverlayClick, handleCalendarClick, handleAdminClick])
 
 
   useDesktopHotkeys({
     isMobile: navigation.isMobile,
     isAuthenticated,
-    isProviderRole,
     isSupervisorRole,
     isDevRole,
     dispatch: handleMenuItemClick,
@@ -390,15 +399,10 @@ case 'mapOverlay':
   const handleNavigationClick = useCallback((result: SearchResultType) => {
     // Intercept training items — split by guidelineType
     if (result.type === 'training' && result.data?.guidelineType) {
+      if (!kbEnabled) { search.clearSearch(); return }
 
-      const openTrainingForResult = (taskId: string) => {
-        if (navigation.isMobile) {
-
-          navigation.setShowTrainingDrawer(taskId)
-        } else {
-
-          openTrainingTask(taskId)
-        }
+      const openTrainingPane = (taskId: string) => {
+        setTrainingTaskPaneId(taskId)
       }
 
       const openTrainingForTask = (taskId: string) => {
@@ -411,7 +415,7 @@ case 'mapOverlay':
             s.selectedSymptom?.id === result.data.symptomId
 
           if (alreadyViewing) {
-            openTrainingForResult(taskId)
+            openTrainingPane(taskId)
           } else {
             navigation.handleNavigation({
               type: 'CC',
@@ -426,10 +430,10 @@ case 'mapOverlay':
               }
             })
 
-            requestAnimationFrame(() => openTrainingForResult(taskId))
+            requestAnimationFrame(() => openTrainingPane(taskId))
           }
         } else {
-          openTrainingForResult(taskId)
+          openTrainingTask(taskId)
         }
       }
 
@@ -510,7 +514,7 @@ case 'mapOverlay':
       return
     }
     if (result.type === 'roster-member' && result.data?.memberId) {
-      nav.openSupervisorMember(result.data.memberId)
+      if (kbEnabled) nav.openTrainingMember(result.data.memberId)
       search.clearSearch()
       return
     }
@@ -526,7 +530,7 @@ case 'mapOverlay':
       return
     }
     if (result.type === 'kb-entry' && result.data?.kbView) {
-      nav.openKnowledgeBaseTarget(result.data.kbView, result.data.kbTargetId ?? null)
+      if (kbEnabled) nav.openKnowledgeBaseTarget(result.data.kbView, result.data.kbTargetId ?? null)
       search.clearSearch()
       return
     }
@@ -535,15 +539,21 @@ case 'mapOverlay':
       search.clearSearch()
       return
     }
+    if (result.type === 'settings-item' && result.data?.settingsPanel) {
+      setSettingsInitialPanel(result.data.settingsPanel as SettingsPanelTarget)
+      navigation.setShowSettings(true)
+      search.clearSearch()
+      return
+    }
 
     // Screener / calculator → open KB to the right view
     if (result.type === 'screener' && result.data?.kbCategoryId) {
-      navigation.setShowKnowledgeBase(true, 'screener', null, result.data.kbCategoryId)
+      if (kbEnabled) navigation.setShowKnowledgeBase(true, 'screener', null, result.data.kbCategoryId)
       search.clearSearch()
       return
     }
     if (result.type === 'calculator' && result.data?.kbCategoryId) {
-      navigation.setShowKnowledgeBase(true, 'calculator', null, result.data.kbCategoryId)
+      if (kbEnabled) navigation.setShowKnowledgeBase(true, 'calculator', null, result.data.kbCategoryId)
       search.clearSearch()
       return
     }
@@ -551,7 +561,7 @@ case 'mapOverlay':
     // Navigation state change drives the grid column transition and Column A carousel
     navigation.handleNavigation(result)
     search.clearSearch()
-  }, [navigation.handleNavigation, search.clearSearch, navigation.setShowTrainingDrawer, navigation.isMobile, openTrainingTask, navigation.setShowKnowledgeBase, navigation.openMessagesConversation, navigation.openCalendarEvent, navigation.setShowMapOverlayDrawer, navigation.setShowPropertyDrawer, navigation.openPropertyZone, navigation.openPropertyCustody])
+  }, [kbEnabled, navigation.handleNavigation, search.clearSearch, openTrainingTask, navigation.setShowKnowledgeBase, navigation.openMessagesConversation, navigation.openCalendarEvent, navigation.setShowMapOverlayDrawer, navigation.setShowPropertyDrawer, navigation.openPropertyZone, navigation.openPropertyCustody])
 
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const closeMobileSearch = useCallback(() => {
@@ -652,7 +662,7 @@ case 'mapOverlay':
           >
           {/* Navbar - overlaps content on mobile for blur effect, extends into safe area on iOS */}
           <div className={`${navigation.isMobile
-            ? 'absolute top-0 left-0 right-0 z-30 pt-[var(--sat)] backdrop-blur-xs bg-themewhite/10 overflow-hidden h-[calc(var(--sat,0px)+3.75rem)]'
+            ? 'absolute top-0 left-0 right-0 z-30 pt-[var(--sat)] backdrop-blur-xs bg-themewhite/10 overflow-hidden h-[calc(var(--sat,0px)+var(--nav-h,4rem))]'
             : 'relative z-30 h-13.75'
             } w-full rounded-t-md flex justify-end`}>
             <NavTop
@@ -673,7 +683,6 @@ case 'mapOverlay':
               actions={{
                 onBackClick: handleBackClick,
                 onMenuClick: navigation.toggleMenu,
-                onKnowledgeBaseClick: handleKnowledgeBaseClick,
                 onInfoClick: navigation.toggleSymptomInfo,
                 onMessagesClick: handleMessagesClick,
                 onSearchClick: navigation.isMobile ? () => setMobileSearchOpen(true) : undefined,
@@ -764,20 +773,24 @@ case 'mapOverlay':
         )}
 
         <ErrorBoundary>
-        <MessagesDrawer
-          isVisible={navigation.showMessagesDrawer}
-          onClose={handleMessagesClose}
-          initialPeerId={navigation.messagesInitialPeerId}
-          initialGroupId={navigation.messagesInitialGroupId}
-          initialPeerName={navigation.messagesInitialPeerName}
-          initialMessageId={navigation.messagesInitialMessageId}
-        />
+        <DrawerMount isVisible={navigation.showMessagesDrawer}>
+          <MessagesDrawer
+            isVisible={navigation.showMessagesDrawer}
+            onClose={handleMessagesClose}
+            initialPeerId={navigation.messagesInitialPeerId}
+            initialGroupId={navigation.messagesInitialGroupId}
+            initialPeerName={navigation.messagesInitialPeerName}
+            initialMessageId={navigation.messagesInitialMessageId}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <TrackingBoardDrawer
-          isVisible={navigation.showTrackingBoardDrawer}
-          onClose={handleTrackingBoardClose}
-        />
+        <DrawerMount isVisible={navigation.showTrackingBoardDrawer}>
+          <TrackingBoardDrawer
+            isVisible={navigation.showTrackingBoardDrawer}
+            onClose={handleTrackingBoardClose}
+          />
+        </DrawerMount>
         </ErrorBoundary>
 
         {navigation.isMobile && (
@@ -819,92 +832,101 @@ case 'mapOverlay':
 
         {/* ── Drawers — outside the transform wrapper so position:fixed works correctly ── */}
         <ErrorBoundary>
-        <Settings
-          isVisible={navigation.showSettings}
-          onClose={() => { navigation.setShowSettings(false); resetSettingsPanel(); setPostUpdatePending(false) }}
-          initialPanel={settingsInitialPanel}
-        />
+        <DrawerMount isVisible={navigation.showSettings}>
+          <Settings
+            isVisible={navigation.showSettings}
+            onClose={() => { navigation.setShowSettings(false); resetSettingsPanel() }}
+            initialPanel={settingsInitialPanel}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <KnowledgeBaseDrawer
-          isVisible={navigation.showKnowledgeBase}
-          onClose={() => navigation.setShowKnowledgeBase(false)}
-          initialView={navigation.kbInitialView}
-          initialTaskId={initialTrainingTaskId}
-          initialMedication={navigation.kbInitialMedication}
-          initialScreenerId={navigation.kbInitialScreenerId}
-          initialMedevacReq={navigation.kbInitialMedevacReq}
-        />
+        <DrawerMount isVisible={kbEnabled && navigation.showKnowledgeBase}>
+          <TrainingPanel
+            isVisible={kbEnabled && navigation.showKnowledgeBase}
+            onClose={() => navigation.setShowKnowledgeBase(false)}
+            initialView={navigation.kbInitialView}
+            initialTaskId={initialTrainingTaskId}
+            initialMedication={navigation.kbInitialMedication}
+            initialScreenerId={navigation.kbInitialScreenerId}
+            initialMedevacReq={navigation.kbInitialMedevacReq}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <SymptomInfoDrawer
-          isVisible={navigation.showSymptomInfo}
-          onClose={() => navigation.setShowSymptomInfo(false)}
-          selectedSymptom={navigation.selectedSymptom}
-          selectedCategory={navigation.selectedCategory}
-          onNavigate={handleNavigationClick}
-        />
+        <DrawerMount isVisible={navigation.showSymptomInfo}>
+          <SymptomInfoDrawer
+            isVisible={navigation.showSymptomInfo}
+            onClose={() => navigation.setShowSymptomInfo(false)}
+            selectedSymptom={navigation.selectedSymptom}
+            selectedCategory={navigation.selectedCategory}
+            onNavigate={handleNavigationClick}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <TrainingDrawer
-          isVisible={navigation.showTrainingDrawer}
-          onClose={() => navigation.setShowTrainingDrawer(null)}
-          taskId={navigation.trainingDrawerTaskId}
-        />
+        <DrawerMount isVisible={navigation.showPropertyDrawer}>
+          <PropertyDrawer
+            isVisible={navigation.showPropertyDrawer}
+            onClose={() => navigation.setShowPropertyDrawer(false)}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <PropertyDrawer
-          isVisible={navigation.showPropertyDrawer}
-          onClose={() => navigation.setShowPropertyDrawer(false)}
-        />
+        <DrawerMount isVisible={navigation.showUserGuideDrawer}>
+          <UserGuideDrawer
+            isVisible={navigation.showUserGuideDrawer}
+            onClose={() => navigation.setShowUserGuideDrawer(false)}
+            onAction={handleMenuItemClick}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <UserGuideDrawer
-          isVisible={navigation.showUserGuideDrawer}
-          onClose={() => navigation.setShowUserGuideDrawer(false)}
-        />
+        <DrawerMount isVisible={navigation.showTC3Drawer}>
+          <TC3Drawer
+            isVisible={navigation.showTC3Drawer}
+            onClose={() => navigation.setShowTC3Drawer(false)}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <TC3Drawer
-          isVisible={navigation.showTC3Drawer}
-          onClose={() => navigation.setShowTC3Drawer(false)}
-        />
+        <DrawerMount isVisible={navigation.showMapOverlayDrawer}>
+          <MapOverlayDrawer
+            isVisible={navigation.showMapOverlayDrawer}
+            onClose={() => navigation.setShowMapOverlayDrawer(false)}
+            initialOverlayId={navigation.mapOverlayDrawerOverlayId}
+            initialFeatureId={navigation.mapOverlayDrawerFeatureId}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <MapOverlayDrawer
-          isVisible={navigation.showMapOverlayDrawer}
-          onClose={() => navigation.setShowMapOverlayDrawer(false)}
-          initialOverlayId={navigation.mapOverlayDrawerOverlayId}
-          initialFeatureId={navigation.mapOverlayDrawerFeatureId}
-        />
+        <DrawerMount isVisible={navigation.showCalendarDrawer}>
+          <CalendarDrawer
+            isVisible={navigation.showCalendarDrawer}
+            onClose={() => navigation.setShowCalendarDrawer(false)}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <CalendarDrawer
-          isVisible={navigation.showCalendarDrawer}
-          onClose={() => navigation.setShowCalendarDrawer(false)}
-        />
+        <DrawerMount isVisible={navigation.showAdminDrawer}>
+          <AdminDrawer
+            isVisible={navigation.showAdminDrawer}
+            onClose={() => navigation.setShowAdminDrawer(false)}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         <ErrorBoundary>
-        <AdminDrawer
-          isVisible={navigation.showAdminDrawer}
-          onClose={() => navigation.setShowAdminDrawer(false)}
-        />
-        </ErrorBoundary>
-        <ErrorBoundary>
-        <SupervisorDrawer
-          isVisible={navigation.showSupervisorDrawer}
-          onClose={() => navigation.setShowSupervisorDrawer(false)}
-        />
-        </ErrorBoundary>
-        <ErrorBoundary>
-        <ProviderDrawer
-          isVisible={navigation.showProviderDrawer}
-          onClose={() => navigation.setShowProviderDrawer(false)}
-        />
+        <DrawerMount isVisible={navigation.showProviderDrawer}>
+          <ProviderDrawer
+            isVisible={navigation.showProviderDrawer}
+            onClose={() => navigation.setShowProviderDrawer(false)}
+          />
+        </DrawerMount>
         </ErrorBoundary>
         {/* TC3WriteNote — lifted to root to escape transform stacking context */}
-        <TC3WriteNote isVisible={showTC3Export} onClose={closeTC3Export} card={tc3ExportCard ?? undefined} cards={tc3ExportCards.length > 1 ? tc3ExportCards : undefined} />
-        {/* WriteNotePage — BaseDrawer handles mobile/desktop positioning */}
+        <DrawerMount isVisible={showTC3Export}>
+          <TC3WriteNote isVisible={showTC3Export} onClose={closeTC3Export} card={tc3ExportCard ?? undefined} />
+        </DrawerMount>
         {navigation.writeNoteData && (
           <ErrorBoundary>
           <WriteNotePage
@@ -923,12 +945,20 @@ case 'mapOverlay':
         )}
         {/* ── Decoded import (barcode or chat "Decode note") — same Full Note layout/actions as
             WriteNotePage. Mounted after the other drawers so it stacks above Messages/Settings. ── */}
-        <ImportedNoteDrawer
-          preview={importPreview}
-          onClose={() => { setImportPreview(null); barcodeImport.reset(); }}
-          onOpenMedevac={handleOpenMedevac}
-          isMobile={navigation.isMobile}
-        />
+        <DrawerMount isVisible={!!importPreview}>
+          <ImportedNoteDrawer
+            preview={importPreview}
+            onClose={() => { setImportPreview(null); barcodeImport.reset(); }}
+            onOpenMedevac={kbEnabled ? handleOpenMedevac : undefined}
+            isMobile={navigation.isMobile}
+          />
+        </DrawerMount>
+        <DrawerMount isVisible={!!trainingTaskPaneId}>
+          <TrainingTaskPane
+            taskId={trainingTaskPaneId}
+            onClose={() => setTrainingTaskPaneId(null)}
+          />
+        </DrawerMount>
         <PasswordResetOverlay />
       </div>
       <CallOverlay />

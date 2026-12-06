@@ -14,6 +14,7 @@
  */
 
 import type { DecryptedSignalMessage } from '../lib/signal/transportTypes'
+import { serverClockOffsetMs } from '../lib/serverClock'
 
 /** Branch glyph prefixed to a reply preview so it reads as thread activity. */
 export const THREAD_PREVIEW_PREFIX = '↳ '
@@ -46,7 +47,7 @@ export function activityPreview(msg: DecryptedSignalMessage | undefined): string
 /** Compact relative time ("now" / "5m" / "2h" / "3d") for thread "last reply" labels. */
 export function relativeShort(iso: string | undefined): string {
   if (!iso) return ''
-  const ms = Date.now() - new Date(iso).getTime()
+  const ms = Date.now() + serverClockOffsetMs() - new Date(iso).getTime()
   if (!Number.isFinite(ms) || ms < 0) return 'now'
   const min = Math.floor(ms / 60000)
   if (min < 1) return 'now'

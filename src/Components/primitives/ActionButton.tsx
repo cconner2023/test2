@@ -1,4 +1,8 @@
 import type { LucideIcon } from 'lucide-react'
+import { useFooterSlot } from '@/Components/primitives/FooterPill'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { ActionRow } from '@/Components/primitives/ActionRow'
 
 export type ActionButtonVariant = 'default' | 'danger' | 'disabled' | 'success' | 'confirm'
 
@@ -13,6 +17,7 @@ interface ActionButtonProps {
    *  in the installed PWA shell. See src/lib/mailto.ts. `onClick` still fires (e.g.
    *  to close a menu) without blocking native navigation. Ignored when disabled. */
   href?: string
+  external?: boolean
 }
 
 /**
@@ -28,18 +33,54 @@ const STYLES: Record<ActionButtonVariant, string> = {
   confirm:  'bg-themegreen text-white active:scale-95',
 }
 
-export function ActionButton({ icon: Icon, label, onClick, variant = 'default', iconSize = 16, href }: ActionButtonProps) {
+export function ActionButton({ icon: Icon, label, onClick, variant = 'default', iconSize, href, external }: ActionButtonProps) {
+  const slot = useFooterSlot()
+  const row = useRowDensity()
+  const asRow = slot === 'row'
+
+  if (slot === 'header' && !href) {
+    return (
+      <PillButton
+        icon={Icon}
+        iconSize={iconSize}
+        label={label}
+        onClick={() => onClick?.()}
+        disabled={variant === 'disabled'}
+        variant={variant === 'danger' ? 'danger' : 'default'}
+        accent={variant === 'confirm' || variant === 'success' ? 'success' : undefined}
+      />
+    )
+  }
+
+  if (asRow) {
+    return (
+      <ActionRow
+        icon={Icon}
+        label={label}
+        onClick={onClick}
+        tone={variant}
+        pad={row.pad}
+        press={row.press}
+        href={href}
+        external={external}
+      />
+    )
+  }
+
   const className = `w-9 h-9 rounded-full flex items-center justify-center transition-all ${STYLES[variant]}`
+  const content = <Icon size={iconSize ?? 16} />
   if (href && variant !== 'disabled') {
     return (
       <a
         href={href}
         onClick={onClick}
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noopener noreferrer' : undefined}
         aria-label={label}
         title={label}
         className={className}
       >
-        <Icon size={iconSize} />
+        {content}
       </a>
     )
   }
@@ -51,7 +92,7 @@ export function ActionButton({ icon: Icon, label, onClick, variant = 'default', 
       title={label}
       className={className}
     >
-      <Icon size={iconSize} />
+      {content}
     </button>
   )
 }

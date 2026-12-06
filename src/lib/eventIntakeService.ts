@@ -19,7 +19,7 @@
 
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
-import { callRpc } from './result'
+import { asJson, callRpc } from './result'
 import type { Result } from './result'
 
 const logger = createLogger('EventIntake')
@@ -68,11 +68,11 @@ export async function mintIntakeLine(
   clinicId: string,
   opts: { name: string; passphrase?: string; scope?: IntakeLineScope } = { name: 'Main' },
 ): Promise<Result<MintResult>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('mint_intake_line', {
       p_clinic_id: clinicId,
       p_name: opts.name,
-      p_passphrase: opts.passphrase ?? null,
+      p_passphrase: opts.passphrase ?? undefined,
       p_scope_mode: opts.scope?.scopeMode ?? 'cluster',
       p_sub_clusters: opts.scope?.subClusters ?? [],
       p_members: opts.scope?.members ?? [],
@@ -97,7 +97,7 @@ export async function renameIntakeLine(
   credentialId: string,
   name: string,
 ): Promise<Result<{ name: string }>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('rename_intake_line', { p_cred_id: credentialId, p_name: name }),
     'rename_intake_line',
     logger,
@@ -116,7 +116,7 @@ export async function setIntakeLineScope(
   credentialId: string,
   scope: IntakeLineScope,
 ): Promise<Result<{ scopeMembersCount: number; reachableDevices: number }>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('set_intake_line_scope', {
       p_cred_id: credentialId,
       p_scope_mode: scope.scopeMode,
@@ -140,7 +140,7 @@ export async function setIntakeLineScope(
 export async function rotateIntakeLinePasscode(
   credentialId: string,
 ): Promise<Result<{ passcode: string }>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('rotate_intake_line_passcode', { p_cred_id: credentialId }),
     'rotate_intake_line_passcode',
     logger,
@@ -154,10 +154,10 @@ export async function rotateIntakeLinePassphrase(
   credentialId: string,
   opts: { passphrase?: string } = {},
 ): Promise<Result<{ passphrase?: string; passphraseWasGenerated: boolean }>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('rotate_intake_line_passphrase', {
       p_cred_id: credentialId,
-      p_passphrase: opts.passphrase ?? null,
+      p_passphrase: opts.passphrase ?? undefined,
     }),
     'rotate_intake_line_passphrase',
     logger,
@@ -259,7 +259,7 @@ export async function setLineGreeting(
   greeting: OncallGreeting | null,
 ): Promise<Result<void>> {
   return await callRpc(
-    () => supabase.rpc('set_line_greeting', { p_cred_id: credentialId, p_greeting: greeting }),
+    () => supabase.rpc('set_line_greeting', { p_cred_id: credentialId, p_greeting: asJson(greeting) }),
     'set_line_greeting',
     logger,
   )
@@ -269,7 +269,7 @@ export async function setLineGreeting(
 export async function getLineGreeting(
   credentialId: string,
 ): Promise<Result<OncallGreeting | null>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('get_line_greeting', { p_cred_id: credentialId }),
     'get_line_greeting',
     logger,
@@ -283,7 +283,7 @@ export async function getLineGreeting(
 export async function resolveEventIntakeCode(
   passcode: string,
 ): Promise<Result<{ clinicName: string }>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('resolve_event_intake_code', { p_passcode: passcode }),
     'resolve_event_intake_code',
     logger,
@@ -326,11 +326,11 @@ export async function intakeAction(
   action: IntakeAction,
   eventId?: string,
 ): Promise<Result<IntakeActionResult>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('intake_action', {
       p_intake_id: intakeId,
       p_action: action,
-      p_event_id: eventId ?? null,
+      p_event_id: eventId ?? undefined,
     }),
     'intake_action',
     logger,
@@ -347,7 +347,7 @@ export interface PurgeClinicIntakeResult {
 export async function purgeClinicIntakeConversation(
   clinicId: string,
 ): Promise<Result<PurgeClinicIntakeResult>> {
-  const res = await callRpc(
+  const res = await callRpc<unknown>(
     () => supabase.rpc('purge_clinic_intake_conversation', { p_clinic_id: clinicId }),
     'purge_clinic_intake_conversation',
     logger,

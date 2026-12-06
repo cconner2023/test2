@@ -1,11 +1,50 @@
-// components/QuestionCard.tsx
 import { memo } from 'react';
 import { getColorClasses } from '../Utilities/ColorUtilities';
 import type { AlgorithmOptions } from '../Types/AlgorithmTypes';
 import type { CardState } from '../Hooks/useAlgorithm';
 import { getScreenerMaxScore, getScreenerScore, isScreenerGateOpen } from '../Data/SpecTesting';
-import { Check, ClipboardList, X } from 'lucide-react';
+import { Check, ClipboardList, GripVertical, X } from 'lucide-react';
 import { ActionPill } from '@/Components/primitives/ActionPill';
+import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard';
+import { ListItemRow } from '@/Components/primitives/ListItemRow';
+import { useRowDensity, type RowDensity } from '@/Components/primitives/rowDensity';
+
+interface OptionRowProps {
+    text: string;
+    selected: boolean;
+    accentText: string;
+    density: RowDensity;
+    onClick?: () => void;
+}
+
+function OptionRow({ text, selected, accentText, density, onClick }: OptionRowProps) {
+    return (
+        <ListItemRow
+            as={onClick ? 'button' : 'div'}
+            onClick={onClick}
+            className={`${density.pad} transition-colors duration-200 ${onClick ? `${density.press} cursor-pointer` : 'cursor-default'}`}
+            left={
+                <GripVertical
+                    size={14}
+                    aria-hidden="true"
+                    className={`shrink-0 transition-colors duration-200 ${selected ? accentText : 'text-tertiary/40'}`}
+                />
+            }
+            center={
+                <span className={`${density.label} wrap-break-word ${selected ? 'text-primary' : 'text-tertiary'}`}>
+                    {text}
+                </span>
+            }
+            right={
+                <Check
+                    size={14}
+                    aria-label={selected ? 'Selected' : undefined}
+                    className={`shrink-0 transition-opacity duration-200 ${selected ? `opacity-100 ${accentText}` : 'opacity-0'}`}
+                />
+            }
+        />
+    );
+}
 
 interface QuestionCardProps {
     algorithmOptions: AlgorithmOptions[];
@@ -18,7 +57,6 @@ interface QuestionCardProps {
     onActionStatus?: (cardIndex: number, status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop') => void;
 }
 
-// components/QuestionCard.tsx
 export const QuestionCard = memo(function QuestionCard({
     algorithmOptions,
     visibleCards,
@@ -28,6 +66,8 @@ export const QuestionCard = memo(function QuestionCard({
     onOpenScreener,
     onActionStatus
 }: QuestionCardProps) {
+    const density = useRowDensity();
+
     return (
         <div className="space-y-0">
             {visibleCards.map((card, idx) => {
@@ -46,7 +86,6 @@ export const QuestionCard = memo(function QuestionCard({
                 const isScreenerAction = isAction && !!question.screenerConfig;
                 const hasNext = idx < visibleCards.length - 1;
 
-                // Screener action card — special rendering
                 if (isScreenerAction) {
                     const screener = question.screenerConfig!;
                     const isCompleted = !!card.completedScreenerId;
@@ -69,7 +108,7 @@ export const QuestionCard = memo(function QuestionCard({
 
                     return (
                         <div key={card.index} className={`flex flex-col items-center ${idx > 0 ? 'animate-cardFadeUp' : ''}`}>
-                            <div data-trace-card={card.index} className={`flex flex-col rounded-2xl w-full overflow-hidden shadow-sm bg-themewhite2 border-3 border-dashed border-themeblue2/30`}>
+                            <GradientBorderCard data-trace-card={card.index} accent="themeblue2">
                                 <div className="px-4 py-3 text-center">
                                     <div className="text-[9pt] font-semibold mb-1 uppercase tracking-wider text-themeblue2">
                                         Screening Tool
@@ -109,29 +148,25 @@ export const QuestionCard = memo(function QuestionCard({
                                         </button>
                                     </div>
                                 )}
-                            </div>
+                            </GradientBorderCard>
 
                             {hasNext && <div className="h-[160px] md:h-[120px]" />}
                         </div>
                     );
                 }
 
-                // Non-screener action card — Performed / Deferred toggle
                 if (isAction) {
                     const isPerformed = card.actionStatus === 'performed';
                     const isDeferredPending = card.actionStatus === 'deferred-pending';
                     const isDeferredContinue = card.actionStatus === 'deferred-continue';
                     const isDeferredStop = card.actionStatus === 'deferred-stop';
                     const isDeferred = isDeferredPending || isDeferredContinue || isDeferredStop;
-                    // An action revealed by initial visibility (no pendingAfter) gates no
-                    // downstream chain, so STOP/CONTINUE is meaningless — Deferred is a simple
-                    // terminal "not indicated" toggle that records straight to a serialized state.
                     const gatesChain = card.pendingAfter !== undefined;
 
                     return (
                         <div key={card.index} className={`flex flex-col items-center ${idx > 0 ? 'animate-cardFadeUp' : ''}`}>
                             <div className="relative w-full">
-                            <div data-trace-card={card.index} className={`flex flex-col rounded-2xl w-full overflow-hidden shadow-sm bg-themewhite2 border-3 border-dashed ${isDeferred ? 'border-themered/30' : 'border-themeblue2/30'}`}>
+                            <GradientBorderCard data-trace-card={card.index} accent={isDeferred ? 'themered' : 'themeblue2'}>
                                 <div className="px-12 py-3 text-center">
                                     <div className={`text-[9pt] font-semibold mb-1 uppercase tracking-wider ${isDeferred ? 'text-themered' : 'text-themeblue2'}`}>
                                         Action Required
@@ -141,25 +176,20 @@ export const QuestionCard = memo(function QuestionCard({
                                     </div>
                                 </div>
 
-                                {/* Read-only question options list */}
                                 {question.questionOptions && question.questionOptions.length > 0 && (
-                                    <div className="px-3 pb-2">
-                                        <div className="space-y-2">
-                                            {question.questionOptions.map((opt, optIndex) => (
-                                                <div
-                                                    key={optIndex}
-                                                    className="text-[10pt] p-2 rounded-md bg-themewhite3 text-tertiary cursor-default"
-                                                >
-                                                    <div className="font-normal flex items-center">
-                                                        {opt.text}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
+                                    <div className="pb-1 divide-y divide-primary/6">
+                                        {question.questionOptions.map((opt, optIndex) => (
+                                            <OptionRow
+                                                key={optIndex}
+                                                text={opt.text}
+                                                selected={false}
+                                                accentText={cardColors.symptomCheck}
+                                                density={density}
+                                            />
+                                        ))}
                                     </div>
                                 )}
 
-                                {/* Stop / Continue answer row — only when the action gates a downstream chain */}
                                 {isDeferred && gatesChain && (
                                     <div className="relative flex w-full h-10 bg-themewhite2 border-t border-themered/20">
                                         <div className={`
@@ -194,8 +224,7 @@ export const QuestionCard = memo(function QuestionCard({
                                     </div>
                                 )}
 
-                                </div>
-                                {/* Performed / Deferred toggle — overlays card content; never adds height */}
+                                </GradientBorderCard>
                                 <ActionPill shadow="sm" placement="overlay">
                                     <button
                                         type="button"
@@ -214,10 +243,6 @@ export const QuestionCard = memo(function QuestionCard({
                                         type="button"
                                         data-trace-on={(isDeferred && !(gatesChain && (isDeferredStop || isDeferredContinue))) || undefined}
                                         onClick={() => {
-                                            // Only transition off a non-deferred state. For a chain-gating action
-                                            // go to 'deferred-pending' so the medic resolves STOP/CONTINUE; for a
-                                            // no-chain action land directly on a stable, serialized deferred state
-                                            // (deferred-pending is transient and never serialized).
                                             if (!isDeferred) {
                                                 onActionStatus?.(card.index, gatesChain ? 'deferred-pending' : 'deferred-continue');
                                             }
@@ -239,24 +264,14 @@ export const QuestionCard = memo(function QuestionCard({
                     );
                 }
 
-                return (
-                    <div key={card.index} className={`flex flex-col items-center ${idx > 0 ? 'animate-cardFadeUp' : ''}`}>
-                        <div
-                            data-trace-card={card.index}
-                            className={`
-              flex flex-col rounded-2xl w-full overflow-hidden shadow-sm
-              bg-themewhite2 border
-              ${isRF
-                                    ? 'border-2 border-dashed border-themeredred/30'
-                                    : 'border-themeblue3/10'
-                                }
-            `}
-                        >
-                            {/* Question Header */}
-                            <div className={`px-4 py-3 ${isRF ? 'text-center text-themeredred' : 'text-primary'}`}>
-                                {/* Title for RF cards */}
+                const optionsInteractive = isRF || isChoice || isCount || isInitial;
+
+                const cardBody = (
+                    <>
+                            <div className={`px-4 py-3 text-primary ${isRF ? 'text-center' : ''}`}>
                                 {isRF && (
-                                    <div className="text-[9pt] font-semibold mb-1 uppercase tracking-wider">
+                                    <div className="text-[9pt] font-semibold mb-1 uppercase tracking-wider text-themeredred">
+                                        Red Flags
                                     </div>
                                 )}
                                 <div className="text-[10pt] font-normal">
@@ -264,47 +279,21 @@ export const QuestionCard = memo(function QuestionCard({
                                 </div>
                             </div>
 
-                            {/* Question Options */}
                             {question.questionOptions && question.questionOptions.length > 0 && (
-                                <div className="px-3 pt-2 pb-3">
-                                    <div className="space-y-2">
-                                        {question.questionOptions.map((opt, optIndex) => {
-                                            const isSelected = card.selectedOptions.includes(optIndex);
-                                            return (
-                                                <div
-                                                    key={optIndex}
-                                                    onClick={() => {
-                                                        if (isRF || isChoice || isCount || isInitial) {
-                                                            onQuestionOption(card.index, optIndex);
-                                                        }
-                                                    }}
-                                                    className={`
-                                                text-[10pt] p-2 rounded-md transition-all duration-200
-                                                ${isSelected
-                                                            ? isRF
-                                                                ? 'bg-themeredred text-white'
-                                                                : `${cardColors.symptomClass} border-dashed`
-                                                            : 'bg-themewhite3 text-tertiary'
-                                                        }
-                                                ${(isRF || isChoice || isCount || isInitial) ? 'cursor-pointer' : 'cursor-default'}
-                                            `}
-                                                >
-                                                    <div className="font-normal flex items-center">
-                                                        {isSelected && (
-                                                            <span className={`mr-2 ${isRF ? 'text-white' : cardColors.symptomCheck}`}>
-                                                                ✓
-                                                            </span>
-                                                        )}
-                                                        {opt.text}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                <div className="pb-1 border-t border-primary/6 divide-y divide-primary/6">
+                                    {question.questionOptions.map((opt, optIndex) => (
+                                        <OptionRow
+                                            key={optIndex}
+                                            text={opt.text}
+                                            selected={card.selectedOptions.includes(optIndex)}
+                                            accentText={isRF ? 'text-themeredred' : cardColors.symptomCheck}
+                                            density={density}
+                                            onClick={optionsInteractive ? () => onQuestionOption(card.index, optIndex) : undefined}
+                                        />
+                                    ))}
                                 </div>
                             )}
 
-                            {/* Answer Options */}
                             {question.answerOptions && question.answerOptions.length > 0 && !isRF && (
                                 <div className="relative flex w-full h-10 bg-themewhite2">
                                     <div className={`
@@ -340,9 +329,24 @@ export const QuestionCard = memo(function QuestionCard({
                                     ))}
                                 </div>
                             )}
-                        </div>
+                    </>
+                );
 
-                        {/* Spacer for RF cards (no connector) */}
+                return (
+                    <div key={card.index} className={`flex flex-col items-center ${idx > 0 ? 'animate-cardFadeUp' : ''}`}>
+                        {isRF ? (
+                            <GradientBorderCard data-trace-card={card.index} accent="themeredred">
+                                {cardBody}
+                            </GradientBorderCard>
+                        ) : (
+                            <div
+                                data-trace-card={card.index}
+                                className="flex flex-col rounded-2xl w-full overflow-hidden shadow-sm bg-themewhite2 border border-themeblue3/10"
+                            >
+                                {cardBody}
+                            </div>
+                        )}
+
                         {hasNext && isRF && (
                             <div className="h-6" />
                         )}

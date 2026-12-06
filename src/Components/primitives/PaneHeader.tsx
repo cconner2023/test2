@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
+import { TOUCH_HIT } from '@/Components/primitives/HeaderPill'
 
 interface PaneHeaderProps {
     /** Primary label. Omit (with no eyebrow/subtitle) for a title-less row — an
@@ -41,7 +42,7 @@ export function PaneHeader({
                     type="button"
                     onClick={onBack}
                     aria-label={backLabel}
-                    className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
+                    className={`relative w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all ${TOUCH_HIT}`}
                 >
                     <ChevronLeft size={20} />
                 </button>

@@ -26,7 +26,6 @@ function ev(
 ): AuditEvent {
   return {
     id,
-    seq: ++nextSeq,
     clinicId: 'c1',
     actorId: 'sup1',
     domain: 'training',
@@ -34,6 +33,7 @@ function ev(
     subjectType: 'user',
     subjectId: USER,
     occurredAt,
+    createdAt: new Date(++nextSeq).toISOString(),
     payload: { training_item_id: ITEM, ...payload },
   }
 }

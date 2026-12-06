@@ -1,9 +1,11 @@
+import { useMemo } from 'react'
 import { X } from 'lucide-react'
 import { Segmented } from '@/Components/primitives/Chip'
 import { FieldCell } from '@/Components/primitives/FieldCell'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { getBodyRegion, getRegionLabel, getRegionCenter } from '../../Utilities/bodyRegionMap'
 import { TC3BodyDiagramSvg } from './TC3BodyDiagramSvg'
+import { isAmputation } from './tc3Amputation'
 import type {
   TourniquetType, TQCategory, DressingType, BodyRegion, TC3Marker,
 } from '../../Types/TC3Types'
@@ -30,6 +32,11 @@ export function LocationCell({ value, marker, onChange, label = 'Location' }: {
   onChange: (label: string, region: BodyRegion | '') => void
   label?: string
 }) {
+  const allMarkers = useTC3Store((s) => s.card.markers)
+  const shown = useMemo(() => {
+    const amps = allMarkers.filter(isAmputation)
+    return marker ? [...amps.filter((a) => a.id !== marker.id), marker] : amps
+  }, [allMarkers, marker])
   const handlePick = (x: number, y: number) => {
     const region = getBodyRegion(x, y)
     const regionLabel = region ? getRegionLabel(region) : ''
@@ -49,7 +56,7 @@ export function LocationCell({ value, marker, onChange, label = 'Location' }: {
         </div>
       </div>
       <div className="flex justify-center pt-1">
-        <TC3BodyDiagramSvg markers={marker ? [marker] : []} onAddMarker={handlePick} compact />
+        <TC3BodyDiagramSvg markers={shown} onAddMarker={handlePick} compact />
       </div>
     </div>
   )
@@ -81,9 +88,10 @@ export function TourniquetEditor({ id, showLocation = true }: { id: string; show
       updateTourniquet(id, { location: label, injuryId: markerId })
       addMarker({
         id: markerId, x: center.x, y: center.y, bodyRegion: region,
-        injuries: [], treatments: ['tourniquet'], procedures: [],
+        kind: 'treatment', code: 'tourniquet',
         gauge: '', tqType: tq.type, tqCategory: tq.tqCategory,
-        dressingType: 'Hemostatic', priority: '',
+        dressingType: 'Hemostatic',
+        dose: '', volume: '', route: '', medCategory: '', side: '', detail: '', accessId: '', priority: '',
         dateTime: new Date().toISOString().slice(0, 16), description: '',
       })
     }
@@ -129,9 +137,10 @@ export function DressingEditor({ id, showLocation = true }: { id: string; showLo
       updateHemostatic(id, { location: label, injuryId: markerId })
       addMarker({
         id: markerId, x: center.x, y: center.y, bodyRegion: region,
-        injuries: [], treatments: ['hemostatic'], procedures: [],
+        kind: 'treatment', code: 'hemostatic',
         gauge: '', tqType: 'CAT', tqCategory: 'Extremity',
-        dressingType: h.dressingType, priority: '',
+        dressingType: h.dressingType,
+        dose: '', volume: '', route: '', medCategory: '', side: '', detail: '', accessId: '', priority: '',
         dateTime: new Date().toISOString().slice(0, 16), description: '',
       })
     }

@@ -13,16 +13,21 @@ import { useMergedNoteContent } from '../../Hooks/useMergedNoteContent';
  */
 
 // Matches ProviderTemplateEditPopover.RowTextarea's textarea class.
-const INPUT_CLASS =
-  'w-full bg-transparent px-4 py-2 pb-3 text-base md:text-sm text-primary placeholder:text-tertiary ' +
+const INPUT_BASE =
+  'w-full bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary ' +
   'focus:outline-none resize-none min-h-[4rem] leading-5';
 
+const INPUT_CLASS = `${INPUT_BASE} px-4 py-2 pb-3`;
+
+const INPUT_CLASS_FLUSH = `${INPUT_BASE} px-0 py-1.5`;
+
 export function TextSectionEditor({
-  value, onChange, placeholder,
+  value, onChange, placeholder, flush = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  flush?: boolean;
 }) {
   const { expanders } = useMergedNoteContent();
   return (
@@ -33,7 +38,8 @@ export function TextSectionEditor({
         expanders={expanders}
         multiline
         hideClear
-        className={INPUT_CLASS}
+        flush={flush}
+        className={flush ? INPUT_CLASS_FLUSH : INPUT_CLASS}
         placeholder={placeholder}
       />
     </label>

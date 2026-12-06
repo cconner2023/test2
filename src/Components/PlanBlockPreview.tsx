@@ -139,33 +139,30 @@ export const PlanAllBlocksPreview: React.FC<PlanAllBlocksPreviewProps> = ({
   }, [categories, activeTab, lc]);
 
   if (!hasAnyTags) {
-    return <p className="px-4 py-4 text-[10pt] text-tertiary italic">No plan items configured</p>;
+    return <p className="py-4 text-[10pt] text-tertiary italic">No plan items configured</p>;
   }
 
   return (
     <div className="py-1">
       {groupedItems.length > 0 ? (
-        <div className="px-3 pb-2 space-y-0.5">
+        <div className="pb-2">
           {groupedItems.map(({ catKey, tag }) => {
-            const meta = CATEGORY_META[catKey as PlanBlockKey];
-            const CatIcon = meta.icon;
+            const CatIcon = CATEGORY_META[catKey as PlanBlockKey].icon;
             return (
               <button
                 key={`${catKey}-${tag}`}
                 type="button"
                 onClick={() => onToggleTag(catKey, tag)}
-                className="flex items-center gap-2.5 w-full text-left py-1.5 px-2 rounded-lg transition-colors active:scale-[0.98] hover:bg-tertiary/5"
+                className="flex items-center gap-2 w-full text-left py-1.5 rounded-lg transition-colors hover:bg-tertiary/5"
               >
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${meta.bg}`}>
-                  <CatIcon size={11} className={meta.color} />
-                </div>
+                <CatIcon size={16} className="shrink-0 text-tertiary" />
                 <span className="text-sm text-primary min-w-0 truncate">{planTagDisplay(catKey, tag)}</span>
               </button>
             );
           })}
         </div>
       ) : (
-        <p className="px-4 py-4 text-[10pt] text-tertiary italic">
+        <p className="py-4 text-[10pt] text-tertiary italic">
           {filter ? 'No matches' : 'No items available'}
         </p>
       )}

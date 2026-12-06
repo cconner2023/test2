@@ -4,11 +4,31 @@
 
 import { compressText, decompressText } from './textCodec'
 import type {
-  TC3Card, TC3Marker, MechanismType, InjuryType, BodyRegion, TourniquetType,
-  TreatmentCategory, TC3InjuryTreatmentLink, ProcedureType, TriagePriority,
+  TC3Card, TC3Marker, MarkerKind, MechanismType, InjuryType, BodyRegion, TourniquetType,
+  TreatmentCategory, TC3InjuryTreatmentLink, TriagePriority,
   AVPU, EvacPriority, MedRoute, MedCategory, IVType, NeedleDecompSide,
   TQCategory, DressingType,
 } from '../Types/TC3Types'
+import { triageCode, triageFromCode } from './tc3Triage'
+
+const KIND_CODE: Record<MarkerKind, string> = {
+  injury: 'i', treatment: 't', intervention: 'a', med: 'm', fluid: 'f', blood: 'b',
+}
+const CODE_KIND: Record<string, MarkerKind> = {
+  i: 'injury', t: 'treatment', a: 'intervention', m: 'med', f: 'fluid', b: 'blood',
+}
+
+/** Pin fields every kind carries — only its own are populated. */
+function blankPin(x: number, y: number, bodyRegion: BodyRegion | '', dateTime: string): TC3Marker {
+  return {
+    id: crypto.randomUUID(), x, y, bodyRegion,
+    kind: 'injury', code: '',
+    gauge: '', tqType: 'CAT', tqCategory: 'Extremity', dressingType: 'Hemostatic',
+    dose: '', volume: '', route: '', medCategory: '',
+    side: '', detail: '', accessId: '',
+    priority: '', dateTime, description: '',
+  }
+}
 
 // ── Encoding ──────────────────────────────────────────────────
 
@@ -52,27 +72,30 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`J${injStrs.join(';')}`)
   }
 
-  // X: Unified markers
+  // P: Pins — one placed item each (kind + code). Supersedes the X record, whose
+  // compound markers decode by splitting one pin per item.
   if (card.markers.length > 0) {
-    const mStrs = card.markers.map(m => {
-      const parts = [
-        Math.round(m.x),
-        Math.round(m.y),
-        m.injuries.join('+') || '-',
-        m.treatments.join('+') || '-',
-        m.procedures.join('+') || '-',
-        m.gauge || '-',
-        m.tqType,
-        m.tqCategory,
-        m.dressingType,
-        m.priority || '-',
-        m.dateTime || '-',
-        m.bodyRegion || '-',
-        m.description ? compressText(m.description) : '-',
-      ]
-      return parts.join(',')
-    })
-    parts.push(`X${mStrs.join(';')}`)
+    const mStrs = card.markers.map(m => [
+      Math.round(m.x),
+      Math.round(m.y),
+      KIND_CODE[m.kind],
+      m.code,
+      m.gauge || '-',
+      m.tqType,
+      m.tqCategory,
+      m.dressingType,
+      m.dose || '-',
+      m.volume || '-',
+      m.route || '-',
+      m.medCategory || '-',
+      m.priority || '-',
+      m.dateTime || '-',
+      m.bodyRegion || '-',
+      m.description ? compressText(m.description) : '-',
+      m.side || '-',
+      m.detail ? compressText(m.detail) : '-',
+    ].join(','))
+    parts.push(`P${mStrs.join(';')}`)
   }
 
   // T: Tourniquets — now includes tqCategory
@@ -159,10 +182,8 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`W${compressText(vStrs.join(';'))}`)
   }
 
-  // E: Evacuation priority (+ `~X` Expectant flag). `-` placeholder keeps the
-  // segment valid when a casualty is Expectant with no evac precedence set.
-  if (card.evacuation.priority || card.expectant) {
-    parts.push(`E${card.evacuation.priority || '-'}${card.expectant ? '~X' : ''}`)
+  if (card.evacuation.priority || card.triage) {
+    parts.push(`E${card.evacuation.priority || '-'}${card.triage ? `~${triageCode(card.triage)}` : ''}`)
   }
 
   // N: Notes
@@ -219,9 +240,10 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
   const card: TC3Card = {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
-    casualty: { battleRosterNo: '', lastName: '', firstName: '', last4: '', unit: '', sex: '', service: '', allergies: '', ht: '', wt: '', lmp: '', dateTimeOfInjury: '', dateTimeOfTreatment: '' },
+    casualty: { battleRosterNo: '', lastName: '', firstName: '', last4: '', unit: '', sex: '', bloodType: '', service: '', allergies: '', ht: '', wt: '', lmp: '', dateTimeOfInjury: '', dateTimeOfTreatment: '' },
     mechanism: { types: [], otherDescription: '' },
     injuries: [],
+    procedures: [],
     markers: [],
     march: {
       massiveHemorrhage: { tourniquets: [], hemostatics: [] },
@@ -232,7 +254,7 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
     medications: [],
     vitals: [],
     evacuation: { priority: '' },
-    expectant: false,
+    triage: '',
     other: {
       combatPillPack: false,
       eyeShield: { applied: false, side: '' },
@@ -301,27 +323,66 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
         })
         break
       }
-      case 'X': {
-        const mStrs = value.split(';')
-        card.markers = mStrs.map(s => {
-          const segs = s.split(',')
+      case 'P': {
+        card.markers = value.split(';').map(str => {
+          const segs = str.split(',')
+          const pin = blankPin(
+            parseInt(segs[0], 10),
+            parseInt(segs[1], 10),
+            (segs[14] === '-' ? '' : (segs[14] ?? '')) as BodyRegion | '',
+            segs[13] === '-' ? '' : (segs[13] ?? ''),
+          )
           return {
-            id: crypto.randomUUID(),
-            x: parseInt(segs[0], 10),
-            y: parseInt(segs[1], 10),
-            injuries: segs[2] === '-' ? [] : segs[2].split('+') as InjuryType[],
-            treatments: segs[3] === '-' ? [] : segs[3].split('+') as TreatmentCategory[],
-            procedures: segs[4] === '-' ? [] : segs[4].split('+') as ProcedureType[],
-            gauge: segs[5] === '-' ? '' : (segs[5] ?? ''),
-            tqType: (segs[6] ?? 'CAT') as TourniquetType,
-            tqCategory: (segs[7] ?? 'Extremity') as TQCategory,
-            dressingType: (segs[8] ?? 'Hemostatic') as DressingType,
-            priority: (segs[9] === '-' ? '' : (segs[9] ?? '')) as TriagePriority,
-            dateTime: segs[10] === '-' ? '' : (segs[10] ?? ''),
-            bodyRegion: (segs[11] === '-' ? '' : (segs[11] ?? '')) as BodyRegion | '',
-            description: segs[12] && segs[12] !== '-' ? decompressText(segs[12]) : '',
+            ...pin,
+            kind: CODE_KIND[segs[2]] ?? 'injury',
+            code: segs[3] ?? '',
+            gauge: segs[4] === '-' ? '' : (segs[4] ?? ''),
+            tqType: (segs[5] ?? 'CAT') as TourniquetType,
+            tqCategory: (segs[6] ?? 'Extremity') as TQCategory,
+            dressingType: (segs[7] ?? 'Hemostatic') as DressingType,
+            dose: segs[8] === '-' ? '' : (segs[8] ?? ''),
+            volume: segs[9] === '-' ? '' : (segs[9] ?? ''),
+            route: (segs[10] === '-' ? '' : (segs[10] ?? '')) as MedRoute | '',
+            medCategory: (segs[11] === '-' ? '' : (segs[11] ?? '')) as MedCategory | '',
+            priority: (segs[12] === '-' ? '' : (segs[12] ?? '')) as TriagePriority,
+            description: segs[15] && segs[15] !== '-' ? decompressText(segs[15]) : '',
+            side: (segs[16] === '-' ? '' : (segs[16] ?? '')) as TC3Marker['side'],
+            detail: segs[17] && segs[17] !== '-' ? decompressText(segs[17]) : '',
           }
         })
+        break
+      }
+      case 'X': {
+        // Legacy compound markers — one pin per item, stacked up the figure so
+        // the split pins don't land on top of each other.
+        const out: TC3Marker[] = []
+        for (const str of value.split(';')) {
+          const segs = str.split(',')
+          const x = parseInt(segs[0], 10)
+          const y = parseInt(segs[1], 10)
+          const region = (segs[11] === '-' ? '' : (segs[11] ?? '')) as BodyRegion | ''
+          const dateTime = segs[10] === '-' ? '' : (segs[10] ?? '')
+          const description = segs[12] && segs[12] !== '-' ? decompressText(segs[12]) : ''
+          const items: { kind: MarkerKind; code: string }[] = [
+            ...(segs[2] === '-' || !segs[2] ? [] : segs[2].split('+').map(c => ({ kind: 'injury' as MarkerKind, code: c }))),
+            ...(segs[3] === '-' || !segs[3] ? [] : segs[3].split('+').map(c => ({ kind: 'treatment' as MarkerKind, code: c }))),
+            ...(segs[4] === '-' || !segs[4] ? [] : segs[4].split('+').map(c => ({ kind: 'intervention' as MarkerKind, code: c }))),
+          ]
+          items.forEach((it, idx) => {
+            out.push({
+              ...blankPin(x, Math.max(0, y - idx * 2), region, dateTime),
+              kind: it.kind,
+              code: it.code,
+              gauge: segs[5] === '-' ? '' : (segs[5] ?? ''),
+              tqType: (segs[6] ?? 'CAT') as TourniquetType,
+              tqCategory: (segs[7] ?? 'Extremity') as TQCategory,
+              dressingType: (segs[8] ?? 'Hemostatic') as DressingType,
+              priority: (segs[9] === '-' ? '' : (segs[9] ?? '')) as TriagePriority,
+              description: idx === 0 ? description : '',
+            })
+          })
+        }
+        card.markers = out
         break
       }
       case 'T': {
@@ -384,7 +445,7 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
         const ivStrs = value.split(';')
         card.march.circulation.ivAccess = ivStrs.map(s => {
           const segs = s.split(',')
-          return { id: crypto.randomUUID(), type: segs[0] as IVType, site: segs[1] ?? '', gauge: segs[2] ?? '' }
+          return { id: crypto.randomUUID(), type: segs[0] as IVType, site: segs[1] ?? '', gauge: segs[2] ?? '', time: '' }
         })
         break
       }
@@ -450,7 +511,8 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
         const subs = value.split('~')
         const prio = subs[0]
         card.evacuation.priority = (prio === '-' ? '' : prio) as EvacPriority
-        card.expectant = subs.includes('X')
+        const tcode = subs[1] ?? ''
+        card.triage = tcode === 'X' ? 'Expectant' : triageFromCode(tcode)
         break
       }
       case 'N':
@@ -487,21 +549,35 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
     }
   }
 
-  // Auto-migrate legacy injuries/procedures → markers
+  // accessId is a local uuid, so it is never encoded — each decoded product
+  // re-binds to the nearest IV/IO on the card instead.
+  const lines = card.markers.filter(m => m.kind === 'intervention')
+  if (lines.length > 0) {
+    card.markers = card.markers.map(m => {
+      if (m.kind !== 'fluid' && m.kind !== 'blood') return m
+      const d2 = (a: TC3Marker) => (a.x - m.x) ** 2 + (a.y - m.y) ** 2
+      const nearest = lines.reduce((best, a) => (d2(a) < d2(best) ? a : best))
+      return { ...m, accessId: nearest.id, route: nearest.code as TC3Marker['route'] }
+    })
+  }
+
+  // Auto-migrate legacy injuries/procedures → pins
   if (card.markers.length === 0 && (card.injuries.length > 0 || (card as any).procedures?.length > 0)) {
     const fallbackDT = card.casualty.dateTimeOfTreatment || new Date().toISOString().slice(0, 16)
     for (const inj of card.injuries) {
       card.markers.push({
+        ...blankPin(inj.x, inj.y, inj.bodyRegion, fallbackDT),
         id: inj.id,
-        x: inj.x, y: inj.y,
-        bodyRegion: inj.bodyRegion,
-        injuries: [inj.type],
-        treatments: inj.treatmentLinks?.map(l => l.treatmentCategory) ?? [],
-        procedures: [],
-        gauge: '', tqType: 'CAT', tqCategory: 'Extremity', dressingType: 'Hemostatic',
-        priority: '',
-        dateTime: fallbackDT,
+        kind: 'injury',
+        code: inj.type,
         description: inj.description,
+      })
+      ;(inj.treatmentLinks ?? []).forEach((l, idx) => {
+        card.markers.push({
+          ...blankPin(inj.x, Math.max(0, inj.y - (idx + 1) * 2), inj.bodyRegion, fallbackDT),
+          kind: 'treatment',
+          code: l.treatmentCategory,
+        })
       })
     }
   }

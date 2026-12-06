@@ -1,4 +1,5 @@
 import { isOnline } from './syncService'
+import type { TrainingCompletionSyncStatus } from './offlineDb'
 import { createLogger } from '../Utilities/Logger'
 
 const logger = createLogger('SyncEngine')
@@ -6,7 +7,7 @@ const logger = createLogger('SyncEngine')
 export interface SyncableConfig<T> {
   tableName: string
   upsertFn: (record: T) => Promise<void>
-  updateSyncStatus: (id: string, status: string, error?: string) => Promise<void>
+  updateSyncStatus: (id: string, status: TrainingCompletionSyncStatus, error?: string) => Promise<void>
 }
 
 export async function immediateSync<T extends { id: string }>(

@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react'
 import { CardMorphSheet } from '@/Components/primitives/CardMorphSheet'
-import { DesktopChrome, PillButton } from '@/Components/primitives/HeaderPill'
+import { DesktopChrome } from '@/Components/primitives/HeaderPill'
 import { BrnSheetHead, accentFor, brnCardFace, type TrackingEntry } from './TrackingBoardPanel'
-import { ChevronDown } from 'lucide-react'
-import { SHELL_HEADER_H, useShellCard } from '@/Components/primitives/ComponentCard'
+import { useShellCard } from '@/Components/primitives/ComponentCard'
 
 interface TrackingCardSheetProps {
   entry: TrackingEntry | null
@@ -40,16 +39,14 @@ export function TrackingCardSheet({
               <div
                 {...card.pullHandlers}
                 className={`relative shrink-0 flex items-end gap-1 px-2.5 pb-1 cursor-grab ${content}`}
-                style={{ height: card.isFull ? SHELL_HEADER_H : 48, touchAction: 'none', transition: 'height 500ms cubic-bezier(.34,1.36,.5,1)' }}
+                style={{ height: 48, touchAction: 'none' }}
               >
                 <div
                   aria-hidden
                   className="absolute left-1/2 top-[5px] -ml-[19px] w-[38px] h-[5px] rounded-full bg-tertiary/25"
-                  style={{ opacity: card.isFull ? 0 : 1, transition: 'opacity 250ms' }}
                 />
                 <DesktopChrome>
-                  {card.isFull && <PillButton icon={ChevronDown} onClick={() => card.setFull(false)} label="Collapse" />}
-                  <div className={`flex-1 min-w-0 h-9 flex items-center ${card.isFull ? '' : 'pl-1.5'}`}>
+                  <div className="flex-1 min-w-0 h-9 flex items-center pl-1.5">
                     <BrnSheetHead entry={entry} only="title" />
                   </div>
                   {headRight && <div className="shrink-0 flex items-center">{headRight}</div>}

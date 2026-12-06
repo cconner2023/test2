@@ -5,6 +5,8 @@ import {
   buildTestableTaskMap,
   buildSoldierCompetency,
   buildAlgorithmCompetency,
+  type AlgorithmCompetency,
+  type SubjectAreaCompetency,
 } from '../Components/Settings/Supervisor/supervisorHelpers'
 import { getExpirationStatus } from '../Components/Certifications/certHelpers'
 import type { Certification } from '../Data/User'
@@ -29,8 +31,16 @@ import type { TrainingCompletionUI } from '../lib/trainingService'
 export interface SelfReadiness {
   readinessPercent: number
   compliancePercent: number
+  tasksGo: number
+  tasksTotal: number
+  algorithmsTrained: number
+  algorithmsTotal: number
+  certsValid: number
+  certsTotal: number
   /** Open + completed training assignments (not the graded tests). */
   assignments: TrainingCompletionUI[]
+  areas: SubjectAreaCompetency[]
+  algorithms: AlgorithmCompetency[]
   /** The medic ICTL roster does not apply to this user — see isTrainingExempt.
    *  readinessPercent stays computed; surfaces hide it rather than show a figure
    *  measured against a standard the user is not held to. */
@@ -75,14 +85,23 @@ export function useSelfReadiness(certs: Certification[]): SelfReadiness {
 
   // No certs on file reads as compliant, not as a 0% failure — a medic who has
   // not entered any is not out of date, they are unenrolled.
+  const certsValid = certs.filter(c => getExpirationStatus(c.exp_date) === 'valid').length
   const compliancePercent = certs.length > 0
-    ? Math.round((certs.filter(c => getExpirationStatus(c.exp_date) === 'valid').length / certs.length) * 100)
+    ? Math.round((certsValid / certs.length) * 100)
     : 100
 
   return {
     readinessPercent,
     compliancePercent,
+    tasksGo: soldierComp.overallPassed,
+    tasksTotal: soldierComp.overallTotal,
+    algorithmsTrained: algorithmCompetency.filter(a => a.status === 'trained').length,
+    algorithmsTotal: algorithmCompetency.length,
+    certsValid,
+    certsTotal: certs.length,
     assignments,
+    areas: soldierComp.areas,
+    algorithms: algorithmCompetency,
     exempt,
   }
 }

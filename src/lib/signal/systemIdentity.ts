@@ -50,7 +50,7 @@ import { createLogger } from '../../Utilities/Logger'
 import { uint8ToBase64, base64ToUint8 } from '../../Utilities/textCodec'
 import { supabase } from '../supabase'
 import { SIGNAL } from '../constants'
-import { ok, err, callRpc, type Result } from '../result'
+import { ok, err, asJson, callRpc, type Result } from '../result'
 import {
   generateDhKeyPair,
   generateSigningKeyPair,
@@ -83,6 +83,7 @@ const logger = createLogger('SystemIdentity')
 // dependency-free systemConstants.ts (the messaging store needs them at
 // creation and this module imports the store). Re-exported for callers.
 import { SYSTEM_USER_ID, SYSTEM_DEVICE_ID, SYSTEM_PEER_PROFILE } from './systemConstants'
+import { serverNowIso } from '../serverClock'
 export { SYSTEM_USER_ID, SYSTEM_DEVICE_ID, SYSTEM_PEER_PROFILE }
 
 /** Same KDF iterations as vault — Web Crypto has no native Argon2. */
@@ -316,32 +317,6 @@ async function importSystemKeys(blob: SystemBlobPlaintext): Promise<SystemImport
   }
 }
 
-async function exportSystemKeys(keys: SystemImportedKeys): Promise<SystemBlobPlaintext> {
-  return {
-    signingPrivateKey: await crypto.subtle.exportKey('jwk', keys.signingPrivateKey),
-    signingPublicKey: await crypto.subtle.exportKey('jwk', keys.signingPublicKey),
-    dhPrivateKey: await crypto.subtle.exportKey('jwk', keys.dhPrivateKey),
-    dhPublicKey: await crypto.subtle.exportKey('jwk', keys.dhPublicKey),
-    signingPublicKeyBase64: keys.signingPublicKeyBase64,
-    dhPublicKeyBase64: keys.dhPublicKeyBase64,
-    signedPreKey: {
-      keyId: keys.signedPreKey.keyId,
-      privateKey: await crypto.subtle.exportKey('jwk', keys.signedPreKey.privateKey),
-      publicKey: await crypto.subtle.exportKey('jwk', keys.signedPreKey.publicKey),
-      publicKeyBase64: keys.signedPreKey.publicKeyBase64,
-      signature: keys.signedPreKey.signature,
-      createdAt: keys.signedPreKey.createdAt,
-    },
-    preKeys: await Promise.all(keys.preKeys.map(async pk => ({
-      keyId: pk.keyId,
-      privateKey: await crypto.subtle.exportKey('jwk', pk.privateKey),
-      publicKey: await crypto.subtle.exportKey('jwk', pk.publicKey),
-      publicKeyBase64: pk.publicKeyBase64,
-    }))),
-    nextPreKeyId: keys.nextPreKeyId,
-  }
-}
-
 // ── First-time bootstrap: generate, wrap, upload ────────────────────────────
 
 async function generateFreshSystemBlob(): Promise<{
@@ -388,7 +363,7 @@ async function generateFreshSystemBlob(): Promise<{
       publicKey: await crypto.subtle.exportKey('jwk', spkPair.publicKey),
       publicKeyBase64: spkPubBase64,
       signature: spkSig,
-      createdAt: new Date().toISOString(),
+      createdAt: serverNowIso(),
     },
     preKeys,
     nextPreKeyId: SYSTEM_OTP_BATCH_SIZE + 1,
@@ -566,9 +541,9 @@ export async function sendSystemEnvelopeToDevice(
       p_id: id,
       p_recipient_id: recipientId,
       p_recipient_device_id: recipientDeviceId,
-      p_payload: envelope as unknown as Record<string, unknown>,
-      p_group_id: groupId ?? null,
-      p_origin_id: originId ?? null,
+      p_payload: asJson(envelope),
+      p_group_id: groupId ?? undefined,
+      p_origin_id: originId ?? undefined,
     }),
     'send_signal_message_as_system', logger,
   )
@@ -626,7 +601,7 @@ async function _drainSystemInboxImpl(): Promise<number> {
   try { cursor = localStorage.getItem(cursorKey) } catch { /* ignore */ }
 
   const rowsRes = await callRpc<SignalMessageRow[]>(
-    () => supabase.rpc('drain_system_inbox', { p_after: cursor }),
+    () => supabase.rpc('drain_system_inbox', { p_after: cursor ?? undefined }),
     'drain_system_inbox', logger,
   )
   if (!rowsRes.ok) {
@@ -906,7 +881,7 @@ async function _drainSystemInboxImpl(): Promise<number> {
               content: outContent,
               messageType: 'system',
               createdAt: sentCopy.originalTimestamp ?? row.created_at,
-              readAt: new Date().toISOString(), // own outbound — never unread
+              readAt: serverNowIso(), // own outbound — never unread
               ...(outReply && { threadId: outReply.messageId, replyPreview: outReply.preview }),
               originId: row.origin_id ?? undefined,
             }
@@ -940,7 +915,7 @@ async function _drainSystemInboxImpl(): Promise<number> {
           content,
           messageType: row.message_type,
           createdAt: row.created_at,
-          readAt: (isCal || isOv || isFt) ? new Date().toISOString() : null,
+          readAt: (isCal || isOv || isFt) ? serverNowIso() : null,
           ...(replyTo && { threadId: replyTo.messageId, replyPreview: replyTo.preview }),
           originId: row.origin_id ?? undefined,
         }
@@ -1013,14 +988,15 @@ async function persistConsumedOtps(consumed: Set<number>): Promise<void> {
     () => supabase.rpc('get_system_shared'),
     'get_system_shared(otp)', logger,
   )
-  if (
-    !sharedRes.ok || !sharedRes.data.has_shared ||
-    !sharedRes.data.encrypted_blob || !sharedRes.data.iv || sharedRes.data.version == null
-  ) {
+  if (!sharedRes.ok) {
     logger.warn('persistConsumedOtps: cannot read shared row')
     return
   }
   const shared = sharedRes.data
+  if (!shared.has_shared || !shared.encrypted_blob || !shared.iv || shared.version == null) {
+    logger.warn('persistConsumedOtps: cannot read shared row')
+    return
+  }
 
   const latestBlob = await decryptBlob(shared.encrypted_blob, shared.iv, _cachedWrappingKey)
   latestBlob.preKeys = latestBlob.preKeys.filter(pk => !consumed.has(pk.keyId))
@@ -1055,7 +1031,7 @@ async function persistConsumedOtps(consumed: Set<number>): Promise<void> {
     .from('signal_key_bundles')
     .update({
       one_time_pre_keys: remainingPublicOtps,
-      updated_at: new Date().toISOString(),
+      updated_at: serverNowIso(),
     })
     .eq('user_id', SYSTEM_USER_ID)
     .eq('device_id', SYSTEM_DEVICE_ID)

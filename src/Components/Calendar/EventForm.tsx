@@ -3,11 +3,10 @@ import { LocationPicker } from './LocationPicker'
 import { EquipmentPicker } from './EquipmentPicker'
 import { PersonnelPicker } from './PersonnelPicker'
 import type { EventFormData, EventCategory, EventStatus } from '../../Types/CalendarTypes'
-import { createEmptyFormData, EVENT_CATEGORIES, MILITARY_TIME_OPTIONS, militaryToHHMM, hhmmToMilitary, CATEGORY_SWATCH_IDS, CATEGORY_SWATCHES, toDateKey } from '../../Types/CalendarTypes'
+import { createEmptyFormData, EVENT_CATEGORIES, militaryToHHMM, hhmmToMilitary, CATEGORY_SWATCH_IDS, CATEGORY_SWATCHES, toDateKey } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
-import { TextInput, TextArea, PickerInput, DatePickerInput, TimeInput } from '@/Components/primitives/FormInputs'
+import { TextInput, TextArea, PickerInput, DatePickerInput, TimePickerInput } from '@/Components/primitives/FormInputs'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
-import { useIsMobile } from '../../Hooks/useIsMobile'
 import { MedevacForm } from '../Medevac/MedevacForm'
 import { emptyMedevacRequest } from '../../Types/MedevacTypes'
 import { useSubClusters } from '../../Hooks/useSubClusters'
@@ -76,7 +75,6 @@ interface EventFormProps {
 
 export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
   function EventForm({ initialData, onSave, isEditing, medics, propertyItems, overlayOptions, clinicOptions, onCreateOverlay, onTitleChange, subClusterApplicable }, ref) {
-    const isMobile = useIsMobile()
     const { resolve: resolveCategoryColor } = useCategoryColors()
     const { subClusters } = useSubClusters()
     const [form, setForm] = useState<EventFormData>(initialData ?? createEmptyFormData())
@@ -294,19 +292,11 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
               </div>
               {!form.all_day && (
                 <div className="flex-1 min-w-0 border-l border-primary/6">
-                  <PickerInput
+                  <TimePickerInput
                     value={startTime ? hhmmToMilitary(startTime) : ''}
                     onChange={handleStartTimeChange}
-                    options={MILITARY_TIME_OPTIONS}
                     placeholder="Start time"
                     required
-                    header={
-                      <TimeInput
-                        value={startTime ? hhmmToMilitary(startTime) : ''}
-                        onChange={handleStartTimeChange}
-                        label="Start"
-                      />
-                    }
                   />
                 </div>
               )}
@@ -326,20 +316,12 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             </div>
             {!form.all_day && (
               <div className="flex-1 min-w-0 border-l border-primary/6">
-                <PickerInput
-                  value={endTime ? hhmmToMilitary(endTime) : ''}
-                  onChange={handleEndTimeChange}
-                  options={MILITARY_TIME_OPTIONS}
-                  placeholder="End time"
-                  required
-                  header={
-                    <TimeInput
-                      value={endTime ? hhmmToMilitary(endTime) : ''}
-                      onChange={handleEndTimeChange}
-                      label="End"
-                    />
-                  }
-                />
+                <TimePickerInput
+                    value={endTime ? hhmmToMilitary(endTime) : ''}
+                    onChange={handleEndTimeChange}
+                    placeholder="End time"
+                    required
+                  />
               </div>
             )}
           </div>
@@ -382,7 +364,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
               medics={medics}
               selectedIds={form.assigned_to}
               onChange={ids => updateField('assigned_to', ids)}
-              isMobile={isMobile}
             />
           )}
         </div>

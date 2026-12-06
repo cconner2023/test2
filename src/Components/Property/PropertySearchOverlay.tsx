@@ -1,11 +1,7 @@
-/** Property search results. Mobile: a lifted dropdown under the drawer header's
- *  search input (main-search template, mirrors MapSearchOverlay). Desktop
- *  (`embedded`): fills the center pane. Renders results only — the search INPUT
- *  lives in the header / rail (the single source of truth). */
 import { useMemo, type ReactNode } from 'react'
-import { FolderClosed, User, ClipboardList, MapPin } from 'lucide-react'
-import { Section, SectionCard } from '@/Components/primitives/Section'
-import { EmptyState } from '@/Components/primitives/EmptyState'
+import { FolderClosed, User, MapPin } from 'lucide-react'
+import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives/SearchDropdown'
+import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import type { LocalPropertyItem, LocalPropertyLocation, HolderInfo, HandReceipt } from '../../Types/PropertyTypes'
 import { expiryStatus } from '../../Types/PropertyTypes'
 import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/propertyAuthorized'
@@ -25,23 +21,21 @@ interface PropertySearchOverlayProps {
   receipts?: HandReceipt[]
   receiptItemsById?: Map<string, ReceiptItem>
   showReceipts?: boolean
-  /** Tap an item inside a receipt card — surfaces it on the map + opens its detail. */
+  /** Tap an item inside a receipt group — surfaces it on the map + opens its detail. */
   onSelectReceiptItem?: (item: ReceiptItem) => void
 }
 
-function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
-  return (
-    <Section title={title} count={count}>
-      <SectionCard>{children}</SectionCard>
-    </Section>
-  )
+const RESULT_ROW = 'px-4 py-2 hover:bg-themewhite2 active:bg-themewhite2 transition-colors'
+
+function Count({ n }: { n: number }) {
+  return <span className="text-[9pt] text-tertiary">{n}</span>
 }
 
-function ReceiptGroup({ count, children }: { count: number; children: ReactNode }) {
+function ResultIcon({ held, placed }: { held: boolean; placed?: ReactNode }) {
   return (
-    <Section title="Sign-outs" count={count}>
-      <div className="space-y-2">{children}</div>
-    </Section>
+    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${held ? 'bg-themeblue3/10' : 'bg-tertiary/8'}`}>
+      {held ? <User size={16} className="text-themeblue2" /> : placed}
+    </div>
   )
 }
 
@@ -132,161 +126,126 @@ export function PropertySearchOverlay({
   const formatExpiryDate = (iso: string) =>
     new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })
 
-  /** Left icon encodes WHERE the item lives: held by a person (ownership) → User,
-   *  otherwise placed at a location → MapPin. Healthy/grey unless held. */
-  const renderItemIcon = (item: LocalPropertyItem) => {
-    const held = !!item.current_holder_id
-    return (
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${held ? 'bg-themeblue3/10' : 'bg-tertiary/8'}`}>
-        {held
-          ? <User size={18} className="text-themeblue2" />
-          : <MapPin size={18} className="text-tertiary" />}
-      </div>
-    )
-  }
+  const nothing = locationResults.length === 0 && itemResults.length === 0 && receiptResults.length === 0
 
-  const body = !isSearching ? (
-          <div className="px-4 py-6 text-center text-[10pt] text-tertiary">
-            Type to search items, serials, locations, or holders.
-          </div>
-        ) : locationResults.length === 0 && itemResults.length === 0 && receiptResults.length === 0 ? (
-          <EmptyState title="No results" />
-        ) : (
-          <>
-            {locationResults.length > 0 && (
-              <Group title="Locations" count={locationResults.length}>
-                  {locationResults.map((loc, i) => {
-                    const isMember = !!loc.holder_user_id
-                    return (
-                      <button
-                        key={loc.id}
-                        type="button"
-                        onClick={() => onOpenLocation(loc)}
-                        className={`w-full flex items-center gap-3 px-4 py-3 text-left active:bg-secondary/5 transition-colors active:scale-[0.98] ${
-                          i !== locationResults.length - 1 ? 'border-b border-tertiary/8' : ''
-                        }`}
-                      >
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isMember ? 'bg-themeblue3/10' : 'bg-tertiary/8'}`}>
-                          {isMember
-                            ? <User size={18} className="text-themeblue2" />
-                            : <FolderClosed size={18} className="text-tertiary" />}
-                        </div>
-                        <span className="flex-1 min-w-0 text-sm font-medium text-primary truncate">{loc.name}</span>
-                      </button>
-                    )
-                  })}
-              </Group>
-            )}
-
-            {itemResults.length > 0 && (
-              <Group title="Items">
-                  {itemResults.map((item, i) => {
-                    const exp = expiryStatus(item.expiry_date ?? null)
-                    const meta: { text: string; className?: string }[] = []
-                    // Serial number leads — it's the primary physical identifier for a
-                    // serialized item, and the same `S/N …` form the Sign-outs cards use.
-                    if (item.serial_number) meta.push({ text: `S/N ${item.serial_number}`, className: 'text-primary font-medium' })
-                    if (item.nsn) meta.push({ text: `Material/NSN ${item.nsn}` })
-                    if (item.lin) meta.push({ text: `LIN ${item.lin}` })
-                    meta.push({ text: `Qty ${item.quantity}` })
-                    if (item.expiry_date) {
-                      meta.push({
-                        text: `Exp ${formatExpiryDate(item.expiry_date)}`,
-                        className: exp === 'expired'
-                          ? 'text-themeredred font-medium'
-                          : exp === 'expiring'
-                            ? 'text-themeyellow font-medium'
-                            : undefined,
-                      })
-                    }
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => onSelectItem(item)}
-                        className={`w-full flex items-center gap-3 px-4 py-3 text-left active:bg-secondary/5 transition-colors active:scale-[0.98] ${
-                          i !== itemResults.length - 1 ? 'border-b border-tertiary/8' : ''
-                        }`}
-                      >
-                        {renderItemIcon(item)}
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-primary truncate">
-                            <span className="font-medium">{item.name}</span>
-                            {item.nomenclature && (
-                              <span className="text-secondary font-normal"> {item.nomenclature}</span>
-                            )}
-                          </p>
-                          {meta.length > 0 && (
-                            <p className="text-[10pt] text-secondary truncate mt-0.5">
-                              {meta.map((m, idx) => (
-                                <span key={idx} className={m.className}>
-                                  {idx > 0 && <span className="mx-1 text-tertiary/50 font-normal">·</span>}
-                                  {m.text}
-                                </span>
-                              ))}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    )
-                  })}
-              </Group>
-            )}
-
-            {/* DA 2062 sign-outs — one card per matching receipt, listing its items.
-                Tapping an item routes to the SAME detail surface as any item result
-                (map selects + detail opens), so search has a single destination. */}
-            {receiptResults.length > 0 && (
-              <ReceiptGroup count={receiptResults.length}>
-                  {receiptResults.map((r) => (
-                    <SectionCard key={r.handReceiptId}>
-                      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-tertiary/8 bg-tertiary/[0.03]">
-                        <ClipboardList size={15} className="text-themeblue2 shrink-0" />
-                        <span className="flex-1 min-w-0 text-sm font-medium text-primary truncate">{r.recipientLabel}</span>
-                        <span className="text-[9pt] text-tertiary shrink-0">{formatReceiptDate(r.recordedAt)}</span>
-                      </div>
-                      {r.entries.map((e, i) => {
-                        const it = receiptItemsById?.get(e.item_id)
-                        const subtitle = it?.serial_number
-                          ? `S/N ${it.serial_number}`
-                          : it?.nsn
-                            ? `Material/NSN ${it.nsn}`
-                            : null
-                        return (
-                          <button
-                            key={e.id}
-                            type="button"
-                            onClick={() => it && onSelectReceiptItem?.(it)}
-                            className={`w-full flex items-center gap-3 px-4 py-2.5 text-left active:bg-secondary/5 transition-colors active:scale-[0.98] ${
-                              i !== r.entries.length - 1 ? 'border-b border-tertiary/8' : ''
-                            }`}
-                          >
-                            <div className="w-9 h-9 rounded-xl bg-themeblue3/10 flex items-center justify-center shrink-0">
-                              <span className="text-[9pt] font-semibold text-themeblue2">{itemInitials(it?.name ?? '?')}</span>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-primary truncate">{it?.name ?? 'Unknown item'}</p>
-                              {subtitle && <p className="text-[10pt] text-secondary truncate mt-0.5">{subtitle}</p>}
-                            </div>
-                            <MapPin size={14} className="text-tertiary shrink-0" />
-                          </button>
-                        )
-                      })}
-                    </SectionCard>
-                  ))}
-              </ReceiptGroup>
-            )}
-          </>
-        )
-
-  // Desktop: fills the center pane over the live canvas.
   return (
-    <div
-      className="absolute inset-0 z-[45] bg-themewhite3 overflow-y-auto"
-      role="dialog"
-      aria-label="Property search results"
-    >
-      <div className="px-3 pb-6 pt-4 space-y-5">{body}</div>
-    </div>
+    <SearchDropdownCard ariaLabel="Property search results">
+      {!isSearching ? (
+        <div className="px-4 py-6 text-center">
+          <p className="text-[10pt] text-primary">Type to search</p>
+          <p className="text-[9pt] text-tertiary mt-1">Items, serials, locations or holders</p>
+        </div>
+      ) : nothing ? (
+        <div className="px-4 py-6 text-center">
+          <p className="text-[10pt] text-primary">No results for "{value.trim()}"</p>
+          <p className="text-[9pt] text-tertiary mt-1">Try a serial, NSN or zone name</p>
+        </div>
+      ) : (
+        <>
+          {locationResults.length > 0 && (
+            <SearchDropdownGroup title="Locations" trailing={<Count n={locationResults.length} />}>
+              {locationResults.map((loc) => (
+                <ListItemRow
+                  key={loc.id}
+                  onClick={() => onOpenLocation(loc)}
+                  className={RESULT_ROW}
+                  left={<ResultIcon held={!!loc.holder_user_id} placed={<FolderClosed size={16} className="text-tertiary" />} />}
+                  center={<span className="block text-[10pt] font-medium text-primary truncate">{loc.name}</span>}
+                />
+              ))}
+            </SearchDropdownGroup>
+          )}
+
+          {itemResults.length > 0 && (
+            <SearchDropdownGroup title="Items" trailing={<Count n={itemResults.length} />}>
+              {itemResults.map((item) => {
+                const exp = expiryStatus(item.expiry_date ?? null)
+                const meta: { text: string; className?: string }[] = []
+                // Serial number leads — it's the primary physical identifier for a
+                // serialized item, and the same `S/N …` form the sign-out rows use.
+                if (item.serial_number) meta.push({ text: `S/N ${item.serial_number}`, className: 'text-primary font-medium' })
+                if (item.nsn) meta.push({ text: `Material/NSN ${item.nsn}` })
+                if (item.lin) meta.push({ text: `LIN ${item.lin}` })
+                meta.push({ text: `Qty ${item.quantity}` })
+                if (item.expiry_date) {
+                  meta.push({
+                    text: `Exp ${formatExpiryDate(item.expiry_date)}`,
+                    className: exp === 'expired'
+                      ? 'text-themeredred font-medium'
+                      : exp === 'expiring'
+                        ? 'text-themeyellow font-medium'
+                        : undefined,
+                  })
+                }
+                return (
+                  <ListItemRow
+                    key={item.id}
+                    onClick={() => onSelectItem(item)}
+                    className={RESULT_ROW}
+                    left={<ResultIcon held={!!item.current_holder_id} placed={<MapPin size={16} className="text-tertiary" />} />}
+                    center={
+                      <>
+                        <p className="text-[10pt] text-primary truncate">
+                          <span className="font-medium">{item.name}</span>
+                          {item.nomenclature && (
+                            <span className="text-secondary font-normal"> {item.nomenclature}</span>
+                          )}
+                        </p>
+                        {meta.length > 0 && (
+                          <p className="text-[9pt] text-secondary truncate mt-0.5">
+                            {meta.map((m, idx) => (
+                              <span key={idx} className={m.className}>
+                                {idx > 0 && <span className="mx-1 text-tertiary/50 font-normal">·</span>}
+                                {m.text}
+                              </span>
+                            ))}
+                          </p>
+                        )}
+                      </>
+                    }
+                  />
+                )
+              })}
+            </SearchDropdownGroup>
+          )}
+
+          {receiptResults.map((r) => (
+            <SearchDropdownGroup
+              key={r.handReceiptId}
+              title={r.recipientLabel}
+              trailing={<span className="text-[9pt] text-tertiary">{formatReceiptDate(r.recordedAt)}</span>}
+            >
+              {r.entries.map((e) => {
+                const it = receiptItemsById?.get(e.item_id)
+                const subtitle = it?.serial_number
+                  ? `S/N ${it.serial_number}`
+                  : it?.nsn
+                    ? `Material/NSN ${it.nsn}`
+                    : null
+                return (
+                  <ListItemRow
+                    key={e.id}
+                    onClick={() => it && onSelectReceiptItem?.(it)}
+                    className={RESULT_ROW}
+                    left={
+                      <div className="w-9 h-9 rounded-xl bg-themeblue3/10 flex items-center justify-center shrink-0">
+                        <span className="text-[9pt] font-semibold text-themeblue2">{itemInitials(it?.name ?? '?')}</span>
+                      </div>
+                    }
+                    center={
+                      <>
+                        <p className="text-[10pt] font-medium text-primary truncate">{it?.name ?? 'Unknown item'}</p>
+                        {subtitle && <p className="text-[9pt] text-secondary truncate mt-0.5">{subtitle}</p>}
+                      </>
+                    }
+                    right={<MapPin size={14} className="text-tertiary shrink-0" />}
+                  />
+                )
+              })}
+            </SearchDropdownGroup>
+          ))}
+        </>
+      )}
+    </SearchDropdownCard>
   )
 }

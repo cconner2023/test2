@@ -10,7 +10,7 @@
 
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
-import { succeed, fail, type ServiceResult } from './result'
+import { succeed, fail, rpcRow, rpcRows, type ServiceResult } from './result'
 
 const logger = createLogger('ClinicAssociation')
 
@@ -48,10 +48,13 @@ export async function generateInvite(
       return fail(error.message)
     }
 
+    const row = rpcRow(data)
+    if (!row) return fail('No invite returned.')
+
     return succeed({
-      code: data.code,
-      expiresAt: data.expires_at,
-      inviteId: data.id,
+      code: row.code as string,
+      expiresAt: row.expires_at as string,
+      inviteId: row.id as string,
     })
   } catch (error) {
     const msg = rpcError(error)
@@ -74,9 +77,12 @@ export async function redeemInvite(
       return fail(error.message)
     }
 
+    const row = rpcRow(data)
+    if (!row) return fail('No invite returned.')
+
     return succeed({
-      inviteId: data.invite_id,
-      clinicName: data.clinic_name,
+      inviteId: row.invite_id as string,
+      clinicName: row.clinic_name as string,
     })
   } catch (error) {
     const msg = rpcError(error)
@@ -121,8 +127,7 @@ export async function getInvites(): Promise<ServiceResult<{ invites: ClinicInvit
       return fail(error.message)
     }
 
-    const rows = Array.isArray(data) ? data : (data as ClinicInvite[]) ?? []
-    const invites: ClinicInvite[] = (rows as Record<string, unknown>[]).map((row) => ({
+    const invites: ClinicInvite[] = rpcRows(data).map((row) => ({
       id: row.id as string,
       code: row.code as string,
       clinic_id: row.clinic_id as string,

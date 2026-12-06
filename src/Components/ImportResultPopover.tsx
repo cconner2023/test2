@@ -3,6 +3,7 @@ import { ScanLine, Check, RotateCcw, Camera, ImagePlus } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
+import { ScanFrame, ScanSweepLine, ScanStatusPill } from '@/Components/primitives/ScanFrame'
 import type { ReactNode } from 'react'
 import type { BarcodePartProgress } from '../Hooks/useBarcodeImport'
 
@@ -116,8 +117,8 @@ export function ImportResultPopover({
         <div className="relative aspect-video bg-black rounded-xl overflow-hidden">
           <video ref={videoRef} className="w-full h-full object-cover" playsInline muted />
           <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute inset-4 border-2 border-white/30 rounded-lg" />
-            <div className="absolute inset-x-4 top-1/2 h-0.5 bg-themeblue2 animate-pulse" />
+            <ScanFrame tone="neutral" className="inset-4" />
+            <ScanSweepLine className="inset-x-4" />
             <ScanLine className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 text-white/50" />
           </div>
           {partProgress && (
@@ -125,13 +126,13 @@ export function ImportResultPopover({
               <PartStrip progress={partProgress} onDark />
             </div>
           )}
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10pt] px-3 py-1.5 rounded-full whitespace-nowrap">
+          <ScanStatusPill>
             {!partProgress
               ? 'Looking for barcode...'
               : partProgress.otherSet
                 ? 'Different note — finish this one or start over'
                 : `${partProgress.received.length} of ${partProgress.total} scanned`}
-          </div>
+          </ScanStatusPill>
         </div>
       </div>
     )

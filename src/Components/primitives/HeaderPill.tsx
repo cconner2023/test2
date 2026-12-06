@@ -12,6 +12,12 @@ export function DesktopChrome({ children }: { children: ReactNode }) {
     return <ForceDesktopChrome.Provider value={true}>{children}</ForceDesktopChrome.Provider>
 }
 
+export function useDesktopChrome(): boolean {
+    return useContext(ForceDesktopChrome)
+}
+
+export const TOUCH_HIT = "before:content-[''] before:absolute before:left-1/2 before:top-1/2 before:-translate-x-1/2 before:-translate-y-1/2 before:w-11 before:h-11 before:rounded-full"
+
 type AccentTone = 'success' | 'info' | 'danger'
 
 const ACCENT_CIRCLE: Record<AccentTone, string> = {
@@ -46,11 +52,10 @@ interface PillButtonProps {
 
 export function PillButton({ icon: Icon, onClick, label, variant = 'default', iconSize, compact, disabled, circleBg, accent }: PillButtonProps) {
     const forceDesktop = useContext(ForceDesktopChrome)
-    const isMobile = useIsMobile() && !forceDesktop
-    const size = compact
-        ? (isMobile ? 'w-[2.4375rem] h-[2.4375rem]' : 'w-8 h-8')  // 39px mobile, 32px desktop
-        : (isMobile ? 'w-[2.6875rem] h-[2.6875rem]' : 'w-9 h-9')  // 43px mobile, 36px desktop
-    const resolvedIconSize = iconSize ?? (compact ? (isMobile ? 20 : 18) : (isMobile ? 22 : 20))
+    const touch = useIsMobile()
+    const isMobile = touch && !forceDesktop
+    const size = touch ? 'w-11 h-11' : (compact ? 'w-8 h-8' : 'w-9 h-9')
+    const resolvedIconSize = iconSize ?? (compact ? (touch ? 20 : 18) : (touch ? 22 : 20))
 
     // Accent on desktop = underline treatment (no circle bg). Accent on mobile = filled circle.
     const useUnderline = accent && !isMobile

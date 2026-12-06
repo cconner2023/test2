@@ -17,6 +17,9 @@ export type AssignableRole = typeof ASSIGNABLE_ROLES[number]
 export const SUPERVISOR_ASSIGNABLE_ROLES = ['medic', 'supervisor', 'provider'] as const
 export type SupervisorAssignableRole = typeof SUPERVISOR_ASSIGNABLE_ROLES[number]
 
+export const isAssignableRole = (role: string): role is AssignableRole =>
+  (ASSIGNABLE_ROLES as readonly string[]).includes(role)
+
 export const roleLabel = (role: string): string => role.charAt(0).toUpperCase() + role.slice(1)
 
 /** Role list as picker options. */

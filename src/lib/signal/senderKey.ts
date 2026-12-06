@@ -66,8 +66,11 @@ const SKIPPED_KEY_TTL_MS = 7 * 24 * 60 * 60 * 1000
  * re-distribute (retry-receipt).
  */
 export class SenderKeyMissingError extends Error {
-  constructor(readonly senderKeyId: string, reason: string) {
+  readonly senderKeyId: string
+
+  constructor(senderKeyId: string, reason: string) {
     super(`No sender key for ${senderKeyId} (${reason}) — request re-distribution from this sender`)
+    this.senderKeyId = senderKeyId
     this.name = 'SenderKeyMissingError'
   }
 }

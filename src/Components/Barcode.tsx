@@ -1,12 +1,10 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import type { AlgorithmOptions } from '../Types/AlgorithmTypes';
 import type { CardState } from '../Hooks/useAlgorithm';
-import type { UserTypes } from '../Data/User';
-import { encodeNoteState, encryptBarcode } from '../Utilities/NoteCodec';
+import { encodeNoteState, encryptBarcode, type NoteEncodeOptions } from '../Utilities/NoteCodec';
 import { barcodeSymbols, renderBarcodeSymbol, type BarcodeSymbol } from '../Utilities/barcodeCodec';
 import { logError } from '../Utilities/ErrorHandler';
 import { selectIsAuthenticated, useAuthStore } from '../stores/useAuthStore';
-import type { NoteHistory } from '../Utilities/noteHistory';
 
 // ---------------------------------------------------------------------------
 // BarcodeDisplay — shared visual component for barcode canvas + encoded text
@@ -82,18 +80,7 @@ export function BarcodeDisplay({ encodedText, layout }: BarcodeDisplayProps) {
 interface NoteBarcodeGeneratorProps {
     algorithmOptions: AlgorithmOptions[];
     cardStates: CardState[];
-    noteOptions: {
-        includeAlgorithm: boolean;
-        assessmentNote?: string;
-        selectedDdx?: string[];
-        customDdx?: string[];
-        customNote: string;
-        physicalExamNote?: string;
-        planNote?: string;
-        history?: NoteHistory;
-        user?: UserTypes;
-        userId?: string;
-    };
+    noteOptions: NoteEncodeOptions;
     symptomCode?: string;
     onEncodedValueChange?: (value: string) => void;
     layout?: 'row' | 'col';

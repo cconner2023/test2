@@ -25,50 +25,23 @@ import type { AuditEvent } from '../../../lib/auditTypes'
 const logger = createLogger('useSupervisorData')
 
 export interface SupervisorData {
-  /** True while initial auth + data fetch is in progress */
   loading: boolean
-  /** True if the user has the supervisor role */
   isSupervisor: boolean
-  /** Current user's Supabase UID */
   currentUserId: string | null
-  /** Clinic display label (nickname when set) */
   clinicName: string | null
-  /** Clinic unit name — for exports / official outputs */
   clinicUnitName: string | null
-  /** Clinic medics, including self */
   medics: ClinicMedic[]
-  /** All certifications for clinic members */
   certs: Certification[]
-  /** All test history for clinic members */
   tests: TrainingCompletionUI[]
-  /** Get test history for a specific soldier */
   testsForSoldier: (userId: string) => TrainingCompletionUI[]
-  /** Get `read` completions for a soldier — includes algorithm-id reads (a medic
-   *  running/reading an algorithm, via useAlgorithmMetrics.logNow) and STP reads. */
   readsForSoldier: (userId: string) => TrainingCompletionUI[]
-  /** Logged-run counts per algorithm for one soldier, from the RAW event
-   *  stream. Distinct from readsForSoldier, whose folded rows collapse repeat
-   *  reads and so can only ever say "ran it", never "ran it x 3". */
   runCountsForSoldier: (userId: string) => Map<string, number>
-  /** Get assignments for a specific soldier */
   assignmentsForSoldier: (userId: string) => TrainingCompletionUI[]
-  /** Resolve a userId to a display name */
   resolveName: (id: string | null) => string
-  /** Refresh certs + tests from server */
   refreshData: () => void
-  /** Aggregate team metrics */
   teamMetrics: TeamMetrics
-  /** One ICTL competency row per medic. Scope-INDEPENDENT — the rail's subject
-   *  is a slice of this, not a separate fold, so the cluster rows and a soldier's
-   *  rows cannot drift apart. */
   competencyMatrix: SoldierCompetency[]
-  /** RAW, unfolded training events, MINUS anything a completion.voided tombstone
-   *  retired. Anything counting OCCURRENCES rather than state reads these: the
-   *  fold collapses repeats (see rollupEncounterReads, rollupTrainingActivity),
-   *  and a deleted record must not keep counting on the surfaces that never
-   *  see the fold. */
   trainingEvents: AuditEvent[]
-  /** Map of subject area -> testable tasks (only tasks with gradedSteps) */
   testableTaskMap: Map<string, FlatTask[]>
 }
 
@@ -77,31 +50,18 @@ export function useSupervisorData(): SupervisorData {
   const [tests, setTests] = useState<TrainingCompletionUI[]>([])
   const [reads, setReads] = useState<TrainingCompletionUI[]>([])
   const [assignments, setAssignments] = useState<TrainingCompletionUI[]>([])
-  // Raw (unfolded, void-filtered) training events — kept so the encounter
-  // roll-up can count every occurrence (the fold collapses repeats).
-  // See rollupEncounterReads.
   const [trainingEvents, setTrainingEvents] = useState<AuditEvent[]>([])
 
   const { medics: allLocationMedics, loading: medicsLoading } = useClinicMedics()
   const { user, clinicId: userClinicId, supervisingClinicId, isSupervisorRole, roles: authRoles, profile: authProfile, loading: authLoading } = useAuth()
-  // Roster pivots around the supervisor's active clinic context (toggle).
-  // Single-clinic users always see their assigned clinic.
   const rosterClinicId = supervisingClinicId ?? userClinicId
 
-  // Derive auth state from the reactive auth store (no separate Supabase call).
-  // authLoading clears on INITIAL_SESSION before refreshProfile() resolves,
-  // so we also wait for clinicId to populate (set by refreshProfile) to avoid
-  // showing all-location medics before the supervisor's own clinic is known.
   const currentUserId = user?.id ?? null
   const isSupervisor = isSupervisorRole
-  // Name must follow the toggle, not stay pinned to the home clinic. When
-  // operating-as a loaned clinic, resolve its name from the loan pairs
-  // (profile.surrogateClinics); home context falls back to profile.clinicName.
   const clinicUnitName = supervisingClinicId && supervisingClinicId !== userClinicId
     ? (authProfile.surrogateClinics?.find(c => c.id === supervisingClinicId)?.name
         ?? authProfile.clinicName ?? null)
     : (authProfile.clinicName ?? null)
-  // Display label (nickname when set). Exports use clinicUnitName.
   const clinicName = useClusterLabel(supervisingClinicId ?? userClinicId, clinicUnitName) || null
   const loading = authLoading || (!!user && !userClinicId)
 
@@ -115,17 +75,10 @@ export function useSupervisorData(): SupervisorData {
       rank: authProfile.rank ?? null,
       credential: authProfile.credential ?? null,
       avatarId: null,
-      // Carried so self is testable by isTrainingExempt like anyone off the
-      // roster RPC — the roster shape is the same shape either way.
       roles: authRoles,
     }
   }, [user, authProfile.firstName, authProfile.lastName, authProfile.middleInitial, authProfile.rank, authProfile.credential, authRoles])
 
-  // Roster scope: medics whose assigned OR surrogate clinic matches the
-  // supervisor's currently-active clinic context (assigned by default,
-  // surrogate when toggled). Self is a member like anyone else — their own
-  // training counts toward the cluster and gets a rail row. Appended from the
-  // auth profile when the roster RPC didn't return them.
   const medics = useMemo(() => {
     const base = !rosterClinicId
       ? allLocationMedics
@@ -138,7 +91,6 @@ export function useSupervisorData(): SupervisorData {
     return [...base, currentUserProfile]
   }, [allLocationMedics, rosterClinicId, currentUserProfile])
 
-  // Name map for resolution
   const nameMap = useMemo(() => {
     const map = new Map<string, string>()
     for (const u of medics) {
@@ -152,7 +104,6 @@ export function useSupervisorData(): SupervisorData {
     return nameMap.get(id) ?? id
   }, [nameMap])
 
-  // Fetch certs + tests once medics are loaded
   const fetchCertsAndTests = useCallback(async () => {
     if (medics.length === 0 || !currentUserId) return
 
@@ -160,15 +111,6 @@ export function useSupervisorData(): SupervisorData {
     const foldClinicId = supervisingClinicId ?? userClinicId
 
     try {
-      // Tests + assignments come from the audit_log event fold (clinic-scoped).
-      // training_completions is retired here — the fold covers it, including a
-      // loaned-in soldier's work graded in THIS clinic (those events carry this
-      // clinic's id and are decryptable; their home-clinic events are not, by
-      // design). Certs are not event-sourced yet, so they still fetch directly.
-      //
-      // Local-first: refreshData() runs the instant a grade is submitted, and
-      // that grade is still a pending IDB row for up to one sync tick. Reading
-      // the server alone returned the pre-grade world and the walk vanished.
       const [certsData, rawEvents] = await Promise.all([
         fetchClinicCertifications(allIds),
         foldClinicId
@@ -177,9 +119,6 @@ export function useSupervisorData(): SupervisorData {
       ])
       const folded = await enrichCalendarLinks(foldTrainingState(rawEvents))
       setCerts(certsData)
-      // Voided events are dropped HERE, once, rather than in each roll-up: the
-      // fold reads the tombstones (so it takes the raw set), everything counting
-      // occurrences must not (see liveTrainingEvents).
       setTrainingEvents(liveTrainingEvents(rawEvents))
       setTests(folded.filter((c) => c.completionType === 'test'))
       setReads(folded.filter((c) => c.completionType === 'read'))
@@ -195,7 +134,6 @@ export function useSupervisorData(): SupervisorData {
     }
   }, [medicsLoading, currentUserId, fetchCertsAndTests])
 
-  // Derived helpers
   const testsForSoldier = useCallback((userId: string) => {
     return tests.filter(t => t.userId === userId)
   }, [tests])
@@ -222,16 +160,12 @@ export function useSupervisorData(): SupervisorData {
     return { expiredCerts, failedTests }
   }, [certs, tests])
 
-  // ─── Team Insights Computations ──────────────────────────────────────
   const testableTaskMapRef = useRef<Map<string, FlatTask[]> | null>(null)
   if (!testableTaskMapRef.current) {
     testableTaskMapRef.current = buildTestableTaskMap()
   }
   const testableTaskMap = testableTaskMapRef.current
 
-  /** Folded ONCE for the whole roster. Every scoped surface slices this instead
-   *  of re-folding: a matrix row is per-soldier and says nothing about who else
-   *  is in scope, so a sub-cluster's rows are literally the cluster's rows. */
   const competencyMatrix = useMemo(
     () => buildCompetencyMatrix(medics, tests, testableTaskMap, runCountsForSoldier),
     [medics, tests, testableTaskMap, runCountsForSoldier]

@@ -43,8 +43,12 @@ import { emitOncallRing } from '../lib/webrtc/oncallSignalBus'
 import { emitOutsideCallSignal } from '../lib/webrtc/outsideSessionCallBus'
 import { isCalendarEvent, routeCalendarEvent } from '../lib/calendarRouting'
 import { isMapOverlay, isMapFeature, routeMapOverlay, routeMapFeature } from '../lib/mapOverlayRouting'
+import { isPropertyEvent, routePropertyEvent } from '../lib/propertyEventRouting'
+import { isAuditEvent, routeAuditEvent } from '../lib/auditRouting'
+import { isReadinessSummary, routeReadinessSummary } from '../lib/echelonRouting'
 import { errorBus } from '../lib/errorBus'
 import { ErrorCode } from '../lib/errorCodes'
+import { serverNowIso } from '../lib/serverClock'
 
 const logger = createLogger('RealtimeSignal')
 
@@ -78,7 +82,7 @@ async function sendDeliveryReceipt(
       __type: 'delivery-receipt',
       messageIds,
       ...(originIds && originIds.length > 0 && { originIds }),
-      deliveredAt: new Date().toISOString(),
+      deliveredAt: serverNowIso(),
     })
     await sendToUser(myUuid, myDeviceId, senderUuid, payload, 'receipt', { silent: true })
   } catch {
@@ -332,11 +336,11 @@ async function decryptRow(
       // row.sender_id binds any SYSTEM certificate to a row the server attributes
       // to SYSTEM (see verifySenderIdentity).
       if (row.recipient_device_id !== VAULT_DEVICE_ID) {
-        return processIncomingMessage(senderDeviceId, envelope, myUuid, row.sender_id)
+        return processIncomingMessage(senderDeviceId, envelope, myUuid, row.sender_id ?? undefined)
       }
       const keys = await getVaultDecryptKeys(myUuid)
       if (!keys) throw new Error('No vault for this user')
-      return openVaultEnvelope(senderDeviceId, envelope, myUuid, keys, row.sender_id)
+      return openVaultEnvelope(senderDeviceId, envelope, myUuid, keys, row.sender_id ?? undefined)
     }
 
     // Delete messages: decrypt through session, extract originIds
@@ -373,7 +377,7 @@ async function decryptRow(
             plaintext: rawPlaintext,
             messageType: 'sync' as const,
             createdAt: row.created_at,
-            readAt: new Date().toISOString(),
+            readAt: serverNowIso(),
             _readSync: { peerId, messageIds, readAt },
           }
         }
@@ -390,7 +394,7 @@ async function decryptRow(
         content,
         messageType: sync.originalMessageType,
         createdAt: sync.originalTimestamp,
-        readAt: new Date().toISOString(), // auto-read (own sent message)
+        readAt: serverNowIso(), // auto-read (own sent message)
         ...(replyTo && { threadId: replyTo.messageId, replyPreview: replyTo.preview }),
         ...(sync.forGroupId && { groupId: sync.forGroupId }),
         originId: sync.originId ?? row.origin_id ?? undefined,
@@ -1045,7 +1049,7 @@ export function useSignalMessages({
         try {
           const envelope = row.payload as unknown as SealedEnvelope
           const senderDeviceId = row.sender_device_id ?? 'unknown'
-          const { plaintext: rawPlaintext } = await processClinicIncomingMessage(senderDeviceId, envelope, cId, undefined, undefined, row.sender_id)
+          const { plaintext: rawPlaintext } = await processClinicIncomingMessage(senderDeviceId, envelope, cId, undefined, undefined, row.sender_id ?? undefined)
           clearRowFailure(scope, row.id)
           const { content } = parseMessageContent(rawPlaintext)
           if (isCalendarEvent(content)) {
@@ -1055,6 +1059,12 @@ export function useSignalMessages({
             await routeMapOverlay(content).catch(() => {})
           } else if (isMapFeature(content)) {
             await routeMapFeature(content).catch(() => {})
+          } else if (isPropertyEvent(content)) {
+            await routePropertyEvent(content).catch(() => {})
+          } else if (isAuditEvent(content)) {
+            await routeAuditEvent(content).catch(() => {})
+          } else if (isReadinessSummary(content)) {
+            await routeReadinessSummary(content).catch(() => {})
           }
         } catch (e) {
           if (isTransientFailure(e)) {
@@ -1179,15 +1189,10 @@ export function useSignalMessages({
   const clinicPostgresFilter = useMemo(
     () => ({
       table: 'signal_messages',
-      // One clinic → proven eq path (the common case). Home + loans → in.(...) so
-      // a single subscription covers every clinic the user belongs to. (Realtime
-      // postgres_changes supports the `in` filter.)
-      filter: clinicIds.length === 1
-        ? `recipient_id=eq.${clinicIds[0]}`
-        : `recipient_id=in.(${clinicIds.join(',')})`,
+      filter: `recipient_device_id=eq.${clinicDeviceId}`,
       event: 'INSERT' as const,
     }),
-    [clinicIds],
+    [clinicDeviceId],
   )
 
   useSupabaseSubscription<SignalMessageRow>({

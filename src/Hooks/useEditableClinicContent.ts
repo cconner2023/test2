@@ -58,7 +58,7 @@ export function useEditableClinicContent(clinicId: string | null) {
   const content: ClinicNoteContent = isHome
     ? {
         textExpanders: homeTextExpanders,
-        planOrderTags: homePlanOrderTags,
+        planOrderTags: homePlanOrderTags ?? null,
         planInstructionTags: homePlanInstructionTags ?? [],
         planOrderSets: homePlanOrderSets ?? [],
       }

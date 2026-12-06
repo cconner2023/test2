@@ -13,7 +13,6 @@ import {
   succeed,
   fail,
 } from '../result'
-import type { Result, ServiceResult } from '../result'
 
 // ═════════════════════════════════════════════════════════════════════════
 // 1. ok / err constructors

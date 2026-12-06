@@ -70,6 +70,8 @@ export interface PaneCardProps extends Omit<PaneSlotProps, 'children'> {
     children: ReactNode
     /** Above the title (a breadcrumb trail). */
     eyebrow?: ReactNode
+    /** Below the title, same caption treatment as the eyebrow. */
+    subtitle?: ReactNode
     onBack?: () => void
     leading?: ReactNode
     /** Header-right cluster, before the close pill (pass your own HeaderPill). */
@@ -171,6 +173,7 @@ interface Held {
     title: string
     children: ReactNode
     eyebrow?: ReactNode
+    subtitle?: ReactNode
     rightContent?: ReactNode
     actions?: ReactNode
     footer?: ReactNode
@@ -183,14 +186,14 @@ interface Held {
 }
 
 export function PaneCard({
-    isOpen, onClose, title, children, eyebrow, onBack, leading, rightContent, actions,
+    isOpen, onClose, title, children, eyebrow, subtitle, onBack, leading, rightContent, actions,
     hideClose, ariaLabel, loading, fill, selfScroll, header, footer, keepMounted, closeOnEsc = true, anchor, interactive, anchorRef,
     side, inset, width, zIndex, hidden,
 }: PaneCardProps) {
     const card = useOverlay(isOpen)
     // Every mode-dependent slot is held, so a card whose host flips mode on close
     // (a headerless detail → none) leaves in the shape it had.
-    const shown = useHeldWhileOpen<Held>(isOpen, { title, children, eyebrow, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
+    const shown = useHeldWhileOpen<Held>(isOpen, { title, children, eyebrow, subtitle, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
     const hint = shown.anchor
     const outerHost = usePaneHost()
     const [ownStore] = useState(createPaneHostStore)
@@ -206,6 +209,7 @@ export function PaneCard({
         <PaneHeader
             onBack={isOpen ? onBack : undefined}
             eyebrow={shown.eyebrow}
+            subtitle={shown.subtitle}
             leading={shown.leading}
             title={shown.title}
             actions={hint ? undefined : (
@@ -245,7 +249,7 @@ export function PaneCard({
                 : shown.selfScroll
                     ? <div className="flex flex-col flex-1 min-h-0">{body}</div>
                     : <div className="min-h-0 overflow-y-auto overscroll-contain">{body}</div>}
-            {shown.footer && <div className="shrink-0 border-t border-tertiary/10">{shown.footer}</div>}
+            {shown.footer && <div className="shrink-0">{shown.footer}</div>}
             {loading !== undefined && <LoadingOverlay visible={loading} />}
         </div>
     )
@@ -267,16 +271,17 @@ export function PaneCard({
                 {surface}
             </div>
         </PaneSlot>
-        {hostsNested && covered && <HostedPaneCard store={ownStore} fallback={CLOSED_FALLBACK} zIndex={zIndex} hidden={hidden} />}
+        {hostsNested && covered && <HostedPaneCard store={ownStore} fallback={CLOSED_FALLBACK} zIndex={zIndex} hidden={hidden} width={width} />}
         </>
     )
 }
 
 const CLOSED_FALLBACK = { isOpen: false, onClose: () => {}, title: '', children: null }
 
-interface PaneSurfaceProps extends Omit<PaneCardProps, 'fill' | 'selfScroll' | 'header' | 'footer' | 'keepMounted' | 'leading' | 'eyebrow' | 'hideClose'> {
+interface PaneSurfaceProps extends Omit<PaneCardProps, 'selfScroll' | 'header' | 'footer' | 'keepMounted' | 'leading' | 'hideClose'> {
     /** Mobile Sheet cap, % of dvh. Default 80. */
     maxHeight?: number
+    minHeight?: number
     /** Mobile Sheet z-index. Default 1200. */
     zIndex?: number
     /** Desktop PaneCard z-index. Default 50; raise it for an app-level card that
@@ -289,19 +294,28 @@ interface PaneSurfaceProps extends Omit<PaneCardProps, 'fill' | 'selfScroll' | '
  * a PaneCard on desktop, a fit Sheet on mobile, from one set of props. Content
  * is held through the exit on both.
  */
-export function PaneSurface({ maxHeight = 80, zIndex = 1200, desktopZIndex, ...card }: PaneSurfaceProps) {
+export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZIndex, ...card }: PaneSurfaceProps) {
     const isMobile = useIsMobile()
     const host = usePaneHost()
     const shown = useHeldWhileOpen(card.isOpen, card)
     if (!isMobile && host) return card.isOpen ? <PaneSurfacePublisher host={host} card={card} /> : null
     if (!isMobile) return <PaneCard {...card} zIndex={desktopZIndex} />
+    const captioned = shown.eyebrow != null || shown.subtitle != null
     return (
         <Sheet
             isOpen={card.isOpen}
             onClose={card.onClose}
             title={shown.title}
+            titleNode={captioned ? (
+                <div className="min-w-0">
+                    {shown.eyebrow != null && <div className="truncate text-[9pt] text-tertiary mb-0.5">{shown.eyebrow}</div>}
+                    <div className="truncate text-[13pt] font-semibold text-primary">{shown.title}</div>
+                    {shown.subtitle != null && <div className="truncate text-[9pt] text-tertiary mt-0.5">{shown.subtitle}</div>}
+                </div>
+            ) : undefined}
             height="fit"
             maxHeight={maxHeight}
+            minHeight={minHeight}
             zIndex={zIndex}
             loading={card.loading}
             leftContent={card.onBack ? (
@@ -321,6 +335,8 @@ function PaneSurfacePublisher({ host, card }: { host: PaneHost; card: Omit<PaneS
     useEscBackout(!card.loading, card.onBack ?? card.onClose)
     usePublishToPaneHost(host, {
         title: card.title,
+        eyebrow: card.eyebrow,
+        subtitle: card.subtitle,
         onBack: card.onBack,
         rightContent: card.rightContent,
         actions: card.loading ? undefined : card.actions,

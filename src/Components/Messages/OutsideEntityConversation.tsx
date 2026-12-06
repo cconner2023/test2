@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
 import type { OutsideEntityMessageEntry, MessageContent, ImageContent, FileContent } from '../../lib/signal/messageContent'
 import type { OutsideEntityChannel } from '../../lib/outsideEntityChannelStore'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import { pollOutsideEntityInbound, sendOutsideEntityReply, sendOutsideEntityAttachment } from '../../lib/outsideEntityService'
 import { useMessagingStore } from '../../stores/useMessagingStore'
-import { useAuthStore } from '../../stores/useAuthStore'
-import { saveMessage } from '../../lib/signal/messageStore'
+import { fileOutsideEntityMessage } from '../../lib/outsideEntityThread'
 import { useAuth } from '../../Hooks/useAuth'
 import { ChatDetailView, type ParticipantStatus } from '../ChatDetailView'
 import { ConversationInfoPanel } from '../Settings/ConversationInfoPanel'
@@ -96,7 +95,6 @@ export function OutsideEntityConversation({
   const userId = user?.id ?? ''
   const peerId = channel?.entity_id ?? draft?.id ?? ''
   const recipientEmail = channel?.recipient_email ?? draft?.email ?? ''
-  const isDevRole = useAuthStore(s => s.isDevRole)
 
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -117,26 +115,9 @@ export function OutsideEntityConversation({
     [conversations, peerId, thread],
   )
 
-  /** Author a channel message into the store + IDB as a normal 1:1 message. */
   const fileMessage = useCallback((entry: OutsideEntityMessageEntry, attached?: { content: MessageContent; preview: string }) => {
     if (!userId) return
-    const mine = entry.dir === 'to_outside'
-    const msg: DecryptedSignalMessage = {
-      id: entry.id,
-      senderId: mine ? userId : peerId,
-      recipientId: mine ? peerId : userId,
-      plaintext: attached?.preview ?? entry.text,
-      content: attached?.content ?? { type: 'text', text: entry.text },
-      messageType: 'message',
-      createdAt: entry.created_at || new Date().toISOString(),
-      readAt: new Date().toISOString(),
-      status: mine ? 'sent' : undefined,
-      // Row id doubles as the origin: shared with the relayed envelope so the two
-      // delivery paths converge on one message, and tombstoned by a message delete.
-      originId: entry.id,
-    }
-    useMessagingStore.getState().addMessage(msg)
-    void saveMessage(msg, userId).catch(() => {})
+    fileOutsideEntityMessage(entry, peerId, userId, attached)
   }, [peerId, userId])
 
   // Liveness + catch-up. The drain recovers replies stored while this device had no
@@ -221,13 +202,13 @@ export function OutsideEntityConversation({
   // Unreachable: sendStructured routes every staged photo.
   const handleSendImage = useCallback(async () => false, [])
 
-  const resolveAvatar = useCallback((_msg: DecryptedSignalMessage, isOwn: boolean) => {
+  const resolveAvatar = useCallback((_msg: DecryptedSignalMessage, isOwn: boolean, sizeClass = 'w-7 h-7') => {
     if (isOwn) return undefined
-    return <UserAvatar avatarId={null} firstName={recipientEmail} lastName={null} className="w-7 h-7" />
+    return <UserAvatar avatarId={null} firstName={recipientEmail} lastName={null} className={sizeClass} />
   }, [recipientEmail])
 
-  // Info is unconditional here (a 1:1 dev-gates it) because the info card is
-  // where this channel's kill switch lives — same slot as a group's Purge.
+  // The info card is where this channel's kill switch lives — same slot as a
+  // group's Purge.
   const mobileHeader = (
     <MobilePageHeader
       className="md:hidden"
@@ -239,6 +220,15 @@ export function OutsideEntityConversation({
           onClick={() => onShowInfo(true)}
         />
       }
+      actions={<ConversationActionsReserve />}
+    />
+  )
+
+  const threadHeader = ({ onBack: popThread, sender, avatar }: { onBack: () => void; sender: string; avatar: ReactNode }) => (
+    <MobilePageHeader
+      className="md:hidden"
+      onBack={popThread}
+      title={<ConversationTitlePill avatar={avatar} title={`${sender} · thread`} />}
       actions={<ConversationActionsReserve />}
     />
   )
@@ -262,6 +252,7 @@ export function OutsideEntityConversation({
       showForward
       emptyText={`No messages yet. Anything you send is private to you and ${recipientEmail}.`}
       mobileHeader={mobileHeader}
+      threadHeader={threadHeader}
       desktopHeader={null}
       registerThreadBack={registerThreadBack}
       mediaOnlyAttach
@@ -281,7 +272,6 @@ export function OutsideEntityConversation({
         isOpen={showInfo}
         onClose={() => onShowInfo(false)}
         messages={thread}
-        showMedia={isDevRole}
         onJumpToMessage={setMediaJumpId}
         peer={{
           userId: peerId,

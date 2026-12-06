@@ -4,6 +4,7 @@ import { formatGridLabel, formatLLLabel, type GridCollection, type GridTheme } f
 import { mgrsSquareLabel } from '../../lib/mgrsFormat';
 import { latLngToUTM } from './utmProjection';
 import type { CoordDisplay } from '../../stores/useMapPrefsStore';
+import { isLowPowerRenderer } from './renderTier';
 
 interface MGRSGridLabelsProps {
   map: MapLibreMap | null;
@@ -81,10 +82,11 @@ export function MGRSGridLabels({ map, grid, theme, coordDisplay, topOffset = 0 }
 
     const onResize = () => { topPx = cssPx(topOffset, container) + 10; recompute(); };
     recompute();
-    map.on('move', recompute);
+    const moveEvent = isLowPowerRenderer() ? 'moveend' : 'move';
+    map.on(moveEvent, recompute);
     map.on('resize', onResize);
     return () => {
-      map.off('move', recompute);
+      map.off(moveEvent, recompute);
       map.off('resize', onResize);
     };
   }, [map, grid, coordDisplay, topOffset]);

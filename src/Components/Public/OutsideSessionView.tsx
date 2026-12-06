@@ -11,19 +11,19 @@ import {
 } from '../../lib/outsideSessionAnonService'
 import { openSealed, type SealedPayload } from '../../lib/outsideSeal'
 import { OutsideSessionCallView } from './OutsideSessionCallView'
+import { AUTH_CARD } from '@/Components/AuthChrome'
 
 interface OutsideSessionViewProps {
   supabase: SupabaseClient
   passcode: string
-  /** Already validated by the preceding terminal action (message/call submit). */
+
   passphrase: string
   requesterName: string
   clinicName: string
-  /** Fired when the session ends (explicit / server-ended) so the parent can reset. */
+
   onEnd: () => void
 }
 
-/** A cluster→outside text reply rendered as a bubble. (Decryption wired in slice 4.) */
 interface RenderedReply {
   id: string
   fromName: string
@@ -33,19 +33,6 @@ interface RenderedReply {
 
 const POLL_MS = 3000
 
-/**
- * Post-submit OUTSIDE-SESSION surface (anon/public bundle). Mounted after a
- * successful Message (or, later, Call) submission — so the passphrase is already
- * known-good and register's own bcrypt always passes (no pre-submit oracle).
- *
- * Holds the ephemeral ECDH keypair in the tab heap only (never persisted), polls
- * for cluster replies + incoming ring-back, and ends the session on tab close.
- * Imports NOTHING from src/lib/signal/* (bundle firewall) — the outside party
- * holds its private key directly, so no vault unwrap is needed anon-side.
- *
- * Slice 3 proves the lifecycle (open card on cluster → close on tab close).
- * Reply DECRYPTION + the incoming-ring banner land in slices 4/5.
- */
 export function OutsideSessionView({
   supabase,
   passcode,
@@ -75,20 +62,18 @@ export function OutsideSessionView({
     endedRef.current = true
     teardown()
     const sid = sessionIdRef.current
-    // Best-effort explicit close so the cluster card flips to "Ended" promptly;
-    // the 5-min staleness sweep is the real backstop if this never lands.
+
     if (sid) void endOutsideSession(supabase, sid).catch(() => {})
     setPhase(reason)
   }, [supabase, teardown])
 
-  // Process one poll: handle session-end, render/ack any pending replies.
   const onPoll = useCallback(async () => {
     const sid = sessionIdRef.current
     if (!sid || endedRef.current) return
     const res = await pollOutsideSession(supabase, sid)
-    if (!res) return // transient transport error — keep polling
+    if (!res) return
     if (!res.active) {
-      endedRef.current = true // server already finalized; don't re-call end
+      endedRef.current = true
       teardown()
       setPhase('ended')
       return
@@ -96,9 +81,6 @@ export function OutsideSessionView({
     const pending: OutsideSessionReply[] = res.replies ?? []
     if (pending.length === 0) return
 
-    // Decrypt sealed text replies with the in-heap private key; drop anything
-    // that fails auth (tamper / wrong key). Ring-back signals ('...-call-*')
-    // route to the call layer in slice 5 — for now they're acked + dropped.
     const ackIds: string[] = []
     const fresh: RenderedReply[] = []
     const key = privateKeyRef.current
@@ -108,10 +90,10 @@ export function OutsideSessionView({
         try {
           const text = await openSealed(key, r.sealed as SealedPayload)
           fresh.push({ id: r.reply_id, fromName: r.from_name ?? 'Medical section', text, at: r.created_at })
-        } catch { /* undecryptable — drop */ }
+        } catch { }
       } else if (r.kind === 'outside-session-inbox-call-offer' && r.call_id && r.sdp) {
         const callId = r.call_id, offer = r.sdp, fromName = r.from_name ?? 'Medical section'
-        setCall((cur) => cur ?? { callId, offer, fromName }) // ignore a 2nd ring while one is up
+        setCall((cur) => cur ?? { callId, offer, fromName })
       } else if ((r.kind === 'outside-session-inbox-call-hangup' || r.kind === 'outside-session-inbox-call-cancel') && r.call_id) {
         const ended = r.call_id
         setCall((cur) => (cur && cur.callId === ended ? null : cur))
@@ -127,7 +109,6 @@ export function OutsideSessionView({
     void ackOutsideSessionReplies(supabase, sid, ackIds).catch(() => {})
   }, [supabase, teardown])
 
-  // Register on mount, then start the poll loop.
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -152,7 +133,6 @@ export function OutsideSessionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Tab close / hide: end the session (best-effort; sweep is the backstop).
   useEffect(() => {
     const end = () => finish('ended')
     window.addEventListener('beforeunload', end)
@@ -161,7 +141,7 @@ export function OutsideSessionView({
 
   if (phase === 'failed') {
     return (
-      <div className="rounded-2xl bg-themewhite2 overflow-hidden px-4 py-4">
+      <div className={`${AUTH_CARD} px-4 py-4`}>
         <p className="text-sm font-medium text-primary mb-1.5">Reply lane unavailable</p>
         <p className="text-[10pt] text-secondary leading-relaxed">
           Your message was delivered. A live reply session could not be opened — the medical
@@ -182,7 +162,7 @@ export function OutsideSessionView({
 
   if (phase === 'ended') {
     return (
-      <div className="rounded-2xl bg-themewhite2 overflow-hidden px-4 py-4">
+      <div className={`${AUTH_CARD} px-4 py-4`}>
         <p className="text-sm font-medium text-primary mb-1.5">Session ended</p>
         <p className="text-[10pt] text-secondary leading-relaxed">
           The reply session with {clinicName || 'the medical section'} has closed.
@@ -212,12 +192,7 @@ export function OutsideSessionView({
           onEnded={() => setCall(null)}
         />
       )}
-      <div className="pb-2">
-        <p className="text-[9pt] font-semibold text-secondary tracking-widest uppercase">Reply session</p>
-      </div>
-
-      <div className="rounded-2xl bg-themewhite2 overflow-hidden">
-        {/* Status header */}
+      <div className={AUTH_CARD}>
         <div className="px-4 py-3 border-b border-primary/6 bg-themewhite/30 flex items-center gap-2.5">
           {phase === 'registering' ? (
             <RefreshCw size={14} className="text-tertiary animate-spin shrink-0" />
@@ -237,7 +212,6 @@ export function OutsideSessionView({
           </div>
         </div>
 
-        {/* Reply list (decryption wired in slice 4) */}
         <div className="px-4 py-3">
           {replies.length === 0 ? (
             <p className="text-[10pt] text-tertiary leading-relaxed flex items-center gap-2">
@@ -256,7 +230,6 @@ export function OutsideSessionView({
           )}
         </div>
 
-        {/* End session */}
         <div className="flex items-center justify-end gap-2 px-3 py-2 border-t border-primary/6">
           <button
             type="button"

@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { PropertyItem } from '../../Types/PropertyTypes'
+import type { LocalPropertyItem } from '../../Types/PropertyTypes'
 import type { SearchResultType } from '../../Types/CatTypes'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
@@ -80,8 +80,16 @@ import {
 // ═════════════════════════════════════════════════════════════════════════
 
 /** Minimal PropertyItem stub for testing. */
-const mockItem = (overrides?: Partial<PropertyItem>): PropertyItem =>
-  ({ id: 'item-1', name: 'Test Item', ...overrides }) as PropertyItem
+const mockItem = (overrides?: Partial<LocalPropertyItem>): LocalPropertyItem =>
+  ({
+    id: 'item-1',
+    name: 'Test Item',
+    _sync_status: 'synced',
+    _sync_retry_count: 0,
+    _last_sync_error: null,
+    _last_sync_error_message: null,
+    ...overrides,
+  }) as LocalPropertyItem
 
 const mockItemB = mockItem({ id: 'item-b', name: 'Item B' })
 
@@ -92,8 +100,6 @@ const mockItemB = mockItem({ id: 'item-b', name: 'Item B' })
 describe('usePropertyStore', () => {
   const { getState, setState } = usePropertyStore
 
-  /** Capture initial state once for reset. */
-  const INITIAL_STATE = getState()
 
   beforeEach(() => {
     // Reset to initial state between tests
@@ -206,12 +212,9 @@ describe('useNavigationStore', () => {
       kbInitialMedication: null,
       isWriteNoteVisible: false,
       writeNoteData: null,
-      showTrainingDrawer: false,
-      trainingDrawerTaskId: null,
       showMessagesDrawer: false,
       showPropertyDrawer: false,
       showAdminDrawer: false,
-      showSupervisorDrawer: false,
       isMobile: false,
     })
   })
@@ -233,8 +236,6 @@ describe('useNavigationStore', () => {
     expect(s.showMessagesDrawer).toBe(false)
     expect(s.showPropertyDrawer).toBe(false)
     expect(s.showAdminDrawer).toBe(false)
-    expect(s.showSupervisorDrawer).toBe(false)
-    expect(s.showTrainingDrawer).toBe(false)
     expect(s.isWriteNoteVisible).toBe(false)
     expect(s.writeNoteData).toBeNull()
   })
@@ -481,7 +482,6 @@ describe('useNavigationStore', () => {
       setState({
         showSettings: true,
         showPropertyDrawer: true,
-        showTrainingDrawer: true,
       })
 
       getState().setShowMessagesDrawer(true)
@@ -490,7 +490,6 @@ describe('useNavigationStore', () => {
       expect(s.showMessagesDrawer).toBe(true)
       expect(s.showSettings).toBe(false)
       expect(s.showPropertyDrawer).toBe(false)
-      expect(s.showTrainingDrawer).toBe(false)
     })
 
     it('preserved fields survive drawer toggles', () => {
@@ -592,23 +591,6 @@ describe('useNavigationStore', () => {
   // ── Drawer-specific setters ─────────────────────────────────────────
 
   describe('drawer setters', () => {
-    it('setShowTrainingDrawer opens with taskId', () => {
-      getState().setShowTrainingDrawer('task-123')
-
-      const s = getState()
-      expect(s.showTrainingDrawer).toBe(true)
-      expect(s.trainingDrawerTaskId).toBe('task-123')
-    })
-
-    it('setShowTrainingDrawer closes with null', () => {
-      setState({ showTrainingDrawer: true, trainingDrawerTaskId: 'task-123' })
-      getState().setShowTrainingDrawer(null)
-
-      const s = getState()
-      expect(s.showTrainingDrawer).toBe(false)
-      expect(s.trainingDrawerTaskId).toBeNull()
-    })
-
     it('setShowPropertyDrawer opens property drawer', () => {
       getState().setShowPropertyDrawer(true)
       expect(getState().showPropertyDrawer).toBe(true)
@@ -617,11 +599,6 @@ describe('useNavigationStore', () => {
     it('setShowAdminDrawer opens admin drawer', () => {
       getState().setShowAdminDrawer(true)
       expect(getState().showAdminDrawer).toBe(true)
-    })
-
-    it('setShowSupervisorDrawer opens supervisor drawer', () => {
-      getState().setShowSupervisorDrawer(true)
-      expect(getState().showSupervisorDrawer).toBe(true)
     })
 
     it('setShowKnowledgeBase opens with initialView and medication', () => {

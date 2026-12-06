@@ -122,7 +122,7 @@ export const Algorithm: AlgorithmType[] = [
                     },
                     {
                         text: "0-2 CENTOR",
-                        disposition: [{ ...Disposition[2], modifier: 'Screen Cold Sx Ear pain if present', screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'A-2', label: 'Ear Pain' }] }],
+                        disposition: [{ ...Disposition[2], modifier: 'Screen Cold Sx Ear pain if present', screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'A-2', label: 'Ear Pain' }, { id: 'L-13', label: 'COVID-19' }] }],
                         decisionMaking: [
                             {
                                 type: 'dmp',
@@ -199,7 +199,7 @@ export const Algorithm: AlgorithmType[] = [
                     {
                         text: "Negative",
                         noteResult: 'Rapid strep test negative.',
-                        disposition: [{ ...Disposition[2], modifier: 'Screen Cold Sx, Ear Pain if present', screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'A-2', label: 'Ear Pain' }] }],
+                        disposition: [{ ...Disposition[2], modifier: 'Screen Cold Sx, Ear Pain if present', screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'A-2', label: 'Ear Pain' }, { id: 'L-13', label: 'COVID-19' }] }],
                         decisionMaking: [
                             {
                                 type: 'dmp',
@@ -681,7 +681,7 @@ export const Algorithm: AlgorithmType[] = [
                     {
                         text: "No",
                         disposition: [
-                            Disposition[2]
+                            { ...Disposition[2], screenRefs: [{ id: 'A-1', label: 'Sore Throat' }, { id: 'A-2', label: 'Ear Pain' }] }
                         ],
                         decisionMaking: [
                             {
@@ -887,7 +887,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 ...Disposition[3],
-                                text: "Rescreen as Ear Pain, Cold Symptoms"
+                                text: "Rescreen as Ear Pain, Cold Symptoms",
+                                screenRefs: [{ id: 'A-2', label: 'Ear Pain' }, { id: 'A-3', label: 'Cold Symptoms' }]
                             }
                         ],
                         decisionMaking: [
@@ -1101,7 +1102,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 ...Disposition[3],
-                                text: "Rescreen as Cold symptoms"
+                                text: "Rescreen as Cold symptoms",
+                                screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }]
                             },
                         ],
                         decisionMaking: [
@@ -2316,8 +2318,8 @@ export const Algorithm: AlgorithmType[] = [
                         decisionMaking: [
                             {
                                 type: 'dmp',
-                                ddx: [],
-                                text: ''
+                                ddx: ['ischemic limb','fx','rhabdomyolysis','compartment syndrome','stress injury'],
+                                text: 'In the setting of trauma, deformity with loss of peripheral pulses or sensation is an indication of a medical emergency. Immobilize the affected extremity prior to transport. Cola colored urine or inability to urinate after exercise can be a sign of rhabdomyolysis. Bolus 1 liter of normal saline to help flush the myoglobin out of the kidneys. Severe pain can be a sign of compartment syndrome and may require emergent surgical decompression. Pain with weight bearing or starts after a certain point during exercise can be a sign of a stress injury. Increase in exercise, long endurance training, or recent modification to training can be risk factors of a stress injury. Place the Soldier on crutches until a bone stress injury is ruled out. Swelling or erythema can be signs of an infection or a venous blood clot'
                             }
                         ],
                         disposition: [
@@ -2360,15 +2362,15 @@ export const Algorithm: AlgorithmType[] = [
                         decisionMaking: [
                             {
                                 type: 'dmp',
-                                ddx: [],
-                                text: ''
+                                ddx: ['strain','laceration'],
+                                text: ' Limited motion or loss of strength can be a sign of a muscle tear or rupture. Laceration needs to be evaluated for possible closure'
                             }
                         ],
                         disposition: [
                             {
                                 ...Disposition[1],
                                 text: "AEM Now, PT if available",
-                                modifier: "[ACT2 PLACEHOLDER]"
+                                modifier: "Provide crutch if needed"
                             }
                         ],
                         next: null,
@@ -2380,7 +2382,7 @@ export const Algorithm: AlgorithmType[] = [
                             {
                                 type: 'dmp',
                                 ddx: [],
-                                text: ''
+                                text: 'MCP for overuse injuries: exercise modification should be done to limit the use of the area that is involved. Instruct the Soldier to stretch the injured area for at least a minute four times per day. Home exercise program can be used to strengthen the area. Follow established local protocols for home exercise. Intermittent ice and heat can be used for inflammation. Medication: analgesic balm for mild pain, ibuprofen (1st line) and ketorolac (2nd line) for moderate pain. Instruct the Soldier to seek medical assistance if pain becomes so severe as to prevent performance of normal duties/activities, worsening, development of significant swelling or skin color change, soreness in uninjured areas, or not improving within one week. If direct access to physical therapy (physical therapy sick call) is available, consider direct referral to physical therapy in accordance with local policy.'
                             }
                         ],
                         disposition: [Disposition[2]],
@@ -2527,7 +2529,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 ...Disposition[3],
-                                text: "Screen heartburn, headache, dizziness, pregnancy, or other symptoms if present"
+                                text: "Screen heartburn, headache, dizziness, pregnancy, or other symptoms if present",
+                                screenRefs: [{ id: 'C-7', label: 'Heartburn' }, { id: 'F-2', label: 'Headache' }, { id: 'F-1', label: 'Dizziness' }, { id: 'I-2', label: 'Pregnancy' }]
                             }
                         ],
                         decisionMaking: [
@@ -2819,7 +2822,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 ...Disposition[3],
-                                text: "Screen nausea, diarrhea, pelvic pain, constipation, heartburn, urinary Sx, or other symptoms"
+                                text: "Screen nausea, diarrhea, pelvic pain, constipation, heartburn, urinary Sx, or other symptoms",
+                                screenRefs: [{ id: 'C-1', label: 'Nausea/Vomiting' }, { id: 'C-2', label: 'Diarrhea' }, { id: 'I-4', label: 'Pelvic Pain' }, { id: 'C-5', label: 'Constipation' }, { id: 'C-7', label: 'Heartburn' }, { id: 'E-1', label: 'Painful Urination' }]
                             }
                         ],
                         next: null,
@@ -3028,7 +3032,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 ...Disposition[3],
-                                text: "Screen rectal bleeding or other symptoms if present"
+                                text: "Screen rectal bleeding or other symptoms if present",
+                                screenRefs: [{ id: 'C-4', label: 'Rectal Bleeding' }]
                             }
                         ],
                         decisionMaking: [
@@ -3150,7 +3155,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 ...Disposition[3],
-                                text: "Screen sore throat or other symptoms if present"
+                                text: "Screen sore throat or other symptoms if present",
+                                screenRefs: [{ id: 'A-1', label: 'Sore Throat' }]
                             }
                         ],
                         decisionMaking: [
@@ -3495,7 +3501,7 @@ export const Algorithm: AlgorithmType[] = [
                 answerOptions: [
                     {
                         text: "Yes",
-                        disposition: [Disposition[2]],
+                        disposition: [{ ...Disposition[2], screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'F-5', label: 'Anxiety' }] }],
                         decisionMaking: [
                             {
                                 type: 'dmp',
@@ -3758,7 +3764,7 @@ export const Algorithm: AlgorithmType[] = [
                                 }
                             }
                         ],
-                        disposition: [Disposition[2]],
+                        disposition: [{ ...Disposition[2], screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'C-7', label: 'Heartburn' }, { id: 'F-5', label: 'Anxiety' }] }],
                         next: null,
                         selectAll: true
                     },
@@ -4348,7 +4354,7 @@ export const Algorithm: AlgorithmType[] = [
                                 }
                             }
                         ],
-                        disposition: [Disposition[2]],
+                        disposition: [{ ...Disposition[2], screenRefs: [{ id: 'E-3', label: 'STI' }, { id: 'E-1', label: 'Painful Urination' }] }],
                         next: null,
                         selectAll: false
                     }
@@ -5170,7 +5176,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 type: "OTHER",
-                                text: "Screen bleeding, cold, sore throat, other symptoms if present"
+                                text: "Screen bleeding, cold, sore throat, other symptoms if present",
+                                screenRefs: [{ id: 'C-4', label: 'Rectal Bleeding' }, { id: 'A-3', label: 'Cold Symptoms' }, { id: 'A-1', label: 'Sore Throat' }]
                             }
                         ],
                         decisionMaking: [
@@ -5303,7 +5310,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 type: "OTHER",
-                                text: "Screen other symptoms algorithm"
+                                text: "Screen other symptoms algorithm",
+                                screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'A-1', label: 'Sore Throat' }, { id: 'A-2', label: 'Ear Pain' }, { id: 'C-2', label: 'Diarrhea' }, { id: 'E-1', label: 'Painful Urination' }]
                             }
                         ],
                         decisionMaking: [
@@ -8413,7 +8421,8 @@ export const Algorithm: AlgorithmType[] = [
                         disposition: [
                             {
                                 type: "OTHER",
-                                text: "Screen Immersion Foot K-3"
+                                text: "Screen Immersion Foot K-3",
+                                screenRefs: [{ id: 'K-3', label: 'Immersion Foot' }]
                             }
                         ],
                         decisionMaking: [
@@ -8653,7 +8662,8 @@ export const Algorithm: AlgorithmType[] = [
                             {
                                 ...Disposition[2],
                                 modifier: 'pad or splint affected area. Move Soldier to a warm area. Remove wet clothing. Rewarm using body head and space/hypothermia blanket. Do not rub area, place area near fire/heating element, or rewarm area if chance of refreezing. Tetanus prophylaxis',
-                                planInstructions: ['affected area padded or splinted', 'moved to a warm area', 'wet clothing removed', 'rewarmed with body heat and a space or hypothermia blanket', 'area not rubbed, warmed near a heat source, or rewarmed where refreezing is possible', 'tetanus prophylaxis given']
+                                planInstructions: ['affected area padded or splinted', 'moved to a warm area', 'wet clothing removed', 'rewarmed with body heat and a space or hypothermia blanket', 'area not rubbed, warmed near a heat source, or rewarmed where refreezing is possible', 'tetanus prophylaxis given'],
+                                screenRefs: [{ id: 'K-3', label: 'Immersion Foot' }]
                             }
                         ],
                         decisionMaking: [
@@ -9954,7 +9964,7 @@ export const Algorithm: AlgorithmType[] = [
                     },
                     {
                         text: "No",
-                        disposition: [Disposition[2]],
+                        disposition: [{ ...Disposition[2], screenRefs: [{ id: 'A-3', label: 'Cold Symptoms' }, { id: 'D-1', label: 'Shortness of Breath' }, { id: 'G-2', label: 'Fever/Chills' }] }],
                         decisionMaking: [
                             {
                                 type: 'dmp',

@@ -11,8 +11,15 @@ import type { MedevacRequest } from '../Types/MedevacTypes'
 import type {
   TC3Card,
   TC3Section,
+  BodyRegion,
   TC3Injury,
   TC3Marker,
+  MarkerKind,
+  InjuryType,
+  TreatmentCategory,
+  ProcedureType,
+  IVType,
+  MedCategory,
   TC3Tourniquet,
   TC3Hemostatic,
   TC3IVAccess,
@@ -22,12 +29,14 @@ import type {
   TC3InjuryTreatmentLink,
   TC3QueueEntry,
   MechanismType,
-  EvacPriority,
+  TriageCategory,
   NeedleDecompSide,
   MedRoute,
 } from '../Types/TC3Types'
-import { getBodyRegion, getRegionLabel } from '../Utilities/bodyRegionMap'
+import { getBodyRegion, getRegionCenter, getRegionLabel } from '../Utilities/bodyRegionMap'
+import { AIRWAY_CODES, isAirwayMarker, isO2Marker } from '../Utilities/tc3MarkerCatalog'
 import { toLocalISOString } from '../Utilities/dates'
+import { migrateCardTriage, triageDefaultEvac } from '../Utilities/tc3Triage'
 import {
   saveActiveCard,
   loadActiveCard,
@@ -48,198 +57,426 @@ function nowHHMM(): string {
   return new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })
 }
 
-/** Migrate legacy injuries[] + procedures[] → unified markers[] */
-export function migrateToMarkers(card: TC3Card): TC3Marker[] {
-  const markers: TC3Marker[] = []
-  const fallbackDT = card.casualty.dateTimeOfTreatment || nowISO16()
-
-  for (const inj of card.injuries) {
-    markers.push({
-      id: inj.id,
-      x: inj.x,
-      y: inj.y,
-      bodyRegion: inj.bodyRegion,
-      injuries: [inj.type],
-      treatments: inj.treatmentLinks.map(l => l.treatmentCategory),
-      procedures: [],
-      gauge: '',
-      tqType: 'CAT',
-      tqCategory: 'Extremity',
-      dressingType: 'Hemostatic',
-      priority: '',
-      dateTime: fallbackDT,
-      description: inj.description,
-    })
+/** Blank pin fields — every kind carries the whole shape, only its own fields set. */
+function markerShell(x: number, y: number, bodyRegion: TC3Marker['bodyRegion'], dateTime: string, description: string): Omit<TC3Marker, 'id' | 'kind' | 'code'> {
+  return {
+    x, y, bodyRegion,
+    gauge: '', tqType: 'CAT', tqCategory: 'Extremity', dressingType: 'Hemostatic',
+    dose: '', volume: '', route: '', medCategory: '',
+    side: '', detail: '', accessId: '',
+    priority: '', dateTime, description,
   }
-
-  for (const proc of card.procedures) {
-    markers.push({
-      id: proc.id,
-      x: proc.x,
-      y: proc.y,
-      bodyRegion: proc.bodyRegion,
-      injuries: [],
-      treatments: [],
-      procedures: [proc.type],
-      gauge: proc.gauge,
-      tqType: 'CAT',
-      tqCategory: 'Extremity',
-      dressingType: 'Hemostatic',
-      priority: '',
-      dateTime: proc.time ? `${new Date().toISOString().slice(0, 11)}${proc.time}` : fallbackDT,
-      description: '',
-    })
-  }
-
-  return markers
 }
 
-/** Sync a marker's selections into the MARCH treatment structures */
-function syncMarkerToMarch(
-  marker: TC3Marker,
-  march: TC3Card['march'],
-  regionLabel: string,
-): TC3Card['march'] {
-  let { massiveHemorrhage, respiration, circulation } = march
+type LegacyMarker = TC3Marker & {
+  injuries?: InjuryType[]
+  treatments?: TreatmentCategory[]
+  procedures?: ProcedureType[]
+}
+
+/**
+ * One pin = one item. Older cards (and older barcodes) carry either compound
+ * markers (injuries[] + treatments[] + procedures[] on a single pin) or the
+ * pre-marker injuries[]/procedures[] arrays. Both split into one pin per item,
+ * stacked up the figure so their leader labels don't collide. The first pin of a
+ * split keeps the original id so a MARCH row that already points at it survives.
+ */
+export function normalizeMarkers(card: TC3Card): TC3Marker[] {
+  const fallbackDT = card.casualty.dateTimeOfTreatment || nowISO16()
+  const out: TC3Marker[] = []
+
+  for (const raw of card.markers ?? []) {
+    const m = raw as LegacyMarker
+    if (m.kind) { out.push(raw); continue }
+
+    const items: { kind: MarkerKind; code: string; extra?: Partial<TC3Marker> }[] = [
+      ...(m.injuries ?? []).map(i => ({ kind: 'injury' as MarkerKind, code: i })),
+      ...(m.treatments ?? []).map(t => ({
+        kind: 'treatment' as MarkerKind,
+        code: t,
+        extra: { tqType: m.tqType, tqCategory: m.tqCategory, dressingType: m.dressingType },
+      })),
+      ...(m.procedures ?? []).map(p => ({
+        kind: 'intervention' as MarkerKind,
+        code: p,
+        extra: { gauge: m.gauge },
+      })),
+    ]
+    if (items.length === 0) continue
+
+    items.forEach((it, i) => {
+      out.push({
+        ...markerShell(m.x, Math.max(0, m.y - i * 1.6), m.bodyRegion ?? getBodyRegion(m.x, m.y), m.dateTime || fallbackDT, i === 0 ? m.description : ''),
+        ...it.extra,
+        id: i === 0 ? m.id : crypto.randomUUID(),
+        kind: it.kind,
+        code: it.code,
+        priority: m.priority,
+      })
+    })
+  }
+
+  for (const inj of card.injuries ?? []) {
+    out.push({
+      ...markerShell(inj.x, inj.y, inj.bodyRegion || getBodyRegion(inj.x, inj.y), fallbackDT, inj.description),
+      id: inj.id,
+      kind: 'injury',
+      code: inj.type,
+    })
+    ;(inj.treatmentLinks ?? []).forEach((l, i) => {
+      out.push({
+        ...markerShell(inj.x, Math.max(0, inj.y - (i + 1) * 1.6), inj.bodyRegion || getBodyRegion(inj.x, inj.y), fallbackDT, ''),
+        id: crypto.randomUUID(),
+        kind: 'treatment',
+        code: l.treatmentCategory,
+      })
+    })
+  }
+
+  for (const proc of card.procedures ?? []) {
+    out.push({
+      ...markerShell(proc.x, proc.y, proc.bodyRegion || getBodyRegion(proc.x, proc.y), proc.time ? `${fallbackDT.slice(0, 11)}${proc.time}` : fallbackDT, ''),
+      id: proc.id,
+      kind: 'intervention',
+      code: proc.type,
+      gauge: proc.gauge,
+    })
+  }
+
+  return out
+}
+
+const FLAG_REGION: Record<string, BodyRegion> = {
+  npa: 'head-front',
+  ett: 'head-front',
+  supraglottic: 'head-front',
+  chinLift: 'head-front',
+  cric: 'neck-front',
+  chestTube: 'chest-left',
+  o2: 'head-front',
+  eyeShield: 'head-front',
+  hypothermia: 'abdomen',
+}
+
+const EXTREMITY = ['upper-arm', 'forearm', 'hand', 'upper-leg', 'lower-leg', 'foot']
+
+/**
+ * A legacy card's loose flags become pins, placed where each one lives on the
+ * body. Splint is the one with no site recorded anywhere, so it lands on an
+ * extremity that already carries an injury pin (you splint a fracture) and falls
+ * back to the left thigh.
+ */
+function flagPins(card: TC3Card, existing: TC3Marker[], fallbackDT: string): TC3Marker[] {
+  const carried = new Set(existing.filter(m => m.kind === 'treatment').map(m => m.code))
+  const set: string[] = []
+  const a = card.march.airway
+  if (a.npa) set.push('npa')
+  if (a.cric) set.push('cric')
+  if (a.ett) set.push('ett')
+  if (a.supraglottic) set.push('supraglottic')
+  if (a.chinLift) set.push('chinLift')
+  if (card.march.respiration.chestTube) set.push('chestTube')
+  if (card.march.respiration.o2) set.push('o2')
+  if (card.other.splint) set.push('splint')
+  if (card.other.eyeShield.applied) set.push('eyeShield')
+  if (card.other.hypothermiaPrevention.applied) set.push('hypothermia')
+
+  const splintRegion = existing.find(m => m.kind === 'injury' && EXTREMITY.some(e => m.bodyRegion.includes(e)))?.bodyRegion
+    || 'upper-leg-left-front'
+
+  const pin = (code: string, region: BodyRegion, side: TC3Marker['side'] = ''): TC3Marker => {
+    const center = getRegionCenter(region)
+    return {
+      ...markerShell(center?.x ?? 50, center?.y ?? 50, region, fallbackDT, ''),
+      id: crypto.randomUUID(),
+      kind: 'treatment' as MarkerKind,
+      code,
+      side,
+    }
+  }
+
+  // The legacy free text rides onto the pin that now owns it — airwayType onto the
+  // first airway pin, o2Method onto the O2 pin — so deriving them back out of the
+  // pins loses nothing.
+  let airwayTypeTaken = false
+  const pins = set
+    .filter(code => !carried.has(code))
+    .map(code => {
+      const p = pin(
+        code,
+        (code === 'splint' ? splintRegion : FLAG_REGION[code]) as BodyRegion,
+        code === 'eyeShield' ? card.other.eyeShield.side : '',
+      )
+      if (code === 'o2') return { ...p, detail: card.march.respiration.o2Method }
+      if (!airwayTypeTaken && AIRWAY_CODES.includes(code)) {
+        airwayTypeTaken = true
+        return { ...p, detail: card.march.airway.airwayType }
+      }
+      return p
+    })
+
+  // Chest seal and needle decomp already carry a side, so a legacy one lands on
+  // the chest half it was recorded on (a bilateral record becomes two pins).
+  const chestSides = (side: NeedleDecompSide): BodyRegion[] =>
+    side === 'bilateral' ? ['chest-left', 'chest-right']
+      : side === 'left' ? ['chest-left']
+      : side === 'right' ? ['chest-right']
+      : []
+  const { chestSeal, needleDecomp } = card.march.respiration
+  if (chestSeal.applied && !chestSeal.markerId && !carried.has('chestSeal')) {
+    for (const region of chestSides(chestSeal.side)) pins.push(pin('chestSeal', region))
+  }
+  if (needleDecomp.performed && !needleDecomp.markerId && !carried.has('needleDecomp')) {
+    for (const region of chestSides(needleDecomp.side)) pins.push(pin('needleDecomp', region))
+  }
+
+  return pins
+}
+
+/**
+ * Bring a persisted or decoded card onto the one-item-per-pin model. When a
+ * split happened, every marker-derived MARCH/med row is dropped and rebuilt from
+ * the new pins — keeping them would leave rows pointing at ids that no longer
+ * exist, or duplicate a row the re-sync adds.
+ */
+export function normalizeCard(input: TC3Card): TC3Card {
+  const card = migrateCardTriage(input)
+  const compound = (card.markers ?? []).some(m => !(m as LegacyMarker).kind)
+  const fallbackDT = card.casualty.dateTimeOfTreatment || nowISO16()
+  const normalized = normalizeMarkers(card)
+  const fromFlags = flagPins(card, normalized, fallbackDT)
+  const legacy = compound
+    || (card.injuries?.length ?? 0) > 0
+    || (card.procedures?.length ?? 0) > 0
+    || fromFlags.length > 0
+  if (!legacy) return card
+
+  const markers = [...normalized, ...fromFlags]
+  let next: TC3Card = {
+    ...card,
+    markers,
+    injuries: [],
+    procedures: [],
+    march: {
+      ...card.march,
+      massiveHemorrhage: {
+        tourniquets: card.march.massiveHemorrhage.tourniquets.filter(t => !t.injuryId),
+        hemostatics: card.march.massiveHemorrhage.hemostatics.filter(h => !h.injuryId),
+      },
+      respiration: {
+        ...card.march.respiration,
+        chestSeal: card.march.respiration.chestSeal.markerId
+          ? { applied: false, side: 'none' as NeedleDecompSide }
+          : card.march.respiration.chestSeal,
+        needleDecomp: card.march.respiration.needleDecomp.markerId
+          ? { performed: false, side: 'none' as NeedleDecompSide }
+          : card.march.respiration.needleDecomp,
+      },
+      circulation: {
+        ...card.march.circulation,
+        ivAccess: card.march.circulation.ivAccess.filter(iv => !markers.some(m => m.id === iv.id)),
+        fluids: card.march.circulation.fluids.filter(f => !f.markerId),
+        bloodProducts: card.march.circulation.bloodProducts.filter(b => !b.markerId),
+      },
+    },
+    medications: card.medications.filter(med => !markers.some(m => m.id === med.id)),
+  }
+  for (const m of markers) next = syncMarkerToCard(next, m)
+  return next
+}
+
+/**
+ * Airway, chest tube, O2 and the DD1380 "other" boxes are single booleans, not
+ * rows, so they cannot carry a marker backref the way a tourniquet row does.
+ * They are DERIVED from the pins instead: a pin with that code means the box is
+ * checked, no pin means it is not. normalizeCard migrates a legacy card's loose
+ * flags into pins first, so nothing is lost on the way in.
+ */
+function deriveTreatmentFlags(card: TC3Card): TC3Card {
+  const has = (code: string) => card.markers.some(m => m.kind === 'treatment' && m.code === code)
+  const eyePins = card.markers.filter(m => m.kind === 'treatment' && m.code === 'eyeShield')
+  const eyeSides = new Set(eyePins.map(m => m.side).filter(Boolean))
+  const eyeSide: TC3Card['other']['eyeShield']['side'] =
+    eyePins.length === 0 ? ''
+      : eyeSides.has('both') || eyeSides.size > 1 ? 'both'
+      : ((eyePins[0].side || '') as TC3Card['other']['eyeShield']['side'])
+
+  return {
+    ...card,
+    march: {
+      ...card.march,
+      airway: {
+        ...card.march.airway,
+        npa: has('npa'),
+        cric: has('cric'),
+        ett: has('ett'),
+        supraglottic: has('supraglottic'),
+        chinLift: has('chinLift'),
+        airwayType: card.markers.filter(isAirwayMarker).map(m => m.detail).filter(Boolean).join(', '),
+      },
+      respiration: {
+        ...card.march.respiration,
+        chestTube: has('chestTube'),
+        o2: has('o2'),
+        o2Method: card.markers.find(isO2Marker)?.detail ?? '',
+      },
+    },
+    other: {
+      ...card.other,
+      splint: has('splint'),
+      eyeShield: { applied: eyePins.length > 0, side: eyeSide },
+      hypothermiaPrevention: { applied: has('hypothermia'), type: card.other.hypothermiaPrevention.type },
+    },
+  }
+}
+
+function regionLabelOf(m: TC3Marker): string {
+  return m.bodyRegion ? getRegionLabel(m.bodyRegion) : `(${Math.round(m.x)}%, ${Math.round(m.y)}%)`
+}
+
+/**
+ * Push a pin into the canonical rows the rest of the card reads: MARCH for
+ * treatments and access, card.medications for a drug, circulation.fluids /
+ * bloodProducts for a product. The rows stay the single source of truth for
+ * their own detail (a tourniquet's type and time, a dose) — this only creates
+ * the row, keeps its location in step, and drops the row the pin no longer owns
+ * after the medic swaps what it holds.
+ */
+function syncMarkerToCard(card: TC3Card, marker: TC3Marker): TC3Card {
+  const id = marker.id
+  const regionLabel = regionLabelOf(marker)
+  const time = marker.dateTime.slice(11, 16) || nowHHMM()
+  const isTx = (code: string) => marker.kind === 'treatment' && marker.code === code
+
+  let { massiveHemorrhage, respiration, circulation } = card.march
+  let medications = card.medications
 
   // Tourniquet
-  const hasTQ = marker.treatments.includes('tourniquet')
-  const existingTQ = massiveHemorrhage.tourniquets.find(t => t.injuryId === marker.id)
-  if (hasTQ && !existingTQ) {
-    massiveHemorrhage = {
-      ...massiveHemorrhage,
-      tourniquets: [...massiveHemorrhage.tourniquets, {
-        id: crypto.randomUUID(),
-        location: regionLabel,
-        time: marker.dateTime.slice(11, 16) || nowHHMM(),
-        type: marker.tqType,
-        tqCategory: marker.tqCategory,
-        injuryId: marker.id,
-      }],
-    }
-  } else if (hasTQ && existingTQ) {
-    // Sync LOCATION only — the canonical tourniquet row owns its type/category/time,
-    // edited on the pin popover or in MARCH. (Previously this clobbered those fields
-    // from the marker's singletons on every marker update.)
-    massiveHemorrhage = {
-      ...massiveHemorrhage,
-      tourniquets: massiveHemorrhage.tourniquets.map(t =>
-        t.injuryId === marker.id ? { ...t, location: regionLabel } : t
-      ),
-    }
-  } else if (!hasTQ && existingTQ) {
-    massiveHemorrhage = {
-      ...massiveHemorrhage,
-      tourniquets: massiveHemorrhage.tourniquets.filter(t => t.injuryId !== marker.id),
-    }
+  const existingTQ = massiveHemorrhage.tourniquets.find(t => t.injuryId === id)
+  if (isTx('tourniquet')) {
+    massiveHemorrhage = existingTQ
+      ? { ...massiveHemorrhage, tourniquets: massiveHemorrhage.tourniquets.map(t => t.injuryId === id ? { ...t, location: regionLabel } : t) }
+      : {
+        ...massiveHemorrhage,
+        tourniquets: [...massiveHemorrhage.tourniquets, {
+          id: crypto.randomUUID(), location: regionLabel, time,
+          type: marker.tqType, tqCategory: marker.tqCategory, injuryId: id,
+        }],
+      }
+  } else if (existingTQ) {
+    massiveHemorrhage = { ...massiveHemorrhage, tourniquets: massiveHemorrhage.tourniquets.filter(t => t.injuryId !== id) }
   }
 
-  // Hemostatic
-  const hasHemo = marker.treatments.includes('hemostatic')
-  const existingHemo = massiveHemorrhage.hemostatics.find(h => h.injuryId === marker.id)
-  if (hasHemo && !existingHemo) {
-    massiveHemorrhage = {
-      ...massiveHemorrhage,
-      hemostatics: [...massiveHemorrhage.hemostatics, {
-        id: crypto.randomUUID(),
-        applied: true,
-        type: 'Combat Gauze',
-        location: regionLabel,
-        dressingType: marker.dressingType,
-        time: marker.dateTime.slice(11, 16) || nowHHMM(),
-        injuryId: marker.id,
-      }],
-    }
-  } else if (hasHemo && existingHemo) {
-    // Sync LOCATION only — the canonical dressing row owns its type/agent/time.
-    massiveHemorrhage = {
-      ...massiveHemorrhage,
-      hemostatics: massiveHemorrhage.hemostatics.map(h =>
-        h.injuryId === marker.id ? { ...h, location: regionLabel } : h
-      ),
-    }
-  } else if (!hasHemo && existingHemo) {
-    massiveHemorrhage = {
-      ...massiveHemorrhage,
-      hemostatics: massiveHemorrhage.hemostatics.filter(h => h.injuryId !== marker.id),
-    }
+  // Dressing — hemostatic or pressure, the pin's dressingType picks which
+  const existingHemo = massiveHemorrhage.hemostatics.find(h => h.injuryId === id)
+  if (isTx('hemostatic')) {
+    massiveHemorrhage = existingHemo
+      ? { ...massiveHemorrhage, hemostatics: massiveHemorrhage.hemostatics.map(h => h.injuryId === id ? { ...h, location: regionLabel, dressingType: marker.dressingType } : h) }
+      : {
+        ...massiveHemorrhage,
+        hemostatics: [...massiveHemorrhage.hemostatics, {
+          id: crypto.randomUUID(), applied: true,
+          type: marker.dressingType === 'Pressure' ? 'Pressure Dressing' : 'Combat Gauze',
+          location: regionLabel, dressingType: marker.dressingType, time, injuryId: id,
+        }],
+      }
+  } else if (existingHemo) {
+    massiveHemorrhage = { ...massiveHemorrhage, hemostatics: massiveHemorrhage.hemostatics.filter(h => h.injuryId !== id) }
   }
 
-  // Chest seal — tag the slot with this marker's id so we can clear it when the
-  // marker later drops the treatment (or is removed). Without the backref an
-  // unchecked/deleted chest pin left the seal stuck `applied: true`.
-  const hasCS = marker.treatments.includes('chestSeal')
-  const side = marker.bodyRegion === 'chest-left' ? 'left'
-    : marker.bodyRegion === 'chest-right' ? 'right'
-    : 'left' as NeedleDecompSide
-  if (hasCS) {
-    respiration = { ...respiration, chestSeal: { applied: true, side, markerId: marker.id } }
-  } else if (respiration.chestSeal.markerId === marker.id) {
+  // Chest seal / needle decomp — tag the slot with this pin's id so we can clear
+  // it when the pin changes kind or is removed.
+  const side: NeedleDecompSide = marker.bodyRegion === 'chest-right' ? 'right' : 'left'
+  if (isTx('chestSeal')) {
+    respiration = { ...respiration, chestSeal: { applied: true, side, markerId: id } }
+  } else if (respiration.chestSeal.markerId === id) {
     respiration = { ...respiration, chestSeal: { applied: false, side: 'none', markerId: undefined } }
   }
-
-  // Needle decomp
-  const hasND = marker.treatments.includes('needleDecomp')
-  if (hasND) {
-    respiration = { ...respiration, needleDecomp: { performed: true, side, markerId: marker.id } }
-  } else if (respiration.needleDecomp.markerId === marker.id) {
+  if (isTx('needleDecomp')) {
+    respiration = { ...respiration, needleDecomp: { performed: true, side, markerId: id } }
+  } else if (respiration.needleDecomp.markerId === id) {
     respiration = { ...respiration, needleDecomp: { performed: false, side: 'none', markerId: undefined } }
   }
 
-  // IV/IO access
-  const hasIV = marker.procedures.length > 0
-  const existingIV = circulation.ivAccess.find(iv => iv.id === marker.id)
-  if (hasIV && !existingIV) {
-    circulation = {
-      ...circulation,
-      ivAccess: [...circulation.ivAccess, {
-        id: marker.id,
-        type: marker.procedures[0],
-        site: regionLabel,
-        gauge: marker.gauge,
-        time: marker.dateTime.slice(11, 16) || nowHHMM(),
-      }],
-    }
-  } else if (hasIV && existingIV) {
-    circulation = {
-      ...circulation,
-      ivAccess: circulation.ivAccess.map(iv =>
-        iv.id === marker.id ? { ...iv, type: marker.procedures[0], gauge: marker.gauge, site: regionLabel, time: marker.dateTime.slice(11, 16) || iv.time } : iv
-      ),
-    }
-  } else if (!hasIV && existingIV) {
-    circulation = {
-      ...circulation,
-      ivAccess: circulation.ivAccess.filter(iv => iv.id !== marker.id),
-    }
+  // IV / IO access
+  const existingIV = circulation.ivAccess.find(iv => iv.id === id)
+  if (marker.kind === 'intervention') {
+    circulation = existingIV
+      ? { ...circulation, ivAccess: circulation.ivAccess.map(iv => iv.id === id ? { ...iv, type: marker.code as IVType, gauge: marker.gauge, site: regionLabel, time: marker.dateTime.slice(11, 16) || iv.time } : iv) }
+      : { ...circulation, ivAccess: [...circulation.ivAccess, { id, type: marker.code as IVType, site: regionLabel, gauge: marker.gauge, time }] }
+  } else if (existingIV) {
+    circulation = { ...circulation, ivAccess: circulation.ivAccess.filter(iv => iv.id !== id) }
   }
 
-  return { ...march, massiveHemorrhage, respiration, circulation }
+  // Fluids / blood products — index-based arrays, so the pin id rides along as
+  // `markerId` rather than the row id the other sections use.
+  const access = marker.accessId ? card.markers.find(m => m.id === marker.accessId) : undefined
+  const fluidRoute = (access?.code || marker.route || 'IV') as MedRoute
+
+  const existingFluid = circulation.fluids.some(f => f.markerId === id)
+  if (marker.kind === 'fluid') {
+    const row = { type: marker.code, volume: marker.volume, route: fluidRoute, time, markerId: id }
+    circulation = existingFluid
+      ? { ...circulation, fluids: circulation.fluids.map(f => f.markerId === id ? { ...f, ...row } : f) }
+      : { ...circulation, fluids: [...circulation.fluids, row] }
+  } else if (existingFluid) {
+    circulation = { ...circulation, fluids: circulation.fluids.filter(f => f.markerId !== id) }
+  }
+
+  const existingBlood = circulation.bloodProducts.some(b => b.markerId === id)
+  if (marker.kind === 'blood') {
+    const row = { type: marker.code, volume: marker.volume, route: fluidRoute, time, markerId: id }
+    circulation = existingBlood
+      ? { ...circulation, bloodProducts: circulation.bloodProducts.map(b => b.markerId === id ? { ...b, ...row } : b) }
+      : { ...circulation, bloodProducts: [...circulation.bloodProducts, row] }
+  } else if (existingBlood) {
+    circulation = { ...circulation, bloodProducts: circulation.bloodProducts.filter(b => b.markerId !== id) }
+  }
+
+  // Medication — the pin id IS the medication row id
+  const existingMed = medications.some(med => med.id === id)
+  if (marker.kind === 'med') {
+    const row: TC3Medication = {
+      id, name: marker.code, dose: marker.dose,
+      route: (marker.route || 'IV') as MedRoute, time,
+      category: (marker.medCategory || 'Other') as MedCategory,
+    }
+    medications = existingMed ? medications.map(med => med.id === id ? { ...med, ...row } : med) : [...medications, row]
+  } else if (existingMed) {
+    medications = medications.filter(med => med.id !== id)
+  }
+
+  return deriveTreatmentFlags({ ...card, march: { ...card.march, massiveHemorrhage, respiration, circulation }, medications })
 }
 
-/** Remove all MARCH entries linked to a marker */
-function removeMarkerFromMarch(markerId: string, march: TC3Card['march']): TC3Card['march'] {
-  const { chestSeal, needleDecomp } = march.respiration
-  return {
-    ...march,
-    massiveHemorrhage: {
-      ...march.massiveHemorrhage,
-      tourniquets: march.massiveHemorrhage.tourniquets.filter(t => t.injuryId !== markerId),
-      hemostatics: march.massiveHemorrhage.hemostatics.filter(h => h.injuryId !== markerId),
+/** Drop every canonical row a pin owns. */
+function removeMarkerFromCard(card: TC3Card, markerId: string): TC3Card {
+  const { chestSeal, needleDecomp } = card.march.respiration
+  return deriveTreatmentFlags({
+    ...card,
+    // A fluid or blood pin outlives the line it ran through; it just loses the link.
+    markers: card.markers.map(m => (m.accessId === markerId ? { ...m, accessId: '' } : m)),
+    march: {
+      ...card.march,
+      massiveHemorrhage: {
+        ...card.march.massiveHemorrhage,
+        tourniquets: card.march.massiveHemorrhage.tourniquets.filter(t => t.injuryId !== markerId),
+        hemostatics: card.march.massiveHemorrhage.hemostatics.filter(h => h.injuryId !== markerId),
+      },
+      respiration: {
+        ...card.march.respiration,
+        chestSeal: chestSeal.markerId === markerId ? { applied: false, side: 'none', markerId: undefined } : chestSeal,
+        needleDecomp: needleDecomp.markerId === markerId ? { performed: false, side: 'none', markerId: undefined } : needleDecomp,
+      },
+      circulation: {
+        ...card.march.circulation,
+        ivAccess: card.march.circulation.ivAccess.filter(iv => iv.id !== markerId),
+        fluids: card.march.circulation.fluids.filter(f => f.markerId !== markerId),
+        bloodProducts: card.march.circulation.bloodProducts.filter(b => b.markerId !== markerId),
+      },
     },
-    respiration: {
-      ...march.respiration,
-      // Clear seal/decomp only if THIS marker is the one that set it.
-      chestSeal: chestSeal.markerId === markerId
-        ? { applied: false, side: 'none', markerId: undefined } : chestSeal,
-      needleDecomp: needleDecomp.markerId === markerId
-        ? { performed: false, side: 'none', markerId: undefined } : needleDecomp,
-    },
-    circulation: {
-      ...march.circulation,
-      ivAccess: march.circulation.ivAccess.filter(iv => iv.id !== markerId),
-    },
-  }
+    medications: card.medications.filter(med => med.id !== markerId),
+  })
 }
 
 // ── Empty card ───────────────────────────────────────────────────────────
@@ -303,7 +540,7 @@ export function createEmptyCard(): TC3Card {
     evacuation: {
       priority: 'Urgent',
     },
-    expectant: false,
+    triage: 'Immediate',
     other: {
       combatPillPack: false,
       eyeShield: { applied: false, side: '' },
@@ -327,7 +564,6 @@ interface TC3State {
   wizardStep: number
   showExport: boolean
   exportCard: TC3Card | null
-  exportCards: TC3Card[]
   casualtyQueue: TC3QueueEntry[]
   /** Per-MASCAL-session 9-line overrides (medic input over derived projection). In-memory; resets when queue cleared. */
   medevacOverrides: Partial<MedevacRequest>
@@ -345,7 +581,6 @@ interface TC3Actions {
   // Export drawer
   openExport: () => void
   openExportForCard: (card: TC3Card) => void
-  openExportForCards: (cards: TC3Card[]) => void
   closeExport: () => void
 
   // Card lifecycle
@@ -415,8 +650,7 @@ interface TC3Actions {
   // Evacuation
   updateEvacuation: (fields: Partial<TC3Card['evacuation']>) => void
 
-  // Triage — Expectant disposition (bottom of the ladder, distinct from evac)
-  setExpectant: (value: boolean) => void
+  setTriage: (value: TriageCategory) => void
 
   // OTHER section
   updateOther: (fields: Partial<TC3Card['other']>) => void
@@ -450,7 +684,6 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
   wizardStep: 0,
   showExport: false,
   exportCard: null,
-  exportCards: [],
   casualtyQueue: [],
   medevacOverrides: {},
 
@@ -463,10 +696,9 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
   setWizardStep: (step) => set({ wizardStep: step }),
 
   // Export drawer
-  openExport: () => set({ showExport: true, exportCard: null, exportCards: [] }),
-  openExportForCard: (card) => set({ showExport: true, exportCard: card, exportCards: [] }),
-  openExportForCards: (cards) => set({ showExport: true, exportCard: null, exportCards: cards }),
-  closeExport: () => set({ showExport: false, exportCard: null, exportCards: [] }),
+  openExport: () => set({ showExport: true, exportCard: null }),
+  openExportForCard: (card) => set({ showExport: true, exportCard: card }),
+  closeExport: () => set({ showExport: false, exportCard: null }),
 
   // Card lifecycle
   resetCard: () => {
@@ -504,16 +736,11 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
         ...marker,
         bodyRegion: marker.bodyRegion ?? getBodyRegion(marker.x, marker.y),
       }
-      const regionLabel = fullMarker.bodyRegion
-        ? getRegionLabel(fullMarker.bodyRegion)
-        : `(${Math.round(fullMarker.x)}%, ${Math.round(fullMarker.y)}%)`
-      const march = syncMarkerToMarch(fullMarker, s.card.march, regionLabel)
       const casualty = !s.card.casualty.dateTimeOfTreatment
         ? { ...s.card.casualty, dateTimeOfTreatment: fullMarker.dateTime }
         : s.card.casualty
-      return {
-        card: { ...s.card, markers: [...s.card.markers, fullMarker], march, casualty },
-      }
+      const card = { ...s.card, markers: [...s.card.markers, fullMarker], casualty }
+      return { card: syncMarkerToCard(card, fullMarker) }
     })
     saveActiveCard(get().card)
   },
@@ -523,22 +750,22 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
       const markers = s.card.markers.map(m => m.id === id ? { ...m, ...fields } : m)
       const updated = markers.find(m => m.id === id)
       if (!updated) return { card: { ...s.card, markers } }
-      const regionLabel = updated.bodyRegion
-        ? getRegionLabel(updated.bodyRegion)
-        : `(${Math.round(updated.x)}%, ${Math.round(updated.y)}%)`
-      const march = syncMarkerToMarch(updated, s.card.march, regionLabel)
-      return { card: { ...s.card, markers, march } }
+      let card = syncMarkerToCard({ ...s.card, markers }, updated)
+      // Swapping an IV for an IO re-routes everything given through it.
+      if (updated.kind === 'intervention') {
+        for (const dep of markers.filter(m => m.accessId === id)) card = syncMarkerToCard(card, dep)
+      }
+      return { card }
     })
     saveActiveCard(get().card)
   },
 
   removeMarker: (id) => {
     set((s) => ({
-      card: {
-        ...s.card,
-        markers: s.card.markers.filter(m => m.id !== id),
-        march: removeMarkerFromMarch(id, s.card.march),
-      },
+      card: removeMarkerFromCard(
+        { ...s.card, markers: s.card.markers.filter(m => m.id !== id) },
+        id,
+      ),
     }))
     saveActiveCard(get().card)
   },
@@ -800,8 +1027,16 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
     saveActiveCard(get().card)
   },
 
-  setExpectant: (value) => {
-    set((s) => ({ card: { ...s.card, expectant: value } }))
+  setTriage: (value) => {
+    set((s) => ({
+      card: {
+        ...s.card,
+        triage: value,
+        evacuation: value
+          ? { ...s.card.evacuation, priority: triageDefaultEvac(value) }
+          : s.card.evacuation,
+      },
+    }))
     saveActiveCard(get().card)
   },
 
@@ -902,14 +1137,14 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
 
   hydrateFromIDB: async () => {
     const card = await loadActiveCard()
-    if (card) set({ card })
+    if (card) set({ card: normalizeCard(card) })
     const queue = await loadQueue()
-    if (queue.length > 0) set({ casualtyQueue: queue })
+    if (queue.length > 0) set({ casualtyQueue: queue.map(e => ({ ...e, card: normalizeCard(e.card) })) })
   },
 
   hydrateQueueFromIDB: async () => {
     const queue = await loadQueue()
-    if (queue.length > 0) set({ casualtyQueue: queue })
+    if (queue.length > 0) set({ casualtyQueue: queue.map(e => ({ ...e, card: normalizeCard(e.card) })) })
   },
 
 }))

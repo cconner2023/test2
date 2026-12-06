@@ -17,7 +17,6 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { useNavigationStore } from '../../stores/useNavigationStore'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneHeader } from '@/Components/primitives/PaneHeader'
-import { UserAvatar } from '../Settings/UserAvatar'
 import { shareSingleEvent } from '../../lib/calendarExport'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useShareToChat } from '../Messages/ShareToChatPicker'
@@ -221,12 +220,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
                 ) : (
                   assignedNames.map((person) => (
                     <span key={person.id} className={`inline-flex items-center gap-1.5 text-primary ${txt}`}>
-                      <UserAvatar
-                        avatarId={person.avatarId}
-                        firstName={person.firstName}
-                        lastName={person.lastName}
-                        className={isMobile ? 'w-6 h-6' : 'w-5 h-5'}
-                      />
                       <span>{person.name}</span>
                     </span>
                   ))

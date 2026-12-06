@@ -85,7 +85,7 @@ export const PropertyRecordDetail = forwardRef<PropertyRecordDetailHandle, Prope
     ]
 
     return (
-      <div className="flex flex-col h-full px-3 py-3 space-y-3 overflow-y-auto">
+      <div className="flex flex-col h-full pb-3 overflow-y-auto">
         <RecordReviewBody event={event} />
 
         <RecordPreview

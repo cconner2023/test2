@@ -8,20 +8,16 @@ import {
   Trash2,
   FileText,
   RotateCcw,
-  ClipboardCheck,
-  AlertTriangle,
-  Wrench,
-  Route,
   PackageMinus,
-  type LucideIcon,
 } from 'lucide-react'
 import type { ReceiptItem, HandReceiptData } from '../../Hooks/useHandReceipts'
 import type { TurnInFold } from '../../Utilities/handReceipts'
 import { useRecentPropertyActivity } from '../../Hooks/useRecentPropertyActivity'
 import { useLongPress } from '../../Hooks/useLongPress'
-import { summarizePmcs, pmcsOpened } from '../../lib/pmcsFold'
+import { pmcsOpened } from '../../lib/pmcsFold'
+import { auditRowParts, docOf } from '../Timeline/auditPresent'
 import type { SelectedRecord } from './PropertyRecordDetail'
-import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
+import { SectionHeader } from '@/Components/primitives/Section'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { expiryStatus, type HandReceipt, type CustodyLedgerEntry, type TurnInDoc } from '../../Types/PropertyTypes'
@@ -42,7 +38,7 @@ export interface PendingTurnIn {
 }
 
 /**
- * One Custody-roster card — the borderless SectionCard row shared by every section
+ * One Custody-roster row — the borderless row shared by every section
  * (receipts / usage / expired / PMCS / dispatch). A short tap runs the primary
  * action (`onTap`); the trailing ellipsis, a right-click, or a long-press all open
  * the SAME object context menu (`menuItems`) via the AnchoredMenu the parent hosts.
@@ -78,8 +74,8 @@ function CustodyCard({
     else if (menuItems.length && openMenu) openMenu(rect, menuItems)
   }, [onOpenMenu, openMenu, menuItems])
   const { isPressing, ...longPress } = useLongPress(openFromRow)
-  // A flush ROW in the section's SectionCard stack — the divider between rows is the
-  // enclosing card's `divide-y` (renderGroup), so the card itself owns no border/round.
+  // A flush ROW in the section's divided stack — the divider between rows is the
+  // group's `divide-y` (renderGroup), so the row itself owns no border/round.
   return (
     <div
       ref={rowRef}
@@ -193,32 +189,9 @@ function ItemIdentity({
   )
 }
 
-/** Icon chip for a PMCS / dispatch / usage activity row. */
-function activityMeta(e: AuditEvent): { Icon: LucideIcon; tint: string } {
-  switch (e.eventType) {
-    case 'pmcs.clear': {
-      // Mirror the PMCS history chip: red when this check found a fault, wrench
-      // when it only corrected one, clipboard for a clean check.
-      const s = summarizePmcs(e)
-      if (s.foundFault) return { Icon: AlertTriangle, tint: 'bg-themered/10 text-themered' }
-      if (s.correctedFault) return { Icon: Wrench, tint: 'bg-themeblue3/10 text-themeblue2' }
-      return { Icon: ClipboardCheck, tint: 'bg-themeblue3/10 text-themeblue2' }
-    }
-    case 'dispatch.opened':
-      return { Icon: Route, tint: 'bg-themeblue3/10 text-themeblue2' }
-    case 'dispatch.closed':
-      return { Icon: RotateCcw, tint: 'bg-themegreen/10 text-themegreen' }
-    case 'item.expended':
-      return { Icon: PackageMinus, tint: 'bg-themeyellow/15 text-themeyellow' }
-    default:
-      return { Icon: FileText, tint: 'bg-tertiary/10 text-tertiary' }
-  }
-}
-
 /** True when an event carries a viewable attachment (5988E / dispatch form). */
 function hasDoc(e: AuditEvent): boolean {
-  const d = e.payload?.doc
-  return !!d && typeof d === 'object' && typeof (d as { path?: unknown }).path === 'string'
+  return !!docOf(e)
 }
 
 interface CustodyPanelProps {
@@ -273,13 +246,13 @@ interface CustodyPanelProps {
   /** Currently-open receipt / record — for the selected-row highlight (desktop). */
   selectedReceiptId?: string | null
   selectedRecordId?: string | null
-  inSheet?: boolean
 }
 
 /**
- * Custody tab — the DA 2062 accountability surface, a ROSTER of cards. Collapsible
- * GROUP headers (label + chevron, NO count) whose discrete items render as a flush
- * SectionCard stack. Cards are consistent across all sections: a text card with no
+ * Custody tab — the DA 2062 accountability surface, a ROSTER of rows, hosted flat by
+ * a PaneCard (desktop) / Sheet (mobile) that owns the surface and the scroll.
+ * Collapsible GROUP headers (label + chevron, NO count) whose discrete items render as
+ * a flush divided stack. Rows are consistent across all sections: a text row with no
  * leading icon chip — line 1 the subject, then the section's detail. Every
  * item-backed section (Signed Out · Turn-In · Expired) renders the SAME identity
  * block via ItemIdentity: name ×qty over NSN · location · serial · expiry, so the
@@ -292,7 +265,7 @@ interface CustodyPanelProps {
  * + "Dispatch" (vehicle · operator · exp) activity (clinic-wide audit events from the
  * past week via useRecentPropertyActivity) — each card opens the record's detail in
  * the host pane (view the 5988E / dispatch form, delete). Every selectable card
- * follows the same "main-content card → pane/sheet detail" primitive; the panel holds
+ * follows the same "roster row → pane/sheet detail" primitive; the panel holds
  * NO inline expansion. Search lives in the property header search.
  */
 export function CustodyPanel({
@@ -320,7 +293,6 @@ export function CustodyPanel({
   turnInZoneOpen,
   selectedReceiptId,
   selectedRecordId,
-  inSheet = false,
 }: CustodyPanelProps) {
   // The single object context menu shared by every card — opened from the trailing
   // ellipsis, a right-click, or a long-press. Clone-less list layout (the convention
@@ -357,6 +329,7 @@ export function CustodyPanel({
   const expiredItems = useMemo(() => {
     const rows: { item: ReceiptItem; status: 'expired' | 'expiring' }[] = []
     for (const item of itemsById.values()) {
+      if (item.turned_in_at) continue
       const status = expiryStatus(item.expiry_date)
       if (status) rows.push({ item, status })
     }
@@ -537,7 +510,7 @@ export function CustodyPanel({
   // detailOf() subline — and the icon/tint via SelectedRecord, though the card
   // itself is icon-free.
   const renderActivityCard = (e: AuditEvent) => {
-    const { Icon, tint } = activityMeta(e)
+    const { Icon, tint } = auditRowParts(e)
     const active = selectedRecordId === e.id
     const subject = e.subjectType === 'item' ? itemsById.get(e.subjectId) : undefined
     // The detail header takes "what it is + when" as its title and the subject as its
@@ -632,7 +605,7 @@ export function CustodyPanel({
     const items: ContextMenuItem[] = []
     if (onSelectTurnIn) items.push({ key: 'view', label: 'View', icon: Eye, onAction: () => onSelectTurnIn() })
     if (onCompleteTurnIn) items.push({ key: 'complete', label: 'Complete turn-in', icon: PackageMinus, onAction: () => onCompleteTurnIn(turnIn) })
-    if (onRemoveTurnIn) items.push({ key: 'remove', label: 'Remove turn-in', icon: Trash2, destructive: true, onAction: () => onRemoveTurnIn(turnIn) })
+    if (onRemoveTurnIn) items.push({ key: 'remove', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onRemoveTurnIn(turnIn) })
     return (
       <CustodyCard
         key="__pending_turnin__"
@@ -650,7 +623,7 @@ export function CustodyPanel({
   // A COMPLETED DA 3161 turn-in doc. (Tap / view → the 3161 PDF.)
   const renderTurnInDocCard = (doc: TurnInDoc) => {
     const items: ContextMenuItem[] = [
-      ...(onViewTurnIn ? [{ key: 'view', label: 'Open DA 3161', icon: FileText, onAction: () => onViewTurnIn(doc) }] : []),
+      ...(onViewTurnIn ? [{ key: 'view', label: 'View DA 3161', icon: FileText, onAction: () => onViewTurnIn(doc) }] : []),
       ...(onDeleteTurnIn ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDeleteTurnIn(doc) }] : []),
     ]
     return (
@@ -662,14 +635,14 @@ export function CustodyPanel({
 
   // Light muted line for an empty group (keeps the group from going missing).
   const emptyLine = (text: string) => (
-    <p className="text-[9pt] text-tertiary italic px-1 py-1">{text}</p>
+    <p className="text-[9pt] text-tertiary italic px-4 py-1">{text}</p>
   )
 
   // A collapsible SECTION — a LEADING chevron (matching the property location tree's
   // group headers) then the SectionHeader primitive (9pt semibold uppercase primary),
   // so it reads as a collapsible tree node. No count identifier per USR. When open, its
-  // rows render as ONE flush SectionCard stack (divide-y between rows), NOT discrete
-  // per-item cards. `empty` bodies (the muted "nothing" line) stay bare — no card frame.
+  // rows render as ONE divided stack flat on the host surface, NOT discrete per-item
+  // cards. `empty` bodies (the muted "nothing" line) stay bare.
   const renderGroup = (key: string, title: string, body: ReactNode, empty = false) => {
     const open = expanded.has(key)
     return (
@@ -677,7 +650,7 @@ export function CustodyPanel({
         <button
           type="button"
           onClick={() => toggle(key)}
-          className="w-full flex items-center gap-1.5 mb-2 text-left"
+          className="w-full flex items-center gap-1.5 mb-2 px-4 text-left"
         >
           {open ? (
             <ChevronDown size={14} className="text-tertiary/50 shrink-0" />
@@ -687,16 +660,14 @@ export function CustodyPanel({
           <SectionHeader>{title}</SectionHeader>
         </button>
         {open &&
-          (empty ? body : <SectionCard className="divide-y divide-tertiary/8">{body}</SectionCard>)}
+          (empty ? body : <div className="divide-y divide-primary/5">{body}</div>)}
       </div>
     )
   }
 
   return (
-    <div className={inSheet ? 'flex flex-col' : 'flex flex-col h-full'}>
-      {/* pb-24 clears the glass BottomIsland that floats over this panel (both the
-          desktop center pane and the mobile custody overlay). */}
-      <div className={inSheet ? 'px-4 pt-1 pb-4 space-y-4' : 'flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-24 space-y-4'}>
+    <div className="flex flex-col">
+      <div className="pt-1 pb-4 space-y-4">
         {/* Section order (USR): Dispatch · PMCS · Signed Out · Turn-In · Expired · Usage. */}
 
         {/* Dispatch activity (this week). Always shown so an empty group reads as

@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useContext, forwardRef, useImperativeHandle } from 'react'
-import { Check, ChevronDown, Minus, Plus, X } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
+import { CounterInput } from '@/Components/primitives/FormInputs'
 import { useShallow } from 'zustand/react/shallow'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
@@ -13,7 +14,6 @@ import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/prop
 import type { HandReceipt, LocalPropertyItem } from '../../Types/PropertyTypes'
 
 export interface Da2062EditorHandle {
-  /** Commit from the host header Check pill (calendar/property form pattern). */
   submit: () => void
 }
 
@@ -23,35 +23,11 @@ interface Da2062EditorProps {
   itemsById: HandReceiptData['itemsById']
   membersById: HandReceiptData['membersById']
   refetch: HandReceiptData['refetch']
-  /** All receipts — an item signed out on ANOTHER open 2062 can't join this one. */
   receipts: HandReceiptData['receipts']
-  /** Leave edit mode (Save committed, or Cancel discarded). */
   onDone: () => void
-  /** Reports commit-in-flight so the host surface can gate with the HUD loader. */
   onSavingChange?: (saving: boolean) => void
 }
 
-/**
- * Da2062Editor — the EDIT mode of an open DA 2062 hand receipt, and the only staged-
- * curation editor left in this domain (the DA 3161 turn-in has none: its pending list is a
- * ZONE, curated by moving stock in and out of it like any other zone). Drop a line with its
- * X, re-cut a line's count, and pick more items onto the receipt. NOTHING is written until
- * the host header's Save, so a half-finished edit is abandoned wholesale with Cancel —
- * which is why the per-row instant mutations this replaced are gone.
- *
- * Dropping is a PER-ROW X, the same affordance the "Adding" rows use to un-pick. It
- * replaced a checkbox multi-select feeding a bulk Remove: the X is one tap instead of
- * two, needs no selection state, and needs no delete verb anywhere else — a staged
- * editor has nothing to protect, since the row only leaves the LIST until Save.
- *
- * A line's ceiling is its signed count PLUS what is still on hand, because raising it
- * draws the difference off the shelf — unlike the turn-in editor, this one can grow.
- * A serialized unit IS the custody (one row, one thing), so it never steps.
- *
- * Adds go through addReceiptItems (which signs a stack out at 1) and then re-cut via
- * setReceiptItemQuantity when the picker asked for more — the SAME call the existing
- * lines use, rather than a second quantity-aware add path.
- */
 export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
   function Da2062Editor({ receipt, clinicId, itemsById, membersById, refetch, receipts, onDone, onSavingChange }, ref) {
     const store = usePropertyStore(useShallow((s) => ({ items: s.items, locations: s.locations })))
@@ -60,9 +36,7 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
     const stackNav = useContext(StackNavContext)
 
     const [removed, setRemoved] = useState<Set<string>>(new Set())
-    /** receipt item id → the re-cut count. Absent = leave the line at its signed count. */
     const [counts, setCounts] = useState<Map<string, number>>(new Map())
-    /** Item ids picked to join this receipt, with the count each should sign out at. */
     const [adds, setAdds] = useState<Map<string, number>>(new Map())
     const [busy, setBusy] = useState(false)
     const [pickerOpen, setPickerOpen] = useState(false)
@@ -72,8 +46,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
       [store.locations],
     )
 
-    // The receipt's lines, each resolved to its live stack. `signed` is what the 2062
-    // covers today; `max` adds the on-hand remainder — the room a line has to grow.
     const lines = useMemo(
       () =>
         receipt.entries
@@ -87,8 +59,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
       [receipt.entries, store.items],
     )
 
-    // Items already out on an OPEN receipt (this one included) — an item can't be
-    // double-signed-out, so none of them can join.
     const signedOutItemIds = useMemo(() => {
       const s = new Set<string>()
       for (const r of receipts) {
@@ -98,8 +68,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
       return s
     }, [receipts])
 
-    // What can still JOIN the receipt: on-hand, top-level, real property — never a LIN
-    // header, a zone shadow, an unplaced authorized par, or something already out.
     const candidates = useMemo(
       () =>
         store.items
@@ -119,15 +87,12 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
     )
     const candidatesById = useMemo(() => new Map(candidates.map((i) => [i.id, i])), [candidates])
 
-    // Lines still on the working manifest (a pending removal just leaves the list —
-    // Cancel restores it, Save purges it).
     const shown = useMemo(() => lines.filter((l) => !removed.has(l.item.id)), [lines, removed])
 
     const dropLine = useCallback((id: string) => {
       setRemoved((prev) => new Set(prev).add(id))
     }, [])
 
-    // Re-cut ONE line within [1, signed + on-hand].
     const setCount = useCallback((id: string, next: number, signed: number, max: number) => {
       const clamped = Math.max(1, Math.min(next, max))
       setCounts((prev) => {
@@ -175,8 +140,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
       setPickerOpen(true)
     }, [stackNav, candidates, adds, locationName])
 
-    // Drops and re-cuts first, then the adds — so a line freed by a drop is on hand
-    // again before anything tries to sign it out on the same save.
     const commit = useCallback(async () => {
       if (busy) return
       setBusy(true)
@@ -198,7 +161,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
     useImperativeHandle(ref, () => ({ submit: () => void commit() }), [commit])
 
     useEffect(() => { onSavingChange?.(busy) }, [busy, onSavingChange])
-    // Clear the host's HUD flag on unmount so closing mid-flight never strands it.
     useEffect(() => () => onSavingChange?.(false), [onSavingChange])
 
     const addedItems = useMemo(
@@ -209,7 +171,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
     return (
       <>
         <div className="flex flex-col pb-2">
-          {/* Add more to this receipt — PickerInput-shaped row (the sign-out pattern). */}
           <button
             type="button"
             onClick={openPicker}
@@ -242,27 +203,13 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
                       </span>
                     </span>
                     {max > 1 && (
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setAddQty(i.id, qty - 1, max)}
-                          disabled={qty <= 1}
-                          aria-label="Decrease quantity"
-                          className="w-8 h-8 rounded-full flex items-center justify-center border border-tertiary/30 text-tertiary active:scale-90 transition-all disabled:opacity-30"
-                        >
-                          <Minus size={15} />
-                        </button>
-                        <span className="text-sm text-primary tabular-nums w-12 text-center">{qty} / {max}</span>
-                        <button
-                          type="button"
-                          onClick={() => setAddQty(i.id, qty + 1, max)}
-                          disabled={qty >= max}
-                          aria-label="Increase quantity"
-                          className="w-8 h-8 rounded-full flex items-center justify-center border border-tertiary/30 text-tertiary active:scale-90 transition-all disabled:opacity-30"
-                        >
-                          <Plus size={15} />
-                        </button>
-                      </span>
+                      <CounterInput
+                        value={qty}
+                        onChange={n => setAddQty(i.id, n, max)}
+                        min={1}
+                        max={max}
+                        ariaLabel={i.name}
+                      />
                     )}
                   </div>
                 )
@@ -274,9 +221,6 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
             const count = counts.get(item.id) ?? signed
             return (
               <div key={entryId} className="flex items-center gap-3 px-4 py-3 border-b border-primary/6">
-                {/* Drop the line — the same X the "Adding" rows use to un-pick, and the
-                    only remove affordance. Staged like every other edit: the row leaves
-                    the list, Cancel restores it, Save purges it. */}
                 <button
                   type="button"
                   aria-label="Remove from receipt"
@@ -294,31 +238,16 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
                       ? <span className="block text-[10pt] text-tertiary truncate">{item.nsn}</span>
                       : null}
                 </span>
-                {/* A serialized line is one physical thing — no stepper, it goes whole. */}
                 {max === 1 ? (
                   <span className="text-sm text-primary tabular-nums shrink-0">1</span>
                 ) : (
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setCount(item.id, count - 1, signed, max)}
-                      disabled={count <= 1}
-                      aria-label="Decrease quantity"
-                      className="w-8 h-8 rounded-full flex items-center justify-center border border-tertiary/30 text-tertiary active:scale-90 transition-all disabled:opacity-30"
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <span className="text-sm text-primary tabular-nums w-12 text-center">{count} / {max}</span>
-                    <button
-                      type="button"
-                      onClick={() => setCount(item.id, count + 1, signed, max)}
-                      disabled={count >= max}
-                      aria-label="Increase quantity"
-                      className="w-8 h-8 rounded-full flex items-center justify-center border border-tertiary/30 text-tertiary active:scale-90 transition-all disabled:opacity-30"
-                    >
-                      <Plus size={15} />
-                    </button>
-                  </span>
+                  <CounterInput
+                    value={count}
+                    onChange={n => setCount(item.id, n, signed, max)}
+                    min={1}
+                    max={max}
+                    ariaLabel={item.name}
+                  />
                 )}
               </div>
             )

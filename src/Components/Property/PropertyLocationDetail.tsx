@@ -7,6 +7,7 @@ import { dataUrlToBlob } from '../../Utilities/imageUtils'
 import { PropertyLocationTree } from './PropertyLocationTree'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { ItemTimeline } from '../Timeline/ItemTimeline'
+import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
 
 /** Stable empty holders map for vehicle timelines (no custody/move events). */
 const EMPTY_HOLDERS: Map<string, HolderInfo> = new Map()
@@ -24,6 +25,9 @@ interface PropertyLocationDetailProps {
   /** Open the shared zone action menu for a child-zone row (panel-hosted) — the same
    *  menu the header ellipsis and the main tree use. */
   onOpenLocationMenu?: (loc: LocalPropertyLocation, rect: DOMRect) => void
+  /** History browses by morphing the host's detail card (desktop) / bottom sheet
+   *  (mobile); omitted → it opens as its own pane overlay. */
+  cardHost?: CardMorphHost
 }
 
 /**
@@ -43,6 +47,7 @@ export function PropertyLocationDetail({
   onSelectItem,
   onOpenItemMenu,
   onOpenLocationMenu,
+  cardHost,
 }: PropertyLocationDetailProps) {
   const isMobile = useIsMobile()
 
@@ -81,17 +86,16 @@ export function PropertyLocationDetail({
         onOpenLocationMenu={onOpenLocationMenu}
       />
 
-      {/* A vehicle is property too — its own 5988 paper trail below the BII/
-          components it holds (the tree above). PMCS itself is the overlay,
-          launched from the header ellipsis via the panel-hosted LocationActionMenu. */}
       {location.kind === 'vehicle' && (
-        <div className="px-4 pt-1 pb-3 space-y-4">
+        <div className="pb-3">
           <ItemTimeline
             subjectId={location.id}
             clinicId={location.clinic_id}
             locations={locations}
             holders={holders ?? EMPTY_HOLDERS}
             hideWhenEmpty
+            cardHost={cardHost}
+            zIndex={isMobile ? 1300 : undefined}
           />
         </div>
       )}

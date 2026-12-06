@@ -1,8 +1,7 @@
-import { useCallback, useContext, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
-import { TextInput } from '@/Components/primitives/FormInputs'
-import { StackNavContext } from '@/Components/stackNav'
-import { PaneStack } from '@/Components/primitives/PaneStack'
+import { useRef, useState } from 'react'
+import { ChevronDown, UserPlus } from 'lucide-react'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import type { MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 
 export type Party =
   | { kind: 'member'; id: string; displayName: string }
@@ -17,85 +16,7 @@ export function partyLabel(p: Party | null): string {
 
 type Member = { id: string; displayName: string }
 
-/** Cluster-member rows, filtered by the live search value. Single-select: tap = pick.
- *  `selectedId` is null whenever an external party is chosen, so the check only ever
- *  rides the currently-picked member. */
-function MemberRows({ members, filter, selectedId, onPick }: {
-  members: Member[]
-  filter: string
-  selectedId: string | null
-  onPick: (m: Member) => void
-}) {
-  const q = filter.trim().toLowerCase()
-  const shown = q ? members.filter((m) => m.displayName.toLowerCase().includes(q)) : members
-  return (
-    <div className="py-1">
-      {shown.map((m) => {
-        const selected = selectedId === m.id
-        return (
-          <button
-            key={m.id}
-            onClick={() => onPick(m)}
-            className="w-full flex items-center justify-between px-4 py-2.5 text-left active:bg-tertiary/5 border-b border-primary/6 last:border-b-0"
-          >
-            <span className={`text-sm ${selected ? 'text-primary font-medium' : 'text-secondary'}`}>{m.displayName}</span>
-            {selected && <Check size={16} className="text-themeblue3 shrink-0" />}
-          </button>
-        )
-      })}
-      {shown.length === 0 && <p className="px-4 py-3 text-[10pt] text-tertiary">No members match.</p>}
-    </div>
-  )
-}
-
-/** The member list as a self-contained selectable screen. Owns its own `selected`
- *  (seeded from the host) so a tap reflects immediately even when FROZEN inside a
- *  pushed stack screen (the morph path never re-renders the frame's closure).
- *  Re-tapping the CURRENTLY-selected member CLEARS it (→ onClear) and STAYS on the
- *  screen so the user can switch to the free-text field below; tapping a different
- *  member picks it and closes. */
-function MemberSelectScreen({ members, filter, initialSelectedId, onPickMember, onClear, onClose }: {
-  members: Member[]
-  filter: string
-  initialSelectedId: string | null
-  onPickMember: (m: Member) => void
-  onClear: () => void
-  onClose: () => void
-}) {
-  const [selectedId, setSelectedId] = useState(initialSelectedId)
-  const handle = (m: Member) => {
-    if (selectedId === m.id) { setSelectedId(null); onClear() }   // re-tap = clear, stay put
-    else { setSelectedId(m.id); onPickMember(m); onClose() }      // pick a new one = commit + close
-  }
-  return <MemberRows members={members} filter={filter} selectedId={selectedId} onPick={handle} />
-}
-
-/** The outside-cluster entry — ONE primitive text input, no add-to-list affordance.
- *  A party is a single value (we never add more than one), so there's no "+": the
- *  typed name IS the external party, bound live as you type. Enter closes the picker;
- *  tapping a member row overrides it (a later commit wins). Seeded from the current
- *  external name so re-opening shows what was typed. Own local state so it survives a
- *  frozen pushed stack screen (the morph path), committing each change up via onPick. */
-function ExternalNameField({ initial, placeholder, onPick, onClose }: {
-  initial: string
-  placeholder: string
-  onPick: (name: string) => void
-  onClose: () => void
-}) {
-  const [name, setName] = useState(initial)
-  return (
-    <div className="border-t border-primary/6 px-4 py-3">
-      <TextInput
-        bare
-        value={name}
-        onChange={(v) => { setName(v); const t = v.trim(); if (t) onPick(t) }}
-        placeholder={placeholder}
-        onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) { e.preventDefault(); onClose() } }}
-        inputClassName="w-full bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none"
-      />
-    </div>
-  )
-}
+const EXTERNAL_ROW = '__external__'
 
 interface PartyPickerProps {
   /** Cluster roster — anything with an id + displayName (HolderInfo / mapped medic). */
@@ -122,57 +43,61 @@ export function PartyPicker({
   placeholder,
   title = placeholder,
   searchPlaceholder = 'Search members…',
-  externalPlaceholder = 'Outside cluster…',
+  externalPlaceholder = 'Outside cluster',
   allowExternal = true,
 }: PartyPickerProps) {
-  const stackNav = useContext(StackNavContext)
   const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const selectedId = value?.kind === 'member' ? value.id : null
   const label = partyLabel(value)
+  const externalSub = externalPlaceholder.replace(/…$/, '')
 
-  const pickMember = useCallback(
-    (m: Member) => onChange({ kind: 'member', id: m.id, displayName: m.displayName }),
-    [onChange],
-  )
-  const pickExternal = useCallback((name: string) => onChange({ kind: 'external', name }), [onChange])
-
-  const openPicker = () => {
-    if (stackNav) {
-      stackNav.pushScreen({
-        title,
-        searchPlaceholder,
-        render: (_p, nav, filter = '') => (
-          <>
-            <MemberSelectScreen
-              members={members}
-              filter={filter}
-              initialSelectedId={selectedId}
-              onPickMember={pickMember}
-              onClear={() => onChange(null)}
-              onClose={nav.pop}
-            />
-            {allowExternal && (
-              <ExternalNameField
-                initial={value?.kind === 'external' ? value.name : ''}
-                placeholder={externalPlaceholder}
-                onPick={pickExternal}
-                onClose={nav.pop}
-              />
-            )}
-          </>
-        ),
-      })
-      return
-    }
-    setOpen(true)
+  const search: SearchLevelSpec = {
+    title,
+    placeholder: allowExternal ? `${searchPlaceholder.replace(/…$/, '')} or type a name…` : searchPlaceholder,
+    emptyText: 'No members match.',
+    rowVariant: 'personnel',
+    rows: (filter) => {
+      const q = filter.trim().toLowerCase()
+      const rows: MenuCardRow[] = (q ? members.filter((m) => m.displayName.toLowerCase().includes(q)) : members)
+        .map((m) => ({ id: m.id, label: m.displayName, selected: m.id === selectedId }))
+      if (allowExternal && !q && value?.kind === 'external') {
+        rows.unshift({ id: EXTERNAL_ROW, label: value.name, sub: externalSub, selected: true })
+      }
+      return rows
+    },
+    onPick: (row) => {
+      if (row.id === EXTERNAL_ROW) { onChange(null); return }
+      if (row.id === selectedId) { onChange(null); return }
+      const m = members.find((x) => x.id === row.id)
+      if (m) onChange({ kind: 'member', id: m.id, displayName: m.displayName })
+    },
+    ...(allowExternal
+      ? {
+          actions: (filter) => {
+            const typed = filter.trim()
+            if (!typed) return []
+            if (members.some((m) => m.displayName.toLowerCase() === typed.toLowerCase())) return []
+            return [{
+              key: EXTERNAL_ROW,
+              label: `Add “${typed}”`,
+              icon: UserPlus,
+              onAction: () => onChange({ kind: 'external', name: typed }),
+            }]
+          },
+        }
+      : {}),
   }
 
   return (
     <div className="block border-b border-primary/6 last:border-b-0">
       <button
+        ref={triggerRef}
         type="button"
-        onClick={openPicker}
+        onClick={() => setOpen(true)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
           label ? 'text-primary' : 'text-tertiary'
         }`}
@@ -180,40 +105,15 @@ export function PartyPicker({
         <span className="truncate">{label || placeholder}</span>
         <ChevronDown size={16} className="shrink-0 text-tertiary" />
       </button>
-
-      {!stackNav && (
-        <PaneStack
-          isOpen={open}
-          onClose={() => setOpen(false)}
-          initial={{ key: 'pick' }}
-          screens={{
-            pick: {
-              title,
-              searchPlaceholder,
-              render: (_p, _nav, filter) => (
-                <>
-                  <MemberSelectScreen
-                    members={members}
-                    filter={filter}
-                    initialSelectedId={selectedId}
-                    onPickMember={pickMember}
-                    onClear={() => onChange(null)}
-                    onClose={() => setOpen(false)}
-                  />
-                  {allowExternal && (
-                    <ExternalNameField
-                      initial={value?.kind === 'external' ? value.name : ''}
-                      placeholder={externalPlaceholder}
-                      onPick={pickExternal}
-                      onClose={() => setOpen(false)}
-                    />
-                  )}
-                </>
-              ),
-            },
-          }}
-        />
-      )}
+      <AnchoredMenu
+        isOpen={open}
+        anchorRect={null}
+        anchorRef={triggerRef}
+        layout="list"
+        items={[]}
+        rootSearch={search}
+        onClose={() => setOpen(false)}
+      />
     </div>
   )
 }

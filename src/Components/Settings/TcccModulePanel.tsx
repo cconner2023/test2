@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { EmptyState } from '@/Components/primitives/EmptyState'
-import { SectionHeader, SectionCard, CardLabel } from '@/Components/primitives/Section'
+import { SectionHeader, CardLabel } from '@/Components/primitives/Section'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
@@ -10,8 +10,6 @@ import { StepCallout, PerformanceStepItem, TcccSheetHeader } from '../TrainingSt
 import { tcccModules, getTcccModule, type TcccModule } from '../../Data/TcccModules'
 
 export type TcccView = 'tccc' | 'tccc-detail'
-
-// ─── Browse list ─────────────────────────────────────────────────────────────
 
 function TcccList({
     onSelectModule,
@@ -30,7 +28,7 @@ function TcccList({
             {modules.length === 0 ? (
                 <EmptyState title="No TCCC modules yet" />
             ) : (
-                <SectionCard>
+                <div>
                     {modules.map((m, idx) => {
                         const ready = !m.pending
                         return (
@@ -55,26 +53,18 @@ function TcccList({
                             </button>
                         )
                     })}
-                </SectionCard>
+                </div>
             )}
         </div>
     )
 }
 
-// ─── Shared block label ──────────────────────────────────────────────────────
-
-// ─── Check on learning ───────────────────────────────────────────────────────
-
 function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
     const isMobile = useIsMobile()
-    // `open` is tracked separately from `index` on purpose: clearing the index on close would
-    // blank the header while the overlay is still animating out.
     const [open, setOpen] = useState(false)
     const [index, setIndex] = useState(0)
 
     const current = items[Math.min(index, items.length - 1)]
-    // Wrap at both ends instead of stopping. Every arrow stays usable, so neither ever needs a
-    // dimmed/disabled state — see the no-disabled-actions rule.
     const step = (delta: number) => setIndex(i => (i + delta + items.length) % items.length)
 
     const nav = (
@@ -83,7 +73,6 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
             <PillButton icon={ChevronRight} iconSize={18} onClick={() => step(1)} label="Next question" />
         </>
     )
-    // Wraps rather than truncates — a truncated question cannot be answered.
     const heading = <p className="text-sm font-medium text-primary leading-snug">{current.q}</p>
     const answer = (
         <div className="px-4 pb-4">
@@ -93,7 +82,7 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
 
     return (
         <>
-            <SectionCard>
+            <div>
                 {items.map((qa, i) => (
                     <button
                         key={i}
@@ -108,7 +97,7 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
                         <ChevronRight size={16} className="text-tertiary shrink-0" />
                     </button>
                 ))}
-            </SectionCard>
+            </div>
 
             {isMobile ? (
                 <Sheet isOpen={open} onClose={() => setOpen(false)} titleNode={heading} title={current.q} actions={nav} height="fit">
@@ -129,19 +118,15 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
     )
 }
 
-// ─── Module detail (didactic + sectioned graded steps + check on learning) ───
-
 function TcccModuleDetail({ module }: { module: TcccModule }) {
     const d = module.didactic
     return (
         <div className="px-4 py-3 md:p-5 pb-12">
-            {/* Header */}
             <div className="mb-4">
                 <h3 className="text-lg font-semibold text-primary">{module.name}</h3>
                 {module.module && <p className="text-[10pt] text-tertiary mt-0.5">{module.module}</p>}
             </div>
 
-            {/* One fidelity disclaimer for the whole module. */}
             {module.derived && (
                 <div className="mb-4">
                     <StepCallout
@@ -151,7 +136,6 @@ function TcccModuleDetail({ module }: { module: TcccModule }) {
                 </div>
             )}
 
-            {/* Sectioned steps — the gradable performance for this module. */}
             {module.sections.map(section => (
                 <div key={section.key} className="mb-5">
                     <SectionHeader>{section.title}</SectionHeader>
@@ -162,7 +146,6 @@ function TcccModuleDetail({ module }: { module: TcccModule }) {
                 </div>
             ))}
 
-            {/* Didactic teaching content. */}
             {d?.complications && d.complications.length > 0 && (
                 <div className="mb-5">
                     <CardLabel label="Complications">
@@ -197,8 +180,6 @@ function TcccModuleDetail({ module }: { module: TcccModule }) {
         </div>
     )
 }
-
-// ─── Exported panel ──────────────────────────────────────────────────────────
 
 interface TcccModulePanelProps {
     view: TcccView

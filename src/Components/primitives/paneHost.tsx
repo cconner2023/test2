@@ -20,6 +20,8 @@ import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard'
 
 interface PaneHostView {
   title: string
+  eyebrow?: ReactNode
+  subtitle?: ReactNode
   /** Present only when there is somewhere to go back to (drilled). */
   onBack?: () => void
   leading?: ReactNode
@@ -73,7 +75,7 @@ type FallbackCard = Pick<PaneCardProps, 'title' | 'onClose' | 'actions' | 'child
 
 /** The single card. A published view wins over the host's own `fallback`. Esc is
  *  the publisher's while it holds the card (it may drill back first). */
-export function HostedPaneCard({ store, fallback, zIndex, hidden }: { store: PaneHostStore; fallback: FallbackCard; zIndex?: number; hidden?: boolean }) {
+export function HostedPaneCard({ store, fallback, zIndex, hidden, width }: { store: PaneHostStore; fallback: FallbackCard; zIndex?: number; hidden?: boolean; width?: number }) {
   const view = useSyncExternalStore(store.subscribe, store.get)
   if (view) {
     return (
@@ -82,6 +84,8 @@ export function HostedPaneCard({ store, fallback, zIndex, hidden }: { store: Pan
         onClose={view.onClose}
         closeOnEsc={false}
         title={view.title}
+        eyebrow={view.eyebrow}
+        subtitle={view.subtitle}
         onBack={view.onBack}
         leading={view.leading}
         rightContent={view.rightContent}
@@ -90,6 +94,7 @@ export function HostedPaneCard({ store, fallback, zIndex, hidden }: { store: Pan
         footer={view.footer}
         zIndex={zIndex}
         hidden={hidden}
+        width={width}
       >
         {view.body}
       </PaneCard>
@@ -103,6 +108,7 @@ export function HostedPaneCard({ store, fallback, zIndex, hidden }: { store: Pan
       actions={fallback.actions}
       zIndex={zIndex}
       hidden={hidden}
+      width={width}
     >
       {fallback.children}
     </PaneCard>

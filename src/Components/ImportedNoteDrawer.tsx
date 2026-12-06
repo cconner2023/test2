@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useClusterLabel } from '../Utilities/clusterLabel'
-import { User, ExternalLink, Save, Check } from 'lucide-react'
+import { ExternalLink, Save, Check } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { AddFab } from '@/Components/primitives/AddFab'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { NoteOutputSections, noteExportOptions } from './NoteOutputSections'
 import { useEditInProvider } from '../Hooks/useEditInProvider'
@@ -21,8 +22,6 @@ import { useDD689Export } from '../Hooks/useDD689Export'
 import { useSF600Export } from '../Hooks/useSF600Export'
 import { useUserProfile } from '../Hooks/useUserProfile'
 import { useAuthStore } from '../stores/useAuthStore'
-import { fetchProfileById } from '../lib/peerLookup'
-import { UserAvatar } from './Settings/UserAvatar'
 import { copyWithHtml } from '../Utilities/clipboardUtils'
 import { getColorClasses } from '../Utilities/ColorUtilities'
 import { useEscBackout } from '../Hooks/useEscBackout'
@@ -43,18 +42,8 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   // SF600 / DD689 facility line — cluster nickname, falling back to unit name.
   const formClinicName = useClusterLabel(useAuthStore(s => s.clinicId), profile.clinicName)
   const { shareNote } = useNoteShare()
-  const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview } = useDD689Export()
+  const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview, buildRedactedDD689 } = useDD689Export()
   const { exportSF600, sf600ExportStatus, sf600Preview, downloadSF600, clearSF600Preview } = useSF600Export()
-  const [author, setAuthor] = useState<Awaited<ReturnType<typeof fetchProfileById>>>(null)
-
-  const userId = shown?.userId
-  useEffect(() => {
-    setAuthor(null)
-    if (!userId) return
-    let cancelled = false
-    fetchProfileById(userId).then((p) => { if (!cancelled) setAuthor(p) })
-    return () => { cancelled = true }
-  }, [userId])
 
   const note = shown?.fullNote ?? ''
   const encoded = shown?.encodedText ?? ''
@@ -104,7 +93,6 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   const authUserId = useAuthStore(s => s.user?.id)
   const savedNotes = useSavedNotesStore(s => s.notes)
   const saveNote = useSavedNotesStore(s => s.save)
-  const isProviderRole = useAuthStore(s => s.isProviderRole)
   const editInProvider = useEditInProvider()
   const savedIdRef = useRef<string | undefined>(undefined)
   useEffect(() => { savedIdRef.current = undefined }, [preview])
@@ -145,6 +133,7 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
     downloadDD689,
     clearSF600Preview,
     clearDD689Preview,
+    buildRedactedDD689,
   })
 
   // Fresh surface per import: drop any half-finished export step.
@@ -170,7 +159,7 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
       onExportSF600: () => { if (note) exportFlow.start('sf600') },
       onExportDD689: () => { if (encoded) exportFlow.start('dd689') },
       onShare: handleShare,
-      onEditInProvider: isProviderRole && saveKind ? async () => {
+      onEditInProvider: saveKind ? async () => {
         await editInProvider(encoded, { beforeOpen: onClose })
       } : undefined,
     }))
@@ -184,7 +173,7 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   const open = !!preview
   useEscBackout(open && !finishOpen, screen === 'note' ? onClose : back)
 
-  const title = screen === 'note' ? 'Imported Note' : exportFlow.title
+  const title = screen === 'note' ? (shown?.symptomText || 'Imported Note') : exportFlow.title
 
   const openFinish = () => {
     setFinishAnchor(finishRef.current?.getBoundingClientRect() ?? null)
@@ -193,16 +182,9 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
 
   const actions = screen !== 'note'
     ? exportFlow.actions
-    : (
-        <>
-          {medevacReq && onOpenMedevac && (
-            <PillButton icon={ExternalLink} iconSize={18} onClick={() => onOpenMedevac(medevacReq)} label="Open 9-Line" />
-          )}
-          <div ref={finishRef} className="flex">
-            <PillButton icon={Check} iconSize={18} accent="success" onClick={openFinish} label="Finish" />
-          </div>
-        </>
-      )
+    : medevacReq && onOpenMedevac
+      ? <PillButton icon={ExternalLink} iconSize={18} onClick={() => onOpenMedevac(medevacReq)} label="Open 9-Line" />
+      : undefined
 
   return (
     <PaneSurface
@@ -219,25 +201,14 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
     >
       {shown && screen === 'note' && (
         <div className="px-4 py-3 space-y-4">
-          {/* Source: symptom + disposition + author */}
-          <section className="space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-medium text-primary">{shown.symptomText}</span>
-              {shown.dispositionType && colors && (
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9pt] font-medium ${colors.badgeBg} ${colors.badgeText}`}>
-                  {shown.dispositionType}
-                  {shown.dispositionText ? ` — ${shown.dispositionText}` : ''}
-                </span>
-              )}
-            </div>
-            {shown.authorLabel && (
-              <div className="flex items-center gap-1.5 text-[10pt] text-tertiary">
-                {author?.avatarId
-                  ? <UserAvatar avatarId={author.avatarId} avatarBlob={author.avatarBlob} firstName={author.firstName} lastName={author.lastName} className="w-4 h-4" />
-                  : <User size={12} className="shrink-0" />}
-                {shown.authorLabel.replace(/^Signed: /, '')}
-              </div>
+          <section className="flex items-center gap-2 flex-wrap text-[9pt] text-tertiary">
+            {shown.dispositionType && colors && (
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-medium ${colors.badgeBg} ${colors.badgeText}`}>
+                {shown.dispositionType}
+                {shown.dispositionText ? ` — ${shown.dispositionText}` : ''}
+              </span>
             )}
+            {shown.authorLabel && <span>{shown.authorLabel.replace(/^Signed: /, '')}</span>}
           </section>
 
           <NoteOutputSections
@@ -248,7 +219,15 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
           />
         </div>
       )}
+      {shown && screen === 'note' && (
+        <div className="sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none">
+          <div ref={finishRef}>
+            <AddFab icon={Check} label="Finish" onClick={openFinish} />
+          </div>
+        </div>
+      )}
       {screen !== 'note' && exportFlow.body}
+      {exportFlow.picker}
       <AnchoredMenu
         isOpen={finishOpen && screen === 'note'}
         anchorRect={finishAnchor}

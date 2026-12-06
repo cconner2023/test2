@@ -11,7 +11,7 @@ import { kdfX3dh, kdfRootKey, kdfChainKey } from '../kdf'
 import { initSender, initReceiver, ratchetEncrypt, ratchetDecrypt } from '../ratchet'
 import { seal, unseal } from '../sealedSender'
 import { x3dhInitiate, x3dhRespond } from '../x3dh'
-import { performDh, importDhPublicKey } from '../keyManager'
+import { importDhPublicKey } from '../keyManager'
 import type { StoredLocalIdentity, PublicKeyBundle, RatchetKeyPair } from '../types'
 
 // ── Mocks (non-crypto only) ──
@@ -82,7 +82,6 @@ async function buildIdentity(deviceId = 'dev-1'): Promise<StoredLocalIdentity> {
 /** Build a signed pre-key pair, signed by the identity signing key. */
 async function buildSignedPreKey(
   identity: StoredLocalIdentity,
-  keyId = 1,
 ): Promise<{ pair: RatchetKeyPair; signature: string }> {
   const pair = await generateDhKeyPair()
   const pubBytes = base64ToUint8(pair.publicKeyBase64)

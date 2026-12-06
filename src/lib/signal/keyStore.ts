@@ -65,7 +65,7 @@ interface SignalDB extends DBSchema {
   }
   groupSecrets: {
     key: string               // groupId
-    value: { groupId: string; secret: string /* base64 */ }
+    value: { groupId: string; secret: string /* base64 */; epoch?: number }
   }
 }
 

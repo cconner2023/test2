@@ -24,13 +24,12 @@ import {
   updateLocation,
   deleteLocation,
   fetchSubItems,
-  syncLocationNameToTags,
   ensureRootLocation,
   ensureMemberLocations,
-  ensureDefaultClusterZone,
+  healLegacyDefaultZone,
   ensureTurnInZone,
   healReservedZonePlacement,
-  reconcileLocationsFromTags,
+  persistOwnUnplacedZones,
   updateFingerprint,
   recordExpendedEntry,
   recordPmcs as recordPmcsSvc,
@@ -53,7 +52,7 @@ import {
 import type { CustodyLedgerEntry } from '../Types/PropertyTypes'
 import type { AuditEvent } from '../lib/auditTypes'
 import type { PmcsReadings, DispatchOpenInput, DispatchCloseInput } from '../lib/propertyService'
-import { setupConnectivityListeners, healStuckPendingRecords } from '../lib/syncService'
+import { setupConnectivityListeners } from '../lib/syncService'
 import { getLocalPropertyItems, getLocalPropertyLocations } from '../lib/offlineDb'
 import { invalidate, useInvalidationStore } from './useInvalidationStore'
 import { createLogger } from '../Utilities/Logger'
@@ -136,6 +135,7 @@ interface PropertyState {
   setTransitionState: (state: 'idle' | 'zooming-in' | 'zooming-out') => void
 
   init: () => Promise<void>
+  provision: () => Promise<string | null>
   addItem: (data: Omit<PropertyItem, 'id' | 'created_at' | 'updated_at' | 'signed_out_external' | 'owner_user_id' | 'quantity_authorized' | 'turned_in_at' | 'item_type' | 'unit_of_issue' | 'pack_size'> & { quantity_authorized?: number | null; item_type?: ItemType; unit_of_issue?: UnitOfIssue | null; pack_size?: number | null }) => Promise<LocalPropertyItem | null>
   editItem: (id: string, updates: Partial<PropertyItem>, opts?: { skipAudit?: boolean }) => Promise<void>
   /** Apply a reconciled CSV import in one shot: batch-creates LIN containers + new items
@@ -195,7 +195,15 @@ interface PropertyState {
   closeDispatch: (subjectId: string, input: DispatchCloseInput) => Promise<boolean>
 }
 
+function mergeById<T extends { id: string }>(prev: T[], next: T[], place: 'start' | 'end'): T[] {
+  if (next.length === 0) return prev
+  const ids = new Set(next.map((r) => r.id))
+  const kept = prev.some((r) => ids.has(r.id)) ? prev.filter((r) => !ids.has(r.id)) : prev
+  return place === 'start' ? [...next, ...kept] : [...kept, ...next]
+}
+
 let cleanupListeners: (() => void) | null = null
+let provisionInFlight: Promise<string | null> | null = null
 let cleanupInvalidation: (() => void) | null = null
 
 export const usePropertyStore = create<PropertyState>((set, get) => ({
@@ -258,9 +266,8 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         return
       }
 
-      set({ clinicId, activeLevelByContainer: {} })
-
-      healStuckPendingRecords(user.id)
+      const clinicChanged = get().clinicId !== clinicId
+      set({ clinicId, activeLevelByContainer: {}, ...(clinicChanged ? { rootLocationId: null } : {}) })
 
       const [items, locations, holdersResult] = await Promise.all([
         fetchClinicItems(clinicId),
@@ -288,8 +295,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         }
       }
 
-      const rootLoc = await ensureRootLocation(clinicId, user.id)
-
       // Set initial data — keep isLoading true so PropertyPanel spinner holds
       // if the first fetch returned nothing (the reconciliation below may fix it).
       // If locations already has data, PropertyPanel's hasData guard will render
@@ -299,25 +304,13 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         locations,
         holders: holderMap,
         clinicMembers: memberList,
-        rootLocationId: rootLoc.id,
       })
 
-      // Reconcile: any zone on the root canvas whose target_id has no matching
-      // property_locations record gets created here (preserving the original ID).
-      // This fixes the case where locationTags and propertyLocations diverged.
-      await reconcileLocationsFromTags(clinicId, user.id, rootLoc.id, locations)
-
-      // Eagerly ensure every clinic member has a persisted location record
-      await ensureMemberLocations(clinicId, user.id, memberList, rootLoc.id)
-      // Ensure the cluster's default zone (BAS) exists as the standing calendar room
-      await ensureDefaultClusterZone(clinicId, user.id, rootLoc.id)
-      // Ensure the cluster's DA 3161 turn-in staging zone exists (conditionally rendered)
-      await ensureTurnInZone(clinicId, user.id)
-      // Migrate any reserved-family tiles (personnel + turn-in) stranded in the old top
-      // grid into the hidden bottom band. Idempotent geometry-only heal; no-op once packed.
-      await healReservedZonePlacement(clinicId, user.id, rootLoc.id)
-      const freshLocations = await fetchClinicLocations(clinicId)
-      set({ locations: freshLocations, isLoading: false })
+      if (items.length > 0 || locations.length > 0) {
+        await get().provision()
+      } else {
+        set({ rootLocationId: null, isLoading: false })
+      }
 
       if (cleanupListeners) {
         cleanupListeners()
@@ -328,10 +321,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         clinicId,
         onSyncStart: () => set({ isSyncing: true }),
         onSyncComplete: () => set({ isSyncing: false }),
-        onPropertyReconcileComplete: (reconciledItems) => set({ items: reconciledItems }),
-        onLocationsReconcileComplete: () => { void get().refreshLocations() },
-        getLocations: () => get().locations,
-        onTagsReconcileComplete: () => set((state) => ({ tagVersion: state.tagVersion + 1 })),
       })
 
       // Vault-authoritative refresh: live per-device fan-out and the clinic-vault
@@ -346,7 +335,10 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         const cId = get().clinicId
         if (!cId) return
         void Promise.all([getLocalPropertyItems(cId), getLocalPropertyLocations(cId)])
-          .then(([items, locations]) => set({ items, locations }))
+          .then(([items, locations]) => {
+            set({ items, locations })
+            if (!get().rootLocationId && (items.length > 0 || locations.length > 0)) void get().provision()
+          })
           .catch(() => {})
       })
     } catch (err) {
@@ -355,13 +347,46 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     }
   },
 
+  provision: async () => {
+    const existing = get().rootLocationId
+    if (existing) return existing
+    if (provisionInFlight) return provisionInFlight
+    const user = useAuthStore.getState().user
+    const { clinicId } = get()
+    if (!user || !clinicId) return null
+    provisionInFlight = (async () => {
+      try {
+        const rootLoc = await ensureRootLocation(clinicId, user.id)
+        if (get().clinicId !== clinicId) return null
+        set({ rootLocationId: rootLoc.id })
+        await ensureMemberLocations(clinicId, user.id, get().clinicMembers, rootLoc.id)
+        await healLegacyDefaultZone(clinicId, user.id)
+        await ensureTurnInZone(clinicId, user.id)
+        await healReservedZonePlacement(clinicId, user.id, rootLoc.id)
+        await persistOwnUnplacedZones(clinicId, user.id)
+        const fresh = await fetchClinicLocations(clinicId)
+        if (get().clinicId !== clinicId) return null
+        set({ locations: fresh, isLoading: false })
+        return rootLoc.id
+      } catch (err) {
+        logger.warn('Property provision failed:', err)
+        set({ isLoading: false })
+        return null
+      } finally {
+        provisionInFlight = null
+      }
+    })()
+    return provisionInFlight
+  },
+
   addItem: async (data) => {
     const user = useAuthStore.getState().user
     if (!user) return null
 
+    await get().provision()
     const result = await createItem(data, user.id)
     if (result.success) {
-      set({ items: [result.item, ...get().items] })
+      set({ items: mergeById(get().items, [result.item], 'start') })
       return result.item
     }
     return null
@@ -388,8 +413,10 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
   applyImport: async (plan) => {
     const user = useAuthStore.getState().user
+    if (!user) return 0
+    await get().provision()
     const { clinicId, locations, items } = get()
-    if (!user || !clinicId) return 0
+    if (!clinicId) return 0
 
     // Locations referenced by CREATE rows — auto-created by name (same as the single-item CSV
     // path). Created via the service directly so they don't each trigger their own set().
@@ -527,13 +554,12 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     // ONE state update for the whole import — no per-item re-render storm.
     set(s => ({
-      locations: newLocations.length ? [...s.locations, ...newLocations] : s.locations,
-      items: [
-        ...containerRows,
-        ...onDemandContainers,
-        ...createRows,
-        ...s.items.map(i => updatedById.get(i.id) ?? i),
-      ],
+      locations: mergeById(s.locations, newLocations, 'end'),
+      items: mergeById(
+        s.items.map(i => updatedById.get(i.id) ?? i),
+        [...containerRows, ...onDemandContainers, ...createRows],
+        'start',
+      ),
     }))
 
     return plan.linContainers.length + plan.creates.length + plan.merges.length + plan.deauthorizes.length + updateCount
@@ -607,9 +633,10 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const user = useAuthStore.getState().user
     if (!user) return { success: false }
 
+    await get().provision()
     const result = await createLocation(data, user.id)
     if (result.success) {
-      set({ locations: [...get().locations, result.location] })
+      set({ locations: mergeById(get().locations, [result.location], 'end') })
       return { success: true, location: result.location }
     }
     return { success: false }
@@ -620,9 +647,11 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const { clinicId } = get()
     if (!user || !clinicId) return null
 
+    await get().provision()
+
     const result = await createLevel(clinicId, user.id, parentId, name, ordinal)
     if (result.success) {
-      set({ locations: [...get().locations, result.location], tagVersion: get().tagVersion + 1 })
+      set({ locations: mergeById(get().locations, [result.location], 'end'), tagVersion: get().tagVersion + 1 })
       return result.location
     }
     return null
@@ -640,10 +669,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         ),
       })
 
-      if (updates.name) {
-        await syncLocationNameToTags(id, updates.name)
-        set((state) => ({ tagVersion: state.tagVersion + 1 }))
-      }
+      if (updates.name) set((state) => ({ tagVersion: state.tagVersion + 1 }))
     }
   },
 

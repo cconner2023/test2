@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef, type MouseEvent } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import type { dispositionType, AlgorithmOptions } from '../Types/AlgorithmTypes';
 import type { CardState } from '../Hooks/useAlgorithm';
 import { useNoteEditor } from '../Hooks/useNoteEditor';
@@ -6,18 +6,16 @@ import { useUserProfile } from '../Hooks/useUserProfile';
 import { getColorClasses } from '../Utilities/ColorUtilities';
 import { NoteBarcodeGenerator } from './Barcode';
 import { DecisionMaking } from './DecisionMaking';
-import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
 import { NoteWizardFooter } from './WriteNoteHelpers';
+import { PanelFade } from '@/Components/primitives/PanelFade';
 import { useAlgorithmMetrics } from '../Hooks/useAlgorithmMetrics';
 import { useMergedNoteContent } from '../Hooks/useMergedNoteContent';
-import { X, Plus, Check, RotateCcw, ChevronRight, ClipboardList, FileText, Save, GraduationCap } from 'lucide-react';
+import { X, Plus, Check, RotateCcw, Info, Save, GraduationCap } from 'lucide-react';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import { NoteExportPane, useNoteExportFlow } from './NoteExportPane';
-import { BottomIsland } from '@/Components/primitives/BottomIsland';
-import { AddFab } from '@/Components/primitives/AddFab';
 import { NoteOutputSections, noteExportOptions } from './NoteOutputSections';
+import { findTriggeringDecisionMaking } from '../Utilities/NoteFormatter';
 import { useEditInProvider } from '../Hooks/useEditInProvider';
-import { useAuthStore } from '../stores/useAuthStore';
 import { EmptyState } from '@/Components/primitives/EmptyState';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { FooterPill } from '@/Components/primitives/FooterPill';
@@ -31,14 +29,13 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { useSavedNotesStore } from '../stores/useSavedNotesStore';
 import { SAVED_NOTES_CAP } from '../lib/savedNotesDb';
 import { emitCopied } from '../lib/copyFeedback';
-import { useNavigationStore, type RestoredNote } from '../stores/useNavigationStore';
-import { PaneCard } from '@/Components/primitives/PaneCard';
-import { StackSheet } from '@/Components/primitives/PaneStack';
+import { useNavigationStore, type AlgorithmNoteDraft, type RestoredNote } from '../stores/useNavigationStore';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
+import { StackPane, StackSheet } from '@/Components/primitives/PaneStack';
 import { useStack } from '@/Components/primitives/useStack';
-import { PillButton } from '@/Components/primitives/HeaderPill';
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { TextInput } from '@/Components/primitives/FormInputs';
 import { type StackScreen } from './stackNav';
-import { useEscBackout } from '../Hooks/useEscBackout';
 import { TextSectionEditor } from './Provider/ProviderPaneSections';
 import { usePEPaneScreens, PECenter, makeTemplatePEState, defaultItemState } from './Provider/ProviderPESections';
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections';
@@ -74,8 +71,6 @@ function TextSectionCard({ addLabel, value, onOpen }: {
 }
 
 
-type PageId = 'edit' | 'fullnote';
-
 interface WriteNoteProps {
     isVisible: boolean;
     // The algorithm's live disposition object — carries modifier/planInstructions
@@ -107,20 +102,32 @@ export const WriteNotePage = ({
 }: WriteNoteProps) => {
     const { profile } = useUserProfile();
     const { logNow } = useAlgorithmMetrics();
+    const setAlgorithmNoteDraft = useNavigationStore(s => s.setAlgorithmNoteDraft);
+    const [draft] = useState<AlgorithmNoteDraft | undefined>(() => {
+        if (restore) return undefined;
+        const held = useNavigationStore.getState().algorithmNoteDraft;
+        return held && held.symptomIcon === selectedSymptom.icon ? held : undefined;
+    });
     const [finishOpen, setFinishOpen] = useState(false);
     const [finishAnchor, setFinishAnchor] = useState<DOMRect | null>(null);
-    const [logged, setLogged] = useState(false);
+    const [logged, setLogged] = useState(draft?.logged ?? false);
     const savedNotes = useSavedNotesStore(s => s.notes);
     const saveNote = useSavedNotesStore(s => s.save);
-    const isProviderRole = useAuthStore(s => s.isProviderRole);
     const editInProvider = useEditInProvider();
     // My Notes entry this session writes to — the reopened one, or the first save.
-    const savedIdRef = useRef(restore?.savedNoteId);
+    const savedIdRef = useRef(restore?.savedNoteId ?? draft?.savedNoteId);
     const { orderTags, instructionTags, orderSets } = useMergedNoteContent();
     const colors = getColorClasses(disposition.type);
-    const [viewMode, setViewMode] = useState<'preview' | 'fullnote'>(restore ? 'fullnote' : 'preview');
-    const [includeDecisionMaking, setIncludeDecisionMaking] = useState(restore?.includeDecisionMaking ?? true);
+    const [includeDecisionMaking, setIncludeDecisionMaking] = useState(
+        restore?.includeDecisionMaking ?? draft?.includeDecisionMaking ?? true,
+    );
     const [dmConfirmOpen, setDmConfirmOpen] = useState(false);
+    const [dmOpen, setDmOpen] = useState(false);
+    const advanceRef = useRef<HTMLDivElement>(null);
+    const dmContent = useMemo(
+        () => findTriggeringDecisionMaking(algorithmOptions, cardStates, disposition.type, disposition.text),
+        [algorithmOptions, cardStates, disposition.type, disposition.text],
+    );
 
     const visiblePages = useMemo(() => [
         { id: 'edit' as const, label: 'Write Note' },
@@ -140,6 +147,7 @@ export const WriteNotePage = ({
         initialPage,
         colors,
         restore,
+        draft,
     });
 
     const {
@@ -156,7 +164,7 @@ export const WriteNotePage = ({
         handleSwipeStart, handleSwipeMove, handleSwipeEnd,
         handleCopy, handleShare, handleExportDD689, handleExportSF600,
         exportStatus, sf600ExportStatus,
-        dd689Preview, downloadDD689, clearDD689Preview,
+        dd689Preview, downloadDD689, clearDD689Preview, buildRedactedDD689,
         sf600Preview, downloadSF600, clearSF600Preview,
         profile: editorProfile, authUserId,
     } = editor;
@@ -171,6 +179,7 @@ export const WriteNotePage = ({
         downloadDD689,
         clearSF600Preview,
         clearDD689Preview,
+        buildRedactedDD689,
     });
     const startExport = exportFlow.start;
 
@@ -194,6 +203,7 @@ export const WriteNotePage = ({
 
     const [selectedBlockKeys, setSelectedBlockKeys] = useState<string[]>(() => {
         if (restore) return restore.peState?.blockKeys ?? [];
+        if (draft) return draft.peState?.blockKeys ?? [];
         const cat = (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter;
         const templateKeys = getBlocksForFocusedExam(cat, symptomCode).blocks.map(b => b.key);
         return [...new Set([...templateKeys, ...algoRouting.peBlockKeys])];
@@ -217,28 +227,27 @@ export const WriteNotePage = ({
     }, [algoRouting.peItems, symptomCode, selectedBlockKeys]);
 
     // HPI seed from algorithm tags — composed narrative, only when HPI is empty
-    // (non-destructive: medic edits always win). Only generates once the medic
-    // opens the Full Note view — mirrors PE/Plan, which only mount in that subtree.
-    const hpiSeededRef = useRef(!!restore);
+    // (non-destructive: medic edits always win).
+    const hpiSeededRef = useRef(!!restore || !!draft);
     useEffect(() => {
-        if (hpiSeededRef.current || viewMode !== 'fullnote' || !algoRouting.hpiText) return;
+        if (hpiSeededRef.current || !algoRouting.hpiText) return;
         hpiSeededRef.current = true;
         setNote(prev => (prev ? prev : algoRouting.hpiText));
-    }, [viewMode, algoRouting.hpiText, setNote]);
+    }, [algoRouting.hpiText, setNote]);
 
     // Assessment seed — test results the algorithm recorded (answer noteResult).
     // Same one-time, non-destructive contract as the HPI seed.
     const assessmentSeededRef = useRef(!!restore);
     useEffect(() => {
-        if (assessmentSeededRef.current || viewMode !== 'fullnote' || !algoRouting.assessmentText) return;
+        if (assessmentSeededRef.current || !algoRouting.assessmentText) return;
         assessmentSeededRef.current = true;
         setAssessmentNote(prev => (prev ? prev : algoRouting.assessmentText));
-    }, [viewMode, algoRouting.assessmentText, setAssessmentNote]);
+    }, [algoRouting.assessmentText, setAssessmentNote]);
 
 
     // Plan seed from the active disposition's decision-making (meds + instructions);
     // planNote wins once the medic edits.
-    const planSeedText = planNote || (restore ? '' : algoRouting.planText);
+    const planSeedText = planNote || (restore || draft ? '' : algoRouting.planText);
 
 
     const availableDdx = useMemo(() => {
@@ -263,13 +272,13 @@ export const WriteNotePage = ({
 
     // A single available differential is the algorithm's answer, not a choice —
     // select it rather than making the medic tick the only box.
-    const ddxSeededRef = useRef(!!restore);
+    const ddxSeededRef = useRef(!!restore || !!draft);
     useEffect(() => {
-        if (ddxSeededRef.current || !noteRoutingEnabled || viewMode !== 'fullnote') return;
+        if (ddxSeededRef.current || !noteRoutingEnabled) return;
         if (availableDdx.length !== 1) return;
         ddxSeededRef.current = true;
         setSelectedDdx(prev => (prev.length > 0 ? prev : availableDdx));
-    }, [noteRoutingEnabled, viewMode, availableDdx, setSelectedDdx]);
+    }, [noteRoutingEnabled, availableDdx, setSelectedDdx]);
 
     const toggleDdx = useCallback((dx: string) => {
         if (availableDdx.includes(dx)) {
@@ -286,24 +295,20 @@ export const WriteNotePage = ({
         }
     }, [selectedDdx, customDdx, setCustomDdx]);
 
-    // ── Section editors: PaneCard on desktop, Sheet on mobile (ProviderDrawer parity) ──
     const [paneScreen, setPaneScreen] = useState<{ key: string; params?: unknown } | null>(null);
     const closePane = useCallback(() => setPaneScreen(null), []);
-    const paneVisible = isVisible && paneScreen !== null
-        && currentPageId === 'edit' && viewMode === 'fullnote';
-    useEscBackout(!isMobile && paneVisible, closePane);
+    const paneVisible = isVisible && paneScreen !== null && currentPageId === 'edit';
     useEffect(() => {
-        if (!isVisible || currentPageId !== 'edit' || viewMode !== 'fullnote') setPaneScreen(null);
-    }, [isVisible, currentPageId, viewMode]);
+        if (!isVisible || currentPageId !== 'edit') setPaneScreen(null);
+    }, [isVisible, currentPageId]);
 
     const [planState, setPlanState] = useState<PlanState | null>(null);
 
-    // Seed the lifted PE / Plan state when Full Note first opens.
     const paneSeededRef = useRef(false);
     useEffect(() => {
-        if (paneSeededRef.current || viewMode !== 'fullnote') return;
+        if (paneSeededRef.current) return;
         paneSeededRef.current = true;
-        if (!peState && restore && peNote) {
+        if (!peState && (restore || draft) && peNote) {
             // Legacy restore: PE text without structured state; keep the text as-is.
             const parsed = parsePEText(peNote, (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter);
             setSelectedBlockKeys(parsed.blockKeys ?? []);
@@ -318,7 +323,7 @@ export const WriteNotePage = ({
             setPlanState(parsePlanState(planSeedText, orderTags, instructionTags));
             if (!planNote) setPlanNote(planSeedText);
         }
-    }, [viewMode, restore, peNote, symptomCode, setSelectedBlockKeys, peState, selectedBlockKeys, algoPeSeed, setPeState, setPeNote, planSeedText, planNote, setPlanNote, orderTags, instructionTags]);
+    }, [restore, draft, peNote, symptomCode, setSelectedBlockKeys, peState, selectedBlockKeys, algoPeSeed, setPeState, setPeNote, planSeedText, planNote, setPlanNote, orderTags, instructionTags]);
 
     const { screens: pePaneScreens, reorder: reorderPe } = usePEPaneScreens({
         peState,
@@ -461,6 +466,28 @@ export const WriteNotePage = ({
         screens: paneScreens,
     });
 
+    const liveDraftRef = useRef<AlgorithmNoteDraft | null>(null);
+    liveDraftRef.current = restore ? null : {
+        symptomIcon: selectedSymptom.icon,
+        hpi: note,
+        peNote,
+        peState,
+        planNote,
+        history,
+        selectedDdx,
+        customDdx,
+        includeDecisionMaking,
+        savedNoteId: savedIdRef.current,
+        logged,
+    };
+    const wasVisibleRef = useRef(isVisible);
+    useEffect(() => {
+        if (wasVisibleRef.current && !isVisible && liveDraftRef.current) {
+            setAlgorithmNoteDraft(liveDraftRef.current);
+        }
+        wasVisibleRef.current = isVisible;
+    }, [isVisible, setAlgorithmNoteDraft]);
+
     const handleLog = useCallback(async () => {
         if (logged) return;
         setLogged(true);
@@ -507,57 +534,54 @@ export const WriteNotePage = ({
             onExportSF600: () => { if (previewNote) startExport('sf600'); },
             onExportDD689: () => { if (encodedValue) startExport('dd689'); },
             onShare: handleShare,
-            onEditInProvider: isProviderRole && encodedValue ? async () => {
+            onEditInProvider: encodedValue ? async () => {
                 await editInProvider(encodedValue, { beforeOpen: close });
             } : undefined,
         }));
         return opts;
-    }, [savedNotes, encodedValue, previewNote, logged, isProviderRole, handleSave, handleLog, handleShare, onExpansionChange, editInProvider, startExport]);
+    }, [savedNotes, encodedValue, previewNote, logged, handleSave, handleLog, handleShare, onExpansionChange, editInProvider, startExport]);
 
-    const handleDone = (e: MouseEvent<HTMLButtonElement>) => {
-        setFinishAnchor(e.currentTarget.getBoundingClientRect());
+    const handleDone = () => {
+        setFinishAnchor(advanceRef.current?.getBoundingClientRect() ?? null);
         setFinishOpen(true);
+    };
+
+    const handleAdvance = () => {
+        if (currentPageId !== 'edit') { handleDone(); return; }
+        if (dmContent.length === 0) { handleNext(); return; }
+        setDmConfirmOpen(true);
     };
 
     return (
         <>
-        <BaseDrawer
-            isVisible={isVisible}
+        <PaneSurface
+            isOpen={isVisible}
             onClose={() => onExpansionChange(false)}
-            fullHeight="90dvh"
-            mobileClassName=""
-            desktopSize="half"
-            scrollDisabled
-            header={{
-                title: visiblePages[currentPage]?.label ?? '',
-                showBack: currentPage > 0,
-                onBack: handlePageBack,
-            }}
+            title={visiblePages[currentPage]?.label ?? ''}
+            onBack={currentPage > 0 ? handlePageBack : undefined}
+            rightContent={dmContent.length > 0 ? (
+                <HeaderPill>
+                    <PillButton icon={Info} iconSize={18} onClick={() => setDmOpen(true)} label="Decision making" />
+                </HeaderPill>
+            ) : undefined}
+            width={480}
+            maxHeight={90}
+            minHeight={90}
+            zIndex={1100}
+            desktopZIndex={70}
         >
             <div
-                className="h-full relative flex flex-col"
+                className="min-h-[60svh]"
                 style={{ touchAction: isMobile ? 'pan-y' : 'auto' }}
                 onTouchStart={isMobile ? handleSwipeStart : undefined}
                 onTouchMove={isMobile ? handleSwipeMove : undefined}
                 onTouchEnd={isMobile ? handleSwipeEnd : undefined}
                 onTouchCancel={isMobile ? handleSwipeEnd : undefined}
             >
-                <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
-                <div className={`${slideDirection === 'left' ? 'animate-slide-in-left' : slideDirection === 'right' ? 'animate-slide-in-right' : ''}`}>
+                <PanelFade motionKey={currentPageId} direction={slideDirection === 'right' ? 'back' : 'forward'}>
                     {/* Edit Page */}
-                    <div className={`w-full px-4 pt-4 pb-32 ${currentPageId !== 'edit' ? 'hidden' : ''}`}>
+                    <div className={`w-full px-4 pt-4 pb-8 ${currentPageId !== 'edit' ? 'hidden' : ''}`}>
                         <div className="space-y-4">
-                                {viewMode === 'preview' && (
-                                    <DecisionMaking
-                                        algorithmOptions={algorithmOptions}
-                                        cardStates={cardStates}
-                                        disposition={disposition}
-                                        dispositionType={disposition.type}
-                                    />
-                                )}
-
-                                {viewMode === 'fullnote' && (
-                                <>
                                 {/* HPI */}
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>History of Present Illness</p>
@@ -630,13 +654,11 @@ export const WriteNotePage = ({
                                         />
                                     )}
                                 </div>
-                                </>
-                                )}
                             </div>
                         </div>
 
                     {/* Full Note */}
-                    <div className={`w-full px-2 pt-2 pb-32 ${currentPageId !== 'fullnote' ? 'hidden' : ''}`}>
+                    <div className={`w-full px-2 pt-2 pb-8 ${currentPageId !== 'fullnote' ? 'hidden' : ''}`}>
                                 <div className="space-y-4 mx-2 mt-2">
                                     <NoteOutputSections
                                         previewNote={previewNote}
@@ -669,64 +691,20 @@ export const WriteNotePage = ({
 
                             </div>
                     </div>
-                </div>
-                </div>
+                </PanelFade>
 
-                {currentPageId === 'edit' ? (
-                    // Edit page: view switcher + advance FAB share one bottom island
-                    // (canonical BottomIsland pattern — mirrors CalendarPanel's view
-                    // switcher). The FAB nests in the island's `fab` slot so tabs +
-                    // FAB + glass footer read as one band, not stacked chrome.
-                    <BottomIsland
-                        glass
-                        z="z-20"
-                        ariaLabel="Note view"
-                        activeId={viewMode}
-                        onSelect={(id) => setViewMode(id as typeof viewMode)}
-                        stops={[
-                            { id: 'preview', title: 'Decision Making', icon: <ClipboardList className="w-5 h-5" /> },
-                            { id: 'fullnote', title: 'Full Note', icon: <FileText className="w-5 h-5" /> },
-                        ]}
-                        fab={
-                            <AddFab
-                                onClick={() => setDmConfirmOpen(true)}
-                                icon={ChevronRight}
-                                label="Next"
-                                className="absolute right-4"
-                            />
-                        }
-                    />
-                ) : (
-                    // Full Note page (terminal): the Done FAB over the glass footer.
-                    <NoteWizardFooter
-                        currentPage={currentPage} visiblePages={visiblePages} slideDirection={slideDirection}
-                        handleNext={handleDone}
-                        isMobile={isMobile}
-                    />
-                )}
-                {/* Desktop section editor — ONE card for the whole open; screens swap
-                    inside it via paneStack. z-40 clears the bottom island (z-20). */}
+                <NoteWizardFooter
+                    currentPage={currentPage} visiblePages={visiblePages} slideDirection={slideDirection}
+                    handleNext={handleAdvance}
+                    advanceRef={advanceRef}
+                />
+            </div>
                 {!isMobile && (
-                    <PaneCard
-                        isOpen={paneVisible && paneStack.hasScreen}
-                        onClose={closePane}
-                        title={paneStack.title ?? 'Note section'}
-                        onBack={paneStack.canBack ? paneStack.onBack : undefined}
-                        leading={paneStack.headerLeft}
-                        actions={paneStack.headerActions}
-                        footer={(paneStack.footer || paneStack.rightFooter) ? (
-                            <div className="flex items-center justify-between gap-2 px-3 py-2">
-                                <div className="flex items-center gap-2">{paneStack.footer}</div>
-                                <div className="flex items-center gap-2">{paneStack.rightFooter}</div>
-                            </div>
-                        ) : undefined}
-                        closeOnEsc={false}
-                        zIndex={40}
-                    >
+                    <StackPane stack={paneStack} isOpen={paneVisible} onClose={closePane}>
                         <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
-                    </PaneCard>
+                    </StackPane>
                 )}
-                {!isMobile && <NoteExportPane flow={exportFlow} desktopZIndex={45} />}
+                {!isMobile && <NoteExportPane flow={exportFlow} />}
                 <ConfirmDialog
                     visible={dmConfirmOpen}
                     title="Include decision making in note?"
@@ -748,8 +726,24 @@ export const WriteNotePage = ({
                     items={finishOptions}
                     onClose={() => setFinishOpen(false)}
                 />
-            </div>
-        </BaseDrawer>
+                <PaneSurface
+                    isOpen={dmOpen}
+                    onClose={() => setDmOpen(false)}
+                    title="Decision Making"
+                    eyebrow={`${disposition.type} · ${disposition.text}`}
+                    maxHeight={80}
+                    zIndex={1150}
+                    desktopZIndex={75}
+                >
+                    <div className="px-4 py-3">
+                        <DecisionMaking
+                            algorithmOptions={algorithmOptions}
+                            cardStates={cardStates}
+                            disposition={disposition}
+                        />
+                    </div>
+                </PaneSurface>
+        </PaneSurface>
         {isMobile && paneStack.hasScreen && (
             <StackSheet stack={paneStack} isOpen={paneVisible} onClose={closePane} maxHeight={80}>
                 <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>

@@ -18,6 +18,8 @@ interface ExpandableInputProps {
     onClick?: (e: React.MouseEvent) => void;
     /** Suppress the trailing clear (X) button — use when matching a plain text-input look. */
     hideClear?: boolean;
+    /** Drop the template trigger's gutter inset so it lines up with a px-0 field. */
+    flush?: boolean;
 }
 
 export function ExpandableInput({
@@ -29,6 +31,7 @@ export function ExpandableInput({
     multiline = false,
     onClick,
     hideClear = false,
+    flush = false,
 }: ExpandableInputProps) {
     const [cursorPosition, setCursorPosition] = useState(0);
     const [focused, setFocused] = useState(false);
@@ -56,9 +59,6 @@ export function ExpandableInput({
     // Browse affordance: only on multiline note editors that actually have templates,
     // and hidden while a template fill session is running.
     const showTemplatesTrigger = multiline && expanders.length > 0 && !templateSession.isActive;
-    // Gutter stays reserved for the whole editor lifetime (not toggled with the trigger)
-    // so starting/ending a template session doesn't make the box jump.
-    const reserveTriggerGutter = multiline && expanders.length > 0;
 
     const applyCursor = useCallback((pos: number) => {
         setCursorPosition(pos);
@@ -137,7 +137,7 @@ export function ExpandableInput({
             }
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                if (templateSession.showDropdown && templateSession.selectedChoiceIndex >= 0 && activeNode.options) {
+                if (templateSession.showDropdown && templateSession.selectedChoiceIndex >= 0 && activeNode.type !== 'step') {
                     const opts = activeNode.options.filter((o) => o.trim() !== '');
                     if (templateSession.selectedChoiceIndex < opts.length) {
                         const result = fillCurrentAndAdvance(value, opts[templateSession.selectedChoiceIndex]);
@@ -224,10 +224,6 @@ export function ExpandableInput({
                     <textarea
                         ref={inputRef as React.RefObject<HTMLTextAreaElement>}
                         {...sharedProps}
-                        // Reserve a bottom gutter for the absolute Brackets trigger so text
-                        // stays above the icon (auto-resize grows the box) instead of running under it.
-                        // Inline style so it wins over any py-* in the caller's className.
-                        style={reserveTriggerGutter ? { paddingBottom: '3rem' } : undefined}
                     />
                 ) : (
                     <input
@@ -279,10 +275,14 @@ export function ExpandableInput({
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setPickerOpen((o) => !o)}
-                    className={`absolute bottom-3 left-4 z-10 w-7 h-7 rounded-md flex items-center justify-center bg-themewhite2 active:scale-95 transition-colors ${pickerOpen ? 'text-themeblue2 bg-themeblue2/10' : 'text-tertiary'}`}
+                    className={`absolute bottom-0 z-10 w-12 h-12 flex items-center ${flush ? 'left-0 justify-start' : 'left-0.5 justify-center'}`}
                     aria-label="Browse text templates"
                 >
-                    <Brackets size={16} />
+                    <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center backdrop-blur-sm shadow-sm transition-colors active:scale-95 ${pickerOpen ? 'text-themeblue2 bg-themeblue2/10' : 'text-tertiary bg-themewhite2/90'}`}
+                    >
+                        <Brackets size={17} />
+                    </span>
                 </button>
             )}
             <TextTemplatePicker

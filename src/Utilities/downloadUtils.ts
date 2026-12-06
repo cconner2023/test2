@@ -54,6 +54,6 @@ function anchorDownload(blob: Blob, filename: string): void {
  * Creates a Blob with application/pdf MIME type and triggers the download.
  */
 export function downloadPdfBytes(bytes: Uint8Array, filename: string): void {
-  const blob = new Blob([bytes], { type: 'application/pdf' })
+  const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' })
   downloadBlob(blob, filename)
 }

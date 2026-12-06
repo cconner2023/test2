@@ -31,7 +31,7 @@ export class LoRaTransport implements SignalTransport {
 
   meshRouter: MeshRouter
   private adapter: MeshAdapter | null
-  private localNode: LoRaNodeId
+  readonly localNode: LoRaNodeId
 
   /** Buffer of received messages (push-based, drained by fetchUnread). */
   private receivedBuffer: SignalMessageRow[] = []

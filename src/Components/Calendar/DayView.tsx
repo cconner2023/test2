@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { CalendarEvent } from '../../Types/CalendarTypes'
 import { STATUS_META, DAY_START_HOUR, DAY_END_HOUR, HOUR_HEIGHT_PX, toLocalISOString, toDateKey } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
-import { formatHour, getEventPosition, resolveOverlaps } from './timeGrid'
+import { formatHour, resolveOverlaps } from './timeGrid'
 import { snapshotHtml } from './menuPress'
 
 interface DayViewProps {

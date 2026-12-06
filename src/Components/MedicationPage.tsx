@@ -1,5 +1,5 @@
 import type { medListTypes } from "../Data/MedData"
-import { Section, SectionCard } from '@/Components/primitives/Section'
+import { Section } from '@/Components/primitives/Section'
 
 interface MedicationPageProps {
     medication: medListTypes
@@ -9,26 +9,21 @@ interface MedicationPageProps {
 function IconList({ items }: { items: Array<{ icon: string; text: string }> }) {
     return (
         <>
-            {items.map((item, idx) => {
-                const letter = item.icon.replace(/^Class\s+/, '')
-                return (
-                    <div
-                        key={idx}
-                        className={`flex items-baseline gap-2 px-4 py-3 ${idx > 0 ? 'border-t border-primary/6' : ''}`}
-                    >
-                        <span className="text-sm font-semibold text-primary shrink-0">{letter}:</span>
-                        <span className="flex-1 text-sm text-primary">{item.text}</span>
-                    </div>
-                )
-            })}
+            {items.map((item, idx) => (
+                <div
+                    key={idx}
+                    className={`flex items-baseline gap-3 px-4 py-3 ${idx > 0 ? 'border-t border-tertiary/8' : ''}`}
+                >
+                    <span className="shrink-0 text-sm font-semibold text-secondary">
+                        {item.icon.replace(/^Class\s+/, '')}
+                    </span>
+                    <p className="flex-1 min-w-0 text-sm text-secondary leading-relaxed">{item.text}</p>
+                </div>
+            ))}
         </>
     )
 }
 
-/**
- * Embeddable medication sections — content only, no scroll wrapper, no favorites pill.
- * Used by MedicationPage (full-page) and DecisionMaking (popover).
- */
 export function MedicationSections({ medication }: { medication: medListTypes }) {
     const sections = [
         { key: 'trade', title: 'Trade Name', content: medication.icon?.trim() || null },
@@ -45,32 +40,21 @@ export function MedicationSections({ medication }: { medication: medListTypes })
 
     return (
         <>
-            {sections.map(({ key, title, content }) => {
-                if (!content) return null
-                return (
-                    <Section key={key} title={title}>
-                        <SectionCard>
-                            <p className="px-4 py-3 text-sm text-primary leading-relaxed">
-                                {content}
-                            </p>
-                        </SectionCard>
-                    </Section>
-                )
-            })}
+            {sections.map(({ key, title, content }) => content && (
+                <Section key={key} title={title}>
+                    <p className="text-sm text-secondary leading-relaxed">{content}</p>
+                </Section>
+            ))}
 
             {hasPreg && (
                 <Section title="Pregnancy Considerations">
-                    <SectionCard>
-                        <IconList items={medication.preg!} />
-                    </SectionCard>
+                    <IconList items={medication.preg!} />
                 </Section>
             )}
 
             {hasAviation && (
                 <Section title="Aviation Considerations">
-                    <SectionCard>
-                        <IconList items={medication.aviation!} />
-                    </SectionCard>
+                    <IconList items={medication.aviation!} />
                 </Section>
             )}
         </>
@@ -78,11 +62,5 @@ export function MedicationSections({ medication }: { medication: medListTypes })
 }
 
 export function MedicationPage({ medication }: MedicationPageProps) {
-    return (
-        <div className="flex flex-col h-full w-full">
-            <div className="flex-1 overflow-y-auto px-4 py-3 pb-12">
-                <MedicationSections medication={medication} />
-            </div>
-        </div>
-    )
+    return <MedicationSections medication={medication} />
 }

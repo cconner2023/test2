@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createOncallPeer, type OncallPeer } from '../../lib/webrtc/oncallPeer'
 import { requestOncall, pollOncallSignal, markOncallMissedAnon, type OncallGreetingWire } from '../../lib/oncallAnonService'
 import { OncallVoicemailRecorder } from './OncallVoicemailRecorder'
+import { AUTH_CARD } from '@/Components/AuthChrome'
 
 const RING_TIMEOUT_MS = 30_000
 const POLL_INTERVAL_MS = 1300
@@ -13,23 +14,14 @@ interface Props {
   passcode: string
   passphrase: string
   clinicName: string
-  /** bad passphrase / on-call disabled → clear credentials back to stage 1 */
+
   onReject: () => void
-  /** Closed. `callerName` is set only when a call was actually placed (so the
-   *  caller can keep a reply lane open for ring-back); undefined on a pre-call
-   *  cancel. */
+
   onClose: (callerName?: string) => void
 }
 
 type State = 'name' | 'placing' | 'ringing' | 'connecting' | 'connected' | 'voicemail'
 
-/**
- * Outside-bundle live-call surface. Captures a name, places the call
- * (request_oncall is the passphrase-bearing action — mirrors submit), rings via
- * polled non-trickle signaling, connects P2P audio, and falls through to
- * voicemail on no-answer/decline/fail. Imports the WebRTC + seal stacks only —
- * NO `src/lib/signal/*` (bundle firewall intact).
- */
 export function OncallCallView({ supabase, passcode, passphrase, clinicName, onReject, onClose }: Props) {
   const [state, setState] = useState<State>('name')
   const [name, setName] = useState('')
@@ -43,7 +35,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
   const deadlineRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const elapsedRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const audioElRef = useRef<HTMLAudioElement | null>(null)
-  // Web-Audio ringback (no real telephony ring-back exists for WebRTC).
+
   const ringbackRef = useRef<{ ctx: AudioContext; stop: () => void } | null>(null)
 
   const stopPolling = useCallback(() => {
@@ -65,7 +57,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
       const o1 = ctx.createOscillator(); o1.frequency.value = 440
       const o2 = ctx.createOscillator(); o2.frequency.value = 480
       o1.connect(gain); o2.connect(gain); o1.start(); o2.start()
-      // US ring cadence: 2s on, 4s off.
+
       let on = false
       const cycle = () => {
         on = !on
@@ -77,7 +69,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
         ctx,
         stop: () => { clearInterval(iv); o1.stop(); o2.stop(); void ctx.close() },
       }
-    } catch { /* ringback is cosmetic */ }
+    } catch { }
   }, [])
 
   const teardown = useCallback(() => {
@@ -153,8 +145,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
       }
       callIdRef.current = res.data.call_id
       greetingRef.current = res.data.voicemail_greeting
-      // No exact on-call headcount any more (staffing recon) — just ring vs
-      // straight-to-voicemail when nobody is on-call.
+
       if (!res.data.will_ring) {
         goVoicemail()
         return
@@ -163,7 +154,6 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
       startRingback()
       beginPolling()
     } catch {
-      // mic denied or network error — offer voicemail if the call was placed, else bail
       if (callIdRef.current) goVoicemail()
       else { teardown(); onClose() }
     }
@@ -171,7 +161,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
 
   const hangUp = useCallback(() => {
     teardown()
-    // Only carry the name forward (→ reply lane) if a call was actually placed.
+
     onClose(callIdRef.current ? (name.trim() || 'Outside caller') : undefined)
   }, [teardown, onClose, name])
 
@@ -191,10 +181,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
 
       {state === 'name' && (
         <>
-          <div className="pb-2">
-            <p className="text-[9pt] font-semibold text-secondary tracking-widest uppercase">Request a call</p>
-          </div>
-          <div className="rounded-2xl bg-themewhite2 overflow-hidden">
+          <div className={AUTH_CARD}>
             <div className="px-4 py-2.5 border-b border-primary/6 bg-themewhite/30">
               <p className="text-[9pt] text-tertiary uppercase tracking-widest">Calling</p>
               <p className="text-sm font-medium text-primary">{clinicName}</p>
@@ -228,7 +215,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
       )}
 
       {(state === 'placing' || state === 'ringing' || state === 'connecting') && (
-        <div className="rounded-2xl bg-themewhite2 overflow-hidden px-4 py-8 text-center">
+        <div className={`${AUTH_CARD} px-4 py-8 text-center`}>
           <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-themeblue3/10 flex items-center justify-center">
             <Phone size={26} className="text-themeblue3 animate-pulse" />
           </div>
@@ -245,7 +232,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
       )}
 
       {state === 'connected' && (
-        <div className="rounded-2xl bg-themewhite2 overflow-hidden px-4 py-8 text-center">
+        <div className={`${AUTH_CARD} px-4 py-8 text-center`}>
           <p className="text-[9pt] text-tertiary uppercase tracking-widest mb-1">Connected</p>
           <p className="text-sm font-medium text-primary mb-1">{clinicName}</p>
           <p className="font-mono text-lg text-primary mb-5">

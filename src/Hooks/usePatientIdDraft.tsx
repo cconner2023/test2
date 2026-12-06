@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { PenLine, X } from 'lucide-react'
-import { TextInput, TextArea, DatePickerInput, TimeInput } from '@/Components/primitives/FormInputs'
+import { TextInput, TextArea, DatePickerInput, TimeInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { SignaturePad } from '@/Components/primitives/SignaturePad'
+import { ActionRow } from '@/Components/primitives/ActionRow'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
+import { components, ranksByComponent, payGradeByRank } from '@/Data/User'
 import { nowStamp, type PatientIdentification, type SF600Stamp } from '../Utilities/SF600Export'
 import type { DD689Extras } from '../Utilities/DD689Export'
 
@@ -10,6 +12,21 @@ const EMPTY: PatientIdentification = {
   lastName: '', firstName: '', middleInitial: '',
   dodid: '', gender: '', dob: '', rankGrade: '',
 }
+
+const RANK_OPTIONS: readonly { value: string; label: string }[] = (() => {
+  const seen = new Set<string>()
+  const out: { value: string; label: string }[] = []
+  for (const component of components) {
+    for (const rank of ranksByComponent[component]) {
+      const grade = payGradeByRank[component][rank]
+      const label = grade ? `${rank} / ${grade}` : rank
+      if (seen.has(label)) continue
+      seen.add(label)
+      out.push({ value: label, label })
+    }
+  }
+  return out
+})()
 
 const GENDER_OPTIONS: { value: 'M' | 'F'; label: string }[] = [
   { value: 'M', label: 'M' },
@@ -112,10 +129,12 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
         )}
 
         {/* Rank / Grade */}
-        <TextInput
+        <PickerInput
           value={draft.rankGrade}
           onChange={(v) => upd({ rankGrade: v })}
+          options={RANK_OPTIONS}
           placeholder="Rank / Grade"
+          searchable
         />
 
         {/* Note date / time — SF600 DATE column rows 1–2 */}
@@ -152,20 +171,13 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
                   type="button"
                   onClick={() => setSignatureImage(undefined)}
                   aria-label="Clear signature"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
+                  className="shrink-0 w-8 h-8 rounded-full bg-tertiary/8 flex items-center justify-center active:scale-95 transition-all"
                 >
-                  <X size={15} />
+                  <X size={14} className="text-tertiary" />
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setSigning(true)}
-                className="w-full flex items-center gap-3 px-4 py-3 text-left text-base md:text-sm text-tertiary active:bg-primary/5 transition-colors"
-              >
-                <PenLine size={16} className="shrink-0" />
-                Medic signature
-              </button>
+              <ActionRow icon={PenLine} label="Medic signature" onClick={() => setSigning(true)} />
             )}
           </>
         )}

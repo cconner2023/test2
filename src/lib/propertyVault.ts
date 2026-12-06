@@ -22,7 +22,7 @@ import {
 import { pruneClinicSessions } from './signal/clinicSession'
 import { serializeContent } from './signal/messageContent'
 import type { PropertyEventContent, PropertyEventPayload, PropertyEntity } from './signal/messageContent'
-import { encryptForAllClinicDevices, fanOutToClinics, type FanOutOutcome } from './clinicFanOut'
+import { encryptForAllClinicDevices, fanOutToClinics, VAULT_DEVICE_ID, type FanOutOutcome } from './clinicFanOut'
 
 const logger = createLogger('PropertyVault')
 
@@ -182,14 +182,24 @@ export async function sendPropertyEventsBatch(
       }
       await pruneClinicSessions(targetClinicId, new Set(devicesResult.data.map(d => d.deviceId)))
       const targetDevices = devicesResult.data.filter(d => d.deviceId !== clinicDeviceId)
-      if (targetDevices.length === 0) continue
+      if (targetDevices.length === 0) {
+        logger.warn(`No peer devices for property batch fan-out to ${targetClinicId}`)
+        for (const p of clinicEvents) markFailed(p.originId, targetClinicId)
+        continue
+      }
+      const vaultTargeted = targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID)
 
       // Encrypt SEQUENTIALLY (ratchet is stateful), collect the network sends, then await them
       // together — the sends only insert already-sealed envelopes, so they're safe to parallelize.
       const sends: Promise<{ originId: string; ok: boolean }>[] = []
       for (const p of clinicEvents) {
-        const inputs = await encryptForAllClinicDevices(targetClinicId, targetDevices, p.serialized, userId)
+        const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, p.serialized, userId)
         if (inputs.length === 0) {
+          markFailed(p.originId, targetClinicId)
+          continue
+        }
+        if (vaultTargeted && missingDeviceIds.includes(VAULT_DEVICE_ID)) {
+          logger.warn(`Property batch fan-out to ${targetClinicId} could not reach the clinic vault`)
           markFailed(p.originId, targetClinicId)
           continue
         }

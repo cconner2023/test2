@@ -10,7 +10,7 @@ interface Props {
   callId: string
   offer: RTCSessionDescriptionInit
   fromName: string
-  /** Fired on decline / hangup / connection end so the parent clears the call. */
+
   onEnded: () => void
 }
 
@@ -20,13 +20,6 @@ function fmt(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-/**
- * Outside-party incoming ring-back surface (anon bundle). The medic is the
- * offerer; here we are the ANSWERER — accept → oncallPeer.createAnswer(offer) →
- * submit 'answer' (full gather-once SDP). Imports the WebRTC + anon service only,
- * NO src/lib/signal/*. A medic hangup arrives via the parent poll loop, which
- * unmounts this view (cleanup tears the peer down).
- */
 export function OutsideSessionCallView({ supabase, sessionId, callId, offer, fromName, onEnded }: Props) {
   const [state, setState] = useState<State>('incoming')
   const [elapsed, setElapsed] = useState(0)

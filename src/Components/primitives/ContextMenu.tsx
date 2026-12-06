@@ -60,6 +60,7 @@ export interface MenuCardRow {
   node?: ReactNode
   /** When set, selecting this row drills into another searchable level. */
   drill?: SearchLevelSpec
+  selected?: boolean
 }
 
 /** A searchable list level for AnchoredMenu (`list` layout): a filter field over a
@@ -71,6 +72,9 @@ export interface SearchLevelSpec {
   rows: (filter: string) => MenuCardRow[]
   onPick?: (row: MenuCardRow) => void
   emptyText?: string
+  rowVariant?: 'card' | 'personnel'
+  multi?: boolean
+  actions?: (filter: string) => ContextMenuAction[]
 }
 
 /** Render a single menu item — a custom-glyph button when `node` is set, else an ActionButton. */

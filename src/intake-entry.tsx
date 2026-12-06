@@ -20,7 +20,6 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 })
 
-// Parse passcode from the URL hash fragment (inbound QR: `#p=<passcode>`).
 function parsePasscodeFromHash(): string {
   if (typeof window === 'undefined') return ''
   const hash = window.location.hash.replace(/^#/, '')
@@ -28,9 +27,6 @@ function parsePasscodeFromHash(): string {
   return params.get('p') ?? ''
 }
 
-// Outbound outside-entity invite (medic-emailed link): the raw token rides in the
-// query (`?i=<token>`) and the fragment_secret in the hash (`#k=<fragment>`). The
-// fragment stays client-side — it never reaches the server on this open.
 function parseInvite(): { token: string; fragment: string } | null {
   if (typeof window === 'undefined') return null
   const token = new URLSearchParams(window.location.search).get('i')
@@ -45,11 +41,8 @@ if (!root) throw new Error('intake-root mount node missing')
 const invite = parseInvite()
 const initialPasscode = parsePasscodeFromHash()
 
-// The invite token, its #k= fragment secret and the #p= passcode are read once above;
-// drop them from the address bar and history so they don't linger for the next person
-// on a shared device or in synced browser history.
 if (invite || initialPasscode) {
-  try { window.history.replaceState(null, '', window.location.pathname) } catch { /* ignore */ }
+  try { window.history.replaceState(null, '', window.location.pathname) } catch { }
 }
 
 if (isFramed()) throw new Error('Refusing to render inside a frame')

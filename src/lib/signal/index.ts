@@ -51,6 +51,7 @@ export {
 export {
   uploadEncryptedAttachment,
   downloadDecryptedAttachment,
+  attachmentIsLocal,
 } from './attachmentService'
 
 export type { UploadResult } from './attachmentService'

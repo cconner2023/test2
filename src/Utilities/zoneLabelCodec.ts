@@ -10,11 +10,6 @@
 
 const PREFIX = 'BCN-ZONE:'
 
-/** Encode a zone (property_location) id into its opaque Data Matrix payload. */
-export function encodeZoneTag(zoneId: string): string {
-  return `${PREFIX}${zoneId}`
-}
-
 /**
  * Parse a scanned Data Matrix payload back to a zone id.
  * Returns the id when the payload is one of our zone tags, else null.

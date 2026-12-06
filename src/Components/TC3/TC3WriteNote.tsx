@@ -1,33 +1,29 @@
-import { memo, useMemo, useState, useEffect } from 'react'
-import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ClipboardList, Copy, Share2 } from 'lucide-react'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { AddFab } from '@/Components/primitives/AddFab'
+import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
+import { Section, SectionCard } from '@/Components/primitives/Section'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { BarcodeDisplay } from '../Barcode'
 import { copyText } from '../../Utilities/clipboardUtils'
+import { emitCopied } from '../../lib/copyFeedback'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { useAuthStore, selectIsAuthenticated } from '../../stores/useAuthStore'
+import { useSavedNotesStore } from '../../stores/useSavedNotesStore'
+import { SAVED_NOTES_CAP } from '../../lib/savedNotesDb'
 import { formatTC3Note, formatMISTReport } from '../../Utilities/TC3Formatter'
-import { getRegionLabel } from '../../Utilities/bodyRegionMap'
 import { encodeTC3Card } from '../../Utilities/tc3Codec'
 import { encryptBarcode } from '../../Utilities/barcodeCodec'
 import { TC3BodyDiagramSvg } from './TC3BodyDiagramSvg'
 import { TC3NineLine } from './TC3NineLine'
-import { CasualtyQueue } from './CasualtyQueue'
-import { orderByPriority, buildCasualtyStops, bandOf, BAND_META } from './casualtyOrder'
+import { orderByPriority, buildCasualtyStops } from './casualtyOrder'
 import type { TC3Card } from '../../Types/TC3Types'
 import type { UserTypes } from '../../Data/User'
-import { ActionPill } from '@/Components/primitives/ActionPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
-import { Section, SectionCard } from '@/Components/primitives/Section'
-import { BottomIsland } from '@/Components/primitives/BottomIsland'
-import { ChevronDown, User, Layers, Copy, Share2, ClipboardList } from 'lucide-react'
 
-const INJURY_COLORS: Record<string, string> = {
-  GSW: '#ef4444',
-  blast: '#f97316',
-  burn: '#eab308',
-  laceration: '#3b82f6',
-  fracture: '#8b5cf6',
-  amputation: '#dc2626',
-  other: '#6b7280',
+function casualtyName(card: TC3Card): string {
+  return [card.casualty.lastName, card.casualty.firstName].filter(Boolean).join(', ')
 }
 
 // ── Single-card section — owns its own encode/copy/share state ────────────
@@ -37,16 +33,11 @@ interface TC3CardSectionProps {
   profile: UserTypes
   userId: string | undefined
   isAuthenticated: boolean
-  /** When set, renders a labeled header above the content (bulk mode) */
-  label?: string
-  /** True only for the live active card — renders the sticky casualty switcher. */
-  activeContext?: boolean
-  /** MASCAL 9-line scope, owned by the drawer's BottomIsland. Active card only. */
-  scope?: 'this' | 'rollup'
-  paneEl?: HTMLElement | null
+  /** Reports the encoded string up to the shell, for the header's save action. */
+  onEncoded?: (text: string) => void
 }
 
-function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeContext, scope, paneEl }: TC3CardSectionProps) {
+function TC3CardSection({ card, profile, userId, isAuthenticated, onEncoded }: TC3CardSectionProps) {
   const [encodedText, setEncodedText] = useState('')
 
   const noteText = useMemo(() => formatTC3Note(card, profile), [card, profile])
@@ -57,15 +48,15 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeC
     ;(async () => {
       const encrypted = isAuthenticated ? await encryptBarcode(compactString) : null
       if (cancelled) return
-      setEncodedText(encrypted ?? compactString)
+      const next = encrypted ?? compactString
+      setEncodedText(next)
+      onEncoded?.(next)
     })()
     return () => { cancelled = true }
-  }, [compactString, isAuthenticated])
+  }, [compactString, isAuthenticated, onEncoded])
 
   // Plain text — the card carries no rich flavor worth preserving.
   const handleCopy = (text: string, label?: string) => { void copyText(text, label) }
-
-  const handleCopyMist = () => handleCopy(formatMISTReport(card), 'MIST handoff copied')
 
   const handleShare = async () => {
     if (!navigator.share) return
@@ -77,40 +68,27 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeC
   }
 
   const hasMarkers = card.markers.length > 0
-  const priority = card.evacuation.priority
+
+  // Corner actions self-consolidate via OverlayActionMenu: one action renders as
+  // its own tile, several collapse behind a single ellipsis.
+  const noteItems: ContextMenuItem[] = [
+    { key: 'mist', label: 'Copy MIST handoff', icon: ClipboardList, onAction: () => handleCopy(formatMISTReport(card), 'MIST handoff copied') },
+    { key: 'note', label: 'Copy note text', icon: Copy, onAction: () => handleCopy(noteText) },
+  ]
+  const encodedItems: ContextMenuItem[] = [
+    { key: 'encoded', label: 'Copy encoded text', icon: Copy, onAction: () => handleCopy(encodedText) },
+    ...(typeof navigator.share === 'function'
+      ? [{ key: 'share', label: 'Share note', icon: Share2, onAction: () => { void handleShare() } }]
+      : []),
+  ]
 
   return (
     <div className="space-y-4">
-      {/* Bulk mode label */}
-      {label && (
-        <div className="flex items-center gap-2 px-1">
-          <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${bandOf(card) ? BAND_META[bandOf(card)]?.color ?? 'bg-tertiary/30' : 'bg-tertiary/30'}`} />
-          <p className="text-sm font-semibold text-primary">{label}</p>
-          {card.expectant ? <span className="text-[9pt] text-secondary">— Expectant</span>
-            : priority && <span className="text-[9pt] text-secondary">— {priority}</span>}
-        </div>
-      )}
-
       {/* Body diagram with markers */}
       {hasMarkers && (
         <Section title="Injury Diagram" className="">
           <SectionCard className="p-3">
-            <TC3BodyDiagramSvg markers={card.markers} readOnly compact />
-            <div className="mt-2 pt-2 border-t border-tertiary/10 flex flex-wrap gap-x-3 gap-y-1">
-              {card.markers.map((m, i) => {
-                const region = m.bodyRegion ? getRegionLabel(m.bodyRegion) : `(${Math.round(m.x)}%, ${Math.round(m.y)}%)`
-                const markerLabel = [...m.injuries, ...m.procedures].join(', ') || 'Marker'
-                const color = m.injuries.length > 0
-                  ? (INJURY_COLORS[m.injuries[0]] ?? '#6b7280')
-                  : m.procedures.length > 0 ? '#22c55e' : '#f59e0b'
-                return (
-                  <div key={m.id} className="flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                    <span className="text-[9pt] md:text-[9pt] text-tertiary">{i + 1}. {markerLabel} ({region})</span>
-                  </div>
-                )
-              })}
-            </div>
+            <TC3BodyDiagramSvg markers={card.markers} readOnly compact numbered />
           </SectionCard>
         </Section>
       )}
@@ -118,156 +96,225 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, label, activeC
       {/* Note text */}
       <Section title="Note Preview" className="">
         <div className="relative">
+          <OverlayActionMenu items={noteItems} shadow="sm" />
           <SectionCard>
             <pre className="px-4 pt-3 pb-4 text-tertiary text-[9pt] whitespace-pre-wrap">
               {noteText || 'No content'}
             </pre>
           </SectionCard>
-          <ActionPill shadow="sm" placement="overlay">
-            <ActionButton icon={ClipboardList} label="Copy MIST Handoff" onClick={handleCopyMist} />
-            <ActionButton icon={Copy} label="Copy note text" onClick={() => handleCopy(noteText)} />
-          </ActionPill>
         </div>
-      </Section>
-
-      {/* Auto-derived 9-line MEDEVAC */}
-      <Section title="9-Line MEDEVAC" className="">
-        <TC3NineLine card={card} scope={activeContext ? scope : undefined} paneEl={paneEl} />
       </Section>
 
       {/* Encoded barcode */}
       <Section title="Encoded Note" className="">
         <div className="relative">
+          <OverlayActionMenu items={encodedItems} shadow="sm" />
           <SectionCard>
             <div className="px-3 pt-3 pb-4">
               {encodedText && <BarcodeDisplay encodedText={encodedText} layout={encodedText.length > 300 ? 'col' : 'row'} />}
             </div>
           </SectionCard>
-          <ActionPill shadow="sm" placement="overlay">
-            <ActionButton icon={Copy} label="Copy encoded text" onClick={() => handleCopy(encodedText)} />
-            {typeof navigator.share === 'function' && (
-              <ActionButton icon={Share2} label="Share note" onClick={handleShare} />
-            )}
-          </ActionPill>
         </div>
       </Section>
     </div>
   )
 }
 
-// ── Drawer shell ──────────────────────────────────────────────────────────
+const ALL_KEY = '__all__'
+
+interface TC3AllSectionProps {
+  entries: { card: TC3Card; heading: string }[]
+  profile: UserTypes
+}
+
+function TC3AllSection({ entries, profile }: TC3AllSectionProps) {
+  const noteText = useMemo(
+    () => entries
+      .map(({ card, heading }) => `=== ${heading} ===\n\n${formatTC3Note(card, profile)}`)
+      .join('\n\n\n'),
+    [entries, profile],
+  )
+  const mistText = useMemo(
+    () => entries
+      .map(({ card, heading }) => `=== ${heading} ===\n\n${formatMISTReport(card)}`)
+      .join('\n\n\n'),
+    [entries],
+  )
+
+  const handleShare = async () => {
+    if (!navigator.share) return
+    try {
+      await navigator.share({ title: 'TC3 Casualty Cards', text: noteText })
+    } catch {
+      return
+    }
+  }
+
+  const items: ContextMenuItem[] = [
+    { key: 'mist', label: 'Copy all MIST handoffs', icon: ClipboardList, onAction: () => { void copyText(mistText, 'MIST handoffs copied') } },
+    { key: 'note', label: 'Copy all note text', icon: Copy, onAction: () => { void copyText(noteText) } },
+    ...(typeof navigator.share === 'function'
+      ? [{ key: 'share', label: 'Share all notes', icon: Share2, onAction: () => { void handleShare() } }]
+      : []),
+  ]
+
+  return (
+    <Section title={`All Casualties (${entries.length})`} className="">
+      <div className="relative">
+        <OverlayActionMenu items={items} shadow="sm" />
+        <SectionCard>
+          <pre className="px-4 pt-3 pb-4 text-tertiary text-[9pt] whitespace-pre-wrap">
+            {noteText || 'No content'}
+          </pre>
+        </SectionCard>
+      </div>
+    </Section>
+  )
+}
+
+// ── Pane shell ────────────────────────────────────────────────────────────
 
 interface TC3WriteNoteProps {
   isVisible: boolean
   onClose: () => void
   /** Preview a specific card (single, from queue) */
   card?: TC3Card
-  /** Preview multiple cards (bulk export) */
-  cards?: TC3Card[]
 }
 
-export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, card: cardProp, cards }: TC3WriteNoteProps) {
+export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, card: cardProp }: TC3WriteNoteProps) {
   const storeCard = useTC3Store((s) => s.card)
   const queue = useTC3Store((s) => s.casualtyQueue)
   const profile = useAuthStore((s) => s.profile)
   const userId = useAuthStore((s) => s.user?.id)
   const isAuthenticated = useAuthStore(selectIsAuthenticated)
-  const [scope, setScope] = useState<'this' | 'rollup'>('rollup')
-  const [queueOpen, setQueueOpen] = useState(false)
-  const [paneEl, setPaneEl] = useState<HTMLDivElement | null>(null)
+  const savedNotes = useSavedNotesStore((s) => s.notes)
+  const saveNote = useSavedNotesStore((s) => s.save)
+  const restoreFromQueue = useTC3Store((s) => s.restoreFromQueue)
+  const [encoded, setEncoded] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const savedIdRef = useRef<string | undefined>(undefined)
 
-  const isBulk = cards && cards.length > 1
-  const effectiveCards = isBulk ? cards : [cardProp ?? storeCard]
+  const singleCard = cardProp ?? storeCard
 
-  // The live active card carries a casualty switcher in the drawer header itself.
-  const isLiveActive = !isBulk && (cardProp ?? storeCard).id === storeCard.id
+  // The live active card carries the casualty switcher.
+  const isLiveActive = singleCard.id === storeCard.id
 
-  // MASCAL scope island shows only for the live active card with a non-empty queue.
-  const isMascal = !isBulk && !cardProp && queue.length > 0
-  const total = queue.length + 1
+  // A different casualty is a different My Notes entry — never an update of the last.
+  useEffect(() => { savedIdRef.current = undefined }, [singleCard.id, isVisible])
 
-  const activeCode = useMemo(() => {
-    const ordered = orderByPriority([{ card: storeCard }, ...queue.map((q) => ({ card: q.card }))]).map((r) => r.card)
-    return buildCasualtyStops(ordered).find((s) => s.id === storeCard.id)?.label ?? ''
-  }, [storeCard, queue])
-  const activeLabel = [storeCard.casualty.lastName, storeCard.casualty.firstName].filter(Boolean).join(', ') || 'Unknown'
+  useEffect(() => { setShowAll(false) }, [isVisible])
 
-  const title = isBulk
-    ? `TC3 Export — ${cards.length} Casualties`
-    : cardProp
-    ? `TC3 — ${[cardProp.casualty.lastName, cardProp.casualty.firstName].filter(Boolean).join(', ') || 'Unknown'}`
-    : 'TC3 Card — Export'
+  const orderedCards = useMemo(
+    () => orderByPriority([{ card: storeCard }, ...queue.map((q) => ({ card: q.card }))]).map((r) => r.card),
+    [storeCard, queue],
+  )
 
-  // On the live card the header title becomes the casualty switcher (opens the
-  // roster). Other cards use the plain title — no second in-body header needed.
-  const titleNode = isLiveActive ? (
-    <button
-      type="button"
-      onClick={() => setQueueOpen(true)}
-      className="flex items-center gap-2 min-w-0 -ml-1 px-2 py-1 rounded-full hover:bg-themeblue2/5 active:scale-95 transition-transform"
-    >
-      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${bandOf(storeCard) ? BAND_META[bandOf(storeCard)]?.color ?? 'bg-tertiary/30' : 'bg-tertiary/30'}`} />
-      <span className="truncate text-[13pt] md:text-[11pt] font-semibold text-primary">{activeCode} · {activeLabel}</span>
-      <ChevronDown size={16} className="text-tertiary shrink-0" />
-    </button>
-  ) : undefined
+  const stops = useMemo(
+    () => buildCasualtyStops(orderedCards).map((stop, i) => ({
+      id: stop.id,
+      code: stop.label,
+      name: casualtyName(orderedCards[i]),
+    })),
+    [orderedCards],
+  )
+
+  const casualtyTabs = useMemo(
+    () => [
+      { key: ALL_KEY, label: 'All' },
+      ...stops.map((s) => ({ key: s.id, label: [s.code, s.name].filter(Boolean).join(' · ') })),
+    ],
+    [stops],
+  )
+
+  const allEntries = useMemo(
+    () => orderedCards.map((card, i) => ({
+      card,
+      heading: [stops[i]?.code, stops[i]?.name].filter(Boolean).join(' · '),
+    })),
+    [orderedCards, stops],
+  )
+
+  const pickCasualty = useCallback(
+    (id: string) => {
+      if (id === ALL_KEY) { setShowAll(true); return }
+      setShowAll(false)
+      if (id !== storeCard.id) restoreFromQueue(id)
+    },
+    [storeCard.id, restoreFromQueue],
+  )
+
+  const isUpdate = !!savedIdRef.current && savedNotes.some((n) => n.id === savedIdRef.current)
+  const saveLabel = isUpdate
+    ? 'Update My Notes'
+    : savedNotes.length >= SAVED_NOTES_CAP ? 'Save to My Notes (replaces oldest)' : 'Save to My Notes'
+
+  const handleSave = useCallback(async () => {
+    if (!encoded) return
+    const id = await saveNote({
+      id: savedIdRef.current,
+      userId: userId ?? null,
+      kind: 'tc3',
+      encodedText: encoded,
+      symptomIcon: 'TC3',
+      symptomText: 'TC3 Casualty Card',
+      dispositionType: singleCard.evacuation.priority || '',
+      dispositionText: singleCard.triage || 'Battle Injury',
+    })
+    if (!id) return
+    savedIdRef.current = id
+    emitCopied(isUpdate ? 'My Notes updated' : 'Saved to My Notes')
+  }, [encoded, saveNote, userId, singleCard, isUpdate])
+
+  const hasSwitcher = isLiveActive && stops.length > 1
+  const allMode = showAll && hasSwitcher
 
   return (
-    <BaseDrawer
-      isVisible={isVisible}
+    <PaneSurface
+      isOpen={isVisible}
       onClose={onClose}
-      fullHeight="90dvh"
-      mobileClassName="flex flex-col bg-themewhite2"
-      desktopSize="half"
-      header={{ title, titleNode }}
-      scrollDisabled
+      title="TC3 note"
+      width={480}
+      maxHeight={90}
+      desktopZIndex={70}
     >
-      <div ref={setPaneEl} className="h-full relative flex flex-col">
-        {isLiveActive && <CasualtyQueue isOpen={queueOpen} onClose={() => setQueueOpen(false)} />}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 py-3 md:p-5 pb-28">
-          <div className="space-y-8">
-            {effectiveCards.map((c, i) => {
-              const name = [c.casualty.lastName, c.casualty.firstName].filter(Boolean).join(', ') || `Casualty #${i + 1}`
-              return (
-                <div key={c.id}>
-                  {isBulk && i > 0 && <div className="border-t border-tertiary/10 -mt-4 mb-8" />}
-                  <TC3CardSection
-                    card={c}
-                    profile={profile}
-                    userId={userId}
-                    isAuthenticated={isAuthenticated}
-                    label={isBulk ? name : undefined}
-                    activeContext={!isBulk && c.id === storeCard.id}
-                    scope={scope}
-                    paneEl={paneEl}
-                  />
-                </div>
-              )
-            })}
-          </div>
+      {hasSwitcher && (
+        <div className="sticky top-0 z-10 px-4 pt-1 pb-1 border-b border-primary/6 bg-themewhite3">
+          <UnderlineTabs tabs={casualtyTabs} value={allMode ? ALL_KEY : singleCard.id} onChange={pickCasualty} ariaLabel="Casualty" />
         </div>
+      )}
 
-        {isMascal && (
-          <BottomIsland
-            glass
-            z="z-20"
-            ariaLabel="9-line scope"
-            activeId={scope}
-            onSelect={(id) => setScope(id as typeof scope)}
-            stops={[
-              { id: 'this', title: 'This casualty', icon: <User className="w-5 h-5" /> },
-              {
-                id: 'rollup',
-                title: `Roll-up · ${total} casualties`,
-                icon: <Layers className="w-5 h-5" />,
-                badge: (
-                  <span className="absolute -top-0.5 right-0 min-w-[15px] h-[15px] px-1 rounded-full bg-themeblue2 text-white text-[8pt] font-bold leading-[15px] text-center">{total}</span>
-                ),
-              },
-            ]}
-          />
+      <div className="px-4 py-3 space-y-4">
+        {allMode ? (
+          <>
+            <TC3AllSection entries={allEntries} profile={profile} />
+
+            <Section title="9-Line MEDEVAC" className="">
+              <TC3NineLine card={singleCard} scope="all" />
+            </Section>
+          </>
+        ) : (
+          <>
+            <TC3CardSection
+              card={singleCard}
+              profile={profile}
+              userId={userId}
+              isAuthenticated={isAuthenticated}
+              onEncoded={setEncoded}
+            />
+
+            {/* Auto-derived 9-line MEDEVAC */}
+            <Section title="9-Line MEDEVAC" className="">
+              <TC3NineLine card={singleCard} />
+            </Section>
+          </>
         )}
       </div>
-    </BaseDrawer>
+
+      {!!encoded && !allMode && (
+        <div className="sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none">
+          <AddFab icon={Check} label={saveLabel} onClick={() => { void handleSave() }} />
+        </div>
+      )}
+    </PaneSurface>
   )
 })

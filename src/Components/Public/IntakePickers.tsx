@@ -36,22 +36,17 @@ function calendarDays(year: number, month: number): (Date | null)[] {
   return days
 }
 
-/** Format HHMM military -> "HH:MM" wall-clock display. */
 function formatTime(hhmm: string): string {
   if (!hhmm || hhmm.length !== 4) return ''
   return `${hhmm.slice(0, 2)}:${hhmm.slice(2)}`
 }
 
-/** 30-min military preset options: "0000", "0030", … "2330". Mirrors
- *  src/Types/CalendarTypes.ts MILITARY_TIME_OPTIONS — inlined so the anon
- *  bundle doesn't drag in CalendarTypes' MissionTypes/MedevacTypes graph. */
 const MILITARY_TIME_OPTIONS: readonly string[] = Array.from({ length: 48 }, (_, i) => {
   const h = String(Math.floor(i / 2)).padStart(2, '0')
   const m = i % 2 === 0 ? '00' : '30'
   return `${h}${m}`
 })
 
-/** Combine a date (YYYY-MM-DD) + military time (HHMM) into a Date in local TZ. */
 export function combineDateTime(date: string, hhmm: string): Date | null {
   if (!date || !hhmm || hhmm.length !== 4) return null
   const [y, m, d] = date.split('-').map(Number)
@@ -61,9 +56,6 @@ export function combineDateTime(date: string, hhmm: string): Date | null {
   return new Date(y, m - 1, d, hh, mm)
 }
 
-/** Free-form 4-digit military time input (0000–2359). Borderless to match the
- *  surrounding form-row style. Lifted from FormInputs.tsx TimeInput minus the
- *  useIsMobile sizing branch. */
 export const TimeInput = ({
   value,
   onChange,
@@ -109,8 +101,6 @@ export const TimeInput = ({
   )
 }
 
-/** Lifted verbatim from FormInputs.tsx DatePickerCalendar. Pure: no main-app
- *  deps. Renders a month-grid + month-zoom-out picker. */
 export function DatePickerCalendar({
   value,
   onChange,
@@ -340,9 +330,8 @@ export function DateTimeRow({
   label,
   minDate,
 }: {
-  /** ISO YYYY-MM-DD */
   date: string
-  /** Military HHMM */
+
   time: string
   onDateChange: (val: string) => void
   onTimeChange: (val: string) => void

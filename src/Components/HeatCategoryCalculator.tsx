@@ -26,9 +26,8 @@ export function HeatCategoryCalculator() {
   return (
     <div className="px-4 py-4 space-y-4">
 
-      {/* Mode toggle */}
       <div
-        className="flex items-center gap-3 px-4 py-3.5 rounded-xl bg-themewhite2 cursor-pointer"
+        className="flex items-center gap-3 px-4 py-3.5 cursor-pointer"
         onClick={() => setEstimated(e => !e)}
         role="button"
         tabIndex={0}
@@ -46,8 +45,7 @@ export function HeatCategoryCalculator() {
         <ToggleSwitch checked={estimated} />
       </div>
 
-      {/* Input fields */}
-      <div className="rounded-2xl bg-themewhite2 overflow-hidden">
+      <div>
         {!estimated ? (
           <TextInput
             value={wbgtInput}
@@ -77,21 +75,18 @@ export function HeatCategoryCalculator() {
         )}
       </div>
 
-      {/* Estimated WBGT echo */}
       {estimated && wbgtNum !== null && (
         <p className="text-[9pt] text-center text-tertiary">
           Est. WBGT — <span className="font-semibold text-primary">{wbgtNum}°F</span>
         </p>
       )}
 
-      {/* Out-of-range note */}
       {wbgtNum !== null && !category && (
         <p className="text-[9pt] text-tertiary text-center">
           {wbgtNum < 78 ? `WBGT ${wbgtNum}°F — below Cat 1, no restrictions` : `WBGT ${wbgtNum}°F — above scale`}
         </p>
       )}
 
-      {/* Reference table */}
       <div className="rounded-xl border border-tertiary/8 overflow-hidden">
         <div
           className="grid text-[9pt] font-medium text-tertiary uppercase tracking-wide bg-tertiary/4"

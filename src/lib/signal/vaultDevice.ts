@@ -405,7 +405,7 @@ async function fetchVaultRow(userId: string): Promise<VaultDeviceKeysRow | null>
  */
 async function deriveWrappingKey(
   password: string,
-  salt: Uint8Array,
+  salt: Uint8Array<ArrayBuffer>,
   iterations: number
 ): Promise<CryptoKey> {
   const keyMaterial = await crypto.subtle.importKey(
@@ -651,7 +651,7 @@ export async function deriveAndCacheVaultKey(
   let iters = iterations ?? VAULT_KDF_ITERATIONS
 
   if (!saltHex) {
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from('vault_device_keys')
       .select('salt, kdf_iterations')
       .eq('user_id', userId)

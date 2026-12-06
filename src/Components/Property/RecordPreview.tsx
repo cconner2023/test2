@@ -3,9 +3,10 @@ import { Pencil, Trash2, X, Check, FileText, Paperclip, AlertTriangle, Wrench, t
 import type { AuditEvent } from '../../lib/auditTypes'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useAuthStore } from '../../stores/useAuthStore'
-import { useClinicMedics } from '../../Hooks/useClinicMedics'
-import { downloadDecryptedAttachment, uploadEncryptedAttachment } from '../../lib/signal'
+import { useRosterParties } from '../../Hooks/useRosterParties'
+import { downloadDecryptedAttachment } from '../../lib/signal'
 import { pmcsOpened, pmcsCorrected } from '../../lib/pmcsFold'
+import { docOf } from '../Timeline/auditPresent'
 import type { PmcsDoc } from '../../lib/propertyService'
 import { createPortal } from 'react-dom'
 import { PaneStack } from '@/Components/primitives/PaneStack'
@@ -13,12 +14,14 @@ import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { PillButton } from '@/Components/primitives/HeaderPill'
+import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { TextInput, DatePickerInput } from '@/Components/primitives/FormInputs'
 import { PartyPicker, partyLabel, type Party } from './PartyPicker'
 import { FuelMeter } from '@/Components/DomainInputs'
 import { DocScanner } from './DocScanner'
-import { ensurePdfFile } from '../../lib/docScan'
-import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
+import { uploadRecordDoc, DOC_UPLOAD_ERROR } from '../../lib/recordDoc'
+import { SectionHeader } from '@/Components/primitives/Section'
+import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { formatDtg } from '../../Utilities/propertyDates'
 import { createLogger } from '../../Utilities/Logger'
 
@@ -51,11 +54,6 @@ interface RecordPreviewProps extends RecordPreviewCoreProps {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-
-function docOf(e: AuditEvent | null): PmcsDoc | null {
-  const d = e?.payload?.doc
-  return d && typeof d === 'object' && typeof (d as PmcsDoc).path === 'string' ? (d as PmcsDoc) : null
-}
 
 /**
  * Headless core — all the view/edit/delete state + handlers, returning the body,
@@ -104,7 +102,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
   const editPmcsEntry = usePropertyStore((s) => s.editPmcsEntry)
   const deletePmcsEntry = usePropertyStore((s) => s.deletePmcsEntry)
   const userId = useAuthStore((s) => s.user?.id)
-  const { medics } = useClinicMedics()
 
   const isOpen = !!event
   const editable = event?.eventType === 'fault.opened' || event?.eventType === 'fault.corrected'
@@ -120,16 +117,7 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
   // PMCS readings (mileage + fuel) are vehicle-only; a vehicle is a `location` subject.
   const isVehicle = event?.subjectType === 'location'
 
-  // Cluster roster for the party pickers — { id, "RANK Last First" }, byte-identical
-  // to what PmcsSheet / DispatchSheet build, so a name recorded by an intake re-hydrates
-  // to the same member here.
-  const members = useMemo(
-    () => medics
-      .map((m) => ({ id: m.id, displayName: [m.rank, m.lastName, m.firstName].filter(Boolean).join(' ').trim() }))
-      .filter((m) => m.displayName.length > 0)
-      .sort((a, b) => a.displayName.localeCompare(b.displayName)),
-    [medics],
-  )
+  const members = useRosterParties()
   // The seeding effect reads the roster through a ref, NOT as a dependency: the roster
   // arrives asynchronously, and a mid-edit load must not re-seed the form and discard
   // typed values. A name that matches no member re-hydrates as an external party.
@@ -211,18 +199,11 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     // pipeline as the intake); else keep the existing doc unless it was removed.
     let resolvedDoc: PmcsDoc | undefined
     if (newDocFile) {
-      if (!userId) { setDocError('Could not upload the document — try again.'); setBusy(false); return }
-      const pdf = await ensurePdfFile(newDocFile)
       // The replaced doc's object is kept: the event's earlier version in the audit
       // history still points at it, and the server cannot see audit payloads to tell.
-      const up = await uploadEncryptedAttachment(userId, pdf, { class: 'p' })
-      if (!up.ok) {
-        logger.warn('record doc upload failed:', up.error)
-        setDocError('Could not upload the document — try again.')
-        setBusy(false)
-        return
-      }
-      resolvedDoc = { path: up.data.path, key: up.data.key, ...(up.data.store ? { store: up.data.store } : {}), mime: pdf.type || undefined, name: pdf.name }
+      const uploaded = await uploadRecordDoc(userId, newDocFile)
+      if (!uploaded) { setDocError(DOC_UPLOAD_ERROR); setBusy(false); return }
+      resolvedDoc = uploaded
     } else if (doc && !docRemoved) {
       resolvedDoc = doc
     }
@@ -360,28 +341,12 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
         {/* Picked-file / existing-doc chip (the attach trigger rides the footer, or
             the row below it when the host asked for attachInBody). */}
         {docName && (
-          <div className="flex items-center gap-3 px-4 py-3">
-            <button
-              type="button"
-              onClick={docViewable ? openDoc : undefined}
-              disabled={busy || !docViewable}
-              className="flex items-center gap-3 flex-1 min-w-0 text-left disabled:cursor-default"
-            >
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-themeblue3/10 text-themeblue2">
-                <FileText size={14} />
-              </div>
-              <span className="flex-1 min-w-0 text-sm font-medium text-primary truncate">{docName}</span>
-            </button>
-            <button
-              type="button"
-              onClick={removeDoc}
-              disabled={busy}
-              className="shrink-0 w-8 h-8 rounded-full bg-tertiary/8 flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
-              aria-label="Remove document"
-            >
-              <X size={14} className="text-tertiary" />
-            </button>
-          </div>
+          <AttachedDocRow
+            name={docName}
+            onOpen={docViewable ? openDoc : undefined}
+            onRemove={removeDoc}
+            busy={busy}
+          />
         )}
         {/* Attach/replace as a FIELD of the form (attachInBody hosts) — the document
             belongs to the record being edited, so a footer-less host keeps it in the
@@ -422,7 +387,7 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     // Open 5988E/dispatch-form button), identical to the Custody-roster detail. Edit
     // (footer) flips to the form above.
     body = event ? (
-      <div className="px-3 py-3 space-y-3">
+      <div className="pb-3">
         <RecordReviewBody event={event} />
       </div>
     ) : null
@@ -456,29 +421,31 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     // (PropertyRecordDetail) shows, so a tapped history row drills into ONE
     // consistent card across every surface. Edit/Delete live in the footer.
     body = (
-      <div className="px-3 py-3 space-y-3">
+      <div className="pb-3">
         {event && <RecordSummaryCard Icon={Icon} tint={tint} label={label} detail={detail} occurredAt={event.occurredAt} />}
         {doc && (
-          <button
-            type="button"
-            onClick={openDoc}
-            disabled={busy}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all disabled:opacity-40"
-          >
-            <FileText size={15} className="shrink-0" />
-            <span className="flex-1 min-w-0 text-left text-sm font-medium truncate">
-              {doc.name || 'View document'}
-            </span>
-          </button>
+          <div className="px-4 pt-1">
+            <button
+              type="button"
+              onClick={openDoc}
+              disabled={busy}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all disabled:opacity-40"
+            >
+              <FileText size={15} className="shrink-0" />
+              <span className="flex-1 min-w-0 text-left text-sm font-medium truncate">
+                {doc.name || 'View document'}
+              </span>
+            </button>
+          </div>
         )}
       </div>
     )
   }
 
-  // Footer. The structured forms mirror the intake's split footer: secondary actions
-  // LEFT (Scan/Replace the doc + Delete), the success Save PillButton RIGHT — same
-  // primitives the Record/Dispatch intake uses. Other rows keep the legacy left pill
-  // (Edit when free-text + Delete) in view mode only; the dismiss X rides the right.
+  // Footer. The structured forms mirror the intake's split: secondary actions in the
+  // footer (Scan/Replace the doc + Delete), the success Save in the HEADER pill row —
+  // same primitives the Record/Dispatch intake uses. Other rows keep the legacy left
+  // pill (Edit when free-text + Delete) in view mode only.
   const footer = formKind && mode === 'edit' ? (
     <FooterPill>
       {!attachInBody && (
@@ -506,12 +473,10 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     </FooterPill>
   ) : undefined
 
-  // Right footer — the familiar success PillButton (mirrors "Record PMCS" / "Dispatch"
-  // / "Return"), disabled until the required fields are set. Only while editing a form.
-  const rightFooter = formKind && mode === 'edit' && canSave && !busy ? (
-    <FooterPill side="right">
-      <PillButton icon={Check} iconSize={16} accent="success" onClick={saveForm} label="Save" />
-    </FooterPill>
+  // Header action — the familiar success PillButton (mirrors "Record PMCS" / "Dispatch"
+  // / "Return"), present only once the required fields are set. Only while editing a form.
+  const headerAction = formKind && mode === 'edit' && canSave && !busy ? (
+    <PillButton icon={Check} iconSize={18} accent="success" onClick={saveForm} label="Save" />
   ) : undefined
 
   // Canonical destructive-confirm primitive. Placed INSIDE the host overlay's
@@ -538,22 +503,65 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     ? null
     : `${formKind === 'pmcs' ? 'PMCS' : formKind === 'dispatch-close' ? 'Return' : 'Dispatch'} ${formatDtg(event.occurredAt)}`
 
-  // `body`/`footer`/`confirm` are the ready-made parts; the raw actions below let a
-  // host whose HEADER owns the verbs (Save in the pill row, Delete in the read-mode
-  // ellipsis — the calendar pane convention) drive the same surface without a footer.
+  // `body`/`footer`/`headerAction`/`confirm` are the ready-made parts; the raw actions
+  // below let a host that owns its own header (Delete in the read-mode ellipsis — the
+  // calendar pane convention) drive the same surface without a footer.
   return {
-    isOpen, title, body, footer, rightFooter, confirm, saving,
+    isOpen, title, body, footer, headerAction, confirm, saving,
     mode,
     setMode,
     busy,
     canSave,
+    canEdit: !!formKind || editable,
     save: formKind ? saveForm : saveEdit,
     requestDelete: () => setConfirmOpen(true),
   }
 }
 
+export type RecordView = ReturnType<typeof useRecordPreview>
+
+export function recordScreen(
+  record: RecordView,
+  {
+    fallbackTitle = '',
+    extraActions,
+    onClosed,
+  }: {
+    fallbackTitle?: string
+    extraActions?: ReactNode
+    onClosed?: () => void
+  } = {},
+) {
+  return {
+    title: record.title ?? fallbackTitle,
+    onBack: (nav: { pop: () => void }) => {
+      if (record.mode === 'edit') { record.setMode('view'); return }
+      nav.pop(); onClosed?.()
+    },
+    headerActions: record.mode === 'edit' ? record.headerAction : (
+      <>
+        {extraActions}
+        <OverlayHeaderMenu
+          items={[
+            ...(record.canEdit
+              ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => record.setMode('edit') }]
+              : []),
+            { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: record.requestDelete },
+          ]}
+        />
+      </>
+    ),
+    render: () => (
+      <>
+        {record.body}
+        {record.confirm}
+      </>
+    ),
+  }
+}
+
 export function RecordPreview({ containerRef, ...props }: RecordPreviewProps) {
-  const { isOpen, title, body, footer, rightFooter, confirm, saving } = useRecordPreview(props)
+  const { isOpen, title, body, footer, headerAction, confirm, saving } = useRecordPreview(props)
   const card = (
     <PaneStack
       isOpen={isOpen}
@@ -565,7 +573,7 @@ export function RecordPreview({ containerRef, ...props }: RecordPreviewProps) {
         record: {
           title: title ?? '',
           footer,
-          rightFooter,
+          headerActions: headerAction,
           render: () => (
             <>
               {body}
@@ -581,10 +589,11 @@ export function RecordPreview({ containerRef, ...props }: RecordPreviewProps) {
 }
 
 /**
- * RecordSummaryCard — the canonical "one historical record" card: an icon chip +
- * label + "{detail} · {date}" meta line in a SectionCard. Shared by the record
- * drill-down step (useRecordPreview, PMCS/Dispatch/timeline) AND the Custody-roster
- * pane detail (PropertyRecordDetail) so a tapped record looks identical everywhere.
+ * RecordSummaryCard — the canonical "one historical record" row: an icon chip +
+ * label + "{detail} · {date}" meta line, flat on its host surface. Shared by the
+ * record drill-down step (useRecordPreview, PMCS/Dispatch/timeline) AND the
+ * Custody-roster pane detail (PropertyRecordDetail) so a tapped record looks
+ * identical everywhere.
  */
 export function RecordSummaryCard({ Icon, tint, label, detail, occurredAt }: {
   Icon: LucideIcon
@@ -597,17 +606,15 @@ export function RecordSummaryCard({ Icon, tint, label, detail, occurredAt }: {
 }) {
   const meta = [detail, formatDtg(occurredAt)].filter(Boolean).join(' · ')
   return (
-    <SectionCard>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${tint}`}>
-          <Icon size={16} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-primary truncate">{label}</p>
-          <p className="text-[9pt] text-tertiary mt-0.5 truncate">{meta}</p>
-        </div>
+    <div className="flex items-center gap-3 px-4 py-3">
+      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${tint}`}>
+        <Icon size={16} />
       </div>
-    </SectionCard>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-primary truncate">{label}</p>
+        <p className="text-[9pt] text-tertiary mt-0.5 truncate">{meta}</p>
+      </div>
+    </div>
   )
 }
 
@@ -654,8 +661,8 @@ function infoRows(event: AuditEvent): { label: string; value: string }[] {
  * / corrected), and the attached 5988E / dispatch form as an openable button. Shared
  * by BOTH the record-preview overlay (PMCS/Dispatch history + item/vehicle timeline
  * via useRecordPreview) AND the Custody-roster pane detail (PropertyRecordDetail) so
- * a reviewed record looks identical everywhere. Emits a bare card stack — the host
- * wraps it in its own padded/scrolling container.
+ * a reviewed record looks identical everywhere. Emits a flat section stack — the host
+ * card/sheet owns the surface and the scrolling container.
  *
  * There is deliberately NO summary card here: every value it carried (label, the
  * readings meta line, the date) is either an information row below or the host
@@ -689,8 +696,10 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
           PMCS faults this check found / corrected (red for a new fault). */}
       {(rows.length > 0 || faultsOpened.length > 0 || faultsCorrected.length > 0) && (
         <div>
-          <SectionHeader>{isDispatch ? 'Dispatch information' : 'PMCS information'}</SectionHeader>
-          <SectionCard className="divide-y divide-tertiary/8 mt-2">
+          <div className="px-4 pt-3">
+            <SectionHeader>{isDispatch ? 'Dispatch information' : 'PMCS information'}</SectionHeader>
+          </div>
+          <div className="divide-y divide-primary/5">
             {rows.map((r) => (
               <div key={r.label} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <span className="text-[10pt] text-tertiary shrink-0">{r.label}</span>
@@ -698,8 +707,8 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
               </div>
             ))}
             {faultsCorrected.map((f) => (
-              <div key={`c-${f.id}`} className="flex items-start gap-2.5 px-4 py-2.5">
-                <Wrench size={14} className="text-themeblue2 shrink-0 mt-0.5" />
+              <div key={`c-${f.id}`} className="flex items-center gap-2.5 px-4 py-2.5">
+                <Wrench size={14} className="text-themeblue2 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[10pt] text-primary">{f.description}</span>
                   <span className="block text-[9pt] text-tertiary">Corrected{f.note ? ` · ${f.note}` : ''}</span>
@@ -707,30 +716,32 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
               </div>
             ))}
             {faultsOpened.map((f) => (
-              <div key={`o-${f.id}`} className="flex items-start gap-2.5 px-4 py-2.5">
-                <AlertTriangle size={14} className="text-themered shrink-0 mt-0.5" />
+              <div key={`o-${f.id}`} className="flex items-center gap-2.5 px-4 py-2.5">
+                <AlertTriangle size={14} className="text-themered shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[10pt] text-primary">{f.description}</span>
                   <span className="block text-[9pt] text-themered">New fault</span>
                 </span>
               </div>
             ))}
-          </SectionCard>
+          </div>
         </div>
       )}
 
       {doc && (
-        <button
-          type="button"
-          onClick={openDoc}
-          disabled={busy}
-          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all disabled:opacity-40"
-        >
-          <FileText size={15} className="shrink-0" />
-          <span className="flex-1 min-w-0 text-left text-sm font-medium truncate">
-            {doc.name || (isDispatch ? 'Open dispatch form' : 'Open 5988E')}
-          </span>
-        </button>
+        <div className="px-4 pt-3">
+          <button
+            type="button"
+            onClick={openDoc}
+            disabled={busy}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all disabled:opacity-40"
+          >
+            <FileText size={15} className="shrink-0" />
+            <span className="flex-1 min-w-0 text-left text-sm font-medium truncate">
+              {doc.name || (isDispatch ? 'Open dispatch form' : 'Open 5988E')}
+            </span>
+          </button>
+        </div>
       )}
     </>
   )

@@ -1,11 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
 import { useClusterLabel } from '../../Utilities/clusterLabel';
-import { LogOut, ChevronRight, Trash2, Check, Copy, QrCode, Share2, Pencil, CheckCircle, Plus, KeyRound, Mail, DoorOpen } from 'lucide-react';
+import { LogOut, ChevronRight, Trash2, Check, Copy, QrCode, Share2, Pencil, CheckCircle, KeyRound, Mail, DoorOpen } from 'lucide-react';
 import bwipjs from 'bwip-js';
 import { useAuth } from '../../Hooks/useAuth';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { useNavigationStore } from '../../stores/useNavigationStore';
-import { useCertifications } from '../../Hooks/useCertifications';
 import { useIsMobile } from '../../Hooks/useIsMobile';
 import type { Component } from '../../Data/User';
 import { credentials, components, ranksByComponent } from '../../Data/User';
@@ -14,21 +12,12 @@ import { getInitials } from '../../Utilities/nameUtils';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import { PinKeypad } from '@/Components/primitives/PinKeypad';
 import { isPinEnabled, verifyPin } from '../../lib/pinService';
-import { ActionButton } from '@/Components/primitives/ActionButton';
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
 import { PaneSurface } from '@/Components/primitives/PaneCard';
-import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { ActionPill } from '@/Components/primitives/ActionPill'
-import { SkeletonRows } from '@/Components/primitives/Skeleton';
+import { PillButton } from '@/Components/primitives/HeaderPill';
 import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section';
 import { CARD_EMPTY } from '@/Components/primitives/rowDensity';
-import { CertificationRow } from '../Certifications/CertificationRow';
-import { MyReadinessSection } from './MyReadinessSection';
 import { SettingsRow } from './SettingsToggleRow';
-import { CertOverlayFields } from '../Certifications/CertOverlayFields';
-import { emptyCertForm } from '../Certifications/certHelpers';
-import type { CertFormData } from '../Certifications/certHelpers';
-import type { CertInput } from '../../lib/certificationService';
 import { submitProfileChangeRequest } from '../../lib/accountRequestService';
 import { updateOwnEmail, leaveOwnCluster, storePasswordHash } from '../../lib/authService';
 import { isValidEmail } from '../../lib/adminService';
@@ -38,7 +27,7 @@ import { supabase } from '../../lib/supabase';
 import { reEncryptVaultKeys } from '../../lib/signal/vaultDevice';
 import { copyText, copyImage } from '../../Utilities/clipboardUtils';
 import { downloadBlob } from '../../Utilities/downloadUtils';
-import { SettingsPage, SettingsColumn, TileGrid } from './SettingsPage';
+import { SettingsPage, SettingsColumn } from './SettingsPage';
 
 interface ProfilePageProps {
     onAvatarClick: () => void;
@@ -57,8 +46,6 @@ export const ProfilePage = ({
     const clinicLabelText = useClusterLabel(clinicId, profile.clinicName);
     const userEmail = useAuthStore(s => s.user?.email ?? '');
     const deviceRole = useAuthStore(s => s.deviceRole);
-
-    const { certs, loading: certsLoading, addCert, updateCert, removeCert } = useCertifications();
 
     // Sign out / delete dialogs
     const [showSignOut, setShowSignOut] = useState(false);
@@ -89,7 +76,7 @@ export const ProfilePage = ({
     const idQrCanvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
         if (!canvas || !user?.id) return
         try {
-            bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: user.id, scale: 3, padding: 2 })
+            bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: user.id, scale: 3, paddingwidth: 2, paddingheight: 2 })
         } catch { /* non-critical */ }
     }, [user?.id])
 
@@ -101,7 +88,7 @@ export const ProfilePage = ({
         shareBlobRef.current = null
         if (!canvas || !user?.id) return
         try {
-            bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: user.id, scale: 8, padding: 4 })
+            bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: user.id, scale: 8, paddingwidth: 4, paddingheight: 4 })
             canvas.toBlob((blob) => { if (shareCanvasElRef.current === canvas) shareBlobRef.current = blob }, 'image/png')
         } catch { /* non-critical */ }
     }, [user?.id])
@@ -327,56 +314,6 @@ export const ProfilePage = ({
         setCurrentPw(''); setNewPw(''); setConfirmPw('')
     }, [pwValid, userEmail, currentPw, newPw, user?.id])
 
-    // Certifications popovers (inline card)
-    const [certForm, setCertForm] = useState<CertFormData>(emptyCertForm)
-    const [certSaving, setCertSaving] = useState(false)
-    const [certAddAnchor, setCertAddAnchor] = useState<DOMRect | null>(null)
-    const [certEdit, setCertEdit] = useState<{ certId: string; anchor: DOMRect } | null>(null)
-    const [pendingDeleteCertId, setPendingDeleteCertId] = useState<string | null>(null)
-    const [pendingDeletePrimary, setPendingDeletePrimary] = useState(false)
-    const certAddFabRef = useRef<HTMLDivElement>(null)
-
-    const closeCertPopovers = useCallback(() => {
-        setCertAddAnchor(null)
-        setCertEdit(null)
-        setCertForm(emptyCertForm)
-        setCertSaving(false)
-    }, [])
-
-    const certToInput = (): CertInput => ({
-        title: certForm.title,
-        cert_number: certForm.cert_number || null,
-        issue_date: certForm.issue_date || null,
-        exp_date: certForm.exp_date || null,
-        is_primary: certForm.is_primary,
-    })
-
-    const handleCertAdd = useCallback(async () => {
-        if (!certForm.title.trim()) return
-        setCertSaving(true)
-        const result = await addCert(certToInput())
-        if (result.success) closeCertPopovers()
-        else setCertSaving(false)
-    }, [certForm, addCert, closeCertPopovers])
-
-    const handleCertEdit = useCallback(async () => {
-        if (!certForm.title.trim() || !certEdit) return
-        setCertSaving(true)
-        const result = await updateCert(certEdit.certId, certToInput())
-        if (result.success) closeCertPopovers()
-        else setCertSaving(false)
-    }, [certForm, updateCert, closeCertPopovers, certEdit])
-
-    const openCertAdd = useCallback(() => {
-        if (!certAddFabRef.current) return
-        setCertForm(emptyCertForm)
-        setCertAddAnchor(certAddFabRef.current.getBoundingClientRect())
-    }, [])
-
-    const editingCert = certEdit ? certs.find(c => c.id === certEdit.certId) : null
-    const pendingDeleteCert = pendingDeleteCertId ? certs.find(c => c.id === pendingDeleteCertId) : null
-    const certFields = <CertOverlayFields form={certForm} setForm={setCertForm} isMobile={isMobile} datalistId="profile-cert-credentials" />
-
     // Identity card display strings
     const displayName = profile.lastName
         ? `${profile.rank ? profile.rank + ' ' : ''}${profile.firstName || ''} ${profile.lastName}`
@@ -430,9 +367,7 @@ export const ProfilePage = ({
 
     return (
         <div className="relative flex flex-col h-full">
-            {/* Identity and account actions in the aside; certifications and
-                readiness, which grow with the user's record, in the main column. */}
-            <SettingsPage className="flex-1 min-h-0">
+            <SettingsPage className="flex-1 min-h-0" split={false}>
                 <SettingsColumn>
                 {/* User Card */}
                 <section className="order-1">
@@ -588,55 +523,6 @@ export const ProfilePage = ({
                         </>
                     )}
                 </section>
-                </SettingsColumn>
-
-                <SettingsColumn>
-                {/* Certifications Card */}
-                <section className="order-2">
-                    <PageSectionHeader>Certifications</PageSectionHeader>
-                    <div className="relative"><SectionCard>
-                    {certsLoading && certs.length === 0 ? (
-                        <SkeletonRows count={2} />
-                    ) : certs.length === 0 ? (
-                        <p className={`${CARD_EMPTY} py-6 text-center`}>No certifications</p>
-                    ) : (
-                        <div className="px-2 py-2">
-                            <TileGrid>
-                            {certs.map((cert) => (
-                                <CertificationRow
-                                    key={cert.id}
-                                    cert={cert}
-                                    onClick={(e) => {
-                                        setCertForm({
-                                            title: cert.title,
-                                            cert_number: cert.cert_number ?? '',
-                                            issue_date: cert.issue_date ?? '',
-                                            exp_date: cert.exp_date ?? '',
-                                            is_primary: cert.is_primary,
-                                        })
-                                        setCertEdit({
-                                            certId: cert.id,
-                                            anchor: e.currentTarget.getBoundingClientRect(),
-                                        })
-                                    }}
-                                />
-                            ))}
-                            </TileGrid>
-                        </div>
-                    )}
-                    </SectionCard>
-                    <ActionPill ref={certAddFabRef} shadow="sm" placement="overlay">
-                        <ActionButton icon={Plus} label="Add certification" onClick={openCertAdd} />
-                    </ActionPill>
-                    </div>
-                </section>
-
-                {/* Readiness — read-only self view of the same stats a supervisor
-                    sees, computed from the user's own delta-synced training
-                    completions + certs. */}
-                <div className="order-3 empty:hidden">
-                    <MyReadinessSection certs={certs} />
-                </div>
                 </SettingsColumn>
             </SettingsPage>
 
@@ -908,75 +794,6 @@ export const ProfilePage = ({
                     </div>
                 ))}
             </PaneSurface>
-
-            {/* Add certification popover */}
-            <PaneSurface
-                isOpen={!!certAddAnchor}
-                onClose={closeCertPopovers}
-                title="Add certification"
-                width={360}
-                maxHeight={60}
-                loading={certSaving}
-                actions={
-                    certAddAnchor && certForm.title.trim() ? (
-                        <PillButton icon={Check} label="Add" accent="success" onClick={handleCertAdd} />
-                    ) : undefined
-                }
-            >
-                {certAddAnchor && certFields}
-            </PaneSurface>
-
-            {/* Edit certification popover */}
-            <PaneSurface
-                isOpen={!!certEdit}
-                onClose={closeCertPopovers}
-                title="Edit certification"
-                width={360}
-                maxHeight={60}
-                loading={certSaving}
-                rightContent={
-                    certEdit && editingCert && !certSaving ? (
-                        <HeaderPill>
-                            <PillButton
-                                icon={Trash2}
-                                label="Delete certification"
-                                variant="danger"
-                                onClick={() => {
-                                    setPendingDeleteCertId(editingCert.id)
-                                    setPendingDeletePrimary(editingCert.is_primary)
-                                }}
-                            />
-                        </HeaderPill>
-                    ) : undefined
-                }
-                actions={
-                    certEdit && editingCert && certForm.title.trim() ? (
-                        <PillButton icon={Check} label="Save" accent="success" onClick={handleCertEdit} />
-                    ) : undefined
-                }
-            >
-                {certEdit && editingCert && certFields}
-            </PaneSurface>
-
-            <ConfirmDialog
-                visible={!!pendingDeleteCertId}
-                title={`Delete "${pendingDeleteCert?.title || 'this certification'}"?`}
-                subtitle="Permanent."
-                confirmLabel="Delete"
-                variant="danger"
-                onConfirm={async () => {
-                    if (pendingDeleteCertId) {
-                        const id = pendingDeleteCertId
-                        const wasPrimary = pendingDeletePrimary
-                        setPendingDeleteCertId(null)
-                        setCertSaving(true)
-                        await removeCert(id, wasPrimary)
-                        setCertSaving(false)
-                        closeCertPopovers()
-                    }
-                }}
-                onCancel={() => setPendingDeleteCertId(null)}
-            />
         </div>
     );
 };

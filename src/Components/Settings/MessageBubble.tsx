@@ -1,10 +1,11 @@
 import { useRef, useCallback, useState, useEffect, useMemo } from 'react'
-import { Check, CheckCheck, X, Reply, Forward, Trash2, Clock, Play, Pause, Copy, Download, CalendarPlus, ChevronRight, MoreHorizontal, ScanLine } from 'lucide-react'
+import { Check, CheckCheck, X, Reply, Forward, Trash2, Clock, Play, Pause, Copy, Download, CalendarPlus, ChevronRight, MoreHorizontal, ScanLine, Send } from 'lucide-react'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { GESTURE_THRESHOLDS, isInteractiveTarget } from '../../Utilities/GestureUtils'
+import { GESTURE_THRESHOLDS } from '../../Utilities/GestureUtils'
 import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
 import { downloadDecryptedAttachment } from '../../lib/signal/attachmentService'
 import { ReactionChips, hasReactions, type ReactionCode } from '../Messages/ReactionGlyphs'
+import { ThreadAffordance } from '../Messages/ThreadAffordance'
 import { IntakeRequestCard } from '../Messages/IntakeRequestCard'
 import { OncallCallCard } from '../Messages/OncallCallCard'
 import { FileAttachmentBubble } from '../Messages/FileAttachmentBubble'
@@ -15,7 +16,6 @@ import type { LucideIcon } from 'lucide-react'
 import { detectFirstDate } from '../../Utilities/dateDetect'
 import { formatAudioDuration } from '../../Utilities/voiceUtils'
 import { detectEncodedNote } from '../../Utilities/noteDecode'
-import { relativeShort } from '../../Utilities/conversationActivity'
 import { calendarArgsForMessage } from '../../Utilities/messageCalendar'
 import { useDecodeSharedNote } from '../../Hooks/useDecodeSharedNote'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -68,6 +68,7 @@ interface MessageBubbleProps {
   onReact?: (message: DecryptedSignalMessage, emoji: ReactionCode) => void
   /** Current user id — highlights the user's own reaction chips. */
   myUserId?: string
+  onSendInApp?: (file: File, label: string) => void
 }
 
 function formatTime(iso: string): string {
@@ -85,6 +86,8 @@ function useDecryptedAttachment(path: string | undefined, key: string | undefine
   const [blob, setBlob] = useState<Blob | null>(null)
   const [loading, setLoading] = useState(false)
   const [gone, setGone] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!path || !key) return
@@ -92,6 +95,7 @@ function useDecryptedAttachment(path: string | undefined, key: string | undefine
     let revoked = false
     setLoading(true)
     setGone(false)
+    setFailed(false)
 
     downloadDecryptedAttachment(path, key, store).then(result => {
       if (revoked) return
@@ -101,8 +105,10 @@ function useDecryptedAttachment(path: string | undefined, key: string | undefine
         setUrl(objectUrl)
       } else if (result.error === 'not_found') {
         setGone(true)
+      } else {
+        setFailed(true)
       }
-    }).catch(() => {}).finally(() => {
+    }).catch(() => { if (!revoked) setFailed(true) }).finally(() => {
       if (!revoked) setLoading(false)
     })
 
@@ -111,9 +117,11 @@ function useDecryptedAttachment(path: string | undefined, key: string | undefine
       setUrl(prev => { if (prev) URL.revokeObjectURL(prev); return null })
       setBlob(null)
     }
-  }, [path, key, store])
+  }, [path, key, store, attempt])
 
-  return { url, blob, loading, gone }
+  const retry = useCallback(() => setAttempt(n => n + 1), [])
+
+  return { url, blob, loading, gone, failed, retry }
 }
 
 /** Format seconds to m:ss display. */
@@ -143,6 +151,7 @@ export function MessageBubble({
   highlighted = false,
   onReact,
   myUserId,
+  onSendInApp,
 }: MessageBubbleProps) {
   const touchRef = useRef<{
     startX: number
@@ -351,12 +360,12 @@ export function MessageBubble({
   const isVoice = !!voiceContent
   const fileContent = message.content?.type === 'file' ? message.content : null
 
-  const { url: fullImageUrl, blob: fullImageBlob, loading: imageLoading, gone: imageGone } = useDecryptedAttachment(
+  const { url: fullImageUrl, blob: fullImageBlob, loading: imageLoading, gone: imageGone, failed: imageFailed, retry: retryImage } = useDecryptedAttachment(
     imageContent?.path,
     imageContent?.key,
     imageContent?.store,
   )
-  const { url: audioUrl, loading: audioLoading, gone: audioGone } = useDecryptedAttachment(
+  const { url: audioUrl, loading: audioLoading, gone: audioGone, failed: audioFailed, retry: retryAudio } = useDecryptedAttachment(
     voiceContent?.path,
     voiceContent?.key,
     voiceContent?.store,
@@ -549,8 +558,10 @@ export function MessageBubble({
 
   const handleImageTap = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    if (fullImageUrl) setShowFullImage(true)
-  }, [fullImageUrl])
+    if (longPressFiredRef.current) return
+    if (fullImageUrl) { setShowFullImage(true); return }
+    if (imageFailed) retryImage()
+  }, [fullImageUrl, imageFailed, retryImage])
 
   // ── Render content ────────────────────────────────────────────────────
 
@@ -653,13 +664,21 @@ export function MessageBubble({
             <div className="absolute inset-0 flex items-center justify-center bg-black/30">
               <span className="text-[9pt] text-white">No longer available</span>
             </div>
+          ) : imageFailed ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/30 px-2">
+              <span className="text-[9pt] text-white text-center">Couldn’t load. Tap to retry.</span>
+            </div>
           ) : null}
         </div>
       )
     }
 
     if (fileContent) {
-      return <FileAttachmentBubble content={fileContent} isOwn={isOwn} />
+      return (
+        <div onClickCapture={e => { if (longPressFiredRef.current) { e.stopPropagation(); e.preventDefault() } }}>
+          <FileAttachmentBubble content={fileContent} isOwn={isOwn} />
+        </div>
+      )
     }
 
     if (isVoice && voiceContent && audioGone) {
@@ -676,6 +695,7 @@ export function MessageBubble({
 
       const handlePlayPause = (e: React.MouseEvent) => {
         e.stopPropagation()
+        if (audioFailed) { retryAudio(); return }
         const audio = audioRef.current
         if (!audio) return
         if (isPlaying) {
@@ -705,7 +725,7 @@ export function MessageBubble({
 
           <button
             onClick={handlePlayPause}
-            disabled={!audioUrl}
+            disabled={!audioUrl && !audioFailed}
             className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-all
                        ${isOwn ? 'bg-white/20' : 'bg-themeblue2/10'}
                        ${!audioUrl ? 'opacity-40' : ''}`}
@@ -738,7 +758,7 @@ export function MessageBubble({
           </div>
 
           <span className={`text-[9pt] tabular-nums shrink-0 ${isOwn ? 'text-white/70' : 'text-tertiary'}`}>
-            {formatAudioDuration(isPlaying && audioRef.current ? audioRef.current.currentTime : voiceContent.duration)}
+            {audioFailed ? 'Retry' : formatAudioDuration(isPlaying && audioRef.current ? audioRef.current.currentTime : voiceContent.duration)}
           </span>
         </div>
       )
@@ -793,7 +813,7 @@ export function MessageBubble({
         >
           {/* Left reveal icon — behind the bubble's left edge, parallaxes out on a
               swipe-right (dx>0). Shows the ltr ("swipe right") binding's icon. */}
-          {ltrEnabled && ltrBinding !== 'off' && (() => {
+          {ltrEnabled && (() => {
             const meta = SWIPE_ICON[ltrBinding]
             const Icon = meta.icon
             return (
@@ -808,7 +828,7 @@ export function MessageBubble({
           })()}
           {/* Right reveal icon — behind the bubble's right edge, scales in on a
               swipe-left (dx<0). Shows the rtl ("swipe left") binding's icon. */}
-          {rtlEnabled && rtlBinding !== 'off' && (() => {
+          {rtlEnabled && (() => {
             const meta = SWIPE_ICON[rtlBinding]
             const Icon = meta.icon
             return (
@@ -885,25 +905,12 @@ export function MessageBubble({
                 chevron. Replies are hidden from the main view, so this is the only
                 in-conversation entry point to the thread. Chevron is always shown
                 (not hover-gated) — iOS Safari has no hover. */}
-            {!!threadReplyCount && threadReplyCount > 0 && (
-              <button
-                onClick={e => { e.stopPropagation(); onOpenThread?.(message.originId ?? message.id) }}
-                className={`flex items-center gap-1.5 mt-1 -ml-1 pl-1 pr-1.5 py-0.5 rounded-md max-w-full
-                           hover:bg-themeblue3/8 active:scale-[0.98] transition-colors
-                           ${isOwn ? 'ml-auto -mr-1' : ''}`}
-              >
-                <Reply size={13} className="shrink-0 text-themeblue2" />
-                <span className="text-[9.5pt] font-semibold text-themeblue2 shrink-0">
-                  {threadReplyCount} {threadReplyCount === 1 ? 'reply' : 'replies'}
-                </span>
-                {threadLastReplyAt && (
-                  <span className="text-[9pt] text-tertiary truncate">
-                    Last reply {relativeShort(threadLastReplyAt)}
-                  </span>
-                )}
-                <ChevronRight size={13} className="shrink-0 text-tertiary/60 ml-auto" />
-              </button>
-            )}
+            <ThreadAffordance
+              count={threadReplyCount ?? 0}
+              lastReplyAt={threadLastReplyAt}
+              isOwn={isOwn}
+              onOpen={() => onOpenThread?.(message.originId ?? message.id)}
+            />
           </div>
         </div>
 
@@ -955,6 +962,18 @@ export function MessageBubble({
                 void copyImage(type === blob.type ? blob : new Blob([blob], { type }))
               }}
             />
+            {onSendInApp && (
+              <ActionButton
+                icon={Send}
+                label="Send in app"
+                onClick={() => {
+                  if (!fullImageBlob) return
+                  const ext = (fullImageBlob.type.split('/')[1] || 'png').split('+')[0]
+                  const name = `image-${Date.now()}.${ext}`
+                  onSendInApp(new File([fullImageBlob], name, { type: fullImageBlob.type || 'image/png' }), name)
+                }}
+              />
+            )}
             <ActionButton
               icon={Download}
               label="Save image"

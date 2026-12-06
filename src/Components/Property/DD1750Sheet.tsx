@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PartyPicker, partyLabel, type Party } from './PartyPicker'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
@@ -19,7 +18,7 @@ interface DD1750SheetProps {
 }
 
 /** Format a roster member (or profile) as "RANK LAST FIRST". */
-function memberName(m: { rank?: string; lastName?: string; firstName?: string }): string {
+function memberName(m: { rank?: string | null; lastName?: string | null; firstName?: string | null }): string {
   return [m.rank, m.lastName, m.firstName].filter(Boolean).join(' ').trim()
 }
 
@@ -75,10 +74,8 @@ export function DD1750Sheet({ isOpen, onClose, onCreate, zIndex, cardHost }: DD1
   const screens = {
     pick: {
       title: 'DD 1750',
-      rightFooter: (
-        <FooterPill side="right">
-          <PillButton icon={Check} iconSize={16} accent="success" onClick={create} label="Create" />
-        </FooterPill>
+      headerActions: (
+        <PillButton icon={Check} iconSize={18} accent="success" onClick={create} label="Create" />
       ),
       render: () => body,
     },

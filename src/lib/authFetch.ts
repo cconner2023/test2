@@ -19,6 +19,8 @@
  * replays the request with the new token.
  */
 
+import { noteServerDate } from './serverClock'
+
 const AUTH_PATH = '/auth/v1/'
 const EXPIRED_JWT = /jwt expired|PGRST303|token is expired/i
 
@@ -28,6 +30,13 @@ let refreshInFlight: Promise<string | null> | null = null
 /** Registered by supabase.ts once the client exists (avoids a circular import). */
 export function setAuthRefresher(fn: () => Promise<string | null>): void {
   refresher = fn
+}
+
+async function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const startedAt = Date.now()
+  const res = await fetch(input, init)
+  noteServerDate(res.headers.get('date'), startedAt, Date.now())
+  return res
 }
 
 function urlOf(input: RequestInfo | URL): string {
@@ -52,6 +61,7 @@ async function isGenuineAuthError(res: Response): Promise<boolean> {
     const data = await res.clone().json()
     return !!data && typeof data === 'object' &&
       (typeof data.error_code === 'string' ||
+        typeof data.code === 'string' ||
         (typeof data.error === 'string' && typeof data.error_description === 'string'))
   } catch {
     return false
@@ -76,14 +86,14 @@ export const authFetch: typeof fetch = async (input, init) => {
   const url = urlOf(input)
 
   if (url.includes(AUTH_PATH)) {
-    const res = await fetch(input, init)
+    const res = await timedFetch(input, init)
     if (url.includes('grant_type=refresh_token') && !res.ok && res.status < 500 && !(await isGenuineAuthError(res))) {
       throw new TypeError(`Refresh intercepted by network (HTTP ${res.status})`)
     }
     return rebaseTokenExpiry(res)
   }
 
-  const res = await fetch(input, init)
+  const res = await timedFetch(input, init)
   if (res.status !== 401 || !canReplay(input, init)) return res
 
   let text = ''
@@ -94,5 +104,5 @@ export const authFetch: typeof fetch = async (input, init) => {
   if (!token) return res
   const headers = new Headers(init?.headers)
   headers.set('Authorization', `Bearer ${token}`)
-  return fetch(input, { ...init, headers })
+  return timedFetch(input, { ...init, headers })
 }

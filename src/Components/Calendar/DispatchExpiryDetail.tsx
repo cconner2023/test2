@@ -1,18 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Route, Pencil, Trash2, Check, X } from 'lucide-react'
-import { loadAuditBySubject } from '../../lib/auditService'
 import type { AuditEvent } from '../../lib/auditTypes'
 import { getLocalPropertyLocations } from '../../lib/offlineDb'
 import { useInvalidation } from '../../stores/useInvalidationStore'
+import { useSubjectAudit } from '../../Hooks/useSubjectAudit'
+import { DISPATCH_EVENT_TYPES } from '../../lib/dispatchFold'
 import { useRecordPreview } from '../Property/RecordPreview'
 import { PaneHeader } from '@/Components/primitives/PaneHeader'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay'
 import { formatDtg } from '../../Utilities/propertyDates'
-import { createLogger } from '../../Utilities/Logger'
-
-const logger = createLogger('DispatchExpiryDetail')
 
 /**
  * DispatchExpiryDetail — the calendar-side detail for a derived dispatch-expiry
@@ -50,8 +48,6 @@ interface DispatchExpiryDetailProps {
   subjectId: string
   clinicId: string
   onClose: () => void
-  /** Desktop only — scopes the nested doc scanner to a container. */
-  containerRef?: React.RefObject<HTMLElement | null>
 }
 
 export function DispatchExpiryDetail({
@@ -59,7 +55,6 @@ export function DispatchExpiryDetail({
   subjectId,
   clinicId,
   onClose,
-  containerRef,
 }: DispatchExpiryDetailProps) {
   const [event, setEvent] = useState<AuditEvent | null>(null)
   const [vehicleName, setVehicleName] = useState<string | null>(null)
@@ -74,26 +69,21 @@ export function DispatchExpiryDetail({
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
-  // Offline-first read of the dispatch event, mirroring DispatchSheet: local
-  // audit rows first, server (read_audit) copy merged by id. Re-runs on the
-  // `properties` bump so an edit here (or a return/delete elsewhere) lands.
+  // The same subject-audit read every property history surface uses, narrowed to
+  // the one dispatch event this derived entry stands for.
+  const { events: dispatchEvents, loading: auditLoading } = useSubjectAudit(subjectId, clinicId, {
+    filter: DISPATCH_EVENT_TYPES,
+  })
+
   useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    ;(async () => {
-      const loaded = await loadAuditBySubject(subjectId, clinicId ?? '').catch((err) => {
-        logger.warn('dispatch read failed:', err); return [] as AuditEvent[]
-      })
-      if (cancelled) return
-      const found = loaded.find((e) => e.id === dispatchId) ?? null
-      setLoading(false)
-      // No event = the dispatch was returned or deleted, so the derived calendar
-      // entry this pane opened from no longer exists.
-      if (!found) { closeRef.current(); return }
-      setEvent(found)
-    })()
-    return () => { cancelled = true }
-  }, [dispatchId, subjectId, clinicId, propGen])
+    if (auditLoading) { setLoading(true); return }
+    setLoading(false)
+    const found = dispatchEvents.find((e) => e.id === dispatchId) ?? null
+    // No event = the dispatch was returned or deleted, so the derived calendar
+    // entry this pane opened from no longer exists.
+    if (!found) { closeRef.current(); return }
+    setEvent(found)
+  }, [dispatchId, dispatchEvents, auditLoading])
 
   useEffect(() => {
     let cancelled = false
@@ -122,7 +112,6 @@ export function DispatchExpiryDetail({
     Icon: Route,
     tint: 'bg-themeblue3/10 text-themeblue2',
     attachInBody: true,
-    containerRef,
   })
 
   const editing = !!editTarget

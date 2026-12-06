@@ -33,7 +33,7 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
   const isPasswordRecovery = useAuthStore(s => s.isPasswordRecovery)
 
   // Lockout state (mirrors PIN pattern: 5 failures → 30s escalating, cap 300s)
-  const [failures, setFailures] = useState(0)
+  const [, setFailures] = useState(0)
   const [lockoutUntil, setLockoutUntil] = useState(0)
   const [lockoutRemaining, setLockoutRemaining] = useState(0)
   const lockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)

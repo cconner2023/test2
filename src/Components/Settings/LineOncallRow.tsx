@@ -5,7 +5,6 @@ import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackScreen } from '@/Components/stackNav'
 import { SettingsRow } from './SettingsToggleRow'
 import { ToggleSwitch } from './ToggleSwitch'
-import { UserAvatar } from './UserAvatar'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
 import {
   getLineOncallRoster,
@@ -94,7 +93,7 @@ export function LineOncallRow({
           {error && <p className="text-[10pt] text-themeredred px-1 pb-2">{error}</p>}
 
           {roster == null && !error && (
-            <SkeletonRows count={3} variant="avatar" divided={false} className="-mx-3" />
+            <SkeletonRows count={3} variant="text" divided={false} className="-mx-3" />
           )}
 
           {roster != null && roster.memberIds.length === 0 && (
@@ -108,12 +107,6 @@ export function LineOncallRow({
             const isOn = roster.oncallIds.includes(id)
             return (
               <div key={id} className="flex items-center gap-3 py-2 px-2">
-                <UserAvatar
-                  avatarId={member?.avatarId ?? null}
-                  firstName={member?.firstName ?? ''}
-                  lastName={member?.lastName ?? ''}
-                  className="w-8 h-8"
-                />
                 <div className="flex-1 min-w-0">
                   <p className="text-[10pt] font-medium truncate text-primary">
                     {member

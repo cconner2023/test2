@@ -1,7 +1,6 @@
-import { useState, useRef, useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useClusterLabelParts, clusterLabelParts, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import {
-  Building2,
   Camera,
   ImagePlus,
   Check,
@@ -10,6 +9,11 @@ import {
   Copy,
   Share2,
   MapPin,
+  QrCode,
+  Pencil,
+  Info,
+  Unlink,
+  UserMinus,
 } from 'lucide-react'
 import bwipjs from 'bwip-js'
 import { useAuth } from '../../Hooks/useAuth'
@@ -19,11 +23,10 @@ import { FooterPill } from '@/Components/primitives/FooterPill'
 import { useClinicInvites } from '../../Hooks/useClinicInvites'
 import { useBarcodeScanner } from '../../Hooks/useBarcodeScanner'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
+import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import { useClinicLoans } from '../../Hooks/useClinicLoans'
 import {
-  updateSupervisorClinic,
   disassociateClinic,
-  getClinicEncryptionKey,
   getClinicDetails,
   removeSoldierFromClinic,
   endLoanFromClinic,
@@ -41,19 +44,18 @@ import { SubordinateClustersManager } from './Supervisor/SubordinateClustersMana
 import { useSubClusters } from '../../Hooks/useSubClusters'
 import { createSubCluster, renameSubCluster, deleteSubCluster } from '../../lib/subClusterService'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
-import { UserAvatar } from './UserAvatar'
 import { IntakeMintSection } from './IntakeMintSection'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackScreen } from '@/Components/stackNav'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { RowMoreButton } from '@/Components/primitives/ListItemRow'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { ClinicIdentityEditPopover } from '../ClinicAdmin/ClinicIdentityEditPopover'
 import { MemberEditPopover } from '../ClinicAdmin/MemberEditPopover'
 import { AddMemberPopover } from '../ClinicAdmin/AddMemberPopover'
-import { SwipeToDeleteRow } from '@/Components/primitives/SwipeToDeleteRow'
 import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section'
 import { SettingsPage, SettingsColumn, SettingsSpan, TileGrid } from './SettingsPage'
 import { FieldLabel } from '@/Components/primitives/FieldCell'
@@ -68,15 +70,8 @@ const memberSubUnitId = (m: { subClusterId?: string | null }) => m.subClusterId
 
 
 interface ClinicPanelProps {
-  clinicEditing: boolean
-  onEditingChange: (editing: boolean) => void
-  saveRequested: boolean
-  onSaveComplete: () => void
-  deleteSelection: Set<string>
-  onDeleteSelectionChange: (s: Set<string>) => void
   addingMember: boolean
   onAddingMemberChange: (v: boolean) => void
-  onPendingChangesChange?: (hasPending: boolean) => void
   /** Desktop: routes a subordinate-cluster drill to the Settings PaneCard
    *  instead of the local bottom Sheet. Undefined on mobile → Sheet is used. */
   onOpenChild?: (child: { id: string; name: string }) => void
@@ -85,15 +80,8 @@ interface ClinicPanelProps {
 }
 
 export function ClinicPanel({
-  clinicEditing,
-  onEditingChange,
-  saveRequested,
-  onSaveComplete,
-  deleteSelection,
-  onDeleteSelectionChange,
   addingMember,
   onAddingMemberChange,
-  onPendingChangesChange,
   onOpenChild,
   activeChildId,
 }: ClinicPanelProps) {
@@ -131,9 +119,11 @@ export function ClinicPanel({
   // panel opens — the menu is the switch, so a second one inside the panel would
   // be a competing affordance over the same pointer.
 
-  // Clinic identity edit popover (supervisor: tap card to open)
+  // Clinic identity edit popover — reached from the card's ellipsis menu.
   const clinicCardRef = useRef<HTMLDivElement>(null)
   const [clinicEditAnchor, setClinicEditAnchor] = useState<DOMRect | null>(null)
+  const [clusterMenuRect, setClusterMenuRect] = useState<DOMRect | null>(null)
+  const [qrViewOpen, setQrViewOpen] = useState(false)
 
   // Share QR — hidden high-res canvas drives navigator.share / clipboard.write
   const shareCanvasElRef = useRef<HTMLCanvasElement | null>(null)
@@ -147,7 +137,8 @@ export function ClinicPanel({
         bcid: 'qrcode',
         text: activeCode,
         scale: 8,
-        padding: 4,
+        paddingwidth: 4,
+        paddingheight: 4,
       })
       canvas.toBlob((blob) => { if (shareCanvasElRef.current === canvas) shareBlobRef.current = blob }, 'image/png')
     } catch {
@@ -195,14 +186,7 @@ export function ClinicPanel({
     [locations, clinicLocationId],
   )
 
-  // Edit fields (legacy inline-edit path: still wired through saveRequested → handleSave)
-  const [editLocation, setEditLocation] = useState('')
-  const [editUics, setEditUics] = useState('')
-
-  // Save state
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
 
   // Members. Assigned roster comes from useClinicMedics (RPC-backed); the
   // loaned-in list is a separate query against profile_clinic_loans so that
@@ -222,10 +206,6 @@ export function ClinicPanel({
     () => loanedInRaw.filter((m) => m.clinicId !== clinicId),
     [loanedInRaw, clinicId],
   )
-  const members = useMemo(
-    () => [...assignedMembers, ...loanedInMembers],
-    [assignedMembers, loanedInMembers],
-  )
 
   // On-call presence used to hang off these roster rows as a per-member toggle, but
   // duty only ever fires through a LINE — the push fan intersects clinics.oncall
@@ -234,29 +214,20 @@ export function ClinicPanel({
   // IntakeMintSection's cards, and the member-facing list in messaging settings).
   // This roster manages membership.
 
-  // Roster row — tap the identity area to open the edit popover.
-  const renderMemberRow = (member: (typeof members)[number], subtitle: string, badge: ReactNode) => {
+  // Roster row — tap the identity area to open the edit popover; the ellipsis
+  // carries the same edit plus the removal that used to need a swipe.
+  const renderMemberRow = (member: ClinicMedic, subtitle: string) => {
     return (
-      <SwipeToDeleteRow
+      <div
         key={member.id}
-        className="rounded-lg"
-        onDelete={() => setRemoveMemberTarget(member)}
-        disabled={member.id === user?.id}
+        data-list-row
+        className="w-full flex items-center gap-3 py-3 px-4 hover:bg-secondary/5 transition-all"
       >
-      <div className="w-full flex items-center gap-3 py-2 px-2 rounded-lg hover:bg-secondary/5 transition-all">
         <button
           type="button"
           onClick={() => openMemberPopover(member.id)}
           className="flex items-center gap-3 flex-1 min-w-0 text-left active:scale-95 transition-transform"
         >
-          <UserAvatar
-            avatarId={member.avatarId}
-            avatarBlob={member.avatarBlob}
-            userId={member.id}
-            firstName={member.firstName}
-            lastName={member.lastName}
-            className="w-8 h-8"
-          />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate text-primary">
               {member.rank && <span>{member.rank} </span>}
@@ -266,9 +237,8 @@ export function ClinicPanel({
             <p className="text-[9pt] text-tertiary truncate">{subtitle}</p>
           </div>
         </button>
-        {badge}
+        <RowMoreButton onMore={(rect) => setMemberMenu({ rect, member })} />
       </div>
-      </SwipeToDeleteRow>
     )
   }
 
@@ -279,26 +249,17 @@ export function ClinicPanel({
   // grouping entirely rather than mis-bucket the roster.
   const canManageSubUnits = !!clinicId && isSupervisorRole && !isSurrogateContext
 
-  const loanedInGroup = useMemo<ExtraRosterGroup<(typeof members)[number]>[]>(
+  const loanedInGroup = useMemo<ExtraRosterGroup<ClinicMedic>[]>(
     () => [{ id: LOANED_IN_GROUP, name: 'Loaned in', items: loanedInMembers }],
     [loanedInMembers],
   )
 
   /** Roster row. The Loaned-in bucket owns its own header, so those rows carry
-   *  no redundant "Loaned in" chip — only a loaned-OUT assigned member needs a
-   *  chip, since they sit in a sub-unit group that doesn't say where they are. */
-  const renderRosterRow = useCallback((member: (typeof members)[number], groupId: string) => (
+   *  no redundant "Loaned in" chip. */
+  const renderRosterRow = useCallback((member: ClinicMedic, groupId: string) => (
     groupId === LOANED_IN_GROUP
-      ? renderMemberRow(member, [member.credential, member.clinicName ? clusterLabelParts(member.clinicId, member.clinicName).primary : null].filter(Boolean).join(' · '), null)
-      : renderMemberRow(
-          member,
-          member.credential || '',
-          member.surrogateClinicId ? (
-            <span className="shrink-0 text-[9pt] px-1.5 py-0.5 rounded-full bg-themeyellow/15 text-themeyellow font-medium border border-themeyellow/30">
-              Loaned out
-            </span>
-          ) : null,
-        )
+      ? renderMemberRow(member, [member.credential, member.clinicName ? clusterLabelParts(member.clinicId, member.clinicName).primary : null].filter(Boolean).join(' · '))
+      : renderMemberRow(member, member.credential || '')
   ), [renderMemberRow])
 
   // Associated clinic popover
@@ -314,10 +275,12 @@ export function ClinicPanel({
 
   // Member popover (tap-to-edit roster row)
   const [memberPopover, setMemberPopover] = useState<{ memberId: string } | null>(null)
+  const [memberMenu, setMemberMenu] = useState<{ rect: DOMRect; member: ClinicMedic } | null>(null)
+  const [assocMenu, setAssocMenu] = useState<{ rect: DOMRect; clinic: NearbyClinic } | null>(null)
 
-  // Swipe-to-remove target from the Users roster. Loaned-in → end the loan from
+  // Removal target from the roster ellipsis. Loaned-in → end the loan from
   // this clinic; otherwise remove from the cluster (mirrors MemberEditPopover).
-  const [removeMemberTarget, setRemoveMemberTarget] = useState<(typeof members)[number] | null>(null)
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<ClinicMedic | null>(null)
   const [removingMember, setRemovingMember] = useState(false)
   const [removeMemberError, setRemoveMemberError] = useState<string | null>(null)
 
@@ -348,12 +311,6 @@ export function ClinicPanel({
     joinFeedbackTimer.current = setTimeout(() => setJoinFeedback(null), 4_000)
   }, [])
 
-  // ─── Notify parent of pending staged changes ─────────────────────
-  useEffect(() => {
-    onPendingChangesChange?.(deleteSelection.size > 0)
-  }, [deleteSelection.size, onPendingChangesChange])
-
-
   // ─── QR Rendering ─────────────────────────────────────────────────
 
   const qrCanvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -362,33 +319,14 @@ export function ClinicPanel({
       bwipjs.toCanvas(canvas, {
         bcid: 'qrcode',
         text: activeCode,
-        scale: 3,
-        padding: 2,
+        scale: 6,
+        paddingwidth: 2,
+        paddingheight: 2,
       })
     } catch {
       // QR render failure is non-critical
     }
   }, [activeCode])
-
-  // ─── Edit state initialization (clinic identity only) ─────────────
-
-  useEffect(() => {
-    if (clinicEditing) {
-      setEditLocation(clinicLocation ?? '')
-      setEditUics(clinicUics.join(', '))
-      setError(null)
-      setSuccess(null)
-    }
-  }, [clinicEditing, clinicLocation, clinicUics])
-
-  // ─── Save trigger ─────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (saveRequested) {
-      handleSave()
-      onSaveComplete()
-    }
-  }, [saveRequested]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Callbacks ────────────────────────────────────────────────────
 
@@ -546,43 +484,6 @@ export function ClinicPanel({
     refreshMedics()
   }, [removeMemberTarget, clinicId, refreshMedics])
 
-  const handleSave = useCallback(async () => {
-    if (!clinicId) return
-    setSaving(true)
-    setError(null)
-
-    // 1. Update clinic details
-    const encKey = await getClinicEncryptionKey(clinicId)
-    const uicsArray = editUics
-      .split(',')
-      .map((u) => u.trim().toUpperCase())
-      .filter(Boolean)
-
-    const detailResult = await updateSupervisorClinic(
-      clinicId,
-      {
-        location: editLocation.trim() || null,
-        uics: uicsArray.length > 0 ? uicsArray : undefined,
-      },
-      encKey,
-    )
-
-    if (!detailResult.success) {
-      setSaving(false)
-      setError(detailResult.error)
-      return
-    }
-
-    setClinicUics(uicsArray)
-    setClinicLocation(editLocation.trim() || null)
-
-    setSaving(false)
-    invalidate('clinics')
-    onEditingChange(false)
-    setSuccess('Cluster updated')
-    setTimeout(() => setSuccess(null), 3_000)
-  }, [clinicId, editLocation, editUics, onEditingChange])
-
   // ─── Member popover wiring (state lives in MemberEditPopover) ─────
 
   // Add and Edit share one pane/sheet slot — opening one closes the other.
@@ -730,6 +631,56 @@ export function ClinicPanel({
   const showColocatedBanner =
     colocated.length > 0 && !!clinicLocationId && colocatedDismissedLoc !== clinicLocationId
 
+  /** Everything the cluster card does, behind its one ellipsis. */
+  const clusterMenuItems = useMemo<ContextMenuItem[]>(() => {
+    const items: ContextMenuItem[] = []
+    if (isSupervisorRole) {
+      items.push({
+        key: 'edit',
+        label: 'Edit',
+        icon: Pencil,
+        onAction: () => {
+          if (clinicCardRef.current) setClinicEditAnchor(clinicCardRef.current.getBoundingClientRect())
+        },
+      })
+    }
+    if (activeCode) {
+      items.push({ key: 'qr', label: 'Invite QR', icon: QrCode, onAction: () => setQrViewOpen(true) })
+      items.push({ key: 'copy', label: 'Copy invite code', icon: Copy, onAction: handleCopy })
+      if (isSupervisorRole) {
+        items.push({ key: 'share', label: 'Share QR image', icon: Share2, onAction: handleShareInviteImage })
+      }
+    }
+    return items
+  }, [isSupervisorRole, activeCode, handleCopy, handleShareInviteImage])
+
+  const qrScreens: Record<string, StackScreen> = {
+    qr: {
+      title: 'Invite QR',
+      render: () => (
+        <div className="px-3 pt-2 pb-4 flex flex-col items-center gap-3">
+          <div className="bg-white rounded-xl p-2">
+            <canvas ref={qrCanvasRef} className="w-48 h-48 rounded" />
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-[10pt] font-mono tracking-[0.2em] text-primary select-all">
+              {activeCode}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopy}
+              aria-label="Copy invite code"
+              title="Copy invite code"
+              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-themeblue2/8 text-primary"
+            >
+              <Copy size={12} />
+            </button>
+          </div>
+        </div>
+      ),
+    },
+  }
+
   const assocInfo = assocPopover?.mode === 'info' ? assocPopover.clinic : null
   const assocScreens: Record<string, StackScreen> = {
     info: {
@@ -866,12 +817,11 @@ export function ClinicPanel({
           grow with headcount, in the main column. The order-* classes keep the
           phone sequence (cluster, contact, roster, subordinates, associated). */}
       <SettingsPage className="flex-1 min-h-0" split={isSupervisorRole && !!clinicId}>
-        {(hookError || error || success) && (
+        {(hookError || error) && (
           <SettingsSpan>
             <div className="space-y-2">
               {hookError && <ErrorDisplay message={hookError} />}
               {error && <ErrorDisplay message={error} />}
-              {success && <ErrorDisplay type="success" message={success} />}
             </div>
           </SettingsSpan>
         )}
@@ -881,15 +831,7 @@ export function ClinicPanel({
         <section className="order-1">
           <PageSectionHeader>Cluster</PageSectionHeader>
           <div className="relative"><SectionCard ref={clinicCardRef}>
-            <button
-              type="button"
-              disabled={!isSupervisorRole}
-              onClick={() => {
-                if (!clinicCardRef.current) return
-                setClinicEditAnchor(clinicCardRef.current.getBoundingClientRect())
-              }}
-              className="w-full text-left px-4 py-4 hover:bg-secondary/5 active:scale-[0.99] disabled:active:scale-100 transition-all"
-            >
+            <div data-list-row className="px-4 py-4">
               <div className="flex items-center gap-4">
                 <div className="flex-1 min-w-0">
                   <p className="text-base font-semibold text-primary truncate">
@@ -917,31 +859,12 @@ export function ClinicPanel({
                     </p>
                   )}
                 </div>
-                {activeCode && (
-                  <div className="bg-white rounded-lg p-1.5 shrink-0">
-                    <canvas ref={qrCanvasRef} className="w-16 h-16 rounded" />
-                  </div>
+                {clusterMenuItems.length > 0 && (
+                  <RowMoreButton onMore={setClusterMenuRect} />
                 )}
               </div>
-            </button>
+            </div>
             </SectionCard>
-            {/* Bottom-right pill — Copy + Share QR (when an invite code is
-                active). Rides the card's bottom edge so the QR preview at
-                top-right stays unobstructed. */}
-            {isSupervisorRole && activeCode && (
-              <OverlayActionMenu
-                shadow="sm"
-                items={[
-                  {
-                    key: 'copy',
-                    label: 'Copy invite code',
-                    icon: Copy,
-                    onAction: handleCopy,
-                  } as ContextMenuItem,
-                  { key: 'share', label: 'Share QR image', icon: Share2, onAction: handleShareInviteImage } as ContextMenuItem,
-                ]}
-              />
-            )}
             {/* Hidden high-res QR canvas — source for navigator.share / clipboard.write. */}
             {activeCode && <canvas ref={shareCanvasRef} style={{ display: 'none' }} />}
           </div>
@@ -987,26 +910,22 @@ export function ClinicPanel({
             />
           )}
           <div className="relative"><div className="rounded-xl bg-themewhite2 overflow-hidden">
-            <div className="px-4 py-3">
+            <div className="p-2">
               {nearbyClinicMap.length === 0 ? (
                 <p className="text-[10pt] text-tertiary py-4 text-center">No associated clusters</p>
               ) : (
                 <TileGrid>
                   {nearbyClinicMap.map((clinic) => (
-                    <SwipeToDeleteRow
+                    <div
                       key={clinic.clinicId}
-                      className="rounded-lg"
-                      onDelete={() => setConfirmDisassociate({ clinicId: clinic.clinicId, clinicName: clinic.clinicName })}
+                      data-list-row
+                      className="w-full flex items-center gap-3 py-2 px-2 rounded-lg hover:bg-secondary/5 transition-all"
                     >
-                    <button
-                      type="button"
-                      onClick={() => openAssocInfoPopover(clinic)}
-                      className="w-full flex items-center gap-3 py-2 px-2 rounded-lg text-left hover:bg-secondary/5 active:scale-95 transition-all"
-                    >
-                      <div className="w-8 h-8 rounded-full flex items-center justify-center bg-tertiary/10 shrink-0">
-                        <Building2 size={14} className="text-tertiary" />
-                      </div>
-                      <div className="flex-1 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => openAssocInfoPopover(clinic)}
+                        className="flex-1 min-w-0 text-left active:scale-95 transition-transform"
+                      >
                         <p className="text-sm font-medium text-primary truncate">
                           {clinic.clinicName}
                           <span className="text-tertiary font-normal"> · {clinic.count} personnel</span>
@@ -1016,9 +935,9 @@ export function ClinicPanel({
                             {[clinic.unitName, clinic.uics.join(', '), clinic.location].filter(Boolean).join(' · ')}
                           </p>
                         )}
-                      </div>
-                    </button>
-                    </SwipeToDeleteRow>
+                      </button>
+                      <RowMoreButton onMore={(rect) => setAssocMenu({ rect, clinic })} />
+                    </div>
                   ))}
                 </TileGrid>
               )}
@@ -1050,7 +969,7 @@ export function ClinicPanel({
             subUnitIdOf={memberSubUnitId}
             extraGroups={loanedInGroup}
             renderItem={renderRosterRow}
-            itemsClassName="px-2 py-2 grid gap-1 @lg/roster:grid-cols-2 @lg/roster:gap-x-2 @3xl/roster:grid-cols-3"
+            itemsClassName="divide-y divide-primary/5"
             cardClassName="rounded-xl bg-themewhite2 overflow-hidden"
             emptyText="No members assigned"
             className=""
@@ -1093,6 +1012,58 @@ export function ClinicPanel({
         )}
         </SettingsColumn>
       </SettingsPage>
+
+      <AnchoredMenu
+        isOpen={!!clusterMenuRect}
+        anchorRect={clusterMenuRect}
+        layout="list"
+        align="right"
+        items={clusterMenuItems}
+        onClose={() => setClusterMenuRect(null)}
+      />
+
+      <PaneStack
+        isOpen={qrViewOpen}
+        onClose={() => setQrViewOpen(false)}
+        initial={{ key: 'qr' }}
+        screens={qrScreens}
+      />
+
+      <AnchoredMenu
+        isOpen={!!assocMenu}
+        anchorRect={assocMenu?.rect ?? null}
+        layout="list"
+        align="right"
+        items={assocMenu ? [
+          { key: 'details', label: 'Details', icon: Info, onAction: () => openAssocInfoPopover(assocMenu.clinic) },
+          {
+            key: 'disassociate',
+            label: 'Disassociate',
+            icon: Unlink,
+            destructive: true,
+            onAction: () => setConfirmDisassociate({ clinicId: assocMenu.clinic.clinicId, clinicName: assocMenu.clinic.clinicName }),
+          },
+        ] : []}
+        onClose={() => setAssocMenu(null)}
+      />
+
+      <AnchoredMenu
+        isOpen={!!memberMenu}
+        anchorRect={memberMenu?.rect ?? null}
+        layout="list"
+        align="right"
+        items={memberMenu ? [
+          { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openMemberPopover(memberMenu.member.id) },
+          ...(memberMenu.member.id === user?.id ? [] : [{
+            key: 'remove',
+            label: memberMenu.member.isLoanedIn ? 'End loan' : 'Remove from cluster',
+            icon: memberMenu.member.isLoanedIn ? Unlink : UserMinus,
+            destructive: true,
+            onAction: () => setRemoveMemberTarget(memberMenu.member),
+          } as ContextMenuItem]),
+        ] : []}
+        onClose={() => setMemberMenu(null)}
+      />
 
       {/* Clinic identity edit popover — shared with SupervisorDrawer */}
       <ClinicIdentityEditPopover
@@ -1160,7 +1131,7 @@ export function ClinicPanel({
         onCancel={() => setConfirmDisassociate(null)}
       />
 
-      {/* Swipe-to-remove confirmation (Users roster). Loaned-in members end the
+      {/* Removal confirmation (Users roster). Loaned-in members end the
           loan; everyone else is removed from the cluster. */}
       <ConfirmDialog
         visible={!!removeMemberTarget}

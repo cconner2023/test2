@@ -17,7 +17,7 @@
  */
 
 import { supabase } from './supabase'
-import { callRpc, type Result } from './result'
+import { asJson, callRpc, type Result } from './result'
 import { createLogger } from '../Utilities/Logger'
 import { generateOutsideKeypair, wrapOutsidePriv } from './outsideEntityKey'
 import { sealPair, openAsMedic, type SealedPair } from './outsideEntitySeal'
@@ -26,6 +26,7 @@ import { getClinicRawKeyBase64 } from './cryptoService'
 import { putOutsideEntityChannel, type OutsideEntityChannel } from './outsideEntityChannelStore'
 import type { OutsideEntityContent, OutsideEntityMessageEntry, ImageContent, FileContent } from './signal/messageContent'
 import { encodeOutsideAttachment, type OutsideAttachment } from './outsideEntityAttachment'
+import { serverNowIso } from './serverClock'
 
 const logger = createLogger('OutsideEntityService')
 
@@ -132,8 +133,8 @@ export async function createOutboundOutsideEntity(
         p_code: code,
         p_outside_pub: outside.publicKeyB64,
         p_medic_pub: medic.publicKeyB64,
-        p_wrapped_outside_priv: wrapped,
-        p_email_hmac: emailHmac,
+        p_wrapped_outside_priv: asJson(wrapped),
+        p_email_hmac: emailHmac ?? undefined,
         p_from_label: fromLabel,
       }),
       'create_outside_entity', logger,
@@ -154,7 +155,7 @@ export async function createOutboundOutsideEntity(
         : 'The channel was created but the invite email could not be sent.' }
     }
 
-    const nowIso = new Date().toISOString()
+    const nowIso = serverNowIso()
     const expiresIso = new Date(Date.now() + HOURS_24_MS).toISOString()
 
     // The channel key goes to its own store, NOT into the card — so deleting the
@@ -213,12 +214,12 @@ export async function sendOutsideEntityReply(
   try {
     const pair: SealedPair = await sealPair(text, channel.medic_pub, channel.outside_pub)
     const res = await callRpc<{ ok?: boolean }>(
-      () => supabase.rpc('send_outside_entity_message', { p_entity_id: channel.entity_id, p_sealed: pair }),
+      () => supabase.rpc('send_outside_entity_message', { p_entity_id: channel.entity_id, p_sealed: asJson(pair) }),
       'send_outside_entity_message', logger,
     )
     if (!res.ok) return res
     if (res.data?.ok !== true) return { ok: false, error: 'Message could not be sent (the channel may have expired).' }
-    return { ok: true, data: { id: `local-${crypto.randomUUID()}`, dir: 'to_outside', text, created_at: new Date().toISOString() } }
+    return { ok: true, data: { id: `local-${crypto.randomUUID()}`, dir: 'to_outside', text, created_at: serverNowIso() } }
   } catch (err) {
     logger.error('sendOutsideEntityReply failed', err)
     return { ok: false, error: 'Message could not be sent.' }
@@ -274,7 +275,7 @@ export async function pollOutsideEntityInbound(
 ): Promise<InboundPollResult | null> {
   const { data, error } = await supabase.rpc('poll_outside_entity_inbound', {
     p_entity_id: channel.entity_id,
-    p_since: since,
+    p_since: since ?? undefined,
   })
   if (error || !data) return null
   const res = data as { active?: boolean; messages?: { id: string; sealed: SealedPair; created_at: string }[] }

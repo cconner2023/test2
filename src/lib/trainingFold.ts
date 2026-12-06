@@ -77,15 +77,15 @@ export function parseFoldRowId(
   }
 }
 
-/** Replay order: synced events by seq, then local (seq null) by occurredAt.
+/** Replay order: oldest first by occurredAt, then createdAt, then id.
  *  Shared by the fold and the void replay so both read the stream identically —
  *  a void only retires what precedes it, so the order IS the semantics. */
 function orderOldestFirst(events: AuditEvent[]): AuditEvent[] {
   return [...events].sort((a, b) => {
-    if (a.seq != null && b.seq != null) return a.seq - b.seq
-    if (a.seq != null) return -1
-    if (b.seq != null) return 1
-    return new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()
+    const d = new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()
+    if (d !== 0) return d
+    const c = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    return c !== 0 ? c : a.id.localeCompare(b.id)
   })
 }
 

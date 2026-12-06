@@ -1,4 +1,3 @@
-// src/Components/Reports/NineLineKB.tsx
 import { useRef } from 'react'
 import { Copy, Printer, RefreshCw, Image } from 'lucide-react'
 import { MedevacForm } from '../Medevac/MedevacForm'
@@ -12,13 +11,9 @@ import { copyImage } from '../../Utilities/clipboardUtils'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
 
-/** True once the 9-line has enough content to be worth reviewing. The KB drawer
- *  uses this to gate the floating "Review" FAB (see KnowledgeBaseDrawer). */
 export function hasContent(req: MedevacRequest): boolean {
   return !!(req.l1 || req.l2f || req.l2c || medevacPatientTotal(req) > 0)
 }
-
-// ── Form view ────────────────────────────────────────────────────────────────
 
 interface NineLineKBProps {
   req: MedevacRequest
@@ -27,14 +22,11 @@ interface NineLineKBProps {
 
 export function NineLineKB({ req, onChange }: NineLineKBProps) {
   return (
-    // pb-28 clears the KB drawer's glass BottomIsland (W/P mode + Review FAB).
     <div className="px-4 pt-4 pb-28 space-y-4">
       <MedevacForm value={req} onChange={onChange} showModeToggle={false} />
     </div>
   )
 }
-
-// ── Export / Review view ─────────────────────────────────────────────────────
 
 interface NineLineExportProps {
   req: MedevacRequest
@@ -66,12 +58,9 @@ export function NineLineExport({ req, onClear }: NineLineExportProps) {
 
   return (
     <div className="px-4 py-4 space-y-4">
-      {/* Text Preview */}
       <div className="relative">
-        <div className="rounded-xl bg-themewhite2 overflow-hidden">
-          <div className="px-4 py-3 text-tertiary text-[10pt] whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
-            {text}
-          </div>
+        <div className="px-4 py-3 text-tertiary text-[10pt] whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+          {text}
         </div>
         <OverlayActionMenu
           items={[
@@ -82,13 +71,8 @@ export function NineLineExport({ req, onClear }: NineLineExportProps) {
         />
       </div>
 
-      {/* Data Matrix — compact encoding, not prose text */}
       <div ref={barcodeRef} className="relative">
-        <div className="rounded-xl bg-themewhite2 overflow-hidden">
-          <div>
-            <BarcodeDisplay encodedText={compact} layout="col" />
-          </div>
-        </div>
+        <BarcodeDisplay encodedText={compact} layout="col" />
         <ActionPill shadow="sm" placement="overlay">
           <ActionButton icon={Image} label="Copy image" onClick={handleCopyImage} />
           <ActionButton icon={Copy} label="Copy code" onClick={handleCopyCode} />

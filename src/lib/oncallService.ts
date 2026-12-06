@@ -13,7 +13,7 @@
 
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
-import { callRpc } from './result'
+import { asJson, callRpc } from './result'
 import type { Result } from './result'
 
 const logger = createLogger('Oncall')
@@ -149,8 +149,8 @@ export async function acceptOncall(
   callId: string,
   answerSdp: RTCSessionDescriptionInit,
 ): Promise<{ won: boolean }> {
-  const res = await callRpc(
-    () => supabase.rpc('accept_oncall', { p_call_id: callId, p_answer_sdp: answerSdp }),
+  const res = await callRpc<unknown>(
+    () => supabase.rpc('accept_oncall', { p_call_id: callId, p_answer_sdp: asJson(answerSdp) }),
     'accept_oncall', logger,
   )
   if (!res.ok) return { won: false }

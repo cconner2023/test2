@@ -206,6 +206,10 @@ export function getEvaluableTaskData(trainingItemId: string): TaskTrainingData |
   return ictlTaskAsTrainingData(trainingItemId) ?? getTaskData(trainingItemId)
 }
 
+export function isEvaluableTaskId(trainingItemId: string): boolean {
+  return (getEvaluableTaskData(trainingItemId)?.gradedSteps?.length ?? 0) > 0
+}
+
 /** One unit (synthetic dim or STP) to evaluate when grading a whole algorithm. */
 export interface AlgorithmEvalUnit {
   trainingItemId: string

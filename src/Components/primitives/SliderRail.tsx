@@ -6,7 +6,9 @@ export const THUMB = 40
 export const PAD = 5
 
 export const RAIL_GLASS =
-  'rounded-full bg-themewhite2/60 rail-shadow backdrop-blur-md dark:bg-themewhite3/50'
+  'bg-themewhite2/70 ring-1 ring-primary/10 backdrop-blur-lg backdrop-saturate-[1.3] shadow-[0_14px_30px_-12px_rgba(0,0,0,0.5)] dark:bg-themewhite3/60'
+export const ISLAND_RADIUS = 8
+export const CELL_RADIUS = 3
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
@@ -15,7 +17,6 @@ export interface SliderStop {
   label?: string
   icon?: ReactNode
   title?: string
-  colorClass?: string
   momentary?: boolean
   badge?: ReactNode
   dividerBefore?: boolean
@@ -33,6 +34,10 @@ interface SliderRailProps {
   className?: string
   tone?: 'glass' | 'bar'
   spacing?: number
+  /** Trailing control rendered INSIDE the rail shell, past a hairline, at the far
+   *  end of the track. Visually part of the island; mechanically outside it — it
+   *  is not a stop, and it swallows the pointer so a rail drag never starts on it. */
+  trail?: ReactNode
 }
 
 export function SliderRail({
@@ -47,9 +52,15 @@ export function SliderRail({
   className = '',
   tone = 'glass',
   spacing,
+  trail,
 }: SliderRailProps) {
-  const STOP = spacing ?? STOP_DEFAULT
   const bar = tone === 'bar'
+  const captioned = !bar && orientation === 'horizontal' && stops.some((s) => s.icon && (s.title || s.label))
+  const longest = Math.max(0, ...stops.map((s) => (s.title ?? s.label ?? '').length))
+  const cell = captioned ? clamp(Math.round(longest * 5.6 + 14), 60, 92) : 48
+  const wide = !bar && orientation === 'horizontal'
+  const STOP = wide ? cell : spacing ?? STOP_DEFAULT
+  const TW = wide ? cell : THUMB
   const trackRef = useRef<HTMLDivElement>(null)
   const [dragPos, setDragPos] = useState<number | null>(null)
   const [dragWindow, setDragWindow] = useState<number | null>(null)
@@ -58,7 +69,7 @@ export function SliderRail({
   const horizontal = orientation === 'horizontal'
   const n = stops.length
   const visibleCount = Math.min(n, maxVisible ?? n)
-  const trackLen = 2 * PAD + THUMB + (visibleCount - 1) * STOP
+  const trackLen = 2 * PAD + TW + (visibleCount - 1) * STOP
   const maxWindow = Math.max(0, n - visibleCount)
   const activeIndex = Math.max(0, stops.findIndex((s) => s.id === activeId))
 
@@ -66,17 +77,17 @@ export function SliderRail({
   const windowStart = dragWindow ?? restingWindow
   const visible = stops.slice(windowStart, windowStart + visibleCount)
 
-  const centerAt = (i: number) => PAD + THUMB / 2 + i * STOP
+  const centerAt = (i: number) => PAD + TW / 2 + i * STOP
   const activeLocal = clamp(activeIndex - windowStart, 0, visibleCount - 1)
   const thumbCenter = dragPos ?? centerAt(activeLocal)
-  const thumbOffset = clamp(thumbCenter - THUMB / 2, PAD, PAD + (visibleCount - 1) * STOP)
+  const thumbOffset = clamp(thumbCenter - TW / 2, PAD, PAD + (visibleCount - 1) * STOP)
 
   const active = stops[activeIndex]
-  const activeColor = active?.colorClass ?? (bar ? "bg-themewhite text-themeblue3 [[data-theme$='-dark']_&]:text-themeblue1" : 'bg-themeblue3')
+  const activeColor = bar ? "bg-themewhite text-themeblue3 [[data-theme$='-dark']_&]:text-themeblue1" : 'bg-primary text-themewhite'
   const named = (s?: SliderStop) => s?.title ?? [stopNoun, s?.label].filter(Boolean).join(' ')
 
   const stopAt = (p: number, ws: number) =>
-    clamp(ws + clamp(Math.round((p - (PAD + THUMB / 2)) / STOP), 0, visibleCount - 1), 0, n - 1)
+    clamp(ws + clamp(Math.round((p - (PAD + TW / 2)) / STOP), 0, visibleCount - 1), 0, n - 1)
 
   const gesture = useRef<{ pointerId: number; originClient: number; originP: number; ws: number; index: number } | null>(null)
 
@@ -85,7 +96,7 @@ export function SliderRail({
   const track = (p: number, ws: number) => {
     const index = stopAt(p, ws)
     setDragWindow(ws)
-    setDragPos(clamp(p, PAD + THUMB / 2, trackLen - PAD - THUMB / 2))
+    setDragPos(clamp(p, PAD + TW / 2, trackLen - PAD - TW / 2))
     const target = stops[index]
     if (target && !target.momentary && target.id !== activeId) onSelect(target.id)
     return index
@@ -138,9 +149,23 @@ export function SliderRail({
     pointerHandled.current = true
   }
 
+  const trailGap = 2 * PAD
+  const trailW = trail ? trailGap + THUMB : 0
+  const trailStart = trackLen - PAD + trailGap
   const axis = horizontal
-    ? { width: trackLen, height: 2 * PAD + THUMB }
-    : { width: 2 * PAD + THUMB, height: trackLen }
+    ? { width: trackLen + trailW, height: 2 * PAD + THUMB, ...(bar ? {} : { borderRadius: ISLAND_RADIUS }) }
+    : { width: 2 * PAD + TW, height: trackLen + trailW, ...(bar ? {} : { borderRadius: ISLAND_RADIUS }) }
+  const cellSize = { width: TW, height: THUMB }
+  const radius = bar ? undefined : CELL_RADIUS
+  const face = (s?: SliderStop) =>
+    captioned && s?.icon ? (
+      <span className="flex flex-col items-center gap-[3px]">
+        {s.icon}
+        <span className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.12em] leading-none whitespace-nowrap">
+          {s.title ?? s.label}
+        </span>
+      </span>
+    ) : (s?.icon ?? s?.label)
   const thumbStyle = horizontal
     ? { left: thumbOffset, top: PAD }
     : { top: thumbOffset, left: PAD }
@@ -173,7 +198,10 @@ export function SliderRail({
         <div className={`pointer-events-none absolute ${fadeStart} from-primary/15 to-transparent`} />
       )}
       {windowStart < maxWindow && (
-        <div className={`pointer-events-none absolute ${fadeEnd} from-primary/15 to-transparent`} />
+        <div
+          className={`pointer-events-none absolute ${fadeEnd} from-primary/15 to-transparent`}
+          style={horizontal ? { right: trailW } : { bottom: trailW }}
+        />
       )}
 
       {visible.map((stop, localI) =>
@@ -184,8 +212,8 @@ export function SliderRail({
             className="pointer-events-none absolute bg-tertiary/20"
             style={
               horizontal
-                ? { left: centerAt(localI) - STOP / 2, top: PAD + 5, width: 1, height: THUMB - 10 }
-                : { top: centerAt(localI) - STOP / 2, left: PAD + 5, height: 1, width: THUMB - 10 }
+                ? { left: centerAt(localI) - STOP / 2, top: PAD + 7, width: 1, height: THUMB - 14 }
+                : { top: centerAt(localI) - STOP / 2, left: PAD + 7, height: 1, width: TW - 14 }
             }
           />
         ) : null,
@@ -202,32 +230,32 @@ export function SliderRail({
             if (stop.momentary || stop.id !== activeId) onSelect(stop.id)
           }}
           {...(role === 'tablist' ? { role: 'tab', 'aria-selected': stop.id === activeId } : {})}
-          className={`absolute flex items-center justify-center rounded-full text-[9pt] font-semibold transition-opacity ${
-            stop.id === activeId ? 'opacity-0' : 'text-tertiary/70 active:text-primary'
+          className={`absolute flex items-center justify-center rounded-full text-[9pt] font-semibold transition-[opacity,color] ${
+            stop.id === activeId ? 'opacity-0' : `text-tertiary/70 active:text-primary ${bar ? '' : 'hover:text-primary'}`
           }`}
           style={{
-            ...(horizontal ? { left: centerAt(localI) - THUMB / 2, top: PAD } : { top: centerAt(localI) - THUMB / 2, left: PAD }),
-            height: THUMB,
-            width: THUMB,
+            ...(horizontal ? { left: centerAt(localI) - TW / 2, top: PAD } : { top: centerAt(localI) - THUMB / 2, left: PAD }),
+            ...cellSize,
+            borderRadius: radius,
           }}
           title={named(stop)}
           aria-label={named(stop)}
         >
-          {stop.icon ?? stop.label}
+          {face(stop)}
           {stop.badge}
         </button>
       ))}
 
       <div
-        className={`pointer-events-none absolute flex items-center justify-center rounded-full text-[9pt] font-bold tracking-tight shadow-md ${bar ? '' : 'text-white ring-1 ring-white/40'} ${activeColor}`}
+        className={`pointer-events-none absolute flex items-center justify-center rounded-full text-[9pt] font-bold tracking-tight ${bar ? 'shadow-md' : ''} ${activeColor}`}
         style={{
           ...thumbStyle,
-          height: THUMB,
-          width: THUMB,
-          transition: dragPos == null ? `${horizontal ? 'left' : 'top'} 0.18s cubic-bezier(0.22,1,0.36,1)` : 'none',
+          ...cellSize,
+          borderRadius: radius,
+          transition: dragPos == null ? `${horizontal ? 'left' : 'top'} 0.42s cubic-bezier(0.34,1.36,0.5,1)` : 'none',
         }}
       >
-        {active?.icon ?? active?.label}
+        {face(active)}
         {active?.badge}
         {bar && active?.icon && named(active) && (
           <span className="absolute top-full mt-0.5 left-1/2 -translate-x-1/2 text-[7.5pt] font-semibold tracking-wide text-secondary whitespace-nowrap">
@@ -235,6 +263,33 @@ export function SliderRail({
           </span>
         )}
       </div>
+
+      {trail && (
+        <>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute bg-tertiary/20"
+            style={
+              horizontal
+                ? { left: trailStart - trailGap / 2, top: PAD + 7, width: 1, height: THUMB - 14 }
+                : { top: trailStart - trailGap / 2, left: PAD + 7, height: 1, width: TW - 14 }
+            }
+          />
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute flex items-center justify-center"
+            style={{
+              ...(horizontal
+                ? { left: trailStart, top: PAD }
+                : { top: trailStart, left: PAD + (TW - THUMB) / 2 }),
+              width: THUMB,
+              height: THUMB,
+            }}
+          >
+            {trail}
+          </div>
+        </>
+      )}
     </div>
   )
 }

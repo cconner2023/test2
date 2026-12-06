@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, X, type LucideIcon } from 'lucide-react'
 import { useIsMobile } from '../../Hooks/useIsMobile'
@@ -36,17 +36,23 @@ export function TC3EditorSurface(props: Props) {
 
   const { isOpen, onClose } = props
 
+  const id = useId()
+  const holdsCard = !isMobile && !!detail && detail.activeId === id
+
   // Desktop Esc: while this editor is the open card, close it before the TC3
   // drawer itself closes.
-  useEscBackout(!isMobile && !!detail && isOpen, onClose)
+  useEscBackout(holdsCard && isOpen, onClose)
 
-  // Desktop: while open, show the host's floating card. Guarded on
-  // `isOpen` so each surface contributes exactly one +1/-1 across its open span.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  const claimDetail = detail?.claimDetail
+  const releaseDetail = detail?.releaseDetail
   useEffect(() => {
-    if (isMobile || !detail || !isOpen) return
-    detail.registerDetail(true)
-    return () => detail.registerDetail(false)
-  }, [isMobile, detail, isOpen])
+    if (isMobile || !claimDetail || !releaseDetail || !isOpen) return
+    claimDetail(id, () => closeRef.current())
+    return () => releaseDetail(id)
+  }, [isMobile, claimDetail, releaseDetail, isOpen, id])
 
   const body = useEditorBody(props)
 
@@ -74,7 +80,7 @@ export function TC3EditorSurface(props: Props) {
   // ── Desktop — portaled into the host's lifted detail card ──
   // PaneHeader: reset/remove (leading) · title · [ellipsis] Save · Close.
   if (!isMobile && detail) {
-    if (!isOpen || !detail.paneRef.current) return null
+    if (!isOpen || !holdsCard || !detail.paneRef.current) return null
     return createPortal(
       <div className="flex flex-col flex-1 min-h-0">
         <PaneHeader

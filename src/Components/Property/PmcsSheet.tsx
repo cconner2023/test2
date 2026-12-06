@@ -1,29 +1,26 @@
 import { useEffect, useState, useRef } from 'react'
-import {
-  AlertTriangle, Plus, Check, ClipboardCheck, Wrench,
-  X, History, Paperclip, FileText,
-} from 'lucide-react'
-import { loadAuditBySubject } from '../../lib/auditService'
+import { Plus, Check, X, History, Paperclip, FileText } from 'lucide-react'
 import type { AuditEvent } from '../../lib/auditTypes'
-import { PMCS_EVENT_TYPES, foldOpenFaults, summarizePmcs } from '../../lib/pmcsFold'
+import { PMCS_EVENT_TYPES, foldOpenFaults } from '../../lib/pmcsFold'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useAuthStore } from '../../stores/useAuthStore'
-import { useInvalidation } from '../../stores/useInvalidationStore'
+import { useSubjectAudit } from '../../Hooks/useSubjectAudit'
+import { useRosterParties } from '../../Hooks/useRosterParties'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { PartyPicker, partyLabel, type Party } from './PartyPicker'
 import { FuelMeter } from '@/Components/DomainInputs'
 import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
 import type { StackNav } from '@/Components/stackNav'
-import { useRecordPreview } from './RecordPreview'
+import { useRecordPreview, recordScreen } from './RecordPreview'
+import { AuditHistoryList } from '../Timeline/AuditHistoryList'
+import { auditRow } from '../Timeline/auditPresent'
 import { DocScanner } from './DocScanner'
-import { ensurePdfFile } from '../../lib/docScan'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { SectionCard } from '@/Components/primitives/Section'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { useClinicMedics } from '../../Hooks/useClinicMedics'
-import { uploadEncryptedAttachment } from '../../lib/signal'
+import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
+import { uploadRecordDoc, DOC_UPLOAD_ERROR } from '../../lib/recordDoc'
 import type { PmcsDoc } from '../../lib/propertyService'
 import { createLogger } from '../../Utilities/Logger'
 import { getErrorMessage } from '../../Utilities/errorUtils'
@@ -41,11 +38,11 @@ const logger = createLogger('PmcsSheet')
  *    (vehicle subjects only), who did it, the open faults to Correct or leave, an
  *    inline-add to report a new fault, and an optional 5988E attachment. THE WHOLE
  *    CHECK COMMITS AS ONE EVENT: marking a correction or reporting a fault is local
- *    UI state until the footer's "Record PMCS" fires — that single pmcs.clear event
+ *    UI state until the header's "Record PMCS" fires — that single pmcs.clear event
  *    carries the readings AND the faults found/corrected (see lib/pmcsFold). One
  *    PMCS = one history row that states its own outcome; faults are NOT separate
  *    fault.opened/fault.corrected rows. The Scan action opens DocScanner nested.
- *  - HISTORY: every PMCS as a section card stating its outcome (no new faults / new
+ *  - HISTORY: every PMCS as a row stating its outcome (no new faults / new
  *    fault: X / corrected: Y) + readings — tap one to drill into…
  *  - RECORD: the tapped event's detail (view 5988E / delete), shared with the
  *    timeline via the headless useRecordPreview hook; its delete confirm is a
@@ -72,8 +69,6 @@ interface PmcsSheetProps {
 }
 
 export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, clinicId, zIndex, cardHost }: PmcsSheetProps) {
-  const [events, setEvents] = useState<AuditEvent[]>([])
-  const [loading, setLoading] = useState(true)
   const [desc, setDesc] = useState('')
   const [busy, setBusy] = useState(false)
   const [previewEvent, setPreviewEvent] = useState<AuditEvent | null>(null)
@@ -97,25 +92,14 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
   const [confirmCorrectId, setConfirmCorrectId] = useState<string | null>(null)
 
   const userId = useAuthStore((s) => s.user?.id)
-  const { medics } = useClinicMedics()
-
-  // Cluster roster for the party pickers — { id, "RANK Last First" }. The PMCS payload
-  // only stores the picked display name (no PHI — operational identity only), so the
-  // id is just for the picker's single-select checkmark.
-  const members = medics
-    .map((m) => ({
-      id: m.id,
-      displayName: [m.rank, m.lastName, m.firstName].filter(Boolean).join(' ').trim(),
-    }))
-    .filter((m) => m.displayName.length > 0)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName))
+  const members = useRosterParties()
 
   // Mileage + fuel are a vehicle's 5988 intake; a stock item's PMCS is just the
   // fault check + a clean-check log.
   const isVehicle = subjectType === 'location'
 
   const recordPmcs = usePropertyStore((s) => s.recordPmcs)
-  const propGen = useInvalidation('properties')
+  const { events, loading } = useSubjectAudit(subjectId, clinicId, { enabled: isOpen, filter: PMCS_EVENT_TYPES })
 
   // Reset transient UI when the overlay closes.
   useEffect(() => {
@@ -127,30 +111,9 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     }
   }, [isOpen])
 
-  useEffect(() => {
-    if (!isOpen) return
-    let cancelled = false
-    setLoading(true)
-    ;(async () => {
-      const loaded = await loadAuditBySubject(subjectId, clinicId ?? '').catch((err) => {
-        logger.warn('PMCS read failed:', err); return [] as AuditEvent[]
-      })
-      if (cancelled) return
-      const pmcs = loaded
-        .filter((e) => PMCS_EVENT_TYPES.has(e.eventType))
-        .sort((a, b) => {
-          if (a.seq != null && b.seq != null) return b.seq - a.seq
-          return new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
-        })
-      setEvents(pmcs)
-      setLoading(false)
-    })()
-    return () => { cancelled = true }
-  }, [isOpen, subjectId, clinicId, propGen])
-
   // Open faults carried from prior checks (folds both bundled + legacy events).
   const openFaults = foldOpenFaults(events)
-  // History list — one card per PMCS (faults are folded INTO these, not separate).
+  // History list — one row per PMCS (faults are folded INTO these, not separate).
   const pmcsEvents = events.filter((e) => e.eventType === 'pmcs.clear')
 
   const addFault = () => {
@@ -190,30 +153,13 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     setDocError(null)
     try {
       // Encrypt + upload the 5988E first (signal attachment pipeline: random AES key,
-      // ciphertext to the message-attachments bucket, key rides in the encrypted
-      // payload below). Abort the record if the upload fails so nothing logs without it.
+      // ciphertext to R2, key rides in the encrypted payload below). Abort the record
+      // if the upload fails so nothing logs without it.
       let doc: PmcsDoc | undefined
       if (docFile) {
-        if (!userId) {
-          setDocError('Could not upload the document — try again.')
-          return
-        }
-        let pdf: File
-        let up: Awaited<ReturnType<typeof uploadEncryptedAttachment>>
-        try {
-          pdf = await ensurePdfFile(docFile)
-          up = await uploadEncryptedAttachment(userId, pdf, { class: 'p' })
-        } catch (e) {
-          logger.warn('5988E upload failed:', e)
-          setDocError('Could not upload the document — try again.')
-          return
-        }
-        if (!up.ok) {
-          logger.warn('5988E upload failed:', up.error)
-          setDocError('Could not upload the document — try again.')
-          return
-        }
-        doc = { path: up.data.path, key: up.data.key, ...(up.data.store ? { store: up.data.store } : {}), mime: pdf.type || undefined, name: pdf.name }
+        const uploaded = await uploadRecordDoc(userId, docFile)
+        if (!uploaded) { setDocError(DOC_UPLOAD_ERROR); return }
+        doc = uploaded
       }
 
       const miles = parseInt(mileage, 10)
@@ -242,13 +188,6 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     } finally {
       setBusy(false)
     }
-  }
-
-  const docOf = (e: AuditEvent): PmcsDoc | null => {
-    const d = e.payload?.doc
-    return d && typeof d === 'object' && typeof (d as PmcsDoc).path === 'string'
-      ? (d as PmcsDoc)
-      : null
   }
 
   // ── CHECK view body — the standard PMCS intake form ─────────────────────────
@@ -342,82 +281,24 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
           visible/removable). Encrypted client-side into the attachment bucket on
           submit; the key rides in the encrypted PMCS payload. */}
       {docFile && (
-        <div className="flex items-center gap-3 px-4 py-3">
-          <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-themeblue3/10 text-themeblue2">
-            <FileText size={14} />
-          </div>
-          <span className="flex-1 min-w-0 text-sm font-medium text-primary truncate">{docFile.name}</span>
-          <button
-            type="button"
-            onClick={() => setDocFile(null)}
-            disabled={busy}
-            className="shrink-0 w-8 h-8 rounded-full bg-tertiary/8 flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
-            aria-label="Remove document"
-          >
-            <X size={14} className="text-tertiary" />
-          </button>
-        </div>
+        <AttachedDocRow name={docFile.name} onRemove={() => setDocFile(null)} busy={busy} />
       )}
-      {docError && <p className="px-4 pb-2 text-[9pt] font-medium text-themeredred">{docError}</p>}
+      {docError && <p className="px-4 pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
     </div>
   )
 
-  // ── HISTORY view body — every PMCS as a section card stating its outcome. The
-  //    back chevron lives in the overlay HEADER (onBack), not an in-body row. ──
-  const historyBody = (
-    <div className="px-3 pt-2 pb-3">
-      {pmcsEvents.length === 0 ? (
-        <p className="text-[10pt] text-tertiary px-1 py-4">No PMCS history yet</p>
-      ) : (
-        <div className="space-y-2">
-          {pmcsEvents.map((e) => {
-            const s = summarizePmcs(e)
-            const doc = docOf(e)
-            const Icon = s.foundFault ? AlertTriangle : s.correctedFault ? Wrench : ClipboardCheck
-            const tint = s.foundFault ? 'bg-themered/10 text-themered' : 'bg-themeblue3/10 text-themeblue2'
-            const sub = [s.readings, fmtDate(e.occurredAt)].filter(Boolean).join(' · ')
-            return (
-              <SectionCard key={e.id}>
-                {/* Tap the card → RecordPreview (view 5988E / delete). */}
-                <button
-                  type="button"
-                  onClick={() => { setPreviewEvent(e); navRef.current?.push('record') }}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 text-left active:opacity-70 transition-opacity"
-                >
-                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${tint}`}>
-                    <Icon size={14} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-sm font-medium truncate ${s.foundFault ? 'text-themered' : 'text-primary'}`}>{s.title}</p>
-                    <p className="text-[9pt] text-tertiary truncate">{sub}</p>
-                  </div>
-                  {doc && <FileText size={14} className="text-themeblue2 shrink-0" />}
-                </button>
-              </SectionCard>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-
-  // Icon + tint for the previewed record, mirroring its history-row chip.
-  const previewMeta = (() => {
-    if (!previewEvent) return { Icon: ClipboardCheck, tint: 'bg-themeblue3/10 text-themeblue2' }
-    const s = summarizePmcs(previewEvent)
-    const Icon = s.foundFault ? AlertTriangle : s.correctedFault ? Wrench : ClipboardCheck
-    return { Icon, tint: s.foundFault ? 'bg-themered/10 text-themered' : 'bg-themeblue3/10 text-themeblue2' }
-  })()
+  const previewParts = previewEvent ? auditRow(previewEvent) : null
 
   // The history → record drill-down screen, shared with the timeline via the
   // headless hook. Closing (back, or after delete) pops to history.
   const recordView = useRecordPreview({
     event: previewEvent,
     onClose: () => { navRef.current?.pop(); setPreviewEvent(null) },
-    label: previewEvent ? summarizePmcs(previewEvent).title : '',
-    detail: previewEvent ? summarizePmcs(previewEvent).readings : undefined,
-    Icon: previewMeta.Icon,
-    tint: previewMeta.tint,
+    label: previewParts?.label ?? '',
+    detail: previewParts?.detail,
+    Icon: previewParts?.Icon ?? FileText,
+    tint: previewParts?.tint ?? 'bg-themeblue3/10 text-themeblue2',
+    attachInBody: true,
   })
 
   // Three morph screens (check ⇄ history → record) — one card whose body morphs
@@ -428,8 +309,9 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
   const screens = {
     check: {
       title: 'PMCS',
-      // Scan/Attach + History LEFT, the success/confirm (Record PMCS) RIGHT —
-      // present always but DISABLED until the intake is complete.
+      headerActions: !busy && canSubmit ? (
+        <PillButton icon={Check} iconSize={18} accent="success" onClick={handleRecord} label="Record PMCS" />
+      ) : undefined,
       footer: (_: unknown, nav: StackNav) => (
         <FooterPill>
           <ActionButton
@@ -444,11 +326,6 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
             variant="default"
             onClick={() => nav.push('history')}
           />
-        </FooterPill>
-      ),
-      rightFooter: (
-        <FooterPill side="right">
-          <PillButton icon={Check} iconSize={16} accent="success" disabled={!canSubmit} onClick={handleRecord} label="Record PMCS" />
         </FooterPill>
       ),
       render: () => (
@@ -477,17 +354,19 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     },
     history: {
       title: 'PMCS history',
-      render: () => historyBody,
+      render: (_: unknown, nav: StackNav) => (
+        <AuditHistoryList
+          events={pmcsEvents}
+          loading={loading}
+          emptyText="No PMCS history yet"
+          onPick={(e) => { setPreviewEvent(e); nav.push('record') }}
+        />
+      ),
     },
-    record: {
-      // The tapped check opens in its review card ("PMCS" title) — summary + readings
-      // + Open 5988E; Edit (footer) flips to the form. Back chevron + X ride the header.
-      title: recordView.title ?? undefined,
-      onBack: (nav: StackNav) => { nav.pop(); setPreviewEvent(null) },
-      footer: recordView.footer,
-      rightFooter: recordView.rightFooter,
-      render: () => <>{recordView.body}{recordView.confirm}</>,
-    },
+    record: recordScreen(recordView, {
+      fallbackTitle: previewParts?.label ?? '',
+      onClosed: () => setPreviewEvent(null),
+    }),
   }
 
   return (
@@ -500,17 +379,8 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
       initial={{ key: 'check' }}
       screens={screens}
       maxWidth={360}
-      previewMaxHeight="60dvh"
+      previewMaxHeight="90dvh"
       loading={loading || busy || recordView.saving}
     />
   )
-}
-
-function fmtDate(iso: string): string {
-  const d = new Date(iso)
-  const now = new Date()
-  const sameYear = d.getFullYear() === now.getFullYear()
-  return d.toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }),
-  })
 }

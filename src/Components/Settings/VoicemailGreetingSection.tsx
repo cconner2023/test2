@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { Section, SectionCard } from '@/Components/primitives/Section'
+import { Skeleton } from '@/Components/primitives/Skeleton'
 import {
   getOwnGreeting,
   saveOwnGreeting,
@@ -130,6 +131,14 @@ export function VoicemailGreetingSection() {
               <Check size={16} className="text-white" />
             </button>
           </div>
+        ) : !loaded ? (
+          <div className="flex items-center gap-3 px-4 py-3.5">
+            <Skeleton className="w-9 h-9 rounded-full shrink-0" />
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <Skeleton className="h-3 w-24 rounded" />
+              <Skeleton className="h-2.5 w-40 rounded" />
+            </div>
+          </div>
         ) : greeting ? (
           <div className="flex items-center gap-3 px-4 py-3.5">
             <button
@@ -158,7 +167,7 @@ export function VoicemailGreetingSection() {
 
       </SectionCard>
 
-      {!isRecording && (greeting != null || !saving) && (
+      {loaded && !isRecording && (greeting != null || !saving) && (
         <OverlayActionMenu items={cornerItems} />
       )}
       </div>

@@ -1,9 +1,11 @@
 import { create } from 'zustand'
+import type { ShellSearchScope } from '@/Hooks/search/searchScope'
 
 export interface ShellCard {
   id: string
   title: string
   close: () => void
+  searchScope?: ShellSearchScope
 }
 
 interface ShellState {

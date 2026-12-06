@@ -1,20 +1,3 @@
-/**
- * USER-GUIDE ICON REGISTRY — the only place the guide names a Lucide icon.
- *
- * The guide data (src/Data/UserGuide.ts) is intentionally string-only (same as
- * image `src`), so it must NOT import icon components. Instead an inline button
- * segment names an icon by KEY here, and UserGuideBody resolves the component.
- * That keeps the data module free of `lucide-react` at runtime — UserGuide.ts
- * imports only the `GuideIconName` *type* (erased at build).
- *
- * Keys are kebab-case and should read like the button they mimic ('plus',
- * 'trash-2', 'more-horizontal'). To add a button to the registry: import its
- * Lucide component and add a line — authors then get autocomplete + a compile
- * error on any typo, because GuideIconName is `keyof typeof GuideIconRegistry`.
- *
- * The set below mirrors the action icons actually mounted on buttons across the
- * app (Check/Plus/Trash2/… lead by usage). Extend as the guide references more.
- */
 import {
     Plus, Check, X, Trash2, Pencil, MoreHorizontal, Download, Upload,
     ChevronLeft, ChevronRight, ChevronDown, Search, Filter, Save, Send,
@@ -65,5 +48,4 @@ export const GuideIconRegistry = {
     mic: Mic,
 } satisfies Record<string, LucideIcon>;
 
-/** Every valid icon key the guide can name. Author-time autocomplete + typo-proofing. */
 export type GuideIconName = keyof typeof GuideIconRegistry;

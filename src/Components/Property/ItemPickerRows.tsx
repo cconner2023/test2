@@ -1,10 +1,8 @@
 import { useState, useCallback } from 'react'
-import { Check, Minus, Plus } from 'lucide-react'
+import { Check } from 'lucide-react'
+import { CounterInput } from '@/Components/primitives/FormInputs'
 import type { LocalPropertyItem } from '../../Types/PropertyTypes'
 
-/** Multi-select item rows with a per-item quantity stepper, filtered by the live
- *  search value. `showQuantity={false}` drops the whole right column for pickers whose
- *  verb is whole-line (turn-in stages the stack; the count is re-cut afterwards). */
 export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locationName, showQuantity = true }: {
   items: LocalPropertyItem[]
   filter: string
@@ -31,7 +29,6 @@ export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locati
         const max = Math.max(1, i.quantity)
         const loc = locationName(i.location_id)
         const out = i.signed_out_external || !!i.current_holder_id
-        // Serial | material identity line — mirrors the standard property item card.
         const serialMaterial = [
           i.serial_number ? `S/N ${i.serial_number}` : null,
           i.nsn ? `Material/NSN ${i.nsn}` : null,
@@ -53,8 +50,6 @@ export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locati
               >
                 {selected && <Check size={14} className="text-white" />}
               </span>
-              {/* name / nomenclature / location / serial | material — the standard
-                  property item card, one field per line. Quantity rides the right column. */}
               <span className="min-w-0 flex-1">
                 <span className="block text-sm text-primary truncate">{i.name}</span>
                 {i.nomenclature && <span className="block text-[10pt] text-tertiary truncate">{i.nomenclature}</span>}
@@ -65,35 +60,17 @@ export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locati
                 {serialMaterial && <span className="block text-[10pt] text-tertiary truncate">{serialMaterial}</span>}
               </span>
             </button>
-            {/* Right column: the on-hand quantity when browsing (how we normally show it),
-                swapped for the full-size stepper once the item is selected. */}
             {!showQuantity ? null : selected ? (
               <span className="flex flex-col items-end gap-1 shrink-0">
                 <span className="text-[9pt] uppercase tracking-wide text-tertiary">Qty</span>
                 {max > 1 ? (
-                  <span className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onSetQty(i.id, (qty ?? 1) - 1, max)}
-                      disabled={(qty ?? 1) <= 1}
-                      aria-label="Decrease quantity"
-                      className="w-8 h-8 rounded-full flex items-center justify-center border border-tertiary/30 text-tertiary active:scale-90 transition-all disabled:opacity-30"
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <span className="text-sm text-primary tabular-nums w-12 text-center">
-                      {qty} / {max}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onSetQty(i.id, (qty ?? 1) + 1, max)}
-                      disabled={(qty ?? 1) >= max}
-                      aria-label="Increase quantity"
-                      className="w-8 h-8 rounded-full flex items-center justify-center border border-tertiary/30 text-tertiary active:scale-90 transition-all disabled:opacity-30"
-                    >
-                      <Plus size={15} />
-                    </button>
-                  </span>
+                  <CounterInput
+                    value={qty ?? 1}
+                    onChange={n => onSetQty(i.id, n, max)}
+                    min={1}
+                    max={max}
+                    ariaLabel={i.name}
+                  />
                 ) : (
                   <span className="text-sm text-primary tabular-nums">1</span>
                 )}
@@ -109,10 +86,6 @@ export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locati
   )
 }
 
-/** Multi-select items drill screen. A pushed stack screen freezes its render closure
- *  at push time, so it can't read the host's live `quantities` — it owns a local Map
- *  seeded from `initial` and commits every change up via `onChange` (MultiSelectScreen
- *  pattern). */
 export function ItemsScreen({ items, filter, initial, onChange, locationName, showQuantity = true }: {
   items: LocalPropertyItem[]
   filter: string

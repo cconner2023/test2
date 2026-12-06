@@ -13,7 +13,7 @@ import { LORA_HEADER_FIXED, LORA_PATH_ENTRY, LORA_SIGNATURE } from './types'
 // ---- Frame Encoding ----
 
 /** Serialize a LoRaFrame to bytes for transmission. */
-export function encodeFrame(frame: LoRaFrame): Uint8Array {
+export function encodeFrame(frame: LoRaFrame): Uint8Array<ArrayBuffer> {
   const pathBytes = frame.pathLength * LORA_PATH_ENTRY
   const totalLen = LORA_HEADER_FIXED + pathBytes + frame.payload.length + LORA_SIGNATURE
   const buf = new ArrayBuffer(totalLen)
@@ -93,7 +93,7 @@ export function decodeFrame(bytes: Uint8Array): LoRaFrame | null {
 /** Confirmation frame is fixed at 45 bytes (version+type+msgId+recipient+sender+ts+sig). */
 const CONFIRMATION_SIZE = 1 + 1 + 16 + 8 + 8 + 4 + LORA_SIGNATURE // 46
 
-export function encodeConfirmation(conf: ConfirmationFrame): Uint8Array {
+export function encodeConfirmation(conf: ConfirmationFrame): Uint8Array<ArrayBuffer> {
   const buf = new ArrayBuffer(CONFIRMATION_SIZE)
   const view = new DataView(buf)
   const out = new Uint8Array(buf)
@@ -167,7 +167,7 @@ export function shortIdToHex(id: Uint8Array): string {
 
 /** Compute a truncated HMAC-SHA256 (first 8 bytes) over raw frame bytes. */
 export async function computeSignature(
-  frameBytes: Uint8Array,
+  frameBytes: Uint8Array<ArrayBuffer>,
   key: CryptoKey,
 ): Promise<Uint8Array> {
   const sig = await crypto.subtle.sign('HMAC', key, frameBytes)
@@ -235,7 +235,7 @@ export function bytesToHex(bytes: Uint8Array): string {
 }
 
 /** Convert a hex string to a byte array. */
-export function hexToBytes(hex: string): Uint8Array {
+export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(hex.length / 2)
   for (let i = 0; i < bytes.length; i++) {
     bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16)

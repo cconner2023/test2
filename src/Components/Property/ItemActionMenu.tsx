@@ -1,8 +1,9 @@
 import { useState, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { ScanLine, ArrowRightLeft, GitMerge, Check, MessageSquare, Pencil, Trash2, Wrench, PackageMinus, UserCheck, Users, Eye, Printer, Boxes, Package } from 'lucide-react'
-import { SectionCard } from '@/Components/primitives/Section'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { ListItemRow } from '@/Components/primitives/ListItemRow'
+import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
@@ -104,6 +105,7 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
   const editItem = usePropertyStore(s => s.editItem)
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
   const isMobile = useIsMobile()
+  const rowDensity = useRowDensity()
 
   const overlayZ = isMobile ? 1300 : undefined
 
@@ -249,6 +251,7 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
   // stock sitting in the zone with no pending row — present on the surface, absent from the
   // document. Moving OUT is unrestricted, and is how a line leaves the run.
   const otherLocations = locations.filter(l => l.id !== item.location_id && !l.is_turn_in_zone)
+  const alreadyStaged = !!item.location_id && !!locations.find(l => l.id === item.location_id)?.is_turn_in_zone
 
   const mergeHint = splitMergeTarget ? (
     <p className="text-[10pt] text-secondary">
@@ -292,31 +295,27 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
     } as ContextMenuItem] : []),
     { key: 'print-label', label: 'Print label', icon: Printer, onAction: () => setShowLabelStock(true) },
     ...(onEnroll ? [{ key: 'enroll', label: item.visual_fingerprint ? 'Update Visual ID' : 'Enroll Visual ID', icon: ScanLine, onAction: () => onEnroll(item) } as ContextMenuItem] : []),
-    ...(onStageTurnIn ? [{ key: 'turnin', label: 'Stage for turn-in', icon: PackageMinus, onAction: () => onStageTurnIn(item) } as ContextMenuItem] : []),
+    ...(onStageTurnIn && !alreadyStaged ? [{ key: 'turnin', label: 'Stage for turn-in', icon: PackageMinus, onAction: () => onStageTurnIn(item) } as ContextMenuItem] : []),
   ]
 
-  const mergeRows = (
-    <>
-      {mergeCandidates.map(candidate => {
-        const candidateLoc = candidate.location_id ? locations.find(l => l.id === candidate.location_id) : null
-        return (
-          <button
-            key={candidate.id}
-            onClick={() => handleMerge(candidate.id)}
-            className="w-full flex items-center justify-between px-4 py-3 text-left border-b border-primary/5 last:border-b-0 active:bg-secondary/5 transition-colors"
-          >
-            <div>
-              <p className="text-sm text-primary">{candidate.name}</p>
-              {candidateLoc && <p className="text-[10pt] text-tertiary">{candidateLoc.name}</p>}
-            </div>
-            <span className="text-sm font-medium px-2 py-1 rounded-full bg-tertiary/10 text-tertiary shrink-0 ml-2">
-              ×{candidate.quantity}
-            </span>
-          </button>
-        )
-      })}
-    </>
-  )
+  const mergeRows = mergeCandidates.map(candidate => {
+    const candidateLoc = candidate.location_id ? locations.find(l => l.id === candidate.location_id) : null
+    return (
+      <ListItemRow
+        key={candidate.id}
+        onClick={() => handleMerge(candidate.id)}
+        className={`${rowDensity.pad} border-b border-primary/6 last:border-b-0 active:bg-tertiary/5 transition-colors`}
+        center={
+          <>
+            <p className={`${rowDensity.label} text-primary truncate`}>{candidate.name}</p>
+            <p className={`${ROW_META} truncate`}>{candidateLoc?.name ?? 'Unplaced'}</p>
+            {candidate.nsn && <p className={`${ROW_META} truncate`}>Material/NSN {candidate.nsn}</p>}
+          </>
+        }
+        right={<span className="text-sm text-primary tabular-nums shrink-0">{candidate.quantity}</span>}
+      />
+    )
+  })
 
   return (
     <>
@@ -354,8 +353,8 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
             title: splitTitle,
             headerActions: splitTargetId ? (
               <PillButton
-                icon={ArrowRightLeft}
-                accent="info"
+                icon={Check}
+                accent="success"
                 onClick={handleSplit}
                 label={splitQty >= item.quantity ? 'Move all' : `Move ${splitQty}`}
               />
@@ -385,9 +384,9 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
         title="Merge Like Items"
         width={320}
       >
-        <div className="px-4 py-3 space-y-3">
-          {mergeIntro}
-          <SectionCard>{mergeRows}</SectionCard>
+        <div className="pb-1">
+          <div className="px-4 py-3 border-b border-primary/6">{mergeIntro}</div>
+          {mergeRows}
         </div>
       </PaneSurface>
 

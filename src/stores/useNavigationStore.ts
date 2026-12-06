@@ -72,6 +72,20 @@ export interface RestoredNote {
     includeDecisionMaking: boolean;
 }
 
+export interface AlgorithmNoteDraft {
+    symptomIcon: string;
+    hpi: string;
+    peNote: string;
+    peState: PEState | null;
+    planNote: string;
+    history: NoteHistory;
+    selectedDdx: string[];
+    customDdx: string[];
+    includeDecisionMaking: boolean;
+    savedNoteId?: string;
+    logged?: boolean;
+}
+
 /** Decrypted payload the Provider drawer re-imports: a reopened My Notes entry
  *  (savedNoteId set, so a re-save overwrites it) or an Edit in Provider hand-off. */
 export interface ProviderRestore {
@@ -102,8 +116,7 @@ const CLOSE_ALL_DRAWERS = {
     kbInitialMedevacReq: null as MedevacRequest | null,
     kbInitialTargetId: null as string | null,
     showSymptomInfo: false,
-    showTrainingDrawer: false,
-    trainingDrawerTaskId: null as string | null,
+    importPreview: null as ImportPreview | null,
     showMessagesDrawer: false,
     messagesInitialPeerId: null as string | null,
     messagesInitialGroupId: null as string | null,
@@ -131,14 +144,15 @@ const CLOSE_ALL_DRAWERS = {
     calendarReturnTo: null as CalendarReturn | null,
     showAdminDrawer: false,
     adminDrawerTarget: null as AdminDrawerTarget | null,
-    showSupervisorDrawer: false,
-    supervisorDrawerMemberId: null as string | null,
+    trainingMemberId: null as string | null,
     messagesInitialLens: null as 'chat' | 'calls' | null,
     showProviderDrawer: false,
     showUserGuideDrawer: false,
     userGuideDrawerSectionId: null as string | null,
     isMenuOpen: false,
 } as const
+
+const CLOSE_ALL = (s: { drawerSeq: number }) => ({ ...CLOSE_ALL_DRAWERS, drawerSeq: s.drawerSeq + 1 })
 
 interface NavigationState {
     viewState: ViewState
@@ -149,6 +163,7 @@ interface NavigationState {
      *  not derived reactively. 0 = categories, 1 = subcategories, 2 = symptom info (desktop). */
     columnAPanel: number
     isMenuOpen: boolean
+    drawerSeq: number
     showSettings: boolean
     isSearchExpanded: boolean
     isImportExpanded: boolean
@@ -165,8 +180,7 @@ interface NavigationState {
     mapPlaceRequest: (MapPlaceRequest & { seq: number }) | null
     isWriteNoteVisible: boolean
     writeNoteData: WriteNoteData | null
-    showTrainingDrawer: boolean
-    trainingDrawerTaskId: string | null
+    algorithmNoteDraft: AlgorithmNoteDraft | null
     showMessagesDrawer: boolean
     messagesInitialPeerId: string | null
     messagesInitialGroupId: string | null
@@ -196,8 +210,7 @@ interface NavigationState {
     calendarReturnTo: CalendarReturn | null
     showAdminDrawer: boolean
     adminDrawerTarget: AdminDrawerTarget | null
-    showSupervisorDrawer: boolean
-    supervisorDrawerMemberId: string | null
+    trainingMemberId: string | null
     messagesInitialLens: 'chat' | 'calls' | null
     showProviderDrawer: boolean
     /** Consumed once by ProviderDrawer on open, then cleared. */
@@ -232,7 +245,6 @@ interface NavigationActions {
     toggleSymptomInfo: () => void
     setShowSymptomInfo: (show: boolean) => void
     setShowKnowledgeBase: (show: boolean, initialView?: string | null, initialMedication?: medListTypes | null, initialScreenerId?: string | null, initialMedevacReq?: MedevacRequest | null) => void
-    setShowTrainingDrawer: (taskId: string | null) => void
     openKnowledgeBaseTarget: (view: string, targetId: string | null) => void
     clearKbInitialTargetId: () => void
     openMapPlace: (req: MapPlaceRequest) => void
@@ -272,9 +284,8 @@ interface NavigationActions {
     setShowAdminDrawer: (show: boolean) => void
     openAdminTarget: (target: AdminDrawerTarget) => void
     clearAdminDrawerTarget: () => void
-    setShowSupervisorDrawer: (show: boolean) => void
-    openSupervisorMember: (memberId: string) => void
-    clearSupervisorDrawerMember: () => void
+    openTrainingMember: (memberId: string) => void
+    clearTrainingMember: () => void
     openMessagesLens: (lens: 'chat' | 'calls') => void
     clearMessagesInitialLens: () => void
     setShowProviderDrawer: (show: boolean) => void
@@ -286,6 +297,8 @@ interface NavigationActions {
     clearUserGuideSection: () => void
     openWriteNote: (data: WriteNoteData) => void
     closeWriteNote: () => void
+    setAlgorithmNoteDraft: (draft: AlgorithmNoteDraft) => void
+    clearAlgorithmNoteDraft: () => void
     resetToMain: () => void
 }
 
@@ -301,6 +314,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     selectedGuideline: null,
     columnAPanel: 0,
     isMenuOpen: false,
+    drawerSeq: 0,
     showSettings: false,
     isSearchExpanded: false,
     isImportExpanded: false,
@@ -316,8 +330,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     mapPlaceRequest: null,
     isWriteNoteVisible: false,
     writeNoteData: null,
-    showTrainingDrawer: false,
-    trainingDrawerTaskId: null,
+    algorithmNoteDraft: null,
     showMessagesDrawer: false,
     messagesInitialPeerId: null,
     messagesInitialGroupId: null,
@@ -345,8 +358,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     calendarReturnTo: null,
     showAdminDrawer: false,
     adminDrawerTarget: null,
-    showSupervisorDrawer: false,
-    supervisorDrawerMemberId: null,
+    trainingMemberId: null,
     messagesInitialLens: null,
     showProviderDrawer: false,
     providerRestore: null,
@@ -375,15 +387,15 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
             case 'category': {
                 const category = result.data?.categoryRef || catData.find(c => c.id === result.id)
                 if (category) {
-                    set({
-                        ...CLOSE_ALL_DRAWERS,
+                    set((st) => ({
+                        ...CLOSE_ALL(st),
                         viewState: 'subcategory',
                         selectedCategory: category,
                         selectedSymptom: null,
                         selectedGuideline: null,
                         columnAPanel: 1,
                         isSearchExpanded: false,
-                    })
+                    }))
                 }
                 break
             }
@@ -394,15 +406,15 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
                 const symptom = result.data?.symptomRef ||
                     parentCategory?.contents?.find(s => s.id === result.id)
                 if (parentCategory && symptom) {
-                    set({
-                        ...CLOSE_ALL_DRAWERS,
+                    set((st) => ({
+                        ...CLOSE_ALL(st),
                         viewState: 'questions',
                         selectedCategory: parentCategory,
                         selectedSymptom: symptom,
                         selectedGuideline: null,
                         columnAPanel: 2,
                         isSearchExpanded: false,
-                    })
+                    }))
                 }
                 break
             }
@@ -415,32 +427,34 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
                 const guidelineSymptom = result.data?.symptomRef ||
                     guidelineCat?.contents?.find(s => s.id === result.data?.symptomId)
                 if (guidelineCat && guidelineSymptom) {
-                    set({
-                        ...CLOSE_ALL_DRAWERS,
+                    const guidelineId = result.data?.guidelineId ??
+                        (typeof result.id === 'number' ? result.id : Number(result.id))
+                    set((st) => ({
+                        ...CLOSE_ALL(st),
                         viewState: 'questions',
                         selectedCategory: guidelineCat,
                         selectedSymptom: guidelineSymptom,
                         selectedGuideline: {
                             type: 'DDX',
-                            id: result.data?.guidelineId || result.id,
+                            id: guidelineId,
                             symptomId: guidelineSymptom.id,
                         },
                         columnAPanel: 2,
                         isSearchExpanded: false,
-                    })
+                    }))
                 }
                 break
             }
             case 'medication': {
                 const medication = result.data?.medicationData
                 if (medication) {
-                    set({
-                        ...CLOSE_ALL_DRAWERS,
+                    set((st) => ({
+                        ...CLOSE_ALL(st),
                         showKnowledgeBase: true,
                         kbInitialView: 'medication-detail',
                         kbInitialMedication: medication,
                         isSearchExpanded: false,
-                    })
+                    }))
                 }
                 break
             }
@@ -489,7 +503,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     closeMenu: () => set({ isMenuOpen: false }),
 
     setShowSettings: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showSettings: show,
     })),
@@ -509,7 +523,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     toggleSymptomInfo: () => set((s) => ({ showSymptomInfo: !s.showSymptomInfo })),
 
     openKnowledgeBaseTarget: (view, targetId) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showKnowledgeBase: true,
         kbInitialView: view,
@@ -520,7 +534,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearKbInitialTargetId: () => set({ kbInitialTargetId: null }),
 
     openMapPlace: (req) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showMapOverlayDrawer: true,
         mapOverlayDrawerOverlayId: s.showMapOverlayDrawer ? s.mapOverlayDrawerOverlayId : null,
@@ -531,14 +545,13 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearMapPlaceRequest: () => set({ mapPlaceRequest: null }),
 
     setShowSymptomInfo: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showSymptomInfo: show,
     })),
 
     setShowKnowledgeBase: (show, initialView, initialMedication, initialScreenerId, initialMedevacReq) => set((s) => ({
-        // Desktop: the KB pushes its parent instead of replacing it.
-        ...(show && s.isMobile ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showKnowledgeBase: show,
         kbInitialView: show ? (initialView ?? null) : null,
@@ -547,21 +560,14 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         kbInitialMedevacReq: show ? (initialMedevacReq ?? null) : null,
     })),
 
-    setShowTrainingDrawer: (taskId) => set((s) => ({
-        ...(taskId ? CLOSE_ALL_DRAWERS : {}),
-        ...PRESERVED_FIELDS(s),
-        showTrainingDrawer: !!taskId,
-        trainingDrawerTaskId: taskId,
-    })),
-
     setShowMessagesDrawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showMessagesDrawer: show,
     })),
 
     openMessagesConversation: (peerId, groupId, peerName) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showMessagesDrawer: true,
         messagesInitialPeerId: peerId,
@@ -579,7 +585,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearMessagesInitialMessageId: () => set({ messagesInitialMessageId: null }),
 
     setShowPropertyDrawer: (show, itemId) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showPropertyDrawer: show,
         propertyDrawerItemId: show ? (itemId ?? null) : null,
@@ -591,7 +597,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearPropertyDrawerItemId: () => set({ propertyDrawerItemId: null }),
 
     openPropertyZone: (zoneId) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showPropertyDrawer: true,
         propertyDrawerItemId: null,
@@ -601,7 +607,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     })),
 
     openPropertyCustody: () => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showPropertyDrawer: true,
         propertyDrawerItemId: null,
@@ -611,7 +617,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     })),
 
     openPropertyShortages: () => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showPropertyDrawer: true,
         propertyDrawerItemId: null,
@@ -623,26 +629,26 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearPropertyDeepLink: () => set({ propertyDrawerZoneId: null, propertyDrawerCustody: false, propertyDrawerShortages: false }),
 
     setShowLoRaDrawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showLoRaDrawer: show,
     })),
 
     setShowTC3Drawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showTC3Drawer: show,
     })),
 
     setShowTrackingBoardDrawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showTrackingBoardDrawer: show,
         ...(show ? {} : { trackingDrawerEntry: null, trackingDrawerCheckIn: false }),
     })),
 
     openTrackingEntry: (entryId) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showTrackingBoardDrawer: true,
         trackingDrawerEntry: { id: entryId },
@@ -651,7 +657,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearTrackingDrawerEntry: () => set({ trackingDrawerEntry: null }),
 
     openTrackingCheckIn: () => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showTrackingBoardDrawer: true,
         trackingDrawerCheckIn: true,
@@ -660,7 +666,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearTrackingDrawerCheckIn: () => set({ trackingDrawerCheckIn: false }),
 
     setShowMapOverlayDrawer: (show, overlayId, featureId) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showMapOverlayDrawer: show,
         mapOverlayDrawerOverlayId: show ? (overlayId ?? null) : null,
@@ -668,14 +674,14 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     })),
 
     setShowCalendarDrawer: (show, initialDate) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showCalendarDrawer: show,
         calendarDrawerInitialDate: show ? (initialDate ?? null) : null,
     })),
 
     openCalendarEvent: (eventId) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showCalendarDrawer: true,
         calendarDrawerEventId: eventId,
@@ -683,7 +689,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     })),
 
     openCalendarEventForEdit: (eventId) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showCalendarDrawer: true,
         calendarDrawerEventId: eventId,
@@ -695,7 +701,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearCalendarDrawerInitialDate: () => set({ calendarDrawerInitialDate: null }),
 
     requestNewCalendarEvent: (prefill, returnTo) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showCalendarDrawer: true,
         pendingCalendarAction: 'new',
@@ -711,7 +717,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         const r = get().calendarReturnTo
         if (!r) return
         set((s) => ({
-            ...CLOSE_ALL_DRAWERS,
+            ...CLOSE_ALL(s),
             ...PRESERVED_FIELDS(s),
             showMessagesDrawer: true,
             messagesInitialPeerId: r.isGroup ? null : r.conversationId,
@@ -722,19 +728,13 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     },
 
     setShowAdminDrawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showAdminDrawer: show,
     })),
 
-    setShowSupervisorDrawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
-        ...PRESERVED_FIELDS(s),
-        showSupervisorDrawer: show,
-    })),
-
     openAdminTarget: (target) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showAdminDrawer: true,
         adminDrawerTarget: target,
@@ -742,17 +742,17 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
 
     clearAdminDrawerTarget: () => set({ adminDrawerTarget: null }),
 
-    openSupervisorMember: (memberId) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+    openTrainingMember: (memberId) => set((s) => ({
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
-        showSupervisorDrawer: true,
-        supervisorDrawerMemberId: memberId,
+        showKnowledgeBase: true,
+        trainingMemberId: memberId,
     })),
 
-    clearSupervisorDrawerMember: () => set({ supervisorDrawerMemberId: null }),
+    clearTrainingMember: () => set({ trainingMemberId: null }),
 
     openMessagesLens: (lens) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showMessagesDrawer: true,
         messagesInitialLens: lens,
@@ -761,13 +761,13 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearMessagesInitialLens: () => set({ messagesInitialLens: null }),
 
     setShowProviderDrawer: (show) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showProviderDrawer: show,
     })),
 
     openProviderNote: (restore) => set((s) => ({
-        ...CLOSE_ALL_DRAWERS,
+        ...CLOSE_ALL(s),
         ...PRESERVED_FIELDS(s),
         showProviderDrawer: true,
         providerRestore: restore,
@@ -776,7 +776,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     clearProviderRestore: () => set({ providerRestore: null }),
 
     setShowUserGuideDrawer: (show, sectionId) => set((s) => ({
-        ...(show ? CLOSE_ALL_DRAWERS : {}),
+        ...(show ? CLOSE_ALL(s) : {}),
         ...PRESERVED_FIELDS(s),
         showUserGuideDrawer: show,
         userGuideDrawerSectionId: show ? (sectionId ?? null) : null,
@@ -797,6 +797,10 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         }, 350)
     },
 
+    setAlgorithmNoteDraft: (draft) => set({ algorithmNoteDraft: draft }),
+
+    clearAlgorithmNoteDraft: () => set({ algorithmNoteDraft: null }),
+
     resetToMain: () => set({
         viewState: 'main',
         selectedCategory: null,
@@ -805,8 +809,16 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         columnAPanel: 0,
         isWriteNoteVisible: false,
         writeNoteData: null,
+        algorithmNoteDraft: null,
     }),
 }))
+
+useNavigationStore.subscribe((s, prev) => {
+    if (!s.algorithmNoteDraft) return
+    if (s.selectedSymptom?.icon === prev.selectedSymptom?.icon) return
+    if (s.selectedSymptom?.icon === s.algorithmNoteDraft.symptomIcon) return
+    useNavigationStore.setState({ algorithmNoteDraft: null })
+})
 
 
 

@@ -172,12 +172,10 @@ const FeatureVotesCard = ({ onOpen }: { onOpen: () => void }) => {
 
 export const ReleaseNotesPanel = ({ onOpenFeatureVotes }: ReleaseNotesPanelProps = {}) => {
     const isSupervisor = useAuthStore((s) => s.isSupervisorRole);
-    const isProvider = useAuthStore((s) => s.isProviderRole);
 
-    // Role-scope: hide supervisor/provider notes from users who can't access the feature.
+    // Role-scope: hide supervisor notes from users who can't access the feature.
     const visibleNotes = ReleaseNotes.filter((note) => {
         if (note.tier === 'supervisor') return isSupervisor;
-        if (note.tier === 'provider') return isProvider;
         return true;
     });
 

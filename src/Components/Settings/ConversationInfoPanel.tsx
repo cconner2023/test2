@@ -1,22 +1,21 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { X, LogOut, Plus, Star, Pencil, Check, UserPlus, Trash2, Image as ImageIcon, Mic, ChevronRight } from 'lucide-react'
+import { X, LogOut, Plus, Star, Pencil, Check, UserPlus, Trash2 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { UserAvatar } from './UserAvatar'
 import { getDisplayName } from '../../Utilities/nameUtils'
-import { formatAudioDuration } from '../../Utilities/voiceUtils'
 import { type StackNav, type StackScreen } from '@/Components/stackNav'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
-import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import type { ContextMenuAction, ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useOffRosterAdd } from '../Messages/useOffRosterAdd'
-import { relativeShort } from '../../Utilities/conversationActivity'
+import { SharedMediaGrid } from '../Messages/SharedMediaGrid'
 import { displayGroupName, type GroupInfo, type GroupMember } from '../../lib/signal/groupTypes'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
-import type { ImageContent, VoiceContent } from '../../lib/signal/messageContent'
 
 type ActionResult = { ok: boolean; error?: string }
 
@@ -49,9 +48,6 @@ interface ConversationInfoPanelProps {
   onClose: () => void
   /** Every message in this conversation — drives the shared-media index. */
   messages: DecryptedSignalMessage[]
-  /** Shared-media browsing. Dev-only for now, except in Notes, where reaching
-   *  what you sent yourself is the point of the card. */
-  showMedia: boolean
   /** Jump the thread to a message (reuses ChatDetailView's scroll-to plumbing). */
   onJumpToMessage?: (messageId: string) => void
   /** Present for a 1:1 conversation. */
@@ -84,38 +80,10 @@ function getMemberName(member: GroupMember): string {
   return parts.join(' ') || 'Unknown'
 }
 
-/** Settings-row-style drill affordance into a media category. */
-function MediaCategoryRow({
-  icon: Icon,
-  label,
-  count,
-  onClick,
-}: {
-  icon: typeof ImageIcon
-  label: string
-  count: number
-  onClick: () => void
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="flex items-center gap-3 w-full px-3 py-2.5 hover:bg-themewhite2 transition-colors"
-    >
-      <div className="w-8 h-8 rounded-lg bg-themeblue2/8 flex items-center justify-center shrink-0">
-        <Icon size={15} className="text-themeblue2" />
-      </div>
-      <span className="flex-1 text-left text-sm text-primary">{label}</span>
-      <span className="text-[10pt] text-tertiary tabular-nums">{count}</span>
-      <ChevronRight size={16} className="text-tertiary/60" />
-    </button>
-  )
-}
-
 export function ConversationInfoPanel({
   isOpen,
   onClose,
   messages,
-  showMedia,
   onJumpToMessage,
   peer,
   directAction,
@@ -163,19 +131,6 @@ export function ConversationInfoPanel({
     presentMessage: 'Already in group',
     methodsTitle: 'Add member',
   })
-
-  // Shared-media index — a derived read over the thread, never a store. Newest first.
-  const media = useMemo(() => {
-    const photos: DecryptedSignalMessage[] = []
-    const voice: DecryptedSignalMessage[] = []
-    for (const m of messages) {
-      if (m.content?.type === 'image') photos.push(m)
-      else if (m.content?.type === 'voice') voice.push(m)
-    }
-    photos.reverse()
-    voice.reverse()
-    return { photos, voice }
-  }, [messages])
 
   const groupId = group?.groupId
   useEffect(() => {
@@ -265,7 +220,7 @@ export function ConversationInfoPanel({
   // actions (danger-first): Purge/Leave in read mode, Add member while editing.
   // RIGHT slot = the single non-destructive primary action, opposite the danger
   // cluster: Edit → Confirm (primaries only).
-  const leftActions = group
+  const leftActions: (ContextMenuAction & { icon: LucideIcon })[] = group
     ? (groupEditing
         ? [{
             key: 'add',
@@ -355,52 +310,6 @@ export function ConversationInfoPanel({
     ? <OverlayHeaderMenu items={sheetMenuItems} align="left" />
     : undefined
 
-  // ── Media sub-views (morph) ────────────────────────────────────────────────
-  const photosGrid = (
-    <div className="grid grid-cols-3 gap-1 p-2">
-      {media.photos.map(m => {
-        const c = m.content as ImageContent
-        return (
-          <button
-            key={m.id}
-            onClick={() => jumpTo(m.id)}
-            className="aspect-square rounded-lg overflow-hidden bg-themewhite2 active:scale-95 transition-transform"
-          >
-            {c.thumbnail ? (
-              <img src={c.thumbnail} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <ImageIcon size={18} className="text-tertiary/50" />
-              </div>
-            )}
-          </button>
-        )
-      })}
-    </div>
-  )
-
-  const voiceList = (
-    <div className="py-1">
-      {media.voice.map(m => {
-        const c = m.content as VoiceContent
-        return (
-          <button
-            key={m.id}
-            onClick={() => jumpTo(m.id)}
-            className="flex items-center gap-3 w-full px-4 py-2.5 hover:bg-themewhite2 transition-colors"
-          >
-            <div className="w-8 h-8 rounded-full bg-themeblue2/8 flex items-center justify-center shrink-0">
-              <Mic size={15} className="text-themeblue2" />
-            </div>
-            <span className="flex-1 text-left text-sm text-primary">Voice message</span>
-            <span className="text-[10pt] text-tertiary tabular-nums">{formatAudioDuration(c.duration)}</span>
-            <span className="text-[9pt] text-tertiary/70 w-9 text-right">{relativeShort(m.createdAt)}</span>
-          </button>
-        )
-      })}
-    </div>
-  )
-
   // ── Add-member roster screen (useStack) — roster already excludes current
   //    members. The 'add' screen declares a searchPlaceholder, so the shell pins
   //    its own search box and hands the live filter into render(). Off-roster
@@ -438,33 +347,11 @@ export function ConversationInfoPanel({
   }
 
   // ── Root view (governance / identity + shared media) ───────────────────────
-  const mediaSection = showMedia && (
-    <div className="pb-1">
-      <p className="px-4 pt-3 pb-1.5 text-[10pt] text-tertiary">Shared media</p>
-      {media.photos.length === 0 && media.voice.length === 0 ? (
-        <p className="px-4 py-4 text-center text-[10pt] text-tertiary">No media shared</p>
-      ) : (
-        <div className="mx-4 border border-primary/10 rounded-xl overflow-hidden">
-          {media.photos.length > 0 && (
-            <MediaCategoryRow icon={ImageIcon} label="Photos" count={media.photos.length} onClick={() => navRef.current?.push('photos')} />
-          )}
-          {media.voice.length > 0 && (
-            <MediaCategoryRow icon={Mic} label="Voice notes" count={media.voice.length} onClick={() => navRef.current?.push('voice')} />
-          )}
-        </div>
-      )}
-    </div>
-  )
+  const mediaSection = <SharedMediaGrid messages={messages} onSelect={jumpTo} />
 
-  const directIdentity = peer && (
-    <div className="px-4 py-4 flex items-center gap-3">
-      <UserAvatar avatarId={peer.avatarId} firstName={peer.firstName} lastName={peer.lastName} className="w-12 h-12" />
-      <div className="flex-1 min-w-0">
-        <p className="text-base font-medium text-primary truncate">{peer.name}</p>
-        {peer.sub && <p className="text-[10pt] text-tertiary truncate">{peer.sub}</p>}
-      </div>
-    </div>
-  )
+  const directIdentity = peer?.sub ? (
+    <p className="px-4 pt-3 pb-1 text-[10pt] text-tertiary truncate">{peer.sub}</p>
+  ) : null
 
   const groupGovernance = group && (
     <>
@@ -614,8 +501,6 @@ export function ConversationInfoPanel({
     root: isMobile
       ? { title: rootTitle, headerLeft: sheetHeaderMenu, render: () => rootBody }
       : { title: rootTitle, footer: leftFooterNode, rightFooter: rightFooterNode, render: () => rootBody },
-    photos: { title: 'Photos', render: () => photosGrid },
-    voice: { title: 'Voice notes', render: () => voiceList },
     add: {
       title: 'Add member',
       searchPlaceholder: 'Filter roster…',

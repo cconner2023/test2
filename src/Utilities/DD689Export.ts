@@ -55,6 +55,7 @@ export interface DD689ExportParams extends Partial<DD689Extras> {
     clinicName?: string;
     authorLine?: string; // e.g. "Conner, Christopher, D, PA-C, CPT"
     patient?: PatientIdentification;
+    redact?: boolean;
 }
 
 function yyyymmdd(d: Date): string {
@@ -197,11 +198,16 @@ export async function generateDD689Pdf(params: DD689ExportParams): Promise<Uint8
     // ── Draw patient identification (blocks 3–5) ──
     if (params.patient) {
         const pt = params.patient;
-        const nameLine = [pt.lastName, [pt.firstName, pt.middleInitial].filter(Boolean).join(' ')]
-            .filter(Boolean).join(', ');
+        const nameLine = params.redact
+            ? ''
+            : [pt.lastName, [pt.firstName, pt.middleInitial].filter(Boolean).join(' ')]
+                .filter(Boolean).join(', ');
+        const idLine = params.redact
+            ? (pt.dodid ? `****${pt.dodid.slice(-4)}` : '')
+            : pt.dodid;
         const fields: [string, { x: number; y: number }][] = [
             [nameLine, COORDS.patientName],
-            [pt.dodid, COORDS.dodid],
+            [idLine, COORDS.dodid],
             [pt.rankGrade, COORDS.rankGrade],
         ];
         for (const [text, at] of fields) {

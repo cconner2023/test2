@@ -1,5 +1,4 @@
-import { useState, useCallback, useMemo, useRef, useEffect, type MouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { ScanLine, X, LayoutTemplate, Pencil, Check, ChevronRight, Save } from 'lucide-react'
 import { ImportResultPopover } from './ImportResultPopover'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
@@ -14,23 +13,20 @@ import { AddFab } from '@/Components/primitives/AddFab'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { PaneCard } from '@/Components/primitives/PaneCard'
+import { PaneCard, PaneSurface } from '@/Components/primitives/PaneCard'
 import { useStack } from '@/Components/primitives/useStack'
 import { StackSheet } from '@/Components/primitives/PaneStack'
 import { type StackNav, type StackScreen } from './stackNav'
-import { useSwipeBack } from '../Hooks/useSwipeBack'
 import { useIsMobile } from '../Hooks/useIsMobile'
 import { useEscBackout } from '../Hooks/useEscBackout'
 import { useBarcodeImport } from '../Hooks/useBarcodeImport'
 import { useProviderEncoded } from '../Hooks/useProviderEncoded'
-import { UI_TIMING } from '../Utilities/constants'
 import { ProviderNote, MedicContextCard, MedicSectionFrame, type ProviderSection } from './Provider/ProviderNote'
 import { MEDIC_FIELD_TITLES, MEDIC_FIELD_KEYS, medicFieldText, type MedicField } from './Provider/medicFields'
 import { ProviderNoteOutput, useProviderNoteOutput } from './Provider/ProviderNoteOutput'
 import { ProviderTemplateTree } from './Provider/ProviderTemplateTree'
 import { TemplateDetailBody } from './Provider/ProviderTemplateDetail'
 import { TextSectionEditor } from './Provider/ProviderPaneSections'
-import { NoteWizardFooter } from './WriteNoteHelpers'
 import { usePEPaneScreens, PECenter, PEBody } from './Provider/ProviderPESections'
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections'
 import { generatePEText, parsePEText } from './PhysicalExam'
@@ -61,10 +57,6 @@ import { useAuthStore } from '../stores/useAuthStore'
 import { SAVED_NOTES_CAP } from '../lib/savedNotesDb'
 import { emitCopied } from '../lib/copyFeedback'
 import { logError } from '../Utilities/ErrorHandler'
-
-type ProviderView = 'note' | 'output'
-
-const OUTPUT_PAGES = [{ id: 'note', label: 'Provider' }, { id: 'output', label: 'Note Output' }]
 
 type PaneScreen = { key: string; params?: unknown }
 
@@ -116,9 +108,6 @@ interface ProviderDrawerProps {
 }
 
 export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
-  const [view, setView] = useState<ProviderView>('note')
-  const [slideDirection, setSlideDirection] = useState<'left' | 'right' | ''>('')
-
   const [hpiNote, setHpiNote] = useState('')
   const [peNote, setPeNote] = useState('')
   const [peState, setPeState] = useState<PEState | null>(null)
@@ -135,8 +124,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const savedIdRef = useRef<string | undefined>(undefined)
 
   const isMobile = useIsMobile()
-  const [drawerRoot, setDrawerRoot] = useState<HTMLElement | null>(null)
-  useEffect(() => { setDrawerRoot(document.getElementById('app-drawer-root')) }, [])
   const { profile, updateProfile, syncProfileField } = useUserProfile()
   const { orderTags: planOrderTags, instructionTags: planInstructionTags, orderSets: planOrderSets } = useMergedNoteContent()
   const templates = profile.providerNoteTemplates ?? []
@@ -164,7 +151,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setPaneScreen(null)
     setTemplateEditState(null)
   }, [])
-  useEscBackout(!isMobile && paneOpen, closePane)
 
   const handleTemplateSave = useCallback((entry: ProviderNoteTemplate, isNew: boolean) => {
     const current = profile.providerNoteTemplates ?? []
@@ -358,26 +344,9 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     barcodeImport.reset()
   }, [barcodeImport.reset])
 
-  const handleSlideAnimation = useCallback((direction: 'left' | 'right') => {
-    setSlideDirection(direction)
-    setTimeout(() => setSlideDirection(''), UI_TIMING.SLIDE_ANIMATION)
-  }, [])
-
   const goToOutput = useCallback(() => {
-    if (isMobile) {
-      handleSlideAnimation('left')
-      setView('output')
-    } else {
-      setPaneScreen({ key: 'output' })
-    }
-  }, [isMobile, handleSlideAnimation])
-
-  const handleBack = useCallback(() => {
-    if (view === 'output') {
-      handleSlideAnimation('right')
-      setView('note')
-    }
-  }, [view, handleSlideAnimation])
+    setPaneScreen({ key: 'output' })
+  }, [])
 
   const openSection = useCallback((s: ProviderSection) => {
     setPaneScreen({ key: `s-${s}` })
@@ -393,8 +362,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   }, [isMobile])
 
   const handleClose = useCallback(() => {
-    setView('note')
-    setSlideDirection('')
     setSelectedTemplateId(null)
     setTemplateSearch('')
     setPaneScreen(null)
@@ -457,9 +424,20 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     return !!id
   }, [encodedValue, medicBarcode, saveNote, authUserId])
 
-  const { previewNote, exportOptions, overlays: outputOverlays } = useProviderNoteOutput({
+  const { previewNote, exportOptions, exportFlow } = useProviderNoteOutput({
     hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, encodedValue,
   })
+
+  const outputOpen = paneScreen?.key === 'output'
+  const exportScreen = outputOpen ? exportFlow.screen : null
+
+  useEffect(() => {
+    if (outputOpen) return
+    exportFlow.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputOpen])
+
+  useEscBackout(!isMobile && paneOpen && !finishOpen, exportScreen ? exportFlow.back : closePane)
 
   const finishOptions = useMemo<ContextMenuItem[]>(() => {
     const isUpdate = !!savedIdRef.current && savedNotes.some(n => n.id === savedIdRef.current)
@@ -478,19 +456,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     return opts
   }, [savedNotes, encodedValue, handleSave, handleClose, exportOptions])
 
-  const handleDone = (e: MouseEvent<HTMLButtonElement>) => {
-    setFinishAnchor(e.currentTarget.getBoundingClientRect())
+  const finishRef = useRef<HTMLDivElement>(null)
+  const openFinish = () => {
+    setFinishAnchor(finishRef.current?.getBoundingClientRect() ?? null)
     setFinishOpen(true)
   }
-
-  const canSwipeBack = view === 'output'
-  const swipeHandlers = useSwipeBack(
-    useMemo(() => {
-      if (canSwipeBack) return handleBack
-      return undefined
-    }, [canSwipeBack, handleBack]),
-    canSwipeBack,
-  )
 
   const { screens: templateEditorScreens } = useProviderTemplateEditorScreens({
     state: templateEditState,
@@ -637,8 +607,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     },
   }
 
-  const outputOpen = !isMobile && paneScreen?.key === 'output'
-
   const paneStack = useStack({
     isOpen: paneOpen && !outputOpen,
     initial: paneScreen ?? { key: 'detail' },
@@ -658,17 +626,9 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   ], [handleExpandImport])
 
   const headerConfig = useMemo(() => {
-    if (isMobile && view === 'output') {
-      return {
-        title: 'Note Output',
-        showBack: true,
-        onBack: handleBack,
-        hideDefaultClose: true,
-      }
-    }
     if (isMobile) {
       return {
-        title: 'Provider',
+        title: 'Blank Note',
         rightContent: (
           <HeaderPill>
             <HeaderMenuPill items={mobileHeaderItems} />
@@ -678,11 +638,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       }
     }
     return {
-      title: 'Provider',
+      title: 'Blank Note',
       rightContent: desktopHeaderRight,
       hideDefaultClose: true,
     }
-  }, [view, handleBack, isMobile, desktopHeaderRight, mobileHeaderItems])
+  }, [isMobile, desktopHeaderRight, mobileHeaderItems])
 
   const providerNote = (
     <ProviderNote
@@ -742,7 +702,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
 
             <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
               <div className="flex-1 min-h-0 overflow-y-auto">
-                <ContentWrapper slideDirection="" swipeHandlers={undefined}>
+                <ContentWrapper>
                   {barcodeImport.error && (
                     <div className="px-4 pt-2">
                       <div className="text-[10pt] text-themeredred">{barcodeImport.error}</div>
@@ -761,7 +721,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             <PaneCard
               isOpen={paneOpen && !outputOpen && paneStack.hasScreen}
               onClose={closePane}
-              title={paneStack.title ?? 'Provider detail'}
+              title={paneStack.title ?? 'Note detail'}
               onBack={paneStack.canBack ? paneStack.onBack : undefined}
               leading={paneStack.headerLeft}
               actions={paneStack.headerActions}
@@ -778,46 +738,53 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             </PaneCard>
           </div>
         ) : (
-            <ContentWrapper
-              slideDirection={slideDirection}
-              swipeHandlers={canSwipeBack ? swipeHandlers : undefined}
-              scrollable
-              scrollResetKey={view}
-            >
+            <ContentWrapper scrollable>
               <div className="pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
-              {barcodeImport.error && (
-                <div className="px-4 pt-2">
-                  <div className="text-[10pt] text-themeredred">{barcodeImport.error}</div>
-                </div>
-              )}
-              <div className={view === 'note' ? 'px-5 pb-24' : 'px-4 pt-2 pb-32'}>
-                {view === 'note' ? (
-                providerNote
-              ) : (
-                <ProviderNoteOutput previewNote={previewNote} encodedValue={encodedValue} />
-              )}
-            </div>
+                {barcodeImport.error && (
+                  <div className="px-4 pt-2">
+                    <div className="text-[10pt] text-themeredred">{barcodeImport.error}</div>
+                  </div>
+                )}
+                <div className="px-5 pb-24">{providerNote}</div>
               </div>
             </ContentWrapper>
         )}
 
-        {isMobile && view === 'note' && (
+        {isMobile && (
           <div className="absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
             <AddFab icon={ChevronRight} label="Next" onClick={goToOutput} />
           </div>
         )}
         {isMobile && paneStack.hasScreen && (
-          <StackSheet stack={paneStack} isOpen={paneOpen && view === 'note'} onClose={closePane} maxHeight={80}>
+          <StackSheet stack={paneStack} isOpen={paneOpen && !outputOpen} onClose={closePane} maxHeight={80}>
             <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
           </StackSheet>
         )}
-        {isMobile && view === 'output' && (
-          <NoteWizardFooter
-            currentPage={1} visiblePages={OUTPUT_PAGES} slideDirection={slideDirection}
-            handleNext={handleDone}
-            isMobile
-          />
-        )}
+
+        <PaneSurface
+          isOpen={outputOpen}
+          onClose={closePane}
+          title={exportScreen ? exportFlow.title : 'Note Output'}
+          onBack={exportScreen ? exportFlow.back : undefined}
+          actions={exportScreen ? exportFlow.actions : (
+            <div ref={finishRef} className="flex">
+              <PillButton icon={Check} iconSize={18} accent="success" onClick={openFinish} label="Finish" />
+            </div>
+          )}
+          loading={exportFlow.loading}
+          closeOnEsc={false}
+          width={480}
+          maxHeight={90}
+          desktopZIndex={70}
+        >
+          {!exportScreen && (
+            <div className="px-4 py-3">
+              <ProviderNoteOutput previewNote={previewNote} encodedValue={encodedValue} />
+            </div>
+          )}
+          {exportScreen && exportFlow.body}
+        </PaneSurface>
+        {exportFlow.picker}
 
         <ImportResultPopover
           entry={{
@@ -855,40 +822,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           items={finishOptions}
           onClose={() => setFinishOpen(false)}
         />
-        {isMobile && outputOverlays}
-
-        {!isMobile && drawerRoot && createPortal(
-          <BaseDrawer
-            isVisible={outputOpen}
-            onClose={closePane}
-            desktopSize="half"
-            scrollDisabled
-            header={{
-              title: 'Note Output',
-              hideDefaultClose: true,
-              rightContent: (
-                <HeaderPill>
-                  <PillButton icon={X} iconSize={18} onClick={closePane} label="Close" />
-                </HeaderPill>
-              ),
-            }}
-          >
-            <div className="h-full relative flex flex-col">
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
-                <div className="px-4 pt-4 pb-32">
-                  <ProviderNoteOutput previewNote={previewNote} encodedValue={encodedValue} />
-                </div>
-              </div>
-              <NoteWizardFooter
-                currentPage={1} visiblePages={OUTPUT_PAGES} slideDirection=""
-                handleNext={handleDone}
-                isMobile={false}
-              />
-              {outputOverlays}
-            </div>
-          </BaseDrawer>,
-          drawerRoot,
-        )}
 
         {isMobile && (
           <Sheet

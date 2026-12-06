@@ -127,8 +127,6 @@ export type AuditEventType =
 /** A decrypted audit event as consumed by the UI / timeline / folds. */
 export interface AuditEvent {
   id: string
-  /** Server-assigned monotonic delta cursor. Null until synced. */
-  seq: number | null
   clinicId: string
   actorId: string | null
   domain: AuditDomain
@@ -136,11 +134,10 @@ export interface AuditEvent {
   subjectType: AuditSubjectType
   subjectId: string
   occurredAt: string
-  /** Decrypted payload object, or null for spine-only events. */
+  createdAt: string
   payload: Record<string, unknown> | null
 }
 
-/** Args to emit a new event (id/seq/occurred_at filled by the emitter). */
 export interface EmitAuditInput {
   clinicId: string
   actorId: string | null
@@ -149,6 +146,6 @@ export interface EmitAuditInput {
   subjectType: AuditSubjectType
   subjectId: string
   occurredAt?: string
-  /** Sensitive tail — encrypted before write. Omit for spine-only events. */
   payload?: Record<string, unknown> | null
+  targetClinicIds?: string[]
 }

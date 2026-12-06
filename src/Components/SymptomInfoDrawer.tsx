@@ -1,4 +1,4 @@
-import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
+import { Sheet } from '@/Components/primitives/Sheet';
 import { SymptomGuidelines } from './CategoryList';
 import type { GuidelineItemData } from './CategoryList';
 import type { catDataTypes, subCatDataTypes, SearchResultType } from '../Types/CatTypes';
@@ -21,7 +21,6 @@ export function SymptomInfoDrawer({
 
     if (!isVisible || !selectedSymptom || !selectedCategory) return null;
 
-    // Helper to convert guideline to SearchResultType (matches CategoryList)
     const guidelineToResult = (
         type: 'gen' | 'medcom' | 'stp' | 'DDX',
         item: GuidelineItemData,
@@ -44,18 +43,14 @@ export function SymptomInfoDrawer({
     });
 
     return (
-        <BaseDrawer
-            isVisible={isVisible}
+        <Sheet
+            isOpen={isVisible}
             onClose={onClose}
-            fullHeight="90dvh"
-            mobileOnly={true}
-            mobileClassName="flex flex-col"
-            header={{
-                title: selectedSymptom.text || 'Symptom Info',
-            }}
-            contentPadding="compact"
+            title={selectedSymptom.text || 'Symptom Info'}
+            height="fit"
+            maxHeight={90}
         >
-            <div>
+            <div className="px-4 pb-6">
                 <SymptomGuidelines
                     symptom={selectedSymptom}
                     category={selectedCategory}
@@ -63,6 +58,6 @@ export function SymptomInfoDrawer({
                     guidelineToResult={guidelineToResult}
                 />
             </div>
-        </BaseDrawer>
+        </Sheet>
     );
 }

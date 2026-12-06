@@ -3,7 +3,6 @@ import { Clock, UserCheck, HelpCircle, MessageSquare, Lightbulb, Star, type Luci
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { ListGroupLabel } from '@/Components/primitives/Section'
 import { EmptyState } from '@/Components/primitives/EmptyState'
-import { UserAvatar } from '../Settings/UserAvatar'
 import { getDisplayName } from '../../Utilities/nameUtils'
 import { SYSTEM_USER_ID } from '../../lib/signal/systemIdentity'
 import { selectFeedItems, type AdminInbox as InboxData, type FeedItem } from '../../Hooks/useAdminInbox'
@@ -154,14 +153,7 @@ export function AdminInbox({
     // Inbound replies (recipient = SYSTEM) read bare; dev-authored ones get "You:".
     const preview = t.lastMessage.recipientId === SYSTEM_USER_ID ? body : `You: ${body}`
     return row(`sys-${t.peerId}`, () => onOpenThread(t.peerId),
-      <UserAvatar
-        avatarId={p?.avatarId ?? null}
-        avatarBlob={p?.avatarBlob ?? null}
-        userId={p?.id ?? null}
-        firstName={p?.firstName ?? null}
-        lastName={p?.lastName ?? null}
-        className="w-9 h-9"
-      />,
+      <Glyph icon={MessageSquare} tone="blue" />,
       <Lines
         title={
           <span className="flex items-center gap-2">

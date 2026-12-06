@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { PANEL, PANEL_TARGET, type PanelId, type SettingsItem } from './SettingsTypes';
+import { PANEL_TARGET, type PanelId, type SettingsItem } from './SettingsTypes';
 import { useAvatar } from '../../Utilities/AvatarContext';
 import { useAuth } from '../../Hooks/useAuth';
 import { getInitials } from '../../Utilities/nameUtils';

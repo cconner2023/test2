@@ -100,3 +100,8 @@ export function createIdbSingleton<T extends DBSchema>(
 
   return { getDb, destroy, reset }
 }
+
+export function dropLegacyStore(db: unknown, name: string): void {
+  const host = db as { objectStoreNames: DOMStringList; deleteObjectStore(storeName: string): void }
+  if (host.objectStoreNames.contains(name)) host.deleteObjectStore(name)
+}

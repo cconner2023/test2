@@ -1,9 +1,19 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
-import { ArrowUp, X, Plus, Mic, Copy, Pencil, Download, Reply, Trash2, Forward, CalendarPlus, ScanLine, Calendar, Package, Map as MapIcon, Building2, FileText, type LucideIcon } from 'lucide-react'
+import { ArrowUp, X, Plus, Mic, Copy, Pencil, Download, Reply, Trash2, Forward, CalendarPlus, ScanLine, Calendar, Package, Map as MapIcon, Building2, FileText, Share2, ExternalLink, type LucideIcon } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { GlassBand } from '@/Components/primitives/GlassBand'
+import { PaneStack } from '@/Components/primitives/PaneStack'
+import type { StackScreen } from '@/Components/stackNav'
+import { PanelFade } from '@/Components/primitives/PanelFade'
+import { PANEL_MS, PANEL_SHIFT_PX, PANEL_TRANSITION } from '@/Hooks/useColumnSwipe'
 import { MessageBubble } from './Settings/MessageBubble'
+import { DeletedRootBubble } from './Messages/ThreadAffordance'
+import { ThreadRootCard } from './Messages/ThreadRootCard'
+import { SharedMediaGrid } from './Messages/SharedMediaGrid'
+import { UserAvatar } from './Settings/UserAvatar'
 import { SharedObjectPicker } from './Messages/SharedObjectPicker'
+import { previewable } from './Messages/FileAttachmentBubble'
+import { downloadBlob } from '../Utilities/downloadUtils'
 import type { MessageContent, SharedBundleContent, SharedRefContent, FileContent, ImageContent } from '../lib/signal/messageContent'
 import { attachmentFailureMessage, deleteAttachments } from '../lib/signal/attachmentService'
 import { UploadChip, useUploadTask } from '@/Components/primitives/UploadProgress'
@@ -18,6 +28,7 @@ import { RecipientPicker } from './Messages/RecipientPicker'
 import { useAuth } from '../Hooks/useAuth'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useMediaPickers, uploadMedia, type MediaSource } from '../Hooks/useMediaPickers'
+import { useSendFileToChat } from './Messages/SendFileToChatPicker'
 import { useChatInteractions } from '../Hooks/useChatInteractions'
 import { useNavigationStore } from '../stores/useNavigationStore'
 import { useSharedObjectActions } from '../Hooks/useSharedObjectActions'
@@ -73,7 +84,7 @@ export interface ChatDetailViewProps {
   sending: boolean
   onBack?: () => void
   participants: ParticipantStatus[]
-  resolveAvatar: (msg: DecryptedSignalMessage, isOwn: boolean) => ReactNode | undefined
+  resolveAvatar: (msg: DecryptedSignalMessage, isOwn: boolean, sizeClass?: string) => ReactNode | undefined
   resolveSenderName?: (msg: DecryptedSignalMessage) => string | undefined
   requestFlow?: {
     status: RequestStatus
@@ -90,6 +101,10 @@ export interface ChatDetailViewProps {
   introCard?: ReactNode
   mobileHeader: ReactNode
   desktopHeader?: ReactNode
+  /** The same mobile bar as `mobileHeader`, titled for the thread's root sender
+   *  (a group names itself instead) and with back popping the thread. Omitted ->
+   *  the thread reuses `mobileHeader`. */
+  threadHeader?: (ctx: { onBack: () => void; sender: string; avatar: ReactNode }) => ReactNode
   /** Register a back-interceptor with the owning drawer. When a thread is open
    * the closer pops the thread (returns true); otherwise it returns false so the
    * drawer's back proceeds to leave the conversation. Lets the panel/BaseDrawer
@@ -178,6 +193,7 @@ export function ChatDetailView({
   introCard,
   mobileHeader,
   desktopHeader,
+  threadHeader,
   registerThreadBack,
   hideImageUpload,
   mediaOnlyAttach,
@@ -190,7 +206,7 @@ export function ChatDetailView({
   composerBlockedReason,
   children,
 }: ChatDetailViewProps) {
-  const { user, clinicId } = useAuth()
+  const { user, profile, clinicId } = useAuth()
   const userId = user?.id ?? ''
   const reactToMessage = useMessagesContext()?.reactToMessage
   const handleReact = useCallback((message: DecryptedSignalMessage, emoji: string) => {
@@ -238,14 +254,16 @@ export function ChatDetailView({
   const attachBtnRef = useRef<HTMLButtonElement>(null)
 
   const [threadClosing, setThreadClosing] = useState(false)
+  const [threadMediaOpen, setThreadMediaOpen] = useState(false)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const messages = conversations[conversationId] ?? []
 
   const {
     contextMenu, contextMsg,
     handleLongPress, handleCopy, handleStartEdit, handleSaveImage, closeContextMenu,
+    contextFile, prepareContextFile,
     editingMessageId, editText, setEditText, handleSaveEdit, handleCancelEdit,
-    showForwardPicker, forwardingMessage, handleContextForward, handleForwardSelect, closeForwardPicker,
+    showForwardPicker, handleContextForward, handleForwardSelect, closeForwardPicker,
     replyingTo, setReplyingTo, handleContextReply,
     activeThreadId, setActiveThreadId, handleOpenThread,
     pendingDelete, handleContextDelete, handleConfirmDelete, closePendingDelete,
@@ -259,6 +277,7 @@ export function ChatDetailView({
     deleteMessages,
     inputRef,
     sendMessage,
+    sendStructured,
   })
 
   // Lifted-menu affordances mirroring the inline bubble icons: add-to-calendar
@@ -268,6 +287,32 @@ export function ChatDetailView({
   // Open / Add actions for shared-object messages — folded into the lifted menu.
   const sharedActions = useSharedObjectActions()
   const decodeSharedNote = useDecodeSharedNote()
+
+  const handleFileOpen = useCallback(async () => {
+    closeContextMenu()
+    const f = contextFile ?? await prepareContextFile()
+    if (!f) return
+    const objectUrl = URL.createObjectURL(f)
+    window.open(objectUrl, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+  }, [contextFile, prepareContextFile, closeContextMenu])
+
+  const handleFileShare = useCallback(async () => {
+    closeContextMenu()
+    const f = contextFile ?? await prepareContextFile()
+    if (!f) return
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [f] })) {
+      navigator.share({ files: [f], title: f.name }).catch(() => {})
+      return
+    }
+    downloadBlob(f, f.name)
+  }, [contextFile, prepareContextFile, closeContextMenu])
+
+  const handleFileSave = useCallback(async () => {
+    closeContextMenu()
+    const f = contextFile ?? await prepareContextFile()
+    if (f) downloadBlob(f, f.name)
+  }, [contextFile, prepareContextFile, closeContextMenu])
 
   const handleMenuAddToCalendar = useCallback(() => {
     if (!contextMsg) return
@@ -342,20 +387,66 @@ export function ChatDetailView({
     setReplyingTo(null)
     setActiveThreadId(null)
     setThreadClosing(false)
+    setThreadMediaOpen(false)
   }, [conversationId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCloseThread = useCallback(() => {
     setThreadClosing(true)
+    setThreadMediaOpen(false)
     setTimeout(() => {
       setActiveThreadId(null)
       setThreadClosing(false)
-    }, 200)
+    }, PANEL_MS)
   }, [setActiveThreadId])
 
-  // The thread overlay reuses the conversation header (no separate thread bar) on
-  // mobile, and the BaseDrawer header on desktop — both route through the panel's
-  // single back handler. Register a closer so that back pops the thread first
-  // (returns true) and only leaves the conversation when no thread is open.
+  const threadRoot = threadMessages[0]
+  const rootIsOwn = !!threadRoot && threadRoot.senderId === userId
+  const ownAvatar = (sizeClass: string) => (
+    <UserAvatar
+      avatarId={profile?.avatarId}
+      avatarBlob={profile?.avatarBlob}
+      userId={userId}
+      firstName={profile?.firstName}
+      lastName={profile?.lastName}
+      className={sizeClass}
+    />
+  )
+  const rootAuthor = !threadRoot
+    ? ''
+    : rootIsOwn ? 'You' : resolveSenderName?.(threadRoot) ?? conversationPeerName ?? 'Unknown'
+  const rootAvatar = (sizeClass: string) => {
+    if (!threadRoot) return null
+    if (rootIsOwn) return ownAvatar(sizeClass)
+    return resolveAvatar(threadRoot, false, sizeClass)
+      ?? <UserAvatar avatarId={null} firstName={rootAuthor} lastName={null} className={sizeClass} />
+  }
+
+  const jumpInThread = useCallback((messageId: string) => {
+    setThreadMediaOpen(false)
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setHighlightId(messageId)
+    setTimeout(() => setHighlightId(null), 1600)
+  }, [])
+
+  const threadAttachmentScreens: Record<string, StackScreen> = {
+    root: {
+      title: 'Thread attachments',
+      render: () => (
+        <SharedMediaGrid
+          messages={threadMessages}
+          onSelect={jumpInThread}
+          emptyLabel="No attachments in this thread"
+        />
+      ),
+    },
+  }
+
+  // The thread overlay carries its own retitled bar on mobile and sits under the
+  // BaseDrawer header on desktop — both route through the panel's single back
+  // handler. Register a closer so that back pops the thread first (returns true)
+  // and only leaves the conversation when no thread is open.
   useEffect(() => {
     if (!registerThreadBack) return
     registerThreadBack(activeThreadId
@@ -424,7 +515,7 @@ export function ChatDetailView({
     const content = await fileUpload.start(meta, async ({ onProgress, signal }) => {
       if (source.kind === 'ref') return { ok: true, data: source.content }
       if (source.kind === 'bundle') {
-        const bundle = bundleSourceToBundle(source.source, user?.clinicName ?? 'another cluster', new Date().toISOString())
+        const bundle = bundleSourceToBundle(source.source, profile.clinicName ?? 'another cluster', new Date().toISOString())
         const packed = await packBundle(userId, bundle, { onProgress, signal })
         if (!packed.ok) return { ok: false, error: attachmentFailureMessage(packed.error) }
         return {
@@ -445,7 +536,7 @@ export function ChatDetailView({
       return uploadMedia(userId, source, { onProgress, signal })
     })
     if (content) setStagedContent(content)
-  }, [fileUpload.start, userId, user?.clinicName, setStagedContent])
+  }, [fileUpload.start, userId, profile.clinicName, setStagedContent])
 
   const stage = useCallback((source: StagedSource) => {
     releaseStaged(true)
@@ -513,6 +604,8 @@ export function ChatDetailView({
     || blockOnUnavailable
 
   const canUploadImage = !hideImageUpload && (!requestFlow || requestFlow.status === 'accepted' || requestFlow.status === 'none' || !!isSelfChat)
+
+  const { sendFile: sendFileInApp, picker: sendFilePicker } = useSendFileToChat()
 
   const media = useMediaPickers({
     enabled: canUploadImage && !sending,
@@ -726,9 +819,46 @@ export function ChatDetailView({
 
   // ── Message list ────────────────────────────────────────────────────────
 
-  // When pinnedRoot is set (thread view), the first message is the thread root:
-  // it rides pinned + highlighted in the sticky header region so context stays
-  // visible while scrolling, and the remaining replies render below a separator.
+  const renderThreadRoot = (rootMsg: DecryptedSignalMessage) => {
+    const isText = !rootMsg.content || rootMsg.content.type === 'text'
+    const message = rootMsg._deletedRoot
+      ? <span className="italic text-tertiary">Message deleted</span>
+      : isText ? rootMsg.plaintext : undefined
+    const body = rootMsg._deletedRoot || isText ? undefined : (
+      <div data-message-id={rootMsg.id}>
+        <MessageBubble
+          message={rootMsg}
+          isOwn={rootIsOwn}
+          onLongPress={handleLongPress}
+          onSwipeAction={handleSwipeAction}
+          intakeActionable={intakeActionable}
+          conversationId={conversationId}
+          conversationIsGroup={conversationIsGroup}
+          conversationPeerName={conversationPeerName}
+          highlighted={highlightId === rootMsg.id}
+          onReact={reactionsEnabled ? handleReact : undefined}
+          myUserId={userId}
+          onSendInApp={sendFileInApp}
+        />
+      </div>
+    )
+
+    return (
+      <ThreadRootCard
+        avatar={rootAvatar('w-14 h-14')}
+        author={rootAuthor}
+        message={message}
+        body={body}
+        onOpenAttachments={() => setThreadMediaOpen(true)}
+      />
+    )
+  }
+
+
+  // When pinnedRoot is set (thread view), the first message is the thread root.
+  // It takes introCard's slot and reads the same way — avatar, author, and the
+  // message where a contact's cluster line goes — with the thread's attachments
+  // folded under it and the replies below.
   const renderMessageList = (msgs: DecryptedSignalMessage[], emptyLabel: string, showHeaders = false, headerOverride?: ReactNode, pinnedRoot = false) => {
     const rootMsg = pinnedRoot && msgs.length > 0 ? msgs[0] : null
     const listMsgs = pinnedRoot ? msgs.slice(1) : msgs
@@ -762,6 +892,20 @@ export function ChatDetailView({
         )
       }
 
+      if (msg._deletedRoot) {
+        return (
+          <div key={msg.id} data-message-id={msg.id}>
+            {dateSeparator}
+            <DeletedRootBubble
+              rootMessageId={msg.id}
+              threadReplyCount={!pinnedRoot ? threadReplyCounts[msg.id] : undefined}
+              threadLastReplyAt={!pinnedRoot ? threadLastReply[msg.id] : undefined}
+              onOpenThread={handleOpenThread}
+            />
+          </div>
+        )
+      }
+
       return (
         <div key={msg.id} data-message-id={msg.id}>
           {dateSeparator}
@@ -777,8 +921,8 @@ export function ChatDetailView({
             onEditTextChange={setEditText}
             onSaveEdit={handleSaveEdit}
             onCancelEdit={handleCancelEdit}
-            threadReplyCount={!activeThreadId ? (threadReplyCounts[msg.originId ?? ''] ?? threadReplyCounts[msg.id]) : undefined}
-            threadLastReplyAt={!activeThreadId ? (threadLastReply[msg.originId ?? ''] ?? threadLastReply[msg.id]) : undefined}
+            threadReplyCount={!pinnedRoot ? (threadReplyCounts[msg.originId ?? ''] ?? threadReplyCounts[msg.id]) : undefined}
+            threadLastReplyAt={!pinnedRoot ? (threadLastReply[msg.originId ?? ''] ?? threadLastReply[msg.id]) : undefined}
             onOpenThread={handleOpenThread}
             intakeActionable={intakeActionable}
             conversationId={conversationId}
@@ -787,6 +931,7 @@ export function ChatDetailView({
             highlighted={highlightId === msg.id}
             onReact={reactionsEnabled ? handleReact : undefined}
             myUserId={userId}
+            onSendInApp={sendFileInApp}
           />
         </div>
       )
@@ -809,31 +954,10 @@ export function ChatDetailView({
               }}
             />
             {headerOverride ?? (<>{mobileHeader}{desktopHeader}</>)}
-            {rootMsg && (
-              <div className="px-2 pt-1 pb-1.5 border-b border-primary/10 bg-themewhite/85">
-                <div data-message-id={rootMsg.id}>
-                  <MessageBubble
-                    message={rootMsg}
-                    isOwn={rootMsg.senderId === userId}
-                    avatar={resolveAvatar(rootMsg, rootMsg.senderId === userId)}
-                    senderName={resolveSenderName?.(rootMsg)}
-                    onLongPress={handleLongPress}
-                    onSwipeAction={handleSwipeAction}
-                    intakeActionable={intakeActionable}
-                    conversationId={conversationId}
-                    conversationIsGroup={conversationIsGroup}
-                    conversationPeerName={conversationPeerName}
-                    highlighted
-                    onReact={reactionsEnabled ? handleReact : undefined}
-                    myUserId={userId}
-                  />
-                </div>
-              </div>
-            )}
           </div>
         )}
         <div className="px-4 pt-3 pb-28">
-          {!pinnedRoot && introCard}
+          {pinnedRoot ? (rootMsg && renderThreadRoot(rootMsg)) : introCard}
           {listMsgs.length === 0 ? (
             pinnedRoot || introCard ? null : (
               <div className="flex items-center justify-center h-full">
@@ -870,6 +994,7 @@ export function ChatDetailView({
       )}
       {/* Zoom/crop review step between picking an image and sending it. */}
       {media.editor}
+      {sendFilePicker}
       {!showThread && blockedReason && (
         <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-center px-6 pointer-events-none">
           <p className="text-[10pt] text-tertiary text-center max-w-[90%]">
@@ -922,11 +1047,22 @@ export function ChatDetailView({
             sharedItems.push({ key: 'add-overlay', label: 'Add to my map', icon: Plus, onAction: () => void sharedActions.addBundle(bundle) })
           }
         }
+        const fileItems: ContextMenuItem[] = []
+        if (cardContent?.type === 'file') {
+          const mime = cardContent.mime
+          if (previewable(mime)) {
+            fileItems.push({ key: 'file-open', label: 'Open', icon: ExternalLink, onAction: () => void handleFileOpen() })
+          }
+          if (typeof navigator.canShare === 'function') {
+            fileItems.push({ key: 'file-share', label: 'Share', icon: Share2, onAction: () => void handleFileShare() })
+          }
+          fileItems.push({ key: 'file-save', label: 'Save', icon: Download, onAction: () => void handleFileSave() })
+        }
         const actionItems: ContextMenuItem[] = [
           ...sharedItems,
+          ...fileItems,
           { key: 'reply', label: 'Reply', icon: Reply, onAction: handleContextReply },
           ...(!isMedia ? [{ key: 'copy', label: 'Copy', icon: Copy, onAction: handleCopy }] : []),
-          // handleSaveImage only handles photos; files save from their bubble, voice has no save.
           ...(contextMsg.content?.type === 'image' && handleSaveImage ? [{ key: 'save', label: 'Save', icon: Download, onAction: handleSaveImage }] : []),
           ...(menuDetectedDate ? [{ key: 'calendar', label: 'Add to calendar', icon: CalendarPlus, onAction: handleMenuAddToCalendar }] : []),
           ...(menuDecoded ? [{ key: 'decode', label: 'Decode note', icon: ScanLine, onAction: handleMenuDecode }] : []),
@@ -951,19 +1087,44 @@ export function ChatDetailView({
       })()}
       {!showThread && renderInputArea()}
 
-      {/* Thread overlay */}
+      {/* Thread overlay. Message -> thread and thread -> message both ride the
+          panel fade primitive: PanelFade on the way in, its own transition
+          constants on the way out (the main list is still mounted underneath). */}
       {showThread && (
         <div
-          className={`absolute inset-0 z-20 flex flex-col bg-themewhite transition-opacity duration-200 ${threadClosing ? 'opacity-0' : 'animate-fadeIn'}`}
+          className="absolute inset-0 z-20 flex flex-col bg-themewhite motion-reduce:!transition-none"
+          style={threadClosing
+            ? { opacity: 0, transform: `translateX(${PANEL_SHIFT_PX}px)`, transition: PANEL_TRANSITION }
+            : undefined}
           {...threadSwipeBack}
         >
-          {/* Reuse the conversation header (mobile). On desktop the BaseDrawer
-              header sits above this overlay and handles back. Both route through
-              the panel's back handler, which pops the thread first. */}
-          {renderMessageList(threadMessages, 'No messages', true, undefined, true)}
-          {renderInputArea()}
+          {/* Same conversation bar, retitled "<root sender> · thread" (a group
+              names itself): its back pops the thread and its grab handle still
+              drags the mobile sheet. On desktop the BaseDrawer header sits above
+              this overlay and handles back — both route through the panel's back
+              handler, which pops first. */}
+          <PanelFade motionKey={activeThreadId ?? ''} className="flex flex-col min-h-0">
+            {renderMessageList(
+              threadMessages,
+              'No replies yet',
+              true,
+              threadHeader?.({ onBack: handleCloseThread, sender: rootAuthor, avatar: rootAvatar('w-8 h-8') })
+                ?? (<>{mobileHeader}{desktopHeader}</>),
+              true,
+            )}
+            {renderInputArea()}
+          </PanelFade>
         </div>
       )}
+
+      <PaneStack
+        isOpen={showThread && threadMediaOpen}
+        onClose={() => setThreadMediaOpen(false)}
+        initial={{ key: 'root' }}
+        screens={threadAttachmentScreens}
+        maxHeight={60}
+        zIndex={1200}
+      />
 
       <ConfirmDialog
         visible={!!pendingDelete}

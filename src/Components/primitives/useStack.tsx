@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useLayoutEffect, type ReactNode } from 'react'
 import { StackBody } from '@/Components/primitives/StackBody'
-import { StackNavContext, type StackNav, type StackScreen } from '@/Components/stackNav'
+import { type StackNav, type StackScreen } from '@/Components/stackNav'
 
 /** A frame may carry its OWN screen (ad-hoc, via nav.pushScreen) — when present it
  *  wins over the host-declared `screens[key]` lookup so leaves can drill without the

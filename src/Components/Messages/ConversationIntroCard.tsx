@@ -19,19 +19,36 @@ export function ConversationIntroCard({ avatar, title, subtitle, onInfo }: {
   avatar: ReactNode
   title: string
   subtitle?: string
-  /** Opens conversation info from the cover's corner button. Omitted -> no button. */
+  /** Opens conversation info — the whole card activates, and so does the cover's
+   *  corner chevron. Omitted -> the card is inert and no chevron renders. */
   onInfo?: () => void
 }) {
+  const card = (
+    <SubjectCard
+      icon={avatar}
+      title={title}
+      subtitle={subtitle || undefined}
+      onActivate={onInfo ? () => onInfo() : undefined}
+      actionIcon={ChevronRight}
+      actionLabel="Conversation info"
+    />
+  )
+
   return (
     <div className="max-w-xs mx-auto pt-2 pb-6">
-      <SubjectCard
-        icon={avatar}
-        title={title}
-        subtitle={subtitle || undefined}
-        onActivate={onInfo ? () => onInfo() : undefined}
-        actionIcon={ChevronRight}
-        actionLabel="Conversation info"
-      />
+      {onInfo ? (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={onInfo}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onInfo() }
+          }}
+          className="cursor-pointer active:opacity-80 transition-opacity"
+        >
+          {card}
+        </div>
+      ) : card}
     </div>
   )
 }

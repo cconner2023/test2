@@ -55,7 +55,7 @@ export const features = {
     label: 'Equipment Inventory',
     store: 'usePropertyStore',
     services: ['propertyService', 'tagIndex', 'syncService', 'auditService'],
-    tables: ['property_items', 'property_locations', 'location_tags', 'custody_ledger', 'discrepancies', 'audit_log'],
+    tables: [], // property entities + their audit events ride the clinic Signal vault; no Supabase rows
     idb: ['packagebackend-offline:propertyItems', 'packagebackend-offline:propertyLocations',
           'packagebackend-offline:propertyDiscrepancies', 'packagebackend-offline:locationTags'],
     components: 'Components/Property/',
@@ -63,7 +63,7 @@ export const features = {
   },
 
   provider: {
-    label: 'Provider Notes',
+    label: 'Blank Note',
     store: null,
     services: [],
     tables: [],
@@ -82,21 +82,11 @@ export const features = {
       'signal/signalService', 'signal/deviceService', 'signal/keyManager',
       'signal/backupService', 'signal/groupTypes', 'signal/transportTypes',
     ],
-    tables: ['profiles', 'certifications', 'audit_log', 'feedback',
+    tables: ['profiles', 'certifications', 'feedback',
              'signal_key_bundles', 'user_devices'],
     idb: [],
     components: 'Components/Settings/',
     drawer: { id: 'showSettings', wrapper: 'Settings.tsx' },
-  },
-
-  supervisor: {
-    label: 'Supervisor Dashboard',
-    store: null,
-    services: ['supervisorService', 'trainingService', 'auditService'],
-    tables: ['profiles', 'clinics', 'audit_log'],
-    idb: [],
-    components: 'Components/Settings/Supervisor/',
-    drawer: { id: 'showSupervisorDrawer', wrapper: 'SupervisorDrawer.tsx' },
   },
 
   tc3: {
@@ -138,26 +128,19 @@ export const features = {
     hooks: ['useMessages', 'useSignalMessages', 'useMessageNotifications'],
   },
 
-  knowledgeBase: {
-    label: 'Knowledge Base & Reference',
-    store: 'useNavPreferencesStore',
-    services: ['featureFlags'],
-    tables: [],
-    idb: [],
-    components: 'Components/KnowledgeBaseDrawer.tsx',
-    drawer: { id: 'showKnowledgeBase', wrapper: 'KnowledgeBaseDrawer.tsx' },
-  },
-
   training: {
-    label: 'Training & Completions',
-    store: null,
-    services: ['trainingService', 'auditService', 'offlineDb', 'syncService'],
-    tables: ['audit_log'],
+    label: 'Training — Library · Supervision · Completions',
+    store: 'useTrainingStore',
+    services: [
+      'featureFlags', 'supervisorService', 'trainingService', 'certificationService',
+      'certDocumentService', 'auditService', 'offlineDb', 'syncService',
+    ],
+    tables: ['certifications', 'profiles', 'clinics'],
     idb: ['packagebackend-offline:auditLog', 'packagebackend-offline:trainingCalendarLinks'],
-    components: 'Components/TrainingDrawer.tsx',
-    drawer: { id: 'showTrainingDrawer', wrapper: 'TrainingDrawer.tsx' },
-    hooks: ['useTrainingCompletions', 'useRealtimeTrainingCompletions'],
-    note: 'Event-sourced: completions are a fold over audit_log domain=training events. training_completions table DROPPED. Writes emit-only; reads = foldTrainingState (offline read-through cache). calendar_origin_id lives in the trainingCalendarLinks IDB projection, not events.',
+    components: 'Components/Training/',
+    drawer: { id: 'showKnowledgeBase', wrapper: 'Training/TrainingPanel.tsx' },
+    hooks: ['useTrainingCompletions', 'useEchelonSummaries', 'useSubClusters'],
+    note: 'RELEASED 2026-12-06 (FEATURE_STAGE.knowledgeBase = released); dev-gated 2026-12-03 to 12-06 while the merge finished. Everything the gate covers is now visible to all users: the nav entry, Ctrl+Alt+K, ?view=kb/training, every KB-hosted search result (kb-entry/medication/training/screener/calculator/roster-member), the triage MEDCOM+STP sections, the imported-note Open 9-Line hand-off and the KB user-guide sections. Set FEATURE_STAGE.knowledgeBase back to \'dev\' to pull it. One panel, four stops: LIB (reference library) + TRN/ALG/CRT (supervision), merged 2026-12. The KnowledgeBase and Supervisor features were separate entries until then; showKnowledgeBase is still the only flag that opens it and the kb:<view>:<targetId> search contract is unchanged. Event-sourced: completions are a fold over audit_log domain=training events. training_completions table DROPPED. Writes emit-only; reads = foldTrainingState (offline read-through cache). calendar_origin_id lives in the trainingCalendarLinks IDB projection, not events.',
   },
 
   noteImport: {
@@ -233,9 +216,9 @@ export const features = {
     label: 'Offline-First Sync Engine',
     store: null,
     services: ['offlineDb', 'syncEngine', 'syncService'],
-    tables: ['property_items', 'property_locations',
-             'location_tags', 'custody_ledger', 'discrepancies',
-             'feature_votes', 'feature_vote_suggestions', 'audit_log'],
+    tables: [
+             
+             'feature_votes', 'feature_vote_suggestions'],
     idb: ['packagebackend-offline:syncQueue'],
     components: null, // background service
     drawer: null,

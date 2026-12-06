@@ -95,7 +95,7 @@ export function AdminSystemConversationView({ peerId, onBack, onHeaderActions, o
     [peerId, peerName],
   )
 
-  const resolveAvatar = useCallback((_msg: DecryptedSignalMessage, isOwn: boolean) => {
+  const resolveAvatar = useCallback((_msg: DecryptedSignalMessage, isOwn: boolean, sizeClass = 'w-7 h-7') => {
     if (isOwn) return undefined
     return (
       <UserAvatar
@@ -104,7 +104,7 @@ export function AdminSystemConversationView({ peerId, onBack, onHeaderActions, o
         userId={peerProfile?.id ?? null}
         firstName={peerProfile?.firstName ?? null}
         lastName={peerProfile?.lastName ?? null}
-        className="w-7 h-7"
+        className={sizeClass}
       />
     )
   }, [peerProfile])

@@ -12,7 +12,7 @@
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../Utilities/Logger'
-import { createIdbSingleton } from './idbFactory'
+import { createIdbSingleton, dropLegacyStore } from './idbFactory'
 import type { CalendarEvent } from '../Types/CalendarTypes'
 
 const logger = createLogger('CalendarEventStore')
@@ -65,10 +65,10 @@ const { getDb, destroy: destroyDb } = createIdbSingleton<CalendarEventsDB>(
       if (oldVersion < 3) {
         db.createObjectStore('pendingVaultSends', { keyPath: 'id' })
       }
-      if (oldVersion < 5 && db.objectStoreNames.contains('pendingVaultDeletes')) {
-        // Retired: vault pair-cleans its own 'c'/'d' rows on replay, so a
-        // client-side hard-delete retry queue is no longer needed.
-        db.deleteObjectStore('pendingVaultDeletes')
+      // Retired: vault pair-cleans its own 'c'/'d' rows on replay, so a
+      // client-side hard-delete retry queue is no longer needed.
+      if (oldVersion < 5) {
+        dropLegacyStore(db, 'pendingVaultDeletes')
       }
     },
   },

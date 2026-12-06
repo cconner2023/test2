@@ -74,7 +74,7 @@ export interface MapPlaceRequest {
 
 // Types/CatTypes.ts - Update SearchResultType
 export type SearchResultType = {
-    type: 'category' | 'CC' | 'training' | 'DDX' | 'medication' | 'screener' | 'calculator' | 'chat-contact' | 'chat-group' | 'chat-message' | 'calendar-event' | 'map-overlay' | 'map-feature' | 'property-item' | 'property-zone' | 'da2062' | 'tracking-entry' | 'admin-user' | 'admin-clinic' | 'admin-location' | 'guide-section' | 'call' | 'roster-member' | 'kb-entry' | 'map-place';
+    type: 'category' | 'CC' | 'training' | 'DDX' | 'medication' | 'screener' | 'calculator' | 'chat-contact' | 'chat-group' | 'chat-message' | 'calendar-event' | 'map-overlay' | 'map-feature' | 'property-item' | 'property-zone' | 'da2062' | 'tracking-entry' | 'admin-user' | 'admin-clinic' | 'admin-location' | 'guide-section' | 'call' | 'roster-member' | 'kb-entry' | 'map-place' | 'settings-item';
     id: number | string;
     icon: string;
     text: string;
@@ -113,6 +113,7 @@ export type SearchResultType = {
         adminId?: string;
         guideSectionId?: string;
         memberId?: string;
+        settingsPanel?: string;
         kbView?: string;
         kbTargetId?: string;
         subtitle?: string;
@@ -123,7 +124,7 @@ export type SearchResultType = {
 export type MenuGroup = 'roles' | 'utility' | 'modules' | 'system'
 
 /** Who can access the feature once released */
-export type AccessLevel = 'public' | 'authenticated' | 'provider' | 'supervisor' | 'admin'
+export type AccessLevel = 'public' | 'authenticated' | 'supervisor' | 'admin'
 
 /** Release readiness — beta features are only visible to dev-role users, unless
  *  the item names a `gate` (lib/featureGate), which then decides. */

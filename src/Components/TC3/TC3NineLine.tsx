@@ -1,5 +1,4 @@
 import { memo, useCallback, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Copy, Swords } from 'lucide-react'
 import { MedevacCard, type MedevacLine } from '../Medevac/MedevacCard'
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
@@ -8,32 +7,14 @@ import { useTC3Store } from '../../stores/useTC3Store'
 import {
   deriveMedevacFromTC3Cards,
   mergeMedevacOverrides,
-  patientCategories,
 } from '../../Utilities/medevacFromTC3'
-import { MEDEVAC_PRECEDENCE_LABELS } from '../../Types/MedevacTypes'
 import type { TC3Card } from '../../Types/TC3Types'
 import { TC3NineLineEditor } from './TC3NineLineEditor'
 import { copyText } from '../../Utilities/clipboardUtils'
 
 interface TC3NineLineProps {
-  /** Anchor card — defaults to active store card. Always merged with the casualty queue. */
   card?: TC3Card
-  /** Override card list entirely (e.g. bulk export of arbitrary selection). */
-  cards?: TC3Card[]
-  /**
-   * MASCAL scope. 'rollup' (default) = active card + queue, editable/transmit.
-   * 'this' = active card only, read-only preview of what this casualty contributes.
-   * Ignored when there's no queue (solo card stays editable).
-   */
-  scope?: 'this' | 'rollup'
-  paneEl?: HTMLElement | null
-}
-
-const PRECEDENCE_BADGE: Record<string, string> = {
-  B: 'bg-themeredred/15 text-themeredred',
-  C: 'bg-themeyellow/20 text-themeyellow',
-  D: 'bg-themeblue2/10 text-themeblue2',
-  E: 'bg-tertiary/15 text-tertiary',
+  scope?: 'card' | 'all'
 }
 
 function formatProjectionText(req: ReturnType<typeof deriveMedevacFromTC3Cards>): string {
@@ -57,7 +38,7 @@ function formatProjectionText(req: ReturnType<typeof deriveMedevacFromTC3Cards>)
   return lines.join('\n')
 }
 
-export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope, paneEl }: TC3NineLineProps) {
+export const TC3NineLine = memo(function TC3NineLine({ card, scope = 'card' }: TC3NineLineProps) {
   const [editorLine, setEditorLine] = useState<MedevacLine | null>(null)
 
   const activeCard = useTC3Store(s => s.card)
@@ -66,31 +47,37 @@ export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope, paneE
   const setMedevacOverride = useTC3Store(s => s.setMedevacOverride)
   const pushBlankCasualties = useTC3Store(s => s.pushBlankCasualties)
 
-  const isMascal = (!cards || cards.length === 0) && queue.length > 0
-  const effectiveScope: 'this' | 'rollup' = isMascal ? (scope ?? 'rollup') : 'rollup'
-  // 'this' is a read-only preview — overrides are session-global, so editing them
-  // through a single-card view would silently corrupt the roll-up.
-  const readOnly = isMascal && effectiveScope === 'this'
+  const isMascal = queue.length > 0
 
   const sessionCards = useMemo<TC3Card[]>(() => {
-    if (cards && cards.length > 0) return cards
     const anchor = card ?? activeCard
-    if (effectiveScope === 'this') return anchor ? [anchor] : []
-    const queued = queue.map(q => q.card)
+    const queued = scope === 'all' ? queue.map(q => q.card) : []
     const seen = new Set<string>()
     return [anchor, ...queued].filter(c => {
       if (!c || seen.has(c.id)) return false
       seen.add(c.id)
       return true
     })
-  }, [card, cards, activeCard, queue, effectiveScope])
+  }, [card, activeCard, queue, scope])
 
   const derived = useMemo(() => deriveMedevacFromTC3Cards(sessionCards), [sessionCards])
-  const projection = useMemo(
-    () => (readOnly ? derived : mergeMedevacOverrides(derived, overrides)),
-    [derived, overrides, readOnly],
+  const projection = useMemo(() => {
+    const merged = mergeMedevacOverrides(derived, overrides)
+    if (!isMascal) return merged
+    return {
+      ...merged,
+      l3: derived.l3,
+      l5l: derived.l5l,
+      l5a: derived.l5a,
+      l6wounds: derived.l6wounds,
+      l8: derived.l8,
+    }
+  }, [derived, overrides, isMascal])
+
+  const lockedLines = useMemo<MedevacLine[]>(
+    () => (isMascal ? (projection.mode === 'peacetime' ? ['l3', 'l5', 'l6', 'l8'] : ['l3', 'l5', 'l8']) : []),
+    [isMascal, projection.mode],
   )
-  const breakdown = useMemo(() => patientCategories(sessionCards), [sessionCards])
 
   const handleLineClick = useCallback((line: MedevacLine) => {
     setEditorLine(line)
@@ -114,69 +101,37 @@ export const TC3NineLine = memo(function TC3NineLine({ card, cards, scope, paneE
 
   const handleCopy = () => { void copyText(formatProjectionText(projection), '9-Line copied') }
 
-  // Corner actions self-consolidate via OverlayActionMenu: solo (read-only) =
-  // inline copy tile; with the peace/war toggle = single ellipsis lifted-row menu.
   const wartime = projection.mode === 'wartime'
   const cornerItems: ContextMenuItem[] = [
     { key: 'copy', label: 'Copy 9-line text', icon: Copy, onAction: handleCopy },
-  ]
-  if (!readOnly) {
-    cornerItems.push({
+    {
       key: 'mode',
       label: wartime ? 'Switch to peacetime' : 'Switch to wartime',
       icon: Swords,
       onAction: () => setMedevacOverride('mode', wartime ? 'peacetime' : 'wartime'),
-    })
-  }
+    },
+  ]
 
   return (
     <div className="relative">
-      <MedevacCard data={projection} onLineClick={readOnly ? undefined : handleLineClick} />
+      <MedevacCard data={projection} onLineClick={handleLineClick} lockedLines={lockedLines} />
 
-      {!readOnly && undercount && (
+      {undercount && (
         <p className="mt-2 text-[9pt] text-themeyellow px-3">
-          L3 total ({l3Total}) is below MASCAL queue size ({sessionCards.length}). Some casualties aren't represented.
+          L3 total ({l3Total}) is below the casualty count ({sessionCards.length}). Untriaged casualties aren't counted.
         </p>
-      )}
-
-      {/* Per-patient category breakdown — roll-up only; UI-only, not part of clipboard text */}
-      {!readOnly && isMascal && (
-        <div className="mt-2 px-3 py-2 rounded-xl bg-themewhite2 border border-tertiary/10">
-          <p className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase mb-1.5">
-            This roll-up covers
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {breakdown.map(p => (
-              <span
-                key={p.cardId}
-                className={`text-[9pt] px-2 py-0.5 rounded-full font-medium ${
-                  p.precedence ? PRECEDENCE_BADGE[p.precedence] ?? 'bg-tertiary/10 text-tertiary' : 'bg-tertiary/10 text-tertiary'
-                }`}
-              >
-                {p.displayName}
-                {p.precedence
-                  ? <> — {p.precedence} ({MEDEVAC_PRECEDENCE_LABELS[p.precedence]})</>
-                  : <> — unassigned</>}
-              </span>
-            ))}
-          </div>
-        </div>
       )}
 
       <OverlayActionMenu items={cornerItems} shadow="sm" />
 
-      {!readOnly && paneEl && createPortal(
-        <TC3NineLineEditor
-          isOpen={editorLine !== null}
-          line={editorLine}
-          data={projection}
-          setOverride={setMedevacOverride}
-          onL3GrowDelta={handleL3Grow}
-          onClose={handleClose}
-        />,
-        paneEl,
-      )}
-
+      <TC3NineLineEditor
+        isOpen={editorLine !== null}
+        line={editorLine}
+        data={projection}
+        setOverride={setMedevacOverride}
+        onL3GrowDelta={handleL3Grow}
+        onClose={handleClose}
+      />
     </div>
   )
 })

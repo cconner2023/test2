@@ -5,7 +5,7 @@ import { useAuthStore } from '../stores/useAuthStore'
 import { useInvalidation } from '../stores/useInvalidationStore'
 import { loadCachedClinicUsers, saveCachedClinicUsers } from '../lib/clinicUsersCache'
 import { createLogger } from '../Utilities/Logger'
-import type { ClinicMedic } from '../Types/SupervisorTestTypes'
+import type { AvatarBlob, ClinicMedic } from '../Types/SupervisorTestTypes'
 
 const logger = createLogger('ClinicMedics')
 
@@ -51,6 +51,18 @@ export function resetClinicMedics(): void {
   useClinicMedicsStore.setState({ medics: [], loading: false, error: null, fetchedKey: null, hydrated: false })
 }
 
+function toAvatarBlob(value: unknown): AvatarBlob | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  if (!('mime' in value) || typeof value.mime !== 'string') return null
+  if ('store' in value && value.store === 'r2') {
+    if (!('k' in value) || typeof value.k !== 'string') return null
+    if (!('ak' in value) || typeof value.ak !== 'string') return null
+    return { store: 'r2', k: value.k, ak: value.ak, mime: value.mime }
+  }
+  if ('enc' in value && typeof value.enc === 'string') return { enc: value.enc, mime: value.mime }
+  return null
+}
+
 /** RPC-first roster fetch with same-clinic fallback. Returns null on soft failure. */
 async function fetchMedicsFromNetwork(userId: string): Promise<ClinicMedic[] | null> {
   // ── Try RPC first (same + associated clinics) ──────────────────────
@@ -59,12 +71,7 @@ async function fetchMedicsFromNetwork(userId: string): Promise<ClinicMedic[] | n
     if (rpcError) {
       logger.warn('get_location_medics RPC failed, using fallback:', rpcError.message)
     } else if (rpcData && rpcData.length > 0) {
-      const medicProfiles: ClinicMedic[] = rpcData.map((p: {
-        id: string; first_name: string; last_name: string; middle_initial: string;
-        rank: string; credential: string; avatar_id: string; clinic_id: string; clinic_name: string;
-        roles?: string[]; surrogate_clinic_id?: string | null; is_loaned_in?: boolean;
-        avatar_blob?: ClinicMedic['avatarBlob']; avatar_ref?: ClinicMedic['avatarBlob']; sub_cluster_id?: string | null
-      }) => ({
+      const medicProfiles: ClinicMedic[] = rpcData.map(p => ({
         id: p.id,
         firstName: p.first_name,
         lastName: p.last_name,
@@ -72,7 +79,7 @@ async function fetchMedicsFromNetwork(userId: string): Promise<ClinicMedic[] | n
         rank: p.rank,
         credential: p.credential,
         avatarId: p.avatar_id ?? null,
-        avatarBlob: p.avatar_ref ?? p.avatar_blob ?? null,
+        avatarBlob: toAvatarBlob(p.avatar_ref) ?? toAvatarBlob(p.avatar_blob),
         roles: p.roles ?? [],
         clinicId: p.clinic_id,
         clinicName: p.clinic_name,

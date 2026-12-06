@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import { useClusterLabel } from '../../Utilities/clusterLabel';
 import { useSF600Export } from '../../Hooks/useSF600Export';
 import { useDD689Export } from '../../Hooks/useDD689Export';
@@ -11,7 +11,7 @@ import { useNoteShare } from '../../Hooks/useNoteShare';
 import { formatSignature } from '../../Utilities/NoteFormatter';
 import { copyWithHtml } from '../../Utilities/clipboardUtils';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { NoteExportPane, useNoteExportFlow } from '../NoteExportPane';
+import { useNoteExportFlow, type NoteExportFlow } from '../NoteExportPane';
 import { formatDob, type PatientIdentification, type SF600Stamp } from '../../Utilities/SF600Export';
 import type { DD689Extras } from '../../Utilities/DD689Export';
 import { formatHistory, type NoteHistory } from '../../Utilities/noteHistory';
@@ -32,7 +32,8 @@ export interface ProviderNoteInputs {
 
 /**
  * Provider note output state, owned by ProviderDrawer: the composed preview, the
- * Finish-menu export rows (SF600 / DD689 / share) and the export pane.
+ * Finish-menu export rows (SF600 / DD689 / share) and the export flow the output
+ * pane folds in as its own screens.
  */
 export function useProviderNoteOutput({
     hpiNote,
@@ -42,12 +43,12 @@ export function useProviderNoteOutput({
     history,
     importedMedicNote,
     encodedValue,
-}: ProviderNoteInputs): { previewNote: string; exportOptions: ContextMenuItem[]; overlays: ReactNode } {
+}: ProviderNoteInputs): { previewNote: string; exportOptions: ContextMenuItem[]; exportFlow: NoteExportFlow } {
     const { profile } = useUserProfile();
     const isMobile = useIsMobile();
     const { shareNote } = useNoteShare();
     const { exportSF600, sf600ExportStatus, sf600Preview, downloadSF600, clearSF600Preview } = useSF600Export();
-    const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview } = useDD689Export();
+    const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview, buildRedactedDD689 } = useDD689Export();
 
     const signature = useMemo(
         () => (profile ? formatSignature(profile) : ''),
@@ -157,6 +158,7 @@ export function useProviderNoteOutput({
         downloadDD689,
         clearSF600Preview,
         clearDD689Preview,
+        buildRedactedDD689,
     });
 
     const exportOptions = noteExportOptions({
@@ -165,10 +167,7 @@ export function useProviderNoteOutput({
         onShare: handleShare,
     });
 
-    // Host places it: inside the output drawer on desktop, as a Sheet on mobile.
-    const overlays = <NoteExportPane flow={exportFlow} desktopZIndex={45} />;
-
-    return { previewNote, exportOptions, overlays };
+    return { previewNote, exportOptions, exportFlow };
 }
 
 /** Provider Note Output page body — copy-only sections; exports live in the Finish menu. */

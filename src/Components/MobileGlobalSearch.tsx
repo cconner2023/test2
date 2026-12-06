@@ -10,7 +10,7 @@ interface MobileGlobalSearchProps {
   onResultClick: (result: SearchResultType) => void
 }
 
-const BELOW_HEADER = 'calc(var(--sat, 0px) + 3.75rem)'
+const BELOW_HEADER = 'calc(var(--sat, 0px) + var(--nav-h,4rem))'
 
 export function MobileGlobalSearch({ isOpen, value, onClose, results, isSearching, onResultClick }: MobileGlobalSearchProps) {
   if (!isOpen) return null

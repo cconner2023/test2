@@ -31,6 +31,7 @@ import type { DecryptedSignalMessage } from '../lib/signal/transportTypes'
 import type { GroupInfo } from '../lib/signal/groupTypes'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
 import { SYSTEM_USER_ID, SYSTEM_PEER_PROFILE } from '../lib/signal/systemConstants'
+import { serverNowIso } from '../lib/serverClock'
 
 const logger = createLogger('MessagingStore')
 
@@ -476,7 +477,7 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
   removeMessagesByOriginIds: (originIds) => {
     if (originIds.length === 0) return
     const originSet = new Set(originIds)
-    const deletedAt = new Date().toISOString()
+    const deletedAt = serverNowIso()
     set(s => {
       const next: Record<string, DecryptedSignalMessage[]> = {}
       const unreadCounts = { ...s.unreadCounts }
@@ -506,7 +507,7 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
     // deletedAt is the wall clock: it stamps origin tombstones and the
     // tombstone's recordedAt (30-day expiry). The suppression cutoff is the
     // bound's `through`, which can be older.
-    const deletedAt = new Date().toISOString()
+    const deletedAt = serverNowIso()
     const { groups, localUserId } = get()
     const wasGroup = !!groups[conversationKey]
     const live = get().conversations[conversationKey] ?? []

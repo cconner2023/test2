@@ -19,16 +19,18 @@ interface MedevacCardProps {
   data: MedevacRequest
   /** When provided, each line row becomes tappable and emits the line key + bounding rect for editor anchoring. */
   onLineClick?: (line: MedevacLine, rect: DOMRect) => void
+  lockedLines?: MedevacLine[]
 }
 
-export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
+export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps) {
   const isMobile = useIsMobile()
   const isHot = data.mode !== 'peacetime' && (data.l6 === 'E' || data.l6 === 'X')
   const hasNBC = data.mode !== 'peacetime' && data.l9 !== 'N'
   const total = medevacPatientTotal(data)
 
-  const rowCx = `flex items-start justify-between gap-4 ${isMobile ? 'px-4 py-2.5' : 'px-3 py-2'} border-b border-primary/6 last:border-0${onLineClick ? ' cursor-pointer hover:bg-themewhite3/60 transition-colors' : ''}`
-  const rowProps = (line: MedevacLine) => onLineClick
+  const editable = (line: MedevacLine) => !!onLineClick && !lockedLines?.includes(line)
+  const rowCx = (line: MedevacLine) => `flex items-start justify-between gap-4 ${isMobile ? 'px-4 py-2.5' : 'px-3 py-2'} border-b border-primary/6 last:border-0${editable(line) ? ' cursor-pointer hover:bg-themewhite3/60 transition-colors' : ''}`
+  const rowProps = (line: MedevacLine) => onLineClick && editable(line)
     ? {
         role: 'button',
         tabIndex: 0,
@@ -52,16 +54,17 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
 
   return (
     <SectionCard className={isHot || hasNBC ? 'border-themeredred/30' : ''}>
-      {/* Header */}
-      <div className={`flex items-center gap-1.5 ${isMobile ? 'px-4 py-2.5' : 'px-3 py-2'} border-b ${
-        isHot || hasNBC ? 'border-themeredred/20 bg-themeredred/5' : 'border-primary/8 bg-themewhite3'
-      }`}>
-        {(isHot || hasNBC) && <AlertTriangle size={12} className="text-themeredred" />}
-        <span className="text-[9pt] font-bold tracking-widest uppercase text-tertiary">9-Line MEDEVAC</span>
-      </div>
+      {(isHot || hasNBC) && (
+        <div className={`flex items-center gap-1.5 ${isMobile ? 'px-4 py-2.5' : 'px-3 py-2'} border-b border-themeredred/20 bg-themeredred/5`}>
+          <AlertTriangle size={12} className="text-themeredred shrink-0" />
+          <span className="text-[9pt] font-bold tracking-widest uppercase text-themeredred">
+            {[isHot && MEDEVAC_SECURITY_LABELS[data.l6], hasNBC && `NBC ${MEDEVAC_NBC_LABELS[data.l9]}`].filter(Boolean).join(' · ')}
+          </span>
+        </div>
+      )}
 
       {/* Line 1 */}
-      <div className={rowCx} {...rowProps('l1')}>
+      <div className={rowCx('l1')} {...rowProps('l1')}>
         <span className={labelCx}>L1 Pickup</span>
         <div className="text-right">
           <p className={`${valueCx} font-mono tracking-wider`}>{data.l1 || '—'}</p>
@@ -70,7 +73,7 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
       </div>
 
       {/* Line 2 */}
-      <div className={rowCx} {...rowProps('l2')}>
+      <div className={rowCx('l2')} {...rowProps('l2')}>
         <span className={labelCx}>L2 Radio</span>
         <p className={valueCx}>
           {[data.l2f, data.l2c, data.l2s].filter(Boolean).join(' / ') || '—'}
@@ -78,19 +81,19 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
       </div>
 
       {/* Line 3 */}
-      <div className={rowCx} {...rowProps('l3')}>
+      <div className={rowCx('l3')} {...rowProps('l3')}>
         <span className={labelCx}>L3 Patients ({total})</span>
         <p className={valueCx}>{l3Summary}</p>
       </div>
 
       {/* Line 4 */}
-      <div className={rowCx} {...rowProps('l4')}>
+      <div className={rowCx('l4')} {...rowProps('l4')}>
         <span className={labelCx}>L4 Equipment</span>
         <p className={valueCx}>{data.l4.map(e => `${e} — ${MEDEVAC_EQUIPMENT_LABELS[e]}`).join(', ')}</p>
       </div>
 
       {/* Line 5 */}
-      <div className={rowCx} {...rowProps('l5')}>
+      <div className={rowCx('l5')} {...rowProps('l5')}>
         <span className={labelCx}>L5 Type</span>
         <p className={valueCx}>
           {[data.l5l > 0 && `${data.l5l}L`, data.l5a > 0 && `${data.l5a}A`].filter(Boolean).join(' / ') || '0'}
@@ -99,7 +102,7 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
 
       {/* Line 6 */}
       {data.mode === 'peacetime' ? (
-        <div className={rowCx} {...rowProps('l6')}>
+        <div className={rowCx('l6')} {...rowProps('l6')}>
           <span className={labelCx}>L6 Wounds</span>
           <div className="text-right max-w-[55%]">
             {(data.l6wounds ?? []).length === 0
@@ -111,14 +114,14 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
           </div>
         </div>
       ) : (
-        <div className={rowCx} {...rowProps('l6')}>
+        <div className={rowCx('l6')} {...rowProps('l6')}>
           <span className={labelCx}>L6 Security</span>
           <p className={`${valueCx} ${isHot ? 'text-themeredred' : ''}`}>{data.l6} — {MEDEVAC_SECURITY_LABELS[data.l6]}</p>
         </div>
       )}
 
       {/* Line 7 */}
-      <div className={rowCx} {...rowProps('l7')}>
+      <div className={rowCx('l7')} {...rowProps('l7')}>
         <span className={labelCx}>L7 Marking</span>
         <div className="text-right">
           <p className={valueCx}>{data.l7} — {MEDEVAC_MARKING_LABELS[data.l7]}</p>
@@ -132,7 +135,7 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
       </div>
 
       {/* Line 8 */}
-      <div className={rowCx} {...rowProps('l8')}>
+      <div className={rowCx('l8')} {...rowProps('l8')}>
         <span className={labelCx}>L8 Nationality</span>
         <p className={`${valueCx} max-w-[55%]`}>
           {(['A','B','C','D','E'] as MedevacNationality[])
@@ -143,7 +146,7 @@ export function MedevacCard({ data, onLineClick }: MedevacCardProps) {
       </div>
 
       {/* Line 9 */}
-      <div className={rowCx} {...rowProps('l9')}>
+      <div className={rowCx('l9')} {...rowProps('l9')}>
         <span className={labelCx}>{data.mode === 'peacetime' ? 'L9 Terrain' : 'L9 NBC'}</span>
         {data.mode === 'peacetime'
           ? <p className={`${valueCx} max-w-[55%] whitespace-pre-wrap text-right`}>{data.l9p || '—'}</p>

@@ -739,7 +739,7 @@ export async function restoreBackup(userId: string): Promise<void> {
 
         const json = new TextDecoder().decode(inflateRaw(compressed))
         const candidate: BackupPayload = JSON.parse(json)
-        if (candidate.version !== 1 && candidate.version !== 2 && candidate.version !== 3) {
+        if (![1, 2, 3].includes(candidate.version)) {
           logger.warn(`Unknown backup version ${candidate.version} in snapshot ${snap.created_at} — skipping`)
           continue
         }
@@ -811,7 +811,7 @@ export async function restoreBackup(userId: string): Promise<void> {
 
     // V2+: restore tombstones FIRST so the saveMessage tombstone guards fire correctly.
     // V3 additionally restores per-originId tombstones (the canonical delete identity).
-    if ((payload.version === 2 || payload.version === 3) && payload.tombstones) {
+    if (payload.tombstones) {
       for (const [conversationKey, deletedAt] of Object.entries(payload.tombstones)) {
         await saveTombstone(conversationKey, deletedAt)
       }

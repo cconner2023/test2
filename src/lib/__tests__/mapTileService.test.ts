@@ -54,6 +54,7 @@ describe('mapTileService — TileSource registry', () => {
       maxZoom: 18,
       cacheZoomMin: 10,
       cacheZoomMax: 12,
+      category: 'street',
       policy: { allowBulkCache: false },
     })
     expect(TILE_SOURCES['test-src'].name).toBe('Test')

@@ -89,7 +89,7 @@ export function importGeoPdf(
             break
           }
           case 'tile': {
-            const blob = new Blob([msg.data], { type: 'image/png' })
+            const blob = new Blob([msg.data as BlobPart], { type: 'image/png' })
             bytes += blob.size
             try {
               await db.put('importedBasemapTiles', {

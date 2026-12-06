@@ -1,23 +1,13 @@
 // Utilities/bodyRegionMap.ts
 // Maps SVG body diagram coordinates to anatomical regions and treatment suggestions.
-// Coordinates are percentages (0-100) within the combined 1040×909 SVG viewBox.
+// Coordinates are percentages (0-100) within the combined 600x512 SVG viewBox.
 
 import type { BodyRegion, TreatmentCategory, InjuryType } from '../Types/TC3Types'
-import { ALL_TC3_RECTS } from '../Components/TC3/tc3RegionRects'
+import { regionAtPoint, regionCenterPct } from '../Components/TC3/tc3FigureGeometry'
 
 /** Map a click position (% coords within combined viewBox) to an anatomical body region. */
 export function getBodyRegion(x: number, y: number): BodyRegion | '' {
-    for (const rect of ALL_TC3_RECTS) {
-        // For angled rects, use a simple AABB check — close enough for hit detection
-        const rx = rect.x
-        const ry = rect.y
-        const rw = rect.w
-        const rh = rect.h
-        if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) {
-            return rect.id as BodyRegion
-        }
-    }
-    return ''
+    return regionAtPoint(x, y)
 }
 
 /** Return treatment categories relevant to a body region (soft suggestion — superset). */
@@ -31,7 +21,10 @@ export function getSuggestedTreatments(region: BodyRegion | ''): TreatmentCatego
     const isChest = region === 'chest-left' || region === 'chest-right'
         || region === 'back-upper'
 
-    if (isExtremity) return ['tourniquet', 'hemostatic']
+    const isJunctional = region.startsWith('shoulder') || region.startsWith('pelvis')
+        || region === 'genitalia'
+
+    if (isExtremity || isJunctional) return ['tourniquet', 'hemostatic']
     if (isChest) return ['chestSeal', 'needleDecomp', 'hemostatic']
     return ['hemostatic', 'other']
 }
@@ -55,9 +48,12 @@ export function getValidTreatments(
 
     const isThorax = region === 'chest-left' || region === 'chest-right' || region === 'back-upper'
 
+    const isJunctional = region.startsWith('shoulder') || region.startsWith('pelvis')
+        || region === 'genitalia'
+
     // Tourniquet only makes sense on a limb (extremity hemorrhage / amputation).
     const allowed = new Set<TreatmentCategory>(['hemostatic'])
-    if (isExtremity) allowed.add('tourniquet')
+    if (isExtremity || isJunctional) allowed.add('tourniquet')
     if (isThorax) { allowed.add('chestSeal'); allowed.add('needleDecomp') }
 
     // Burns are dressed, not tourniqueted — drop TQ for an isolated burn.
@@ -67,46 +63,25 @@ export function getValidTreatments(
         allowed.has(t as TreatmentCategory)) as TreatmentCategory[]
 }
 
-const TREATMENT_SUMMARY_LABELS: Record<TreatmentCategory, string> = {
-    tourniquet: 'Tourniquet',
-    hemostatic: 'Dressing',
-    chestSeal: 'Chest Seal',
-    needleDecomp: 'Needle-D',
-    other: 'Treatment',
-}
-
-/**
- * One-line label for a body marker in the Markers summary list. Names the actual
- * content (injuries · treatments · procedures) so a treatment-only pin reads as
- * its treatment(s), never a nameless "Treatment" row under an injury-framed list.
- */
-export function summarizeMarker(m: {
-    injuries: string[]
-    treatments: string[]
-    procedures: string[]
-}): string {
-    const parts: string[] = []
-    if (m.injuries.length) parts.push(m.injuries.join(', '))
-    if (m.treatments.length) {
-        parts.push(m.treatments
-            .map(t => TREATMENT_SUMMARY_LABELS[t as TreatmentCategory] ?? t)
-            .join(', '))
-    }
-    if (m.procedures.length) parts.push(m.procedures.join('/'))
-    return parts.join(' · ') || 'Marker'
-}
-
 const REGION_LABELS: Record<string, string> = {
     'head-front': 'Head (Front)',
     'head-back': 'Head (Back)',
     'neck-front': 'Neck (Front)',
     'neck-back': 'Neck (Back)',
+    'shoulder-left-front': 'L Shoulder (Front)',
+    'shoulder-right-front': 'R Shoulder (Front)',
+    'shoulder-left-back': 'L Shoulder (Back)',
+    'shoulder-right-back': 'R Shoulder (Back)',
     'chest-left': 'L Chest',
     'chest-right': 'R Chest',
     'abdomen': 'Abdomen',
     'genitalia': 'Genitalia',
     'back-upper': 'Upper Back',
     'back-lower': 'Lower Back',
+    'pelvis-left-front': 'L Pelvis (Front)',
+    'pelvis-right-front': 'R Pelvis (Front)',
+    'pelvis-left-back': 'L Pelvis (Back)',
+    'pelvis-right-back': 'R Pelvis (Back)',
     'upper-arm-left-front': 'L Upper Arm (Front)',
     'upper-arm-right-front': 'R Upper Arm (Front)',
     'upper-arm-left-back': 'L Upper Arm (Back)',
@@ -139,10 +114,7 @@ export function getRegionLabel(region: BodyRegion | ''): string {
     return REGION_LABELS[region] ?? region
 }
 
-/** Center coordinates (x%, y%) of a body region's hit rect. */
+/** Center coordinates (x%, y%) of a body region on the figure. */
 export function getRegionCenter(region: BodyRegion | ''): { x: number; y: number } | null {
-    if (!region) return null
-    const rect = ALL_TC3_RECTS.find(r => r.id === region)
-    if (!rect) return null
-    return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }
+    return regionCenterPct(region)
 }

@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
-import { succeed, fail, type ServiceResult } from './result'
+import { succeed, fail, asJson, rpcNullable, type ServiceResult } from './result'
 import { getErrorMessage } from '../Utilities/errorUtils'
 import { validateRpcResult } from './validators'
 import { validatePasswordComplexity } from './constants'
@@ -87,9 +87,9 @@ export async function updateSupervisorClinic(
 
     const { error } = await supabase.rpc('supervisor_update_clinic', {
       p_clinic_id: clinicId,
-      p_name: updates.name || null,
-      p_location: encryptedLocation !== undefined ? encryptedLocation : null,
-      p_uics: updates.uics || null,
+      p_name: updates.name || undefined,
+      p_location: rpcNullable(encryptedLocation),
+      p_uics: updates.uics || undefined,
     })
 
     if (error) return fail(error.message)
@@ -208,7 +208,7 @@ export async function findUserByEmail(
     })
 
     if (error) return fail(error.message)
-    return succeed(data as UserLookupResult)
+    return succeed(data as unknown as UserLookupResult)
   } catch (error) {
     logger.error('Failed to find user by email:', error)
     return fail(getErrorMessage(error))
@@ -432,7 +432,7 @@ export async function updateSupervisorClinicLocationId(
   try {
     const { error } = await supabase.rpc('supervisor_update_clinic_location_id', {
       p_clinic_id: clinicId,
-      p_location_id: locationId,
+      p_location_id: rpcNullable(locationId),
     })
     if (error) return fail(error.message)
     bustClinicDetails(clinicId)
@@ -675,29 +675,6 @@ export async function loanSoldierToAssociatedClinic(
 }
 
 /**
- * Promote one of the soldier's existing loan clinics to be their home cluster.
- * Old home becomes a regular loan row; the rest of the loan set is preserved.
- * Auth: supervisor of the soldier's current home clinic; target must already
- * be an active loan (no new auth surface created).
- */
-export async function setSoldierHomeClinic(
-  userId: string,
-  targetClinicId: string,
-): Promise<ServiceResult> {
-  try {
-    const { error } = await supabase.rpc('supervisor_set_home_clinic', {
-      p_user_id: userId,
-      p_target_clinic_id: targetClinicId,
-    })
-    if (error) return fail(error.message)
-    return succeed()
-  } catch (error) {
-    logger.error('Failed to set home clinic:', error)
-    return fail(getErrorMessage(error))
-  }
-}
-
-/**
  * Transfer a soldier to another clinic (moves `clinic_id`, clears any surrogate).
  * Auth: supervisor of the soldier's home clinic, plus a valid invite code for
  * the target clinic.
@@ -827,10 +804,10 @@ export async function updateClinicNoteContent(
   try {
     const { error } = await supabase.rpc('supervisor_update_clinic_note_content', {
       p_clinic_id: clinicId,
-      p_text_expanders: content.textExpanders !== undefined ? content.textExpanders : null,
-      p_plan_order_tags: content.planOrderTags !== undefined ? content.planOrderTags : null,
-      p_plan_instruction_tags: content.planInstructionTags !== undefined ? content.planInstructionTags : null,
-      p_plan_order_sets: content.planOrderSets !== undefined ? content.planOrderSets : null,
+      p_text_expanders: asJson(content.textExpanders ?? null),
+      p_plan_order_tags: asJson(content.planOrderTags ?? null),
+      p_plan_instruction_tags: asJson(content.planInstructionTags ?? null),
+      p_plan_order_sets: asJson(content.planOrderSets ?? null),
     })
 
     if (error) return fail(error.message)

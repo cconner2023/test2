@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { Palette, Shield, Lock, MessageSquare, Bell, Stethoscope, Scale, X, Building2, Check, Radio, LayoutDashboard, HardDrive, Smartphone, BookOpen } from 'lucide-react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
+import { Palette, Shield, Lock, MessageSquare, Bell, Stethoscope, Scale, X, Building2, Radio, LayoutDashboard, HardDrive, Smartphone } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
 import { useIsMobile } from '../../Hooks/useIsMobile';
 import { ChildClinicRosterCard } from './Supervisor/ChildClinicRosterSheet';
@@ -25,13 +25,12 @@ import { useAuth } from '../../Hooks/useAuth';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { clearServiceWorkerCaches } from '../../lib/cacheService';
 import { deleteOwnAccount } from '../../lib/authService';
-import { PANEL, PANEL_TARGET, type PanelId, type SettingsItem } from './SettingsTypes';
-import { UI_TIMING } from '../../Utilities/constants';
+import { PANEL, PANEL_TARGET, settingsRowText, type PanelId, type SettingsItem, type SettingsPanelTarget } from './SettingsTypes';
 import { useBetaFlag } from '../../lib/betaFeatures';
 import { MainSettingsPanel } from './MainSettingsPanel';
 import { SettingsRail } from './SettingsRail';
 import { AvatarPickerPanel } from './AvatarPickerPanel';
-import { ContentWrapper } from '@/Components/primitives/ContentWrapper';
+import { PanelFade } from '@/Components/primitives/PanelFade';
 import { PaneCard, PaneSlot } from '@/Components/primitives/PaneCard';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen';
@@ -39,11 +38,9 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { SessionsDevicesPanel } from './SessionsDevicesPanel';
 import { ClinicPanel } from './ClinicPanel';
 import { LoRaPanel } from './LoRaPanel';
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import { ThemePickerPanel } from './ThemePickerPanel';
 import { StoragePanel } from './StoragePanel';
 import { FeatureVotesPanel } from './FeatureVotesPanel';
-import { useNavigationStore } from '../../stores/useNavigationStore';
 import { useFeatureVotesStore, selectHasUnvotedActiveCycle } from '../../stores/useFeatureVotesStore';
 import { useTheme } from '../../Utilities/ThemeContext';
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel';
@@ -54,14 +51,14 @@ import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/cluste
  *  Feedback, Feature Votes, WhisperNet) and prose (Privacy) read
  *  worse stretched, not better. */
 const WIDE_PANELS = new Set<string>([
-    'clinic', 'user-profile', 'pin-setup', 'sessions-devices', 'storage',
+    'clinic', 'pin-setup', 'sessions-devices', 'storage',
     'overview-widgets', 'theme-picker', 'avatar-picker', 'release-notes', 'note-content',
 ]);
 
 interface SettingsDrawerProps {
     isVisible: boolean;
     onClose: () => void;
-    initialPanel?: 'main' | 'release-notes' | 'user-profile' | 'feedback' | 'feature-votes' | 'clinic';
+    initialPanel?: SettingsPanelTarget;
 }
 
 /** Desktop PaneCard content, floated over the main pane. The main pane keeps its
@@ -79,7 +76,7 @@ export const Settings = ({
     onClose,
     initialPanel,
 }: SettingsDrawerProps) => {
-    const { currentAvatar, setAvatar, avatarList, customImage, isCustom, setCustomImage, clearCustomImage } = useAvatar();
+    const { setAvatar, setCustomImage } = useAvatar();
     const { themeName } = useTheme();
     const isMobile = useIsMobile();
     const [activePanel, setActivePanel] = useState<'main' | 'release-notes' | 'avatar-picker' | 'user-profile' | 'pin-setup' | 'notification-settings' | 'feedback' | 'note-content' | 'privacy-policy' | 'sessions-devices' | 'clinic' | 'lora' | 'plan-settings' | 'text-templates' | 'provider-templates' | 'overview-widgets' | 'theme-picker' | 'storage' | 'feature-votes'>('main');
@@ -107,15 +104,9 @@ export const Settings = ({
         store: clinicPaneStore,
         onActiveChange: (active) => { if (active) setDetailView({ kind: 'none' }); },
     }), [clinicPaneStore]);
-    // The User Guide is its own top-level drawer on every platform (also in the
-    // SideNav). Opening it runs CLOSE_ALL_DRAWERS, taking Settings with it. The
-    // desktop guide once lived inside this drawer's rail; that buried it and gave
-    // it chrome no other rail had. v2-decisions/settings 2026-11-15.
-    const setShowUserGuideDrawer = useNavigationStore((s) => s.setShowUserGuideDrawer);
     const { profile, updateProfile } = useUserProfile();
-    const [slideDirection, setSlideDirection] = useState<'left' | 'right' | ''>('');
-    const prevVisibleRef = useRef(false);
-    const [isSupabaseConnected, setIsSupabaseConnected] = useState(false);
+    const [navDirection, setNavDirection] = useState<'forward' | 'back'>('forward');
+    const [channelSubscribed, setChannelSubscribed] = useState(false);
     const { user, signOut, isAuthenticated, isDevRole, isSupervisorRole, clinicId, surrogateClinicIds, supervisingClinicId, setSupervisingClinic } = useAuth();
     // Every cluster this user administers: their assigned one plus any loaned to
     // them. `clinicId` is the assignment; `supervisingClinicId` is the pointer the
@@ -135,48 +126,24 @@ export const Settings = ({
     }, [isSupervisorRole, clinicId, surrogateClinicIds, profile.clinicName, profile.surrogateClinics, clusterDirectory]);
     const whisperNetVisible = useBetaFlag('whisperNet');
     const hasUnvotedCycle = useFeatureVotesStore(selectHasUnvotedActiveCycle);
-    const [clinicEditing, setClinicEditing] = useState(false);
-    const [clinicSaveRequested, setClinicSaveRequested] = useState(false);
-    const [clinicDeleteSelection, setClinicDeleteSelection] = useState<Set<string>>(new Set());
     const [clinicAddingMember, setClinicAddingMember] = useState(false);
-    const [clinicHasPending, setClinicHasPending] = useState(false);
-    const [showUnsavedGuard, setShowUnsavedGuard] = useState(false);
-    const pendingGuardActionRef = useRef<(() => void) | null>(null);
 
-    const guardedClinicAction = useCallback((action: () => void) => {
-        if (clinicHasPending) {
-            pendingGuardActionRef.current = action;
-            setShowUnsavedGuard(true);
-        } else {
-            action();
-        }
-    }, [clinicHasPending]);
+    // Supabase realtime WebSocket for device status — active only while settings is
+    // open. Closed means disconnected by definition, so that half is DERIVED rather
+    // than written: the effect only reports what the channel told it.
+    const isSupabaseConnected = isVisible && channelSubscribed;
 
-    const handleGuardConfirm = useCallback(() => {
-        setShowUnsavedGuard(false);
-        pendingGuardActionRef.current?.();
-        pendingGuardActionRef.current = null;
-    }, []);
-
-    const handleGuardCancel = useCallback(() => {
-        setShowUnsavedGuard(false);
-        pendingGuardActionRef.current = null;
-    }, []);
-
-    // Supabase realtime WebSocket for device status — active only while settings is open
     useEffect(() => {
-        if (!isVisible) {
-            setIsSupabaseConnected(false);
-            return;
-        }
+        if (!isVisible) return;
 
         const channel = supabase.channel('device-status-ping');
 
         channel.subscribe((status) => {
-            setIsSupabaseConnected(status === 'SUBSCRIBED');
+            setChannelSubscribed(status === 'SUBSCRIBED');
         });
 
         return () => {
+            setChannelSubscribed(false);
             supabase.removeChannel(channel);
         };
     }, [isVisible]);
@@ -189,43 +156,40 @@ export const Settings = ({
         : isAuthenticated ? 'user-profile' as const
         : 'theme-picker' as const;
 
-    // Set initial panel when drawer opens
-    useEffect(() => {
-        if (isVisible && !prevVisibleRef.current) {
+    // Both of these ADJUST STATE DURING RENDER off a changed input rather than in an
+    // effect: an effect would commit the stale panel first and repaint, and the
+    // cluster stale-guard would briefly leave a dead child roster on screen.
+
+    // Set initial panel when the drawer opens.
+    const [prevVisible, setPrevVisible] = useState(isVisible);
+    if (prevVisible !== isVisible) {
+        setPrevVisible(isVisible);
+        if (isVisible) {
             setActivePanel(!initialPanel || initialPanel === 'main' ? homePanel : initialPanel);
-            setSlideDirection('');
+            setNavDirection('forward');
         }
-        prevVisibleRef.current = isVisible;
-    }, [isVisible, initialPanel, homePanel]);
+    }
 
     // Stale-guard: switching the operating cluster (cluster switcher) invalidates
     // any open child-cluster roster in the desktop right pane.
-    useEffect(() => { setDetailView({ kind: 'none' }); }, [clinicId]);
+    const [prevClinicId, setPrevClinicId] = useState(clinicId);
+    if (prevClinicId !== clinicId) {
+        setPrevClinicId(clinicId);
+        setDetailView({ kind: 'none' });
+    }
 
-    const handleSlideAnimation = useCallback((direction: 'left' | 'right') => {
-        setSlideDirection(direction);
-        setTimeout(() => setSlideDirection(''), UI_TIMING.SLIDE_ANIMATION);
-    }, []);
-
-    /** Desktop rail → center switch. Resets clinic editing (mirrors the clinic
-     *  back handler) and closes any open detail pane; guards an unsaved cluster
-     *  before leaving since desktop has no header back button to hang it on. */
+    /** Desktop rail → center switch. Closes any open detail pane and any
+     *  half-open cluster add-member surface. */
     const navigateCenter = useCallback((target: typeof activePanel) => {
-        const go = () => {
-            setActivePanel(target);
-            setDetailView({ kind: 'none' });
-            setClinicEditing(false);
-            setClinicDeleteSelection(new Set());
-            setClinicAddingMember(false);
-        };
-        if (activePanel === 'clinic' && clinicHasPending) guardedClinicAction(go);
-        else go();
-    }, [activePanel, clinicHasPending, guardedClinicAction]);
+        setActivePanel(target);
+        setDetailView({ kind: 'none' });
+        setClinicAddingMember(false);
+    }, []);
 
 const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         if (id === PANEL.CLOSE) { closeDrawer(); return; }
         if (id === PANEL.BACK_TO_MAIN) {
-            if (isMobile) { handleSlideAnimation('right'); setActivePanel('main'); }
+            if (isMobile) { setNavDirection('back'); setActivePanel('main'); }
             else navigateCenter(homePanel);
             return;
         }
@@ -234,21 +198,20 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         const target = PANEL_TARGET[id];
         if (target) {
             if (isMobile) {
-                handleSlideAnimation('left');
+                setNavDirection('forward');
                 setActivePanel(target as typeof activePanel);
             } else {
                 navigateCenter(target as typeof activePanel);
             }
         }
-    }, [handleSlideAnimation, isMobile, navigateCenter, homePanel]);
+    }, [isMobile, navigateCenter, homePanel]);
 
     const buildSettingsOptions = useCallback((closeDrawer: () => void): SettingsItem[] => {
         /** Shorthand for a standard menu option that navigates to a panel. */
-        const opt = (id: PanelId, icon: React.ReactNode, label: string, subtitle?: string, overrides?: Partial<Extract<SettingsItem, { type: 'option' }>>): Extract<SettingsItem, { type: 'option' }> => ({
+        const opt = (id: PanelId, icon: React.ReactNode, overrides?: Partial<Extract<SettingsItem, { type: 'option' }>>): Extract<SettingsItem, { type: 'option' }> => ({
             type: 'option',
             icon,
-            label,
-            subtitle,
+            ...settingsRowText(id),
             action: () => handleItemClick(id, closeDrawer),
             color: 'text-tertiary',
             id,
@@ -261,7 +224,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         // so users can quickly find how to link a new device by scanning its QR code.
         if (isAuthenticated) {
             items.push(
-                opt(PANEL.SESSIONS_DEVICES, <Smartphone size={20} />, 'Linked Devices', 'Add a device or link one by scanning its QR code'),
+                opt(PANEL.SESSIONS_DEVICES, <Smartphone size={20} />),
             );
         }
 
@@ -276,16 +239,17 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                 // panel — picking a row flips the supervising pointer and opens that
                 // cluster, so the menu shows the whole set at a glance.
                 items.push(...clusterOptions.map((c) =>
-                    opt(PANEL.CLINIC, <Building2 size={20} />, c.name,
-                        c.id === clinicId ? 'Manage cluster and personnel' : 'Loaned cluster',
+                    opt(PANEL.CLINIC, <Building2 size={20} />,
                         {
+                            label: c.name,
+                            subtitle: c.id === clinicId ? 'Manage cluster and personnel' : 'Loaned cluster',
                             key: `clinic-${c.id}`,
                             activeWhen: activeClinicId === c.id,
                             action: () => { setSupervisingClinic(c.id); handleItemClick(PANEL.CLINIC, closeDrawer); },
                         }),
                 ));
             } else {
-                items.push(opt(PANEL.CLINIC, <Building2 size={20} />, clusterLabel(clinicId, profile.clinicName) || 'My Cluster', 'Manage cluster and personnel'));
+                items.push(opt(PANEL.CLINIC, <Building2 size={20} />, { label: clusterLabel(clinicId, profile.clinicName) || 'My Cluster' }));
             }
         }
 
@@ -296,14 +260,14 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         // invariant: guest view is a strict subset; default-gate new surfaces OFF.
         items.push(
             { type: 'header', label: 'Preferences' },
-            opt(PANEL.TOGGLE_THEME, <Palette size={20} />, 'Appearance', themeName.charAt(0).toUpperCase() + themeName.slice(1)),
+            opt(PANEL.TOGGLE_THEME, <Palette size={20} />, { subtitle: themeName.charAt(0).toUpperCase() + themeName.slice(1) }),
         );
         if (isAuthenticated) {
             items.push(
-                opt(PANEL.NOTE_CONTENT, <Stethoscope size={20} />, 'App Content', 'Exam blocks, templates, order sets'),
-                opt(PANEL.OVERVIEW_WIDGETS, <LayoutDashboard size={20} />, 'Mission Overview', 'Widgets shown on the home screen'),
-                opt(PANEL.PIN_SETUP, <Lock size={20} />, 'Security', 'App lock, biometrics, permissions'),
-                opt(PANEL.NOTIFICATION_SETTINGS, <Bell size={20} />, 'Notifications', 'Push subscriptions and alerts'),
+                opt(PANEL.NOTE_CONTENT, <Stethoscope size={20} />),
+                opt(PANEL.OVERVIEW_WIDGETS, <LayoutDashboard size={20} />),
+                opt(PANEL.PIN_SETUP, <Lock size={20} />),
+                opt(PANEL.NOTIFICATION_SETTINGS, <Bell size={20} />),
             );
         }
 
@@ -311,66 +275,59 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         items.push({ type: 'header', label: 'About' });
         if (isAuthenticated) {
             items.push(
-                opt(PANEL.USER_GUIDE, <BookOpen size={20} />, 'User Guide', 'How everything works', {
-                    action: () => { setShowUserGuideDrawer(true); closeDrawer(); },
-                }),
-                opt(PANEL.RELEASE_NOTES, <Shield size={20} />, 'Release Notes', 'What\'s new in this version', hasUnvotedCycle ? { dot: true } : undefined),
+                opt(PANEL.RELEASE_NOTES, <Shield size={20} />, hasUnvotedCycle ? { dot: true } : undefined),
             );
         }
         items.push(
-            opt(PANEL.FEEDBACK, <MessageSquare size={20} />, 'Feedback', 'Report issues or suggestions'),
-            opt(PANEL.PRIVACY_POLICY, <Scale size={20} />, 'Privacy', 'Data handling and policy'),
+            opt(PANEL.FEEDBACK, <MessageSquare size={20} />),
+            opt(PANEL.PRIVACY_POLICY, <Scale size={20} />),
         );
 
         // UTILITIES section
         if (isAuthenticated) {
             items.push(
                 { type: 'header', label: 'Utilities' },
-                opt(PANEL.STORAGE, <HardDrive size={20} />, 'Local Storage', 'Cached data and sync status'),
-                ...(whisperNetVisible ? [opt(PANEL.LORA, <Radio size={20} />, 'WhisperNet', 'LoRa mesh offline messaging')] : []),
+                opt(PANEL.STORAGE, <HardDrive size={20} />),
+                ...(whisperNetVisible ? [opt(PANEL.LORA, <Radio size={20} />)] : []),
             );
         }
 
         return items;
-    }, [themeName, handleItemClick, isDevRole, isAuthenticated, isSupervisorRole, clinicId, profile.clinicName, clusterOptions, clusterDirectory, activeClinicId, setSupervisingClinic, updateProfile, hasUnvotedCycle, whisperNetVisible, setShowUserGuideDrawer]);
+    }, [themeName, handleItemClick, isDevRole, isAuthenticated, isSupervisorRole, clinicId, profile.clinicName, clusterOptions, clusterDirectory, activeClinicId, setSupervisingClinic, updateProfile, hasUnvotedCycle, whisperNetVisible]);
 
     // Swipe-back for sub-panels (mobile touch only)
     const swipeHandlers = useSwipeBack(
         useMemo(() => {
             if (activePanel === 'main') return undefined;
-            // clinic panel resets editing state on back
             if (activePanel === 'clinic') {
-                const doBack = () => { handleSlideAnimation('right'); setClinicEditing(false); setClinicDeleteSelection(new Set()); setClinicAddingMember(false); setActivePanel('main'); };
-                return () => guardedClinicAction(doBack);
+                return () => { setNavDirection('back'); setClinicAddingMember(false); setActivePanel('main'); };
             }
             // note-content resets editing on back
             if (activePanel === 'note-content') {
-                return () => { handleSlideAnimation('right'); setActivePanel('main'); };
+                return () => { setNavDirection('back'); setActivePanel('main'); };
             }
             if (activePanel === 'overview-widgets') {
-                return () => { handleSlideAnimation('right'); setActivePanel('main'); };
+                return () => { setNavDirection('back'); setActivePanel('main'); };
             }
             if (activePanel === 'plan-settings') {
-                return () => { handleSlideAnimation('right'); setActivePanel('note-content'); };
+                return () => { setNavDirection('back'); setActivePanel('note-content'); };
             }
             if (activePanel === 'text-templates') {
-                return () => { handleSlideAnimation('right'); setActivePanel('note-content'); };
+                return () => { setNavDirection('back'); setActivePanel('note-content'); };
             }
             if (activePanel === 'provider-templates') {
-                return () => { handleSlideAnimation('right'); setActivePanel('note-content'); };
+                return () => { setNavDirection('back'); setActivePanel('note-content'); };
             }
-            return () => { handleSlideAnimation('right'); setActivePanel('main'); };
-        }, [activePanel, handleSlideAnimation, guardedClinicAction]),
+            return () => { setNavDirection('back'); setActivePanel('main'); };
+        }, [activePanel]),
         activePanel !== 'main',
     );
 
     const handleClose = useCallback(() => {
         setActivePanel('main');
-        setSlideDirection('');
+        setNavDirection('forward');
         setDetailView({ kind: 'none' });
-
-        setClinicEditing(false);
-        setClinicDeleteSelection(new Set());
+        setClinicAddingMember(false);
         onClose();
     }, [onClose]);
 
@@ -378,8 +335,8 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
      *  Desktop suppresses the back button — the rail IS the navigation. */
     const backTo = useCallback((target: typeof activePanel = 'main') => ({
         showBack: isMobile as boolean,
-        onBack: () => { handleSlideAnimation('right'); setActivePanel(target); },
-    }), [handleSlideAnimation, isMobile]);
+        onBack: () => { setNavDirection('back'); setActivePanel(target); },
+    }), [isMobile]);
 
     const headerConfig = useMemo(() => {
         switch (activePanel) {
@@ -409,7 +366,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
             case 'theme-picker':            return { title: 'Appearance', ...backTo() };
             case 'storage':                 return { title: 'Local Storage', ...backTo() };
             case 'text-templates': {
-                const doTemplatesBack = () => { handleSlideAnimation('right'); setActivePanel('note-content'); };
+                const doTemplatesBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
                 return {
                     title: 'Text Templates',
                     showBack: true as const,
@@ -425,7 +382,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                 };
             }
             case 'provider-templates': {
-                const doProvTemplatesBack = () => { handleSlideAnimation('right'); setActivePanel('note-content'); };
+                const doProvTemplatesBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
                 return {
                     title: 'Provider Templates',
                     showBack: true as const,
@@ -433,7 +390,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                 };
             }
             case 'plan-settings': {
-                const doPlanBack = () => { handleSlideAnimation('right'); setActivePanel('note-content'); };
+                const doPlanBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
                 return {
                     title: 'Plan',
                     showBack: true as const,
@@ -449,36 +406,19 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                 };
             }
             case 'clinic': {
-                const doClinicBack = () => { handleSlideAnimation('right'); setClinicEditing(false); setClinicDeleteSelection(new Set()); setActivePanel('main'); };
                 const clinicBackTo = {
                     showBack: isMobile as boolean,
-                    onBack: () => guardedClinicAction(doClinicBack),
+                    onBack: () => { setNavDirection('back'); setClinicAddingMember(false); setActivePanel('main'); },
                 };
                 if (isSupervisorRole) {
-                    const clinicPills = (
-                        <HeaderPill>
-                            <div className={`flex items-center overflow-hidden transition-all duration-200 ease-out ${
-                                clinicEditing ? 'max-w-16 opacity-100' : 'max-w-0 opacity-0'
-                            }`}>
-                                <PillButton icon={X} iconSize={18} onClick={() => guardedClinicAction(() => { setClinicEditing(false); setClinicDeleteSelection(new Set()); setClinicAddingMember(false); })} label="Cancel" />
-                            </div>
-                            {clinicEditing ? (
-                                <PillButton
-                                    icon={Check}
-                                    iconSize={18}
-                                    accent="success"
-                                    onClick={() => setClinicSaveRequested(true)}
-                                    label="Save"
-                                />
-                            ) : (
-                                <PillButton icon={X} onClick={() => guardedClinicAction(handleClose)} label="Close" />
-                            )}
-                        </HeaderPill>
-                    );
                     return {
                         title: 'My Cluster',
                         ...clinicBackTo,
-                        rightContent: clinicPills,
+                        rightContent: (
+                            <HeaderPill>
+                                <PillButton icon={X} onClick={handleClose} label="Close" />
+                            </HeaderPill>
+                        ),
                         hideDefaultClose: true,
                     };
                 }
@@ -486,7 +426,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
             }
 
         }
-    }, [activePanel, backTo, handleClose, isSupervisorRole, clinicEditing, handleSlideAnimation, guardedClinicAction, isMobile, contentHeaderSlot]);
+    }, [activePanel, backTo, handleClose, isSupervisorRole, isMobile, contentHeaderSlot]);
 
     /** The drawer header names the DRAWER (v2/conventions, PaneHeader). Mobile's
      *  header IS the panel's chrome so it keeps the panel title; on desktop the rail
@@ -504,6 +444,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
             isVisible={isVisible}
             onClose={handleClose}
             mobilePanel
+            searchScope="settings"
             header={drawerHeader}
             scrollDisabled
             glassHeader={isMobile}
@@ -575,14 +516,14 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                                         } else {
                                             setAvatar(id);
                                         }
-                                        handleSlideAnimation('right');
+                                        setNavDirection('back');
                                         setActivePanel('main');
                                     }}
                                     onUpload={async (file) => {
                                         try {
                                             const dataUrl = await resizeImage(file);
                                             setCustomImage(dataUrl);
-                                            handleSlideAnimation('right');
+                                            setNavDirection('back');
                                             setActivePanel('main');
                                         } catch {
                                             // silently fail on unsupported image
@@ -592,17 +533,17 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             ),
                             'release-notes': (
                                 <ReleaseNotesPanel
-                                    onOpenFeatureVotes={() => { handleSlideAnimation('left'); setActivePanel('feature-votes'); }}
+                                    onOpenFeatureVotes={() => { setNavDirection('forward'); setActivePanel('feature-votes'); }}
                                 />
                             ),
-                            'feature-votes':        <FeatureVotesPanel onOpenFeedback={() => { handleSlideAnimation('left'); setActivePanel('feedback'); }} />,
+                            'feature-votes':        <FeatureVotesPanel onOpenFeedback={() => { setNavDirection('forward'); setActivePanel('feedback'); }} />,
                             'feedback':             <FeedbackPanel />,
                             'privacy-policy':       <PrivacyPolicyPanel />,
                             'note-content': (
                                 <NoteContentPanel
                                     onNavigate={(panel) => {
                                         if (isMobile) {
-                                            handleSlideAnimation('left');
+                                            setNavDirection('forward');
                                             setActivePanel(panel as typeof activePanel);
                                         } else {
                                             setDetailView({ kind: 'app-content', panel: panel as 'plan-settings' | 'text-templates' | 'provider-templates' });
@@ -624,15 +565,8 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             'clinic': (
                                 <PaneHostContext.Provider value={isMobile ? null : clinicPaneHost}>
                                 <ClinicPanel
-                                    clinicEditing={clinicEditing}
-                                    onEditingChange={(v) => { setClinicEditing(v); if (!v) setClinicDeleteSelection(new Set()); }}
-                                    saveRequested={clinicSaveRequested}
-                                    onSaveComplete={() => setClinicSaveRequested(false)}
-                                    deleteSelection={clinicDeleteSelection}
-                                    onDeleteSelectionChange={setClinicDeleteSelection}
                                     addingMember={clinicAddingMember}
                                     onAddingMemberChange={setClinicAddingMember}
-                                    onPendingChangesChange={setClinicHasPending}
                                     onOpenChild={isMobile ? undefined : (child) => { clinicPaneStore.get()?.onClose(); setDetailView({ kind: 'child-cluster', id: child.id, name: child.name }); }}
                                     activeChildId={detailView.kind === 'child-cluster' ? detailView.id : undefined}
                                 />
@@ -700,12 +634,14 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
 
                 return (
                     <div className={isMobile ? 'h-full overflow-y-auto overscroll-y-contain' : 'h-full'}>
-                    <ContentWrapper
-                        slideDirection={isMobile ? slideDirection : ''}
-                        swipeHandlers={isMobile && activePanel !== 'main' ? swipeHandlers : undefined}
-                    >
                         {isMobile ? (
-                            panelMap[activePanel] ?? null
+                            <PanelFade
+                                motionKey={activePanel}
+                                direction={navDirection}
+                                swipeHandlers={activePanel !== 'main' ? swipeHandlers : undefined}
+                            >
+                                {panelMap[activePanel] ?? null}
+                            </PanelFade>
                         ) : (
                             <div className="flex h-full">
                                 <SettingsRail {...mainPanelProps} activeId={activePanel} />
@@ -732,21 +668,10 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                                 </div>
                             </div>
                         )}
-                    </ContentWrapper>
                     </div>
                 );
             }}
         </BaseDrawer>
-        <ConfirmDialog
-            visible={showUnsavedGuard}
-            title="Unsaved changes"
-            subtitle="Staged changes not saved. Discard?"
-            confirmLabel="Discard"
-            cancelLabel="Keep editing"
-            variant="warning"
-            onConfirm={handleGuardConfirm}
-            onCancel={handleGuardCancel}
-        />
     </>
     );
 };

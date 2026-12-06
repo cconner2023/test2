@@ -29,7 +29,7 @@ function summarize(added: number, skipped: number, noun: string): string {
 }
 
 export function useNoteBlocksCsvImport() {
-  const clinicName = useAuthStore(s => s.user?.clinicName ?? null)
+  const clinicName = useAuthStore(s => s.profile.clinicName ?? null)
   const clinicPlanOrderSets = useAuthStore(s => s.clinicPlanOrderSets)
 
   const { profile, updateProfile, syncProfileField } = useUserProfile()

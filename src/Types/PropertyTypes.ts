@@ -143,9 +143,16 @@ export interface PropertyItem {
    * See v2/supervisor sub-cluster drawer.
    */
   sub_cluster_id?: string | null
+  pin_x_cm?: number | null
+  pin_y_cm?: number | null
+  slot_index?: number | null
+  placed?: LayoutPlacement | null
+  layout_at?: string | null
   /** Origin id of the latest vault fan-out for this item (hard-delete resolution). */
   originId?: string
 }
+
+export type LayoutPlacement = 'auto' | 'user'
 
 /** Returns the expiry urgency for an item's expiry_date. null = not expiring. */
 export function expiryStatus(expiry_date: string | null): 'expired' | 'expiring' | null {
@@ -209,6 +216,16 @@ export interface PropertyLocation {
   deleted_at?: string | null
   /** Cross-cluster fan-out set; zones are single-clinic so normally [clinic_id]. */
   target_clinic_ids?: string[]
+  px_cm?: number | null
+  py_cm?: number | null
+  w_cm?: number | null
+  d_cm?: number | null
+  h_cm?: number | null
+  elev_cm?: number
+  yaw_deg?: number
+  shape?: ZoneRect[] | null
+  placed?: LayoutPlacement | null
+  layout_at?: string | null
   /** Origin id of the latest vault fan-out for this zone (hard-delete resolution). */
   originId?: string
 }

@@ -48,6 +48,42 @@ export async function uploadMedia(
   }
 }
 
+const IOS_WEBKIT = typeof navigator !== 'undefined' && (
+  /iP(hone|ad|od)/.test(navigator.userAgent)
+  || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1)
+)
+
+const EXT: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+  'image/heic': 'heic', 'image/tiff': 'tiff', 'application/pdf': 'pdf',
+}
+
+async function readClipboardFile(): Promise<File | null> {
+  let items: ClipboardItems
+  try {
+    items = await navigator.clipboard.read()
+  } catch {
+    return null
+  }
+  for (const item of items) {
+    const type = item.types.find(t => t.startsWith('image/'))
+      ?? item.types.find(t => !t.startsWith('text/'))
+    if (!type) continue
+    try {
+      const blob = await item.getType(type)
+      return new File([blob], `clipboard.${EXT[type] ?? 'bin'}`, { type })
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+function insertPlain(target: HTMLElement, plain: string) {
+  target.focus()
+  document.execCommand('insertText', false, plain)
+}
+
 /** Photo + file pickers, crop review, and file paste shared by every composer. */
 export function useMediaPickers({ enabled, onImage, onFile }: {
   enabled: boolean
@@ -80,9 +116,19 @@ export function useMediaPickers({ enabled, onImage, onFile }: {
     const file = dt.files?.[0]
       ?? Array.from(dt.items ?? []).find(i => i.kind === 'file')?.getAsFile()
       ?? null
-    if (!file) return false
+    if (file) {
+      e.preventDefault()
+      if (enabled) take(file)
+      return true
+    }
+    if (!enabled || !IOS_WEBKIT || !navigator.clipboard?.read) return false
+    const plain = dt.getData('text/plain')
+    const target = e.currentTarget
     e.preventDefault()
-    if (enabled) take(file)
+    void readClipboardFile().then(found => {
+      if (found) take(found)
+      else if (plain) insertPlain(target, plain)
+    })
     return true
   }, [enabled, take])
 

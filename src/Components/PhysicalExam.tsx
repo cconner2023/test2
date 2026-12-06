@@ -281,11 +281,11 @@ function generateText(
     blocks: MasterPEBlock[],
     blockStates: Record<string, ItemState>,
     expandedKeys: Set<string>,
-    laterality: Laterality,
-    spineRegion: SpineRegion,
+    _laterality: Laterality,
+    _spineRegion: SpineRegion,
     additional: string,
     vitals: Record<string, string>,
-    categoryLetter: CategoryLetter,
+    _categoryLetter: CategoryLetter,
 ): string {
     const parts: string[] = [...formatVitalsText(vitals)];
     const examLines: string[] = [];

@@ -172,21 +172,7 @@ export default defineConfig({
             label: 'ADTMC Mobile'
           }
         ],
-        shortcuts: [
-          {
-            name: 'My Training',
-            short_name: 'Training',
-            description: 'View your training progress',
-            url: '/test2/?view=training',
-            icons: [
-              {
-                src: '/test2/icon-192.png',
-                sizes: '192x192',
-                type: 'image/png'
-              }
-            ]
-          }
-        ]
+        shortcuts: []
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mp3,pdf}'],

@@ -1,6 +1,6 @@
 // hooks/useBarcodeScanner.ts
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { BrowserMultiFormatReader, DecodeHintType, ResultMetadataType } from '@zxing/library';
+import { BrowserMultiFormatReader, DecodeHintType, ResultMetadataType, type BarcodeFormat } from '@zxing/library';
 import '../Utilities/zxingLatin1';
 
 interface ScannerState {
@@ -17,12 +17,21 @@ interface BarcodeScannerOptions {
      * stop-and-report-result path.
      */
     onFrame?: (text: string, bytes: Uint8Array | null) => boolean;
+    formats?: BarcodeFormat[];
+    resolution?: { width: number; height: number };
+    tryHarder?: boolean;
 }
 
 /** Manages camera access and continuous barcode scanning using ZXing, with auto-cleanup on unmount. */
 export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
     const onFrameRef = useRef(options?.onFrame);
     onFrameRef.current = options?.onFrame;
+    const formatsRef = useRef(options?.formats);
+    formatsRef.current = options?.formats;
+    const resolutionRef = useRef(options?.resolution);
+    resolutionRef.current = options?.resolution;
+    const tryHarderRef = useRef(options?.tryHarder);
+    tryHarderRef.current = options?.tryHarder;
     const [state, setState] = useState<ScannerState>({
         isScanning: false,
         error: null,
@@ -61,11 +70,12 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
 
         try {
             // Request camera access - prefer back camera on mobile
+            const size = resolutionRef.current ?? { width: 1280, height: 720 };
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: {
                     facingMode: { ideal: 'environment' },
-                    width: { ideal: 1280 },
-                    height: { ideal: 720 },
+                    width: { ideal: size.width },
+                    height: { ideal: size.height },
                 }
             });
 
@@ -75,6 +85,8 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
 
             // Use multi-format reader for barcode support including Data Matrix
             const hints = new Map<DecodeHintType, any>();
+            if (formatsRef.current?.length) hints.set(DecodeHintType.POSSIBLE_FORMATS, formatsRef.current);
+            if (tryHarderRef.current) hints.set(DecodeHintType.TRY_HARDER, true);
             const reader = new BrowserMultiFormatReader(hints);
             readerRef.current = reader;
 
@@ -82,7 +94,7 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
             reader.decodeFromStream(
                 stream,
                 video,
-                (result, error) => {
+                (result) => {
                     if (!scanningRef.current) return;
 
                     if (result) {

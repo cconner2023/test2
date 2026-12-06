@@ -30,7 +30,7 @@ import { useCallback, useEffect, useId, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { TrainingCompletionUI } from '../lib/trainingService';
 import { useTrainingStore, acquireTraining } from '../stores/useTrainingStore';
-import { useRealtimeTrainingCompletions } from './useRealtimeTrainingCompletions';
+import { useInvalidation } from '../stores/useInvalidationStore';
 import { usePageVisibility } from './usePageVisibility';
 import { useCalendarWrite } from './useCalendarWrite';
 import { getTaskData } from '../Data/TrainingData';
@@ -49,7 +49,6 @@ export type { TrainingCompletionUI } from '../lib/trainingService';
 export function useTrainingCompletions() {
   const holderId = useId();
   const {
-    userId,
     completions,
     viewedTasks,
     isSyncing,
@@ -63,7 +62,6 @@ export function useTrainingCompletions() {
     assignTask,
     markTaskViewed,
   } = useTrainingStore(useShallow((s) => ({
-    userId: s.userId,
     completions: s.completions,
     viewedTasks: s.viewedTasks,
     isSyncing: s.isSyncing,
@@ -233,21 +231,16 @@ export function useTrainingCompletions() {
     [viewedTasks]
   );
 
-  // ── Realtime: training completions subscription ────────────
-
-  // Cross-device training events arrive as audit_log inserts. State is the event
-  // fold (synthetic ids), so realtime can't mutate in place — it re-folds instead.
-  const handleRealtimeChange = useCallback(() => {
+  // Cross-device training events arrive on the clinic vault; routeAuditEvent
+  // bumps the 'training' invalidation domain. State is the event fold (synthetic
+  // ids), so a bump can't mutate in place — it re-folds instead.
+  const trainingGen = useInvalidation('training');
+  const firstGenRef = useRef(trainingGen);
+  useEffect(() => {
+    if (!isOwner || trainingGen === firstGenRef.current) return;
+    firstGenRef.current = trainingGen;
     void refresh();
-  }, [refresh]);
-
-  const realtimeUserId = isOwner ? userId : null;
-  useRealtimeTrainingCompletions({
-    userId: realtimeUserId,
-    isAuthenticated: !!realtimeUserId && realtimeUserId !== 'guest',
-    isPageVisible,
-    onChange: handleRealtimeChange,
-  });
+  }, [trainingGen, isOwner, refresh]);
 
   return {
     completions,

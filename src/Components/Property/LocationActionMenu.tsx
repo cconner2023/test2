@@ -139,7 +139,7 @@ function buildLocationMenuItems(opts: {
         ? [{ key: 'dd1750', label: 'DD 1750', icon: ClipboardList, onAction: opts.onDD1750 } as ContextMenuItem]
         : []),
       ...(opts.onRemoveTurnIn
-        ? [{ key: 'remove-turnin', label: 'Remove turn-in', icon: Trash2, destructive: true, onAction: opts.onRemoveTurnIn } as ContextMenuItem]
+        ? [{ key: 'remove-turnin', label: 'Delete', icon: Trash2, destructive: true, onAction: opts.onRemoveTurnIn } as ContextMenuItem]
         : []),
     ]
   }

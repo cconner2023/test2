@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useRef, type ReactNode } from 'react';
-import { ChevronRight, ChevronDown, Eye, EyeOff, Pencil, Trash2, X, Check, ArrowDownToLine, Wifi, Plus, CalendarClock, MessageSquare, MoreHorizontal, Copy } from 'lucide-react';
+import { ChevronRight, ChevronDown, Eye, EyeOff, Pencil, Trash2, X, Check, ArrowDownToLine, Wifi, Plus, CalendarClock, MessageSquare, MoreHorizontal, Copy, FileDown } from 'lucide-react';
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { EmptyState } from '@/Components/primitives/EmptyState';
@@ -83,6 +83,7 @@ interface MapOverlayTreeProps {
   activeOverlayId: string | null;
   visibleOverlayIds: Set<string>;
   selectedFeatureId: string | null;
+  selectedOverlayId?: string | null;
   onMakeActive: (overlay: LocalMapOverlay) => void;
   onToggleVisible: (overlayId: string) => void;
   onRenameOverlay: (overlay: LocalMapOverlay, name: string) => void;
@@ -92,8 +93,10 @@ interface MapOverlayTreeProps {
   loading?: boolean;
   tileMeta: Map<string, TileMetadata>;
   downloadingId: string | null;
+  downloadProgress?: { done: number; total: number } | null;
   onDownloadTiles: (overlay: LocalMapOverlay) => void;
   onEvictTiles: (overlayId: string) => void;
+  onExportOverlay?: (overlay: LocalMapOverlay, format: 'gpx' | 'kml') => void;
   linkedOverlayIds: Set<string>;
   onJumpToLinkedEvent: (overlayId: string) => void;
   onDeleteFeature: (overlayId: string, featureId: string) => void;
@@ -106,6 +109,7 @@ export function MapOverlayTree({
   activeOverlayId,
   visibleOverlayIds,
   selectedFeatureId,
+  selectedOverlayId,
   onMakeActive,
   onToggleVisible,
   onRenameOverlay,
@@ -115,8 +119,10 @@ export function MapOverlayTree({
   loading = false,
   tileMeta,
   downloadingId,
+  downloadProgress,
   onDownloadTiles,
   onEvictTiles,
+  onExportOverlay,
   linkedOverlayIds,
   onJumpToLinkedEvent,
   onDeleteFeature,
@@ -286,7 +292,18 @@ export function MapOverlayTree({
                   )}
 
                   {!isRenaming && isDownloading && (
-                    <Skeleton className="w-3 h-3 rounded-full shrink-0" />
+                    <>
+                      {downloadProgress && downloadProgress.total > 0 && (
+                        <span
+                          className="shrink-0 text-[9pt] font-medium tabular-nums text-themeblue2"
+                          aria-live="polite"
+                          aria-label={`Downloading ${downloadProgress.done} of ${downloadProgress.total} tiles`}
+                        >
+                          {downloadProgress.done}/{downloadProgress.total}
+                        </span>
+                      )}
+                      <Skeleton className="w-3 h-3 rounded-full shrink-0" />
+                    </>
                   )}
                   {!isRenaming && !isDownloading && isCached && (
                     <Wifi size={12} className="shrink-0 text-themegreen" aria-label="Cached for offline" />
@@ -345,7 +362,8 @@ export function MapOverlayTree({
                 </OverlayRow>
 
                 {hasChildren && !isCollapsed && overlay.features.map((feature) => {
-                  const isSelected = selectedFeatureId === feature.id && isActive;
+                  const isSelected = selectedFeatureId === feature.id
+                    && (selectedOverlayId === undefined ? isActive : selectedOverlayId === overlay.id);
                   return (
                     <FeatureRow
                       key={feature.id}
@@ -395,21 +413,28 @@ export function MapOverlayTree({
         const visibilityItem: ContextMenuItem = isVisible
           ? { key: 'visibility', label: 'Hide on map', icon: EyeOff, onAction: () => onToggleVisible(overlay.id) }
           : { key: 'visibility', label: 'View on map', icon: Eye, onAction: () => onToggleVisible(overlay.id) };
+        const exportItems: ContextMenuItem[] = onExportOverlay && !noFeatures
+          ? [{
+              key: 'export',
+              label: 'Export',
+              icon: FileDown,
+              submenu: [
+                { key: 'export-gpx', label: 'GPX', icon: FileDown, onAction: () => onExportOverlay(overlay, 'gpx') },
+                { key: 'export-kml', label: 'KML', icon: FileDown, onAction: () => onExportOverlay(overlay, 'kml') },
+              ],
+            }]
+          : [];
+        const tileItems: ContextMenuItem[] = isCached
+          ? [{ key: 'evict', label: 'Remove offline tiles', icon: X, onAction: () => onEvictTiles(overlay.id) }]
+          : isDownloading || noFeatures || cacheBusy
+            ? []
+            : [{ key: 'download', label: 'Download offline tiles', icon: ArrowDownToLine, onAction: () => onDownloadTiles(overlay) }];
         const items: ContextMenuItem[] = readOnlyOverlayIds?.has(overlay.id) ? [visibilityItem] : [
-              isVisible
-                ? { key: 'visibility', label: 'Hide on map', icon: EyeOff, onAction: () => onToggleVisible(overlay.id) }
-                : { key: 'visibility', label: 'View on map', icon: Eye, onAction: () => onToggleVisible(overlay.id) },
+              visibilityItem,
               { key: 'rename', label: 'Rename', icon: Pencil, onAction: () => startRename(overlay) },
               { key: 'share-to-chat', label: 'Share to chat', icon: MessageSquare, onAction: () => shareOverlay(overlay) },
-              isCached
-                ? { key: 'evict', label: 'Remove offline tiles', icon: X, onAction: () => onEvictTiles(overlay.id) }
-                : {
-                    key: 'download',
-                    label: isDownloading ? 'Downloading…' : 'Download offline tiles',
-                    icon: ArrowDownToLine,
-                    disabled: isDownloading || noFeatures || cacheBusy,
-                    onAction: () => onDownloadTiles(overlay),
-                  },
+              ...exportItems,
+              ...tileItems,
               { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDeleteOverlay(overlay.id) },
         ];
         return (

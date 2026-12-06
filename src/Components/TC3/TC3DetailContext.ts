@@ -10,8 +10,9 @@ export interface TC3DetailValue {
   /** The lifted card's body slot (flex flex-col, always mounted) an open editor
    *  renders into via createPortal. */
   paneRef: RefObject<HTMLDivElement | null>
-  /** Called by an open editor to show / hide the floating card. */
-  registerDetail: (open: boolean) => void
+  activeId: string | null
+  claimDetail: (id: string, onEvict: () => void) => void
+  releaseDetail: (id: string) => void
 }
 
 export const TC3DetailContext = createContext<TC3DetailValue | null>(null)

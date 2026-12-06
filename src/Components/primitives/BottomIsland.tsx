@@ -2,13 +2,17 @@ import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react
 import { createPortal } from 'react-dom'
 import { SPRING, useShellCard } from '@/Components/primitives/ComponentCard'
 import { GlassBand } from '@/Components/primitives/GlassBand'
-import { PAD, RAIL_GLASS, SliderRail, THUMB, type SliderStop } from '@/Components/primitives/SliderRail'
+import { ISLAND_RADIUS, PAD, RAIL_GLASS, SliderRail, THUMB, type SliderStop } from '@/Components/primitives/SliderRail'
 
 interface BottomIslandProps {
   stops?: SliderStop[]
   activeId?: string | null
   onSelect?: (id: string) => void
   children?: ReactNode
+  /** Island extension — a control at the far end of the rail, inside the same
+   *  shell past a hairline, that is NOT a slider stop: a drag along the track can
+   *  never reach it. See AddFab tone="island" tray={false}. */
+  trail?: ReactNode
   fab?: ReactNode
   z?: string
   barClassName?: string
@@ -24,6 +28,7 @@ export function BottomIsland({
   activeId = null,
   onSelect,
   children,
+  trail,
   fab,
   z = 'z-20',
   barClassName = '',
@@ -79,6 +84,7 @@ export function BottomIsland({
             stopNoun={stopNoun}
             tone="bar"
             spacing={spacing}
+            trail={trail}
             className="-mt-3"
           />,
           card!.bar,
@@ -107,6 +113,7 @@ export function BottomIsland({
           label={ariaLabel ?? 'View'}
           maxVisible={maxVisible}
           stopNoun={stopNoun}
+          trail={trail}
           className={`pointer-events-auto ${barClassName}`}
         />
       ) : (
@@ -114,7 +121,7 @@ export function BottomIsland({
           role={role}
           aria-label={ariaLabel}
           className={`flex items-center gap-1 pointer-events-auto ${RAIL_GLASS} ${barClassName}`}
-          style={{ padding: PAD, minHeight: THUMB + 2 * PAD }}
+          style={{ padding: PAD, minHeight: THUMB + 2 * PAD, borderRadius: ISLAND_RADIUS }}
         >
           {children}
         </div>

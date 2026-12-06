@@ -14,12 +14,16 @@ import type { ReactNode } from 'react'
 /** At/above this a readiness/coverage percentage reads as passing. */
 const READINESS_THRESHOLD = 50
 
-function readinessBarColor(pct: number, threshold = READINESS_THRESHOLD): string {
-  return pct >= threshold ? 'bg-themeblue3/50' : 'bg-themeredred'
+export interface ReadinessTone {
+  bar: string
+  text: string
+  stroke: string
 }
 
-function readinessTextColor(pct: number, threshold = READINESS_THRESHOLD): string {
-  return pct >= threshold ? 'text-themeblue3' : 'text-themeredred'
+export function readinessTone(pct: number, threshold = READINESS_THRESHOLD): ReadinessTone {
+  return pct >= threshold
+    ? { bar: 'bg-themeblue3/50', text: 'text-themeblue3', stroke: 'stroke-themeblue3' }
+    : { bar: 'bg-themeredred', text: 'text-themeredred', stroke: 'stroke-themeredred' }
 }
 
 interface FillBarProps {
@@ -57,8 +61,7 @@ interface FillBarProps {
  *  as the supervisor readiness/compliance/coverage bars. */
 export function FillBar({ percent, label, value, threshold = READINESS_THRESHOLD, valueClassName, valueWidth, labelWidth, className }: FillBarProps) {
   const clamped = Math.max(0, Math.min(100, percent))
-  const barColor = readinessBarColor(percent, threshold)
-  const textColor = readinessTextColor(percent, threshold)
+  const { bar: barColor, text: textColor } = readinessTone(percent, threshold)
   return (
     <div className={`flex items-center gap-2 ${className ?? ''}`}>
       {label && (

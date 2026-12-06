@@ -2,7 +2,7 @@
  * Property item label-sheet PDF generation.
  *
  * Renders a grid of printable labels — each = a Data Matrix (encoding the
- * item's opaque id via itemLabelCodec) plus item name + NSN. Output is a
+ * item's opaque id via scanTags) plus item name + NSN. Output is a
  * Letter-size PDF the user prints onto label stock; it is a receipt of the
  * property book, not a stored file (process-primacy / no-file-storage).
  *
@@ -10,8 +10,8 @@
  * match real label stock. Two presets ship: standard address (Avery 5160,
  * 1" x 2-5/8") and file-folder (Avery 5066, 2/3" x 3-7/16").
  */
-import { renderBarcodeToCanvas } from './barcodeCodec'
-import { encodeItemTag } from './itemLabelCodec'
+import { renderBarcodeSymbol } from './barcodeCodec'
+import { encodeScanTagLatin1, type ScanTagKind } from './scanTags'
 export { downloadPdfBytes } from './downloadUtils'
 
 const PT = 72 // PDF points per inch
@@ -71,15 +71,14 @@ export interface LabelSheetParams {
   geometry: LabelPresetKey | LabelGeometry
   /** Skip this many cells on the first page (reuse partially-used stock). */
   startOffset?: number
-  /** Opaque-tag encoder for the Data Matrix payload. Default = item tag
-   *  (BCN-ITEM:<id>); zones pass encodeZoneTag (BCN-ZONE:<id>). */
-  encode?: (id: string) => string
+  kind?: ScanTagKind
 }
 
-/** Render an id's Data Matrix to a base64 PNG data URL at print resolution. */
-function renderTagPng(id: string, encode: (id: string) => string): string {
+function renderTagPng(id: string, kind: ScanTagKind): string {
+  const text = encodeScanTagLatin1(kind, id)
+  if (!text) throw new Error('Label id is not a uuid')
   const canvas = document.createElement('canvas')
-  renderBarcodeToCanvas(canvas, encode(id), { scale: 6, padding: 0 })
+  renderBarcodeSymbol(canvas, { text, binary: true }, { scale: 16, padding: 2 })
   return canvas.toDataURL('image/png')
 }
 
@@ -101,7 +100,7 @@ export async function generateLabelSheet(params: LabelSheetParams): Promise<Uint
   const black = rgb(0, 0, 0)
   const gray = rgb(0.35, 0.35, 0.35)
 
-  const encode = params.encode ?? encodeItemTag
+  const kind: ScanTagKind = params.kind ?? 'item'
   const pdfDoc = await PDFDocument.create()
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica)
@@ -111,7 +110,7 @@ export async function generateLabelSheet(params: LabelSheetParams): Promise<Uint
   async function imgFor(id: string) {
     let img = imgCache.get(id)
     if (!img) {
-      img = await pdfDoc.embedPng(renderTagPng(id, encode))
+      img = await pdfDoc.embedPng(renderTagPng(id, kind))
       imgCache.set(id, img)
     }
     return img

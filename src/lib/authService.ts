@@ -135,7 +135,7 @@ export async function deleteOwnAccount(): Promise<ServiceResult> {
     if (!user) return fail('Not authenticated')
 
     // RPC may not yet exist in generated types — cast to bypass until migration runs
-    const { error } = await (supabase.rpc as (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>)('delete_own_account')
+    const { error } = await (supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>)('delete_own_account')
     if (error) return fail(error.message)
     return succeed()
   } catch (e) {
@@ -162,7 +162,7 @@ export async function leaveOwnCluster(): Promise<ServiceResult> {
     if (!user) return fail('Not authenticated')
 
     // RPC not yet in generated types — cast to bypass until types regenerate.
-    const { data, error } = await (supabase.rpc as (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>)('leave_own_cluster')
+    const { data, error } = await (supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>)('leave_own_cluster')
     if (error) return fail(error.message)
 
     const leftClinicId = (data as { left_clinic_id?: string } | null)?.left_clinic_id

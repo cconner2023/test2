@@ -4,10 +4,10 @@
  * isAvailable/fetchUnread behavior.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { deflateRaw, inflateRaw } from 'pako'
 import { LoRaTransport } from '../loraTransport'
-import { bytesToHex, hexToBytes, uuidToBytes } from '../wireFormat'
+import { uuidToBytes } from '../wireFormat'
 import { LORA_SIGNATURE } from '../types'
 import type { LoRaFrame, MeshAdapter, LoRaNodeId } from '../types'
 import type { MeshRouter } from '../meshRouter'

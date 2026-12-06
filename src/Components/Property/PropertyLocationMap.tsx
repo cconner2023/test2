@@ -11,6 +11,7 @@ import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { fetchAllLocationTags, fetchLocationTags, upsertLocationTags } from '../../lib/propertyService'
 import { rectIntersectsReservedBand, bumpRectAboveReservedBand } from '../../lib/propertyGeometry'
+import { calcTagId, effectiveSlots, isCalcTag, slotPinFraction } from '../../lib/propertyLayout'
 import { buildTagIndex, findLCA } from '../../lib/tagIndex'
 import type { TagIndex } from '../../lib/tagIndex'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -31,6 +32,7 @@ interface EditItemPinProps {
   pin: LocationTag
   item: LocalPropertyItem
   issue?: string
+  mine?: boolean
   containerRef: React.RefObject<HTMLDivElement | null>
   selected: boolean
   draggable: boolean
@@ -38,7 +40,7 @@ interface EditItemPinProps {
   onToggleSelect: (item: LocalPropertyItem) => void
 }
 
-const EditItemPin = memo(function EditItemPin({ pin, item, issue, containerRef, selected, draggable, onMove, onToggleSelect }: EditItemPinProps) {
+const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containerRef, selected, draggable, onMove, onToggleSelect }: EditItemPinProps) {
   const [dragOffset, setDragOffset] = useState<{ dx: number; dy: number } | null>(null)
   const dragState = useRef<{ startX: number; startY: number; moved: boolean } | null>(null)
 
@@ -92,7 +94,7 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, containerRef, 
       onPointerUp={handlePointerUp}
       onClick={draggable ? undefined : (e) => { e.stopPropagation(); onToggleSelect(item) }}
     >
-      <IsoItemMarker item={item} issue={issue} selected={selected} dragging={isDragging} goLeft={pin.x > 0.55} />
+      <IsoItemMarker item={item} issue={issue} mine={mine} selected={selected} dragging={isDragging} goLeft={pin.x > 0.55} />
     </div>
   )
 })
@@ -151,27 +153,6 @@ function flattenToWorld(tagIndex: TagIndex, rootId: string, explode?: ExplodeSpe
   return result
 }
 
-function layoutChildZones(count: number): { x: number; y: number; width: number; height: number }[] {
-  if (count <= 0) return []
-  const PAD = 0.06
-  const GAP = 0.12
-  const cols = Math.ceil(Math.sqrt(count))
-  const rows = Math.ceil(count / cols)
-  const cellW = (1 - PAD * 2) / cols
-  const cellH = (1 - PAD * 2) / rows
-  const rects: { x: number; y: number; width: number; height: number }[] = []
-  for (let i = 0; i < count; i++) {
-    const cx = i % cols
-    const cy = Math.floor(i / cols)
-    rects.push({
-      x: PAD + cx * cellW + (cellW * GAP) / 2,
-      y: PAD + cy * cellH + (cellH * GAP) / 2,
-      width: cellW * (1 - GAP),
-      height: cellH * (1 - GAP),
-    })
-  }
-  return rects
-}
 
 
 
@@ -197,6 +178,7 @@ interface PropertyLocationMapProps {
   clinicName: string
   locations: LocalPropertyLocation[]
   items: LocalPropertyItem[]
+  mineIds?: Set<string>
   onCreateLocation: (data: Omit<PropertyLocation, 'id' | 'created_at' | 'updated_at'>) => Promise<{ success: boolean; location?: LocalPropertyLocation } | undefined>
   onDeleteLocation: (id: string) => Promise<unknown>
   onEditItem?: (id: string, updates: { location_id?: string | null }) => Promise<unknown>
@@ -214,7 +196,7 @@ function readLeftInset(el: HTMLElement | null): number {
   return parseFloat(getComputedStyle(el).getPropertyValue('--property-map-left-inset')) || 0
 }
 
-export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapProps>(function PropertyLocationMap({ clinicId, locations, items, onCreateLocation, onDeleteLocation, onEditItem, onUpdateLocation, onSelectItem, onCreateItem, onSelectZone, onZoneDrawn, onDrawingChange, selectedItem }, ref) {
+export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapProps>(function PropertyLocationMap({ clinicId, locations, items, mineIds, onCreateLocation, onDeleteLocation, onEditItem, onUpdateLocation, onSelectItem, onCreateItem, onSelectZone, onZoneDrawn, onDrawingChange, selectedItem }, ref) {
   const store = usePropertyStore()
   const isMobile = useIsMobile()
   const zoomLiftRef = useRestingBottom<HTMLDivElement>()
@@ -292,12 +274,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       .catch(() => {  })
 
     return () => { stale = true }
-  }, [clinicId, rootLocationId, store.tagVersion, locations])
-
-  const canvasTags: LocationTag[] = useMemo(() => {
-    if (!tagIndex || !rootLocationId) return []
-    return tagIndex.byCanvas.get(rootLocationId) ?? []
-  }, [tagIndex, rootLocationId])
+  }, [clinicId, rootLocationId, store.tagVersion, locations, items])
 
   const hiddenOverviewZoneIds = useMemo(
     () => new Set(locations.filter(l => !!l.holder_user_id || l.is_turn_in_zone).map(l => l.id)),
@@ -425,71 +402,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     })
   }, [allWorldTags, rootLocationId, canvasScale, store.selectedZoneId, hiddenOverviewZoneIds, opaqueZoneIds])
 
-  const childZoneAutoTags: LocationTag[] = useMemo(() => {
-    const selectedId = store.selectedZoneId
-    if (!selectedId) return []
-
-    const placeChildren = (parentZone: LocationTag, parentLocId: string): LocationTag[] => {
-      const taggedChildIds = new Set(
-        allWorldTags
-          .filter((t) => t.location_id === parentLocId && t.target_type === 'location')
-          .map((t) => t.target_id),
-      )
-      const untagged = locations.filter((l) => l.parent_id === parentLocId && !taggedChildIds.has(l.id) && l.kind !== 'level')
-      const rects = layoutChildZones(untagged.length)
-      const pw = parentZone.width ?? 0
-      const ph = parentZone.height ?? 0
-      return untagged.map((loc, i) => ({
-        id: `autozone-${loc.id}`,
-        location_id: parentLocId,
-        target_type: 'location' as const,
-        target_id: loc.id,
-        x: parentZone.x + rects[i].x * pw,
-        y: parentZone.y + rects[i].y * ph,
-        width: rects[i].width * pw,
-        height: rects[i].height * ph,
-        label: loc.name,
-        rects: null,
-      }))
-    }
-
-    const realZoneOf = (id: string) =>
-      allWorldTags.find((t) => t.target_id === id && (t.width ?? 0) > 0 && (t.height ?? 0) > 0)
-
-    const selectedRealZone = realZoneOf(selectedId)
-    if (selectedRealZone) return placeChildren(selectedRealZone, selectedId)
-
-    const chain: string[] = []
-    let anchor: LocationTag | undefined
-    let cur: string | null = selectedId
-    let guard = 0
-    while (cur && guard++ < 64) {
-      const real = realZoneOf(cur)
-      if (real) { anchor = real; break }
-      chain.unshift(cur)
-      cur = locations.find((l) => l.id === cur)?.parent_id ?? null
-    }
-    if (!anchor) return []
-
-    const out: LocationTag[] = []
-    let parentZone = anchor
-    let parentLocId = anchor.target_id
-    let selfZone: LocationTag | undefined
-    for (const stepId of chain) {
-      const siblings = placeChildren(parentZone, parentLocId)
-      out.push(...siblings)
-      const stepZone = siblings.find((t) => t.target_id === stepId)
-      if (!stepZone) return out
-      parentZone = stepZone
-      parentLocId = stepId
-      if (stepId === selectedId) selfZone = stepZone
-    }
-    if (selfZone) out.push(...placeChildren(selfZone, selectedId))
-    return out
-  }, [store.selectedZoneId, allWorldTags, locations])
-  const childZoneAutoTagsRef = useRef<LocationTag[]>([])
-  childZoneAutoTagsRef.current = childZoneAutoTags
-
   const visibleTagsWithPins: LocationTag[] = useMemo(() => {
     const selectedId = store.selectedZoneId
 
@@ -505,44 +417,45 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     if (!selectedId || items.length === 0) return baseTags
 
     const taggedIds = new Set(baseTags.filter((t) => t.target_type === 'item').map((t) => t.target_id))
-    const selectedZone =
-      baseTags.find((t) => (t.width ?? 0) > 0 && t.target_id === selectedId) ??
-      childZoneAutoTags.find((t) => t.target_id === selectedId && (t.width ?? 0) > 0)
+    const selectedZone = baseTags.find((t) => (t.width ?? 0) > 0 && t.target_id === selectedId)
     if (!selectedZone) return baseTags
 
-    const untagged = items.filter((item) => item.location_id === selectedId && !taggedIds.has(item.id))
+    const inZone = items.filter((item) => item.location_id === selectedId && !item.deleted_at)
+    const untagged = inZone.filter((item) => !taggedIds.has(item.id))
     if (untagged.length === 0) return baseTags
 
-    const cols = 3
-    const rows = Math.ceil(untagged.length / cols)
+    const slots = effectiveSlots(inZone)
     const zw = selectedZone.width ?? 0
     const zh = selectedZone.height ?? 0
 
-    const autoPins: LocationTag[] = untagged.map((item, i) => ({
-      id: `auto-${item.id}`,
-      location_id: selectedId,
-      target_type: 'item' as const,
-      target_id: item.id,
-      x: selectedZone.x + ((i % cols + 0.5) / cols) * zw,
-      y: selectedZone.y + ((Math.floor(i / cols) + 0.5) / rows) * zh,
-      width: null,
-      height: null,
-      label: item.name,
-    }))
+    const autoPins: LocationTag[] = untagged.map((item) => {
+      const f = slotPinFraction(slots.get(item.id) ?? 0)
+      return {
+        id: `auto-${item.id}`,
+        location_id: selectedId,
+        target_type: 'item' as const,
+        target_id: item.id,
+        x: selectedZone.x + f.x * zw,
+        y: selectedZone.y + f.y * zh,
+        width: null,
+        height: null,
+        label: item.name,
+      }
+    })
 
     return [...baseTags, ...autoPins]
-  }, [visibleTags, items, store.selectedZoneId, childZoneAutoTags])
+  }, [visibleTags, items, store.selectedZoneId])
   const visibleTagsWithPinsRef = useRef<LocationTag[]>([])
   visibleTagsWithPinsRef.current = visibleTagsWithPins
 
   const renderTags = useMemo(() => {
-    const all = [...visibleTagsWithPins, ...childZoneAutoTags]
+    const all = visibleTagsWithPins
     if (!explode || !isEditing) return all
     const c = explode.containerId
     return all.filter(
       (t) => !(t.target_id === c || (t.location_id === c && !explode.rects.has(t.target_id))),
     )
-  }, [visibleTagsWithPins, childZoneAutoTags, explode, isEditing])
+  }, [visibleTagsWithPins, explode, isEditing])
 
   const zoomToRect = useCallback(
     (rect: { x: number; y: number; width: number; height: number }, smooth = true, bottomInset = 0, center = false, leftInset = 0, targetId: string | null = null) => {
@@ -622,9 +535,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         (t) => t.target_type === 'item' && t.target_id === itemId,
       )
       if (!pin) return false
-      const zone =
-        allWorldTagsRef.current.find((t) => t.target_id === pin.location_id && (t.width ?? 0) > 0) ??
-        childZoneAutoTagsRef.current.find((t) => t.target_id === pin.location_id && (t.width ?? 0) > 0)
+      const zone = allWorldTagsRef.current.find((t) => t.target_id === pin.location_id && (t.width ?? 0) > 0)
       const container = scrollRef.current
       const leftInset = readLeftInset(container)
       const bottomInset = container
@@ -692,10 +603,12 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   }, [allWorldTags, rootLocationId, zoomToRect, overviewRect])
 
   const didInitialFitRef = useRef(false)
+  const initialFitAtRef = useRef(0)
   useEffect(() => {
     if (didInitialFitRef.current || !rootLocationId || !tagIndex) return
     didInitialFitRef.current = true
-    frameOverview(false)
+    initialFitAtRef.current = performance.now()
+    frameOverview(true)
   }, [rootLocationId, tagIndex, frameOverview])
 
   const zoomViaLCA = useCallback(
@@ -783,7 +696,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       }
 
       const tappedLoc = locationsRef.current.find((l) => l.id === targetId)
-      if (tappedLoc?.kind === 'level' && tappedLoc.parent_id === explodeContainerIdRef.current) {
+      if (tappedLoc?.kind === 'level' && tappedLoc.parent_id && tappedLoc.parent_id === explodeContainerIdRef.current) {
         store.setActiveLevel(tappedLoc.parent_id, targetId)
         store.selectZone(targetId)
         return
@@ -792,9 +705,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       const prevId = store.selectedZoneId
       store.selectZone(targetId)
 
-      const baseTag =
-        allWorldTags.find((t) => t.target_id === targetId) ??
-        childZoneAutoTagsRef.current.find((t) => t.target_id === targetId)
+      const baseTag = allWorldTags.find((t) => t.target_id === targetId)
       if (!baseTag) return
       const tag = expandTagForFan(baseTag)
       const isFan = tag !== baseTag
@@ -835,10 +746,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     const pendingItem = pendingFocusItemRef.current
     if (pendingItem) { focusItemPin(pendingItem); return }
     const sel = store.selectedZoneId
-    const selTag = sel
-      ? (allWorldTagsRef.current.find((tg) => tg.target_id === sel)
-          ?? childZoneAutoTagsRef.current.find((tg) => tg.target_id === sel))
-      : null
+    const selTag = sel ? allWorldTagsRef.current.find((tg) => tg.target_id === sel) ?? null : null
     if (selTag) {
       const framed = expandTagForFan(selTag)
       zoomToTag(framed, framed !== selTag)
@@ -849,6 +757,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     if (vpSize.w === 0 || vpSize.h === 0) return
     if (!didInitialFitRef.current) return
     if (isPinchingRef.current) return
+    if (performance.now() - initialFitAtRef.current < 600) return
     const t = setTimeout(() => reFitRef.current(), 160)
     return () => clearTimeout(t)
   }, [vpSize.w, vpSize.h])
@@ -857,9 +766,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   const pendingFocusItemRef = useRef<string | null>(null)
 
   const executeNavigation = useCallback((targetId: string, skipZoom = false) => {
-    const tag =
-      allWorldTags.find((t) => t.target_id === targetId) ??
-      childZoneAutoTagsRef.current.find((t) => t.target_id === targetId)
+    const tag = allWorldTags.find((t) => t.target_id === targetId)
     if (!tag) return false
 
     const prevId = store.selectedZoneId
@@ -927,6 +834,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   }, [store])
 
   const startDrawZoneRef = useRef<(parentId: string | null) => void>(() => {})
+  const pendingDrawParentRef = useRef<string | null | undefined>(undefined)
 
   useImperativeHandle(ref, () => ({
     navigateToZone(targetId: string) {
@@ -984,7 +892,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     setFocusedItemId(null)
     focusedItemIdRef.current = null
     pendingFocusItemRef.current = null
-    reFitRef.current()
   }, [openItemId])
 
   useEffect(() => {
@@ -997,32 +904,19 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     }
   }, [allWorldTags, executeNavigation, tagIndex])
 
-  const handleEnterEdit = useCallback(async (startDrawing = false) => {
+  const editLoadedIdsRef = useRef<Set<string>>(new Set())
+  const handleEnterEdit = useCallback(async (startDrawing = false, canvasOverride?: string) => {
     if (!rootLocationId) return
-    const canvasId = store.selectedZoneId || rootLocationId
+    const canvasId = canvasOverride || store.selectedZoneId || rootLocationId
     const allTags = await fetchLocationTags(canvasId)
 
     const zoneTags = allTags.filter((t) => t.target_type !== 'item')
     setEditCanvasId(canvasId)
     hiddenRootTagsRef.current = []
 
+    editLoadedIdsRef.current = new Set(allTags.filter((t) => !isCalcTag(t)).map((t) => t.target_id))
     if (canvasId !== rootLocationId) {
-      const taggedChildIds = new Set(zoneTags.filter((t) => t.target_type === 'location').map((t) => t.target_id))
-      const untaggedChildren = locationsRef.current.filter((l) => l.parent_id === canvasId && !taggedChildIds.has(l.id) && l.kind !== 'level')
-      const rects = layoutChildZones(untaggedChildren.length)
-      const seededZones: LocationTag[] = untaggedChildren.map((loc, i) => ({
-        id: crypto.randomUUID(),
-        location_id: canvasId,
-        target_type: 'location' as const,
-        target_id: loc.id,
-        x: rects[i].x,
-        y: rects[i].y,
-        width: rects[i].width,
-        height: rects[i].height,
-        label: loc.name,
-        rects: null,
-      }))
-      setEditCanvasTags([...zoneTags, ...seededZones])
+      setEditCanvasTags(zoneTags)
     } else {
       hiddenRootTagsRef.current = zoneTags.filter((t) => hiddenOverviewZoneIds.has(t.target_id))
       setEditCanvasTags(zoneTags.filter((t) => !hiddenOverviewZoneIds.has(t.target_id)))
@@ -1031,20 +925,22 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     if (canvasId !== rootLocationId) {
       const savedPins = allTags.filter((t) => t.target_type === 'item')
       const taggedIds = new Set(savedPins.map((p) => p.target_id))
-      const untaggedItems = itemsRef.current.filter((i) => i.location_id === canvasId && !taggedIds.has(i.id))
-      const cols = 3
-      const rows = Math.max(1, Math.ceil(untaggedItems.length / cols))
-      const autoPins: LocationTag[] = untaggedItems.map((item, idx) => ({
-        id: crypto.randomUUID(),
-        location_id: canvasId,
-        target_type: 'item' as const,
-        target_id: item.id,
-        x: ((idx % cols) + 0.5) / cols,
-        y: (Math.floor(idx / cols) + 0.5) / rows,
-        width: null,
-        height: null,
-        label: item.name,
-      }))
+      const inCanvas = itemsRef.current.filter((i) => i.location_id === canvasId && !i.deleted_at)
+      const slots = effectiveSlots(inCanvas)
+      const autoPins: LocationTag[] = inCanvas.filter((i) => !taggedIds.has(i.id)).map((item) => {
+        const f = slotPinFraction(slots.get(item.id) ?? 0)
+        return {
+          id: calcTagId(item.id),
+          location_id: canvasId,
+          target_type: 'item' as const,
+          target_id: item.id,
+          x: f.x,
+          y: f.y,
+          width: null,
+          height: null,
+          label: item.name,
+        }
+      })
       setEditItemPins([...savedPins, ...autoPins])
     } else {
       setEditItemPins([])
@@ -1194,27 +1090,26 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   useEffect(() => { setSelectedItemIds(new Set()); setItemMoveMode(false) }, [editCanvasId])
 
   const handleStartDrawZone = useCallback(async (parentId: string | null) => {
-    if (!rootLocationId) return
+    if (!rootLocationId) {
+      pendingDrawParentRef.current = parentId
+      return
+    }
     const canvasId = parentId ?? rootLocationId
     store.selectZone(parentId)
-    const allTags = await fetchLocationTags(canvasId)
-    setEditCanvasId(canvasId)
-    hiddenRootTagsRef.current = []
-    setEditCanvasTags(allTags.filter((t) => t.target_type !== 'item' && !hiddenOverviewZoneIds.has(t.target_id)))
-    setEditItemPins([])
     setNamingState(null)
     setDrawOnce(true)
-    setIsDrawing(true)
-    setIsResizing(false)
-    setIsMoving(false)
-    setIsEditing(true)
     onDrawingChangeRef.current?.(true)
-    if (canvasId !== rootLocationId) {
-      const parentTag = allWorldTags.find((t) => t.target_id === canvasId)
-      if (parentTag) zoomToTag(parentTag)
-    }
-  }, [rootLocationId, store, allWorldTags, zoomToTag, hiddenOverviewZoneIds])
+    await handleEnterEdit(true, canvasId)
+  }, [rootLocationId, store, handleEnterEdit])
   startDrawZoneRef.current = handleStartDrawZone
+
+  useEffect(() => {
+    if (!rootLocationId) return
+    const pending = pendingDrawParentRef.current
+    if (pending === undefined) return
+    pendingDrawParentRef.current = undefined
+    void startDrawZoneRef.current(pending)
+  }, [rootLocationId])
 
   const handleDrawOnceComplete = useCallback((rect: { x: number; y: number; width: number; height: number }) => {
     const canvasId = editCanvasId
@@ -1383,7 +1278,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         }
         const writtenCanvases = new Map<string, LocationTag[]>()
         for (const [destId, tags] of buckets) {
-          const res = await upsertLocationTags(destId, tags)
+          const res = await upsertLocationTags(destId, tags, { clearable: [] })
           if (res.success && res.tags) writtenCanvases.set(destId, res.tags)
         }
         for (const [o] of affected) {
@@ -1413,7 +1308,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         }
       }
 
-      const savedTags = await upsertLocationTags(canvasId, [...resolvedTags, ...editItemPinsRef.current, ...hiddenRootTagsRef.current])
+      const savedTags = await upsertLocationTags(canvasId, [...resolvedTags, ...editItemPinsRef.current, ...hiddenRootTagsRef.current], { clearable: editLoadedIdsRef.current })
 
       if (savedTags.success && savedTags.tags) {
         setTagIndex((prev) => {
@@ -1680,15 +1575,9 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     if (!el) return
 
     let lastDist = 0
-    let lastCenter = { x: 0, y: 0 }
 
     const getDistance = (t1: Touch, t2: Touch) =>
       Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)
-
-    const getCenter = (t1: Touch, t2: Touch) => ({
-      x: (t1.clientX + t2.clientX) / 2,
-      y: (t1.clientY + t2.clientY) / 2,
-    })
 
     const onTouchStart = (e: TouchEvent) => {
       if (!isEditingRef.current) return
@@ -1697,7 +1586,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         isPinchingRef.current = true
         if (pinchEndTimerRef.current) { clearTimeout(pinchEndTimerRef.current); pinchEndTimerRef.current = null }
         lastDist = getDistance(e.touches[0], e.touches[1])
-        lastCenter = getCenter(e.touches[0], e.touches[1])
       }
     }
 
@@ -1707,7 +1595,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       e.preventDefault()
 
       const dist = getDistance(e.touches[0], e.touches[1])
-      const center = getCenter(e.touches[0], e.touches[1])
 
       if (lastDist > 0) {
         const factor = dist / lastDist
@@ -1715,7 +1602,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       }
 
       lastDist = dist
-      lastCenter = center
     }
 
     const onTouchEnd = (e: TouchEvent) => {
@@ -1783,6 +1669,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
           locations={locations}
           items={items}
           issues={itemIssues}
+          mineIds={mineIds}
           rootLocationId={rootLocationId}
           selectedZoneId={isEditing ? (parentBounds ? editCanvasId : null) : store.selectedZoneId}
           focusedItemId={isEditing ? null : focusedItemId}
@@ -1834,7 +1721,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                       scale={1}
                       editRef={editRef}
                       onSave={handleEditSave}
-                      onCancel={handleExitEdit}
                       onDeleteZone={(targetId, label) => setPendingZoneDelete({ targetId, label })}
                       onSelectionChange={handleZoneSelectionChange}
                       photoMap={photoMap}
@@ -1876,6 +1762,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                             pin={pin}
                             item={item}
                             issue={itemIssues.get(item.id)}
+                            mine={!!mineIds?.has(item.id)}
                             containerRef={editZoneOverlayRef}
                             selected={selectedItemIds.has(pin.target_id)}
                             draggable={itemMoveMode && selectedItemIds.size === 1 && selectedItemIds.has(pin.target_id)}
@@ -1905,7 +1792,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                   scale={1}
                   editRef={editRef}
                   onSave={handleEditSave}
-                  onCancel={handleExitEdit}
                   onDeleteZone={(targetId, label) => setPendingZoneDelete({ targetId, label })}
                   onSelectionChange={handleZoneSelectionChange}
                   photoMap={photoMap}
@@ -1915,28 +1801,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                 />
               </div>
             </div>
-          ) : (
-            <>
-              <div className="absolute inset-0 pointer-events-none">
-                {(!rootLocationId || !tagIndex) && (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <p className="text-[10pt] text-tertiary">Loading canvas...</p>
-                  </div>
-                )}
-                {rootLocationId && tagIndex && canvasTags.length === 0 && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <button
-                      onClick={() => handleEnterEdit()}
-                      className="pointer-events-auto text-center space-y-1 active:scale-95 transition-all"
-                    >
-                      <p className="text-[10pt] text-tertiary">No zones yet</p>
-                      <p className="text-[9pt] text-themeblue2">Tap to draw zones</p>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
+          ) : null}
         </div>
 
         {!isEditing && (

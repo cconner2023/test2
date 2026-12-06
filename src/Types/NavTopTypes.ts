@@ -28,7 +28,6 @@ interface ImportProps {
 interface NavigationActions {
   onBackClick?: () => void
   onMenuClick?: () => void
-  onKnowledgeBaseClick?: () => void
   onInfoClick?: () => void
   onMessagesClick?: () => void
   onSearchClick?: () => void

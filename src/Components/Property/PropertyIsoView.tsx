@@ -9,6 +9,7 @@ export const WORLD_ASPECT = 0.46
 const MAX_YAW = (38 * Math.PI) / 180
 const MAX_PITCH = (57 * Math.PI) / 180
 const SIN_MAX_PITCH = Math.sin(MAX_PITCH)
+const INTRO_ZOOM = 0.6
 const PALETTE_TOKENS = ['zone-accent', 'primary', 'tertiary', 'themeredred', 'themeyellow', 'themewhite', 'themewhite2', 'themewhite3'] as const
 type PaletteToken = (typeof PALETTE_TOKENS)[number]
 type Palette = Record<PaletteToken, [number, number, number]>
@@ -52,6 +53,7 @@ const FILL = 0.8
 const PAD = 12
 const STEM_ALLOWANCE = 44
 const TAP_SLOP = 8
+const MINE_RGB = '59,130,246'
 
 type Rect = { x: number; y: number; width: number; height: number }
 export type Cam = { x: number; y: number; s: number }
@@ -75,6 +77,7 @@ interface PropertyIsoViewProps {
   locations: LocalPropertyLocation[]
   items: LocalPropertyItem[]
   issues: Map<string, string>
+  mineIds?: Set<string>
   rootLocationId: string | null
   selectedZoneId: string | null
   focusedItemId: string | null
@@ -111,6 +114,7 @@ interface Stem {
   label: string
   vehicle: boolean
   hot: boolean
+  mine: boolean
   dim: boolean
 }
 
@@ -141,7 +145,7 @@ function fmtCount(n: number): string {
 
 export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(function PropertyIsoView(props, ref) {
   const {
-    tags, locations, items, issues, rootLocationId, selectedZoneId, focusedItemId, explodeContainerId,
+    tags, locations, items, issues, mineIds, rootLocationId, selectedZoneId, focusedItemId, explodeContainerId,
     activeFloorId, photoMap, traceOn, traceAnchorRef, onZoneTap, onItemTap, onSelectFloor, onBackgroundTap, onScaleChange, visibleBeforeFrame,
     flat = false, editing = false, editCanvasId = null,
   } = props
@@ -151,7 +155,11 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const [, setTick] = useState(0)
   const [ready, setReady] = useState(!!visibleBeforeFrame)
   const readyRef = useRef(false)
+  const visibleAtMountRef = useRef(!!visibleBeforeFrame)
   const redraw = useCallback(() => setTick((n) => (n + 1) % 1_000_000), [])
+  const drawRafRef = useRef<number | null>(null)
+  const reducedRef = useRef(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const scaleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const sizeRef = useRef({ w: 0, h: 0 })
   const camRef = useRef<Cam>({ x: WORLD_ASPECT / 2, y: 0.5, s: 400 })
@@ -181,22 +189,24 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const tagByTarget = useMemo(() => new Map(zoneTags.map((t) => [t.target_id, t])), [zoneTags])
 
   const stats = useMemo(() => {
-    const out = new Map<string, { qty: number; hot: boolean }>()
+    const out = new Map<string, { qty: number; hot: boolean; mine: boolean }>()
     for (const it of items) {
       if (it.deleted_at || it.turned_in_at) continue
       const hot = issues.has(it.id)
+      const mine = !!mineIds?.has(it.id)
       let cur: string | null = it.location_id
       let guard = 0
       while (cur && guard++ < 64) {
-        const s = out.get(cur) ?? { qty: 0, hot: false }
+        const s = out.get(cur) ?? { qty: 0, hot: false, mine: false }
         s.qty += it.quantity
         s.hot = s.hot || hot
+        s.mine = s.mine || mine
         out.set(cur, s)
         cur = locById.get(cur)?.parent_id ?? null
       }
     }
     return out
-  }, [items, issues, locById])
+  }, [items, issues, mineIds, locById])
 
   const live = useRef({ tagByTarget, locations, rootLocationId, explodeContainerId, itemTags })
   live.current = { tagByTarget, locations, rootLocationId, explodeContainerId, itemTags }
@@ -237,9 +247,9 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   }, [])
 
   const loop = useCallback((ts: number) => {
-    const dt = Math.min(0.05, lastTsRef.current ? (ts - lastTsRef.current) / 1000 : 0.016)
+    const dt = Math.min(0.2, lastTsRef.current ? (ts - lastTsRef.current) / 1000 : 0.016)
     lastTsRef.current = ts
-    const k = 1 - Math.exp(-dt * 7.5)
+    const k = reducedRef.current ? 1 : 1 - Math.exp(-dt * 7.5)
     const c = camRef.current
     const ct = camTRef.current
     const ls = Math.log(c.s) + (Math.log(ct.s) - Math.log(c.s)) * k
@@ -262,7 +272,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         settleWaiters(true)
         if (h > 0) onScaleRef.current?.(camRef.current.s / h)
       }
-      if (performance.now() < animUntilRef.current) {
+      if (!reducedRef.current && performance.now() < animUntilRef.current) {
         rafRef.current = requestAnimationFrame(loop)
         return
       }
@@ -364,8 +374,11 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     settledRef.current = false
     camTRef.current = target
     waitersRef.current.push(q.resolve)
-    if (q.opts.smooth === false || !readyRef.current) {
+    if (q.opts.smooth === false || (!readyRef.current && visibleAtMountRef.current)) {
       camRef.current = { ...target }
+      eRef.current = eTRef.current
+    } else if (!readyRef.current) {
+      camRef.current = { ...target, s: target.s * INTRO_ZOOM }
       eRef.current = eTRef.current
     }
     if (!readyRef.current) {
@@ -391,8 +404,26 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       lastTsRef.current = 0
       if (queuedRafRef.current != null) cancelAnimationFrame(queuedRafRef.current)
       queuedRafRef.current = null
+      if (drawRafRef.current != null) cancelAnimationFrame(drawRafRef.current)
+      drawRafRef.current = null
+      if (scaleTimerRef.current) clearTimeout(scaleTimerRef.current)
+      scaleTimerRef.current = null
     }
   }, [applyQueued, kick])
+
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const mq = matchMedia('(prefers-reduced-motion: reduce)')
+    const apply = () => {
+      reducedRef.current = mq.matches
+      const svg = svgRef.current
+      if (!svg) return
+      if (mq.matches) { svg.pauseAnimations(); svg.setCurrentTime(0) } else svg.unpauseAnimations()
+    }
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [])
 
   useEffect(() => {
     const el = wrapRef.current
@@ -423,6 +454,19 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     if (h > 0) onScaleRef.current?.(camRef.current.s / h)
   }, [])
 
+  const reportScaleSoon = useCallback(() => {
+    if (scaleTimerRef.current) clearTimeout(scaleTimerRef.current)
+    scaleTimerRef.current = setTimeout(() => { scaleTimerRef.current = null; reportScale() }, 150)
+  }, [reportScale])
+
+  const scheduleRedraw = useCallback(() => {
+    if (rafRef.current != null || drawRafRef.current != null) return
+    drawRafRef.current = requestAnimationFrame(() => {
+      drawRafRef.current = null
+      redraw()
+    })
+  }, [redraw])
+
   const panBy = useCallback((dxs: number, dys: number) => {
     const c = camRef.current
     const { ca, sa, cp } = angles()
@@ -430,8 +474,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     const ry = -dys / (c.s * cp)
     camRef.current = { x: c.x + rx * ca + ry * sa, y: c.y - rx * sa + ry * ca, s: c.s }
     camTRef.current = { ...camRef.current }
-    redraw()
-  }, [redraw])
+    scheduleRedraw()
+  }, [scheduleRedraw])
 
   const zoomAt = useCallback((px: number, py: number, factor: number) => {
     const { w: W, h: H } = sizeRef.current
@@ -449,8 +493,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     const b = inv(s2)
     camRef.current = { x: wx - b.dx, y: wy - b.dy, s: s2 }
     camTRef.current = { ...camRef.current }
-    redraw()
-  }, [redraw])
+    scheduleRedraw()
+  }, [scheduleRedraw])
 
   useImperativeHandle(ref, () => ({
     frame,
@@ -588,15 +632,15 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       e.preventDefault()
       cancelCamera()
       const p = local(e)
-      const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 40 && Number.isInteger(e.deltaY))
+      const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 40)
       if (e.ctrlKey) zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.01))
       else if (mouseWheel) zoomAt(p.x, p.y, Math.exp(-(e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY) * 0.0025))
       else panBy(-e.deltaX, -e.deltaY)
-      reportScale()
+      reportScaleSoon()
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [cancelCamera, zoomAt, panBy, reportScale])
+  }, [cancelCamera, zoomAt, panBy, reportScaleSoon])
 
   const col = (token: PaletteToken, alpha = 1) => {
     const [r, g, b] = palette[token]
@@ -606,11 +650,13 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const INK = col('primary', 0.92)
   const INK_DIM = col('tertiary', 0.6)
   const SEL = col('themeyellow')
+  const MINE = `rgba(${MINE_RGB},1)`
+  const MINE_DIM = `rgba(${MINE_RGB},0.45)`
   const now = performance.now()
   const growOf = (key: string) => {
     let t0 = appearRef.current.get(key)
     if (t0 === undefined) {
-      t0 = now
+      t0 = reducedRef.current ? now - 520 : now
       appearRef.current.set(key, t0)
       animUntilRef.current = Math.max(animUntilRef.current, now + 700)
     }
@@ -819,8 +865,9 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     for (const tg of zoneTags) {
       if (tg.location_id !== stemParent || tagHidden(tg)) continue
       if (exId && tg.location_id === exId && ranks.has(tg.target_id)) continue
-      const st = stats.get(tg.target_id)
-      if (!st || st.qty <= 0) continue
+      const vehicle = locById.get(tg.target_id)?.kind === 'vehicle'
+      const st = stats.get(tg.target_id) ?? { qty: 0, hot: false, mine: false }
+      if (st.qty <= 0 && !vehicle) continue
       stems.push({
         key: `zs-${tg.id}`,
         kind: 'zone',
@@ -829,9 +876,10 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         y: tg.y + (tg.height ?? 0) / 2,
         z: zz.zOfTag(tg),
         px: 28 + (Math.min(st.qty, 60) / 60) * 34,
-        label: fmtCount(st.qty),
-        vehicle: locById.get(tg.target_id)?.kind === 'vehicle',
+        label: st.qty > 0 ? fmtCount(st.qty) : '',
+        vehicle,
         hot: st.hot,
+        mine: st.mine,
         dim: false,
       })
     }
@@ -848,9 +896,10 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         y: pin.y,
         z: zz.planeZ(pin.location_id),
         px: 20 + (Math.min(it.quantity, 40) / 40) * 20,
-        label: it.quantity !== 1 ? `×${fmtCount(it.quantity)}` : '',
+        label: '',
         vehicle: false,
         hot: issues.has(it.id),
+        mine: !!mineIds?.has(it.id),
         dim: !!focusedItemId && focusedItemId !== it.id,
       })
     }
@@ -865,7 +914,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     const h = st.px * lift * grow
     const x1 = x0
     const y1 = y0 - h
-    const color = st.hot ? HOT : st.dim ? INK_DIM : INK
+    const color = st.hot ? HOT : st.mine ? (st.dim ? MINE_DIM : MINE) : st.dim ? INK_DIM : INK
     const box = st.kind === 'zone' ? 22 : 19
     const gy = y1 - box / 2 - 2
     if (st.hot) traceSources.push({ x: x0, y: y0 })
@@ -898,7 +947,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
             <rect x={x1 - box} y={gy - box} width={box * 2} height={box * 2} fill="transparent" />
           </g>
           {st.label && (
-            <text x={x1} y={gy - box / 2 - 6} fill={color} fontSize={st.kind === 'zone' ? 12.5 : 10.5} fontWeight={600} textAnchor="middle" fontFamily={MONO} pointerEvents="none">
+            <text x={x1} y={gy - box / 2 - 6} fill={color} fontSize={12.5} fontWeight={600} textAnchor="middle" fontFamily={MONO} pointerEvents="none">
               {st.label}
             </text>
           )}
@@ -961,6 +1010,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     const Y = focusPin.y
     const pulseMax = 48 / s
     const hot = issues.has(focusItem.id)
+    const mark = hot ? HOT : mineIds?.has(focusItem.id) ? MINE : INK
     const hpx = (20 + (Math.min(focusItem.quantity, 40) / 40) * 20) * lift
     const [fx, fy] = P(X, Y, zf)
     const tx = fx
@@ -978,8 +1028,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     overlay.push(
       <g key="reticle" pointerEvents="none">
         <g transform={planeMatrix(zf, false)}>
-          <circle cx={X} cy={Y} r={pulseMax * 0.16} fill={hot ? HOT : INK} opacity={0.9} />
-          <circle cx={X} cy={Y} r={pulseMax * 0.16} fill="none" stroke={hot ? HOT : INK} strokeWidth={1.6} vectorEffect="non-scaling-stroke" opacity={0}>
+          <circle cx={X} cy={Y} r={pulseMax * 0.16} fill={mark} opacity={0.9} />
+          <circle cx={X} cy={Y} r={pulseMax * 0.16} fill="none" stroke={mark} strokeWidth={1.6} vectorEffect="non-scaling-stroke" opacity={0}>
             <animate attributeName="r" values={`${pulseMax * 0.16};${pulseMax}`} dur="1.8s" repeatCount="indefinite" calcMode="spline" keySplines="0.22 1 0.36 1" keyTimes="0;1" />
             <animate attributeName="opacity" values="0.9;0" dur="1.8s" repeatCount="indefinite" />
           </circle>
@@ -989,9 +1039,11 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         {lines.map(([txt, fs, c, w], i) => (
           <text key={i} x={ex} y={ly - 8 - (lines.length - 1 - i) * 13} fill={c} fontSize={fs} fontWeight={w} textAnchor={anchor} letterSpacing={0.8} fontFamily={MONO}>{txt}</text>
         ))}
-        <text x={ex} y={ly + 15} fill={hot ? HOT : col('tertiary')} fontSize={9.5} fontWeight={600} textAnchor={anchor} letterSpacing={1} fontFamily={MONO}>
-          {hot ? `▲ ${(issues.get(focusItem.id) ?? '').toUpperCase()}` : focusItem.condition_code.toUpperCase()}
-        </text>
+        {(hot || focusItem.condition_code !== 'serviceable') && (
+          <text x={ex} y={ly + 15} fill={hot ? HOT : col('tertiary')} fontSize={9.5} fontWeight={600} textAnchor={anchor} letterSpacing={1} fontFamily={MONO}>
+            {hot ? `▲ ${(issues.get(focusItem.id) ?? '').toUpperCase()}` : focusItem.condition_code.toUpperCase()}
+          </text>
+        )}
       </g>,
     )
   }
@@ -1115,9 +1167,10 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   )
 })
 
-export function IsoItemMarker({ item, issue, selected, dragging, goLeft }: {
+export function IsoItemMarker({ item, issue, mine, selected, dragging, goLeft }: {
   item: LocalPropertyItem
   issue?: string
+  mine?: boolean
   selected?: boolean
   dragging?: boolean
   goLeft?: boolean
@@ -1127,8 +1180,8 @@ export function IsoItemMarker({ item, issue, selected, dragging, goLeft }: {
   const box = 19
   const gy = -h - box / 2 - 2
   const top = gy - box / 2 - 22
-  const label = item.quantity !== 1 ? `×${fmtCount(item.quantity)}` : ''
-  const tone = hot ? 'text-themeredred' : 'text-primary/90'
+  const tone = hot ? 'text-themeredred' : mine ? '' : 'text-primary/90'
+  const toneStyle = !hot && mine ? { color: `rgb(${MINE_RGB})` } : undefined
   const ty = -h - 26
   const lx = goLeft ? -40 : 40
   const ly = ty - 40
@@ -1140,7 +1193,7 @@ export function IsoItemMarker({ item, issue, selected, dragging, goLeft }: {
   return (
     <>
       {selected && (
-        <svg className={`absolute overflow-visible pointer-events-none ${tone}`} style={{ left: 0, top: 0 }} width={1} height={1}>
+        <svg className={`absolute overflow-visible pointer-events-none ${tone}`} style={{ left: 0, top: 0, ...toneStyle }} width={1} height={1}>
           <circle cx={0} cy={0} r={7.7} fill="none" stroke="currentColor" strokeWidth={1.6} opacity={0}>
             <animate attributeName="r" values="7.7;48" dur="1.8s" repeatCount="indefinite" calcMode="spline" keySplines="0.22 1 0.36 1" keyTimes="0;1" />
             <animate attributeName="opacity" values="0.9;0" dur="1.8s" repeatCount="indefinite" />
@@ -1150,14 +1203,16 @@ export function IsoItemMarker({ item, issue, selected, dragging, goLeft }: {
           {lines.map(([txt, fs, cls, w], i) => (
             <text key={i} x={ex} y={ly - 8 - (lines.length - 1 - i) * 13} className={cls} fontSize={fs} fontWeight={w} textAnchor={anchor} letterSpacing={0.8} fontFamily={MONO}>{txt}</text>
           ))}
-          <text x={ex} y={ly + 15} className={hot ? 'fill-themeredred' : 'fill-tertiary'} fontSize={9.5} fontWeight={600} textAnchor={anchor} letterSpacing={1} fontFamily={MONO}>
-            {hot ? `▲ ${issue!.toUpperCase()}` : item.condition_code.toUpperCase()}
-          </text>
+          {(hot || item.condition_code !== 'serviceable') && (
+            <text x={ex} y={ly + 15} className={hot ? 'fill-themeredred' : 'fill-tertiary'} fontSize={9.5} fontWeight={600} textAnchor={anchor} letterSpacing={1} fontFamily={MONO}>
+              {hot ? `▲ ${issue!.toUpperCase()}` : item.condition_code.toUpperCase()}
+            </text>
+          )}
         </svg>
       )}
       <svg
         className={`absolute overflow-visible transition-transform ${tone} ${dragging ? 'scale-110' : ''}`}
-        style={{ left: -box, top, transformOrigin: `${box}px ${-top}px` }}
+        style={{ left: -box, top, transformOrigin: `${box}px ${-top}px`, ...toneStyle }}
         width={box * 2}
         height={-top + 4}
         viewBox={`${-box} ${top} ${box * 2} ${-top + 4}`}
@@ -1166,9 +1221,6 @@ export function IsoItemMarker({ item, issue, selected, dragging, goLeft }: {
         <ellipse cx={0} cy={0} rx={3.6} ry={3.6 * 0.55} fill="currentColor" />
         <rect x={-box / 2} y={gy - box / 2} width={box} height={box} rx={box * 0.28} className="fill-themewhite3/92" stroke="currentColor" strokeWidth={selected ? 1.6 : 1} />
         <Package x={-box * 0.32} y={gy - box * 0.32} width={box * 0.64} height={box * 0.64} color="currentColor" strokeWidth={1.8} />
-        {label && (
-          <text x={0} y={gy - box / 2 - 6} fill="currentColor" fontSize={10.5} fontWeight={600} textAnchor="middle" fontFamily={MONO}>{label}</text>
-        )}
         <rect x={-box} y={top} width={box * 2} height={-top + 4} fill="transparent" />
       </svg>
     </>

@@ -51,7 +51,7 @@ export const ColumnA = memo(function ColumnA({ onNavigate, onEdgeDrag, onEdgeDra
     if (subcategoryScrollRef.current) subcategoryScrollRef.current.scrollTop = 0
   }, [selectedCategory])
 
-  const mobilePanelPadding = isMobile ? 'calc(var(--sat, 0px) + 4rem)' : undefined
+  const mobilePanelPadding = isMobile ? 'calc(var(--sat, 0px) + var(--nav-h,4rem) + 4px)' : undefined
 
   return (
     <div

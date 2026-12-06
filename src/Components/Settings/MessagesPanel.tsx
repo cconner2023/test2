@@ -45,18 +45,19 @@ import type { MessageContent } from '../../lib/signal/messageContent'
 import { displayGroupName, type GroupInfo, type GroupMember } from '../../lib/signal/groupTypes'
 import { useContactPicker, type ContactPickerTarget } from '../Messages/useContactPicker'
 import { TextInput } from '@/Components/primitives/FormInputs'
-import { listIntakeLines } from '../../lib/eventIntakeService'
-import { getWarmLines, setWarmLines } from '../../lib/messagingSettingsWarm'
 import { emitErrorToast } from '../../lib/errorFeedback'
 import { createOutboundOutsideEntity, sendOutsideEntityReply, sendOutsideEntityAttachment, isMilEmail, MIL_UNSUPPORTED_MESSAGE } from '../../lib/outsideEntityService'
 import { getAllOutsideEntityChannels, migrateLegacyChannelKeys, type OutsideEntityChannel } from '../../lib/outsideEntityChannelStore'
 import { saveMessage } from '../../lib/signal/messageStore'
+import { useOutboundAllowed } from '../../Hooks/useOutboundAllowed'
+import { fileOutsideEntityAnchor } from '../../lib/outsideEntityThread'
 import { SYSTEM_USER_ID } from '../../lib/signal/systemIdentity'
 import { isSystemMessage, isOutsideOriginCard } from '../../Hooks/useAdminSystemConversations'
 import { lastActivityMessage, activityPreview } from '../../Utilities/conversationActivity'
 import { CallsPane } from './CallsPane'
 import { useCallHistory, type CallHistoryEntry } from '../../Hooks/useCallHistory'
 import { ListGroupLabel } from '@/Components/primitives/Section'
+import { serverNowIso } from '../../lib/serverClock'
 
 export type MessagesView = 'messages' | 'messages-chat' | 'messages-group-chat'
 
@@ -81,7 +82,6 @@ interface MessagesPanelProps {
   onSelectPeer: (medic: ClinicMedic) => void
   onSelectGroup: (group: GroupInfo) => void
   onBack?: () => void
-  onCloseDrawer?: () => void
   searchQuery: string
   onSearchClear: () => void
   onSearchChange: (value: string) => void
@@ -205,7 +205,6 @@ interface ConversationPaneProps {
   unavailableIds: Map<string, UnavailableReason>
   onSelectPeer: (medic: ClinicMedic) => void
   onSelectGroup: (group: GroupInfo) => void
-  onCreateGroup: () => void
   deleteConversation: (conversationKey: string) => void
   loading?: boolean
   searchQuery: string
@@ -220,9 +219,7 @@ function ConversationPane({
   unavailableIds,
   onSelectPeer,
   onSelectGroup,
-  onCreateGroup,
   deleteConversation,
-  onSelectNewPeer,
   loading,
   searchQuery,
   onSearchClear,
@@ -779,11 +776,6 @@ function ChatDetail({
   const { user } = useAuth()
   const userId = user?.id ?? ''
   const isSelf = peerId === userId
-  const isDevRole = useAuthStore(s => s.isDevRole)
-  // Conversation info + shared-media browsing is a dev-only surface for now,
-  // except in Notes: its card is how you get back to photos and files you sent
-  // yourself.
-  const showInfoButton = isDevRole || isSelf
   const [showInfo, setShowInfo] = useState(false)
   const [mediaJumpId, setMediaJumpId] = useState<string | null>(null)
 
@@ -797,16 +789,16 @@ function ChatDetail({
     }]
   }, [peerId, peerName, unavailableIds, isSelf])
 
-  const resolveAvatar = useCallback((msg: DecryptedSignalMessage, isOwn: boolean) => {
+  const resolveAvatar = useCallback((_msg: DecryptedSignalMessage, isOwn: boolean, sizeClass = 'w-7 h-7') => {
     if (isOwn) return undefined
-    return <UserAvatar avatarId={peerAvatarId} firstName={peerFirstName} lastName={peerLastName} className="w-7 h-7" />
+    return <UserAvatar avatarId={peerAvatarId} firstName={peerFirstName} lastName={peerLastName} className={sizeClass} />
   }, [peerAvatarId, peerFirstName, peerLastName])
 
   const canCall = !isSelf && (requestStatus === 'accepted' || requestStatus === 'none') && (onStartCall || onStartVideoCall)
 
   const peer = medics.find(m => m.id === peerId)
   const title = isSelf ? 'Notes' : peerName ?? 'Chat'
-  const openInfo = showInfoButton ? () => setShowInfo(true) : undefined
+  const openInfo = () => setShowInfo(true)
   const peerAvatar = (className: string) => (
     <UserAvatar avatarId={peerAvatarId} firstName={peerFirstName} lastName={peerLastName} avatarBlob={peer?.avatarBlob} userId={peerId} className={className} />
   )
@@ -827,6 +819,17 @@ function ChatDetail({
           )}
         </HeaderPill>
       ) : <ConversationActionsReserve />}
+    />
+  )
+
+  // Thread: same bar, named for whoever opened the thread, and no call pills —
+  // a call is to the person, not to one of their threads.
+  const threadHeader = ({ onBack: popThread, sender, avatar }: { onBack: () => void; sender: string; avatar: ReactNode }) => (
+    <MobilePageHeader
+      className="md:hidden"
+      onBack={popThread}
+      title={<ConversationTitlePill avatar={avatar} title={`${sender} · thread`} />}
+      actions={<ConversationActionsReserve />}
     />
   )
 
@@ -875,6 +878,7 @@ function ChatDetail({
       emptyText={isSelf ? 'Write a note...' : 'No messages'}
       introCard={introCard}
       mobileHeader={mobileHeader}
+      threadHeader={threadHeader}
       desktopHeader={null}
       registerThreadBack={registerThreadBack}
       conversationIsGroup={false}
@@ -882,22 +886,19 @@ function ChatDetail({
       scrollToMessageId={mediaJumpId ?? scrollToMessageId}
       onScrollConsumed={() => { setMediaJumpId(null); onScrollConsumed?.() }}
     >
-      {showInfoButton && (
-        <ConversationInfoPanel
-          isOpen={showInfo}
-          onClose={() => setShowInfo(false)}
-          messages={conversations[peerId] ?? []}
-          showMedia
-          onJumpToMessage={setMediaJumpId}
-          peer={{
-            userId: peerId,
-            name: title,
-            avatarId: peerAvatarId,
-            firstName: peerFirstName,
-            lastName: peerLastName,
-          }}
-        />
-      )}
+      <ConversationInfoPanel
+        isOpen={showInfo}
+        onClose={() => setShowInfo(false)}
+        messages={conversations[peerId] ?? []}
+        onJumpToMessage={setMediaJumpId}
+        peer={{
+          userId: peerId,
+          name: title,
+          avatarId: peerAvatarId,
+          firstName: peerFirstName,
+          lastName: peerLastName,
+        }}
+      />
     </ChatDetailView>
   )
 }
@@ -965,7 +966,6 @@ function GroupChatDetail({
 }) {
   const { user } = useAuth()
   const userId = user?.id ?? ''
-  const isDevRole = useAuthStore(s => s.isDevRole)
   const [membersCache, setMembersCache] = useState<GroupMember[]>([])
   // Local scroll target so the info panel can jump the thread to a media message.
   const [mediaJumpId, setMediaJumpId] = useState<string | null>(null)
@@ -996,7 +996,7 @@ function GroupChatDetail({
       }))
   }, [membersCache, userId, senderNameMap, unavailableIds])
 
-  const resolveAvatar = useCallback((msg: DecryptedSignalMessage, isOwn: boolean) => {
+  const resolveAvatar = useCallback((msg: DecryptedSignalMessage, isOwn: boolean, sizeClass = 'w-7 h-7') => {
     if (isOwn) return undefined
     const senderMedic = medics.find(m => m.id === msg.senderId)
     const senderMember = membersCache.find(m => m.userId === msg.senderId)
@@ -1005,7 +1005,7 @@ function GroupChatDetail({
         avatarId={senderMedic?.avatarId ?? senderMember?.avatarId}
         firstName={senderMedic?.firstName ?? senderMember?.firstName}
         lastName={senderMedic?.lastName ?? senderMember?.lastName}
-        className="w-7 h-7"
+        className={sizeClass}
       />
     )
   }, [medics, membersCache])
@@ -1042,6 +1042,15 @@ function GroupChatDetail({
     />
   )
 
+  const threadHeader = ({ onBack: popThread }: { onBack: () => void }) => (
+    <MobilePageHeader
+      className="md:hidden"
+      onBack={popThread}
+      title={<ConversationTitlePill avatar={groupAvatar('w-4 h-4')} title={`${groupTitle} · thread`} />}
+      actions={<ConversationActionsReserve />}
+    />
+  )
+
   const introCard = (
     <ConversationIntroCard
       avatar={<div className="w-14 h-14">{groupAvatar('w-7 h-7')}</div>}
@@ -1072,6 +1081,7 @@ function GroupChatDetail({
       emptyText="No messages"
       introCard={introCard}
       mobileHeader={mobileHeader}
+      threadHeader={threadHeader}
       desktopHeader={null}
       registerThreadBack={registerThreadBack}
       conversationIsGroup={true}
@@ -1083,7 +1093,6 @@ function GroupChatDetail({
         isOpen={showGroupInfo}
         onClose={() => onShowGroupInfo(false)}
         messages={conversations[groupId] ?? []}
-        showMedia={isDevRole}
         onJumpToMessage={setMediaJumpId}
         group={group}
         userId={userId}
@@ -1103,7 +1112,7 @@ function GroupChatDetail({
 
 // ── Exported Panel ─────────────────────────────────────────────────────────
 
-export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelProps>(function MessagesPanel({ view, selectedPeerId, selectedGroupId, onSelectPeer, onSelectGroup, onBack, onCloseDrawer, searchQuery, onSearchClear, onSearchChange, onOpenSettings, lens = 'chat', onLensChange, scrollToMessageId, onScrollConsumed, registerThreadBack }, ref) {
+export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelProps>(function MessagesPanel({ view, selectedPeerId, selectedGroupId, onSelectPeer, onSelectGroup, onBack, searchQuery, onSearchClear, onSearchChange, onOpenSettings, lens = 'chat', onLensChange, scrollToMessageId, onScrollConsumed, registerThreadBack }, ref) {
   const messagesCtx = useMessagesContext()
   const { medics, loading } = useClinicMedics()
   const callActions = useCallActions()
@@ -1140,21 +1149,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   // Outbound is medic-initiated and not line-routed, so ANY line permitting it
   // opens the compose surface for the cluster — same rule create_outside_entity
   // applies server-side.
-  const [outboundAllowed, setOutboundAllowed] = useState(
-    () => (getWarmLines(outboundClinicId) ?? []).some(l => l.outbound_enabled === true),
-  )
-  useEffect(() => {
-    if (!showNewMsg || !outboundClinicId) return
-    const warm = getWarmLines(outboundClinicId)
-    if (warm !== undefined) { setOutboundAllowed((warm ?? []).some(l => l.outbound_enabled === true)); return }
-    let alive = true
-    void listIntakeLines(outboundClinicId).then(res => {
-      if (!alive || !res.ok) return
-      setWarmLines(outboundClinicId, res.data)
-      setOutboundAllowed(res.data.some(l => l.outbound_enabled === true))
-    })
-    return () => { alive = false }
-  }, [showNewMsg, outboundClinicId])
+  const outboundAllowed = useOutboundAllowed(showNewMsg)
   // Live nav of the new-message morph stack — handlers push/reset screens on it.
   const stackNavRef = useRef<StackNav | null>(null)
 
@@ -1268,7 +1263,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   const handlePick = useCallback((target: ContactPickerTarget) => {
     setShowNewMsg(false)
     if (target.kind === 'group') onSelectGroup(target.group)
-    else onSelectPeer(target.medic)
+    else if (target.kind === 'contact') onSelectPeer(target.medic)
   }, [onSelectGroup, onSelectPeer])
 
   const picker = useContactPicker({
@@ -1346,31 +1341,9 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       if (!res.ok) return { error: res.error ?? 'Could not send.' }
       const { content, channel } = res.data
       setOutsideChannels(prev => ({ ...prev, [channel.entity_id]: channel }))
-      const store = useMessagingStore.getState()
-      const now = new Date().toISOString()
       // Anchor card — channel metadata only, no key. Hidden from the thread.
-      const anchor: DecryptedSignalMessage = {
-        id: crypto.randomUUID(),
-        senderId: currentUserId,
-        recipientId: content.entity_id,
-        plaintext: 'Secure email sent',
-        content,
-        messageType: 'message',
-        createdAt: now,
-        readAt: now,
-        status: 'sent',
-        originId: crypto.randomUUID(),
-      }
-      store.addMessage(anchor)
-      void saveMessage(anchor, currentUserId).catch(() => {})
       // List row shows the recipient email; header shows the cluster name.
-      const profile: ClinicMedic = {
-        id: content.entity_id,
-        firstName: content.recipient_email || content.from_label || 'Outside contact',
-        lastName: null, middleInitial: null, rank: null, credential: null, avatarId: null,
-        outsideFromLabel: content.from_label || clusterName,
-      }
-      store.setPeerProfile(profile)
+      const profile = fileOutsideEntityAnchor(content, currentUserId, clusterName)
       // Backed out mid-mint: keep the channel, don't yank them back.
       if (selectedPeerRef.current === draftId) onSelectPeer(profile)
       setOutDraft(null)
@@ -1386,7 +1359,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     if (!currentUserId) return 'Could not send.'
     const store = useMessagingStore.getState()
     const localId = `local-${crypto.randomUUID()}`
-    const now = new Date().toISOString()
+    const now = serverNowIso()
     const optimistic: DecryptedSignalMessage = {
       id: localId,
       senderId: currentUserId,
@@ -1456,7 +1429,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     markAsRead, fetchHistory, acceptRequest, editMessage, deleteMessages,
     deleteConversation,
     getRequestStatusForPeer, sendGroupMessage, sendGroupImage, sendGroupStructured, sendGroupVoice,
-    createGroup, leaveGroup, renameGroup, addGroupMember, removeGroupMember,
+    leaveGroup, renameGroup, addGroupMember, removeGroupMember,
     promoteGroupMember, demoteGroupMember, purgeGroup,
     fetchGroupMembers, fetchGroupHistory,
   } = messagesCtx
@@ -1587,7 +1560,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     unavailableIds,
     onSelectPeer,
     onSelectGroup,
-    onCreateGroup: () => { setShowNewMsg(true); picker.openGroupMode() },
     deleteConversation,
     loading,
     searchQuery,

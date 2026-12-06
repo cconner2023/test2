@@ -16,7 +16,6 @@ import {
   generateClinicPreKeys,
   assembleClinicBundle,
   importDhPublicKey,
-  makeClinicDeviceId,
 } from './clinicKeyManager'
 import * as store from './clinicKeyStore'
 import { x3dhInitiate, x3dhRespond } from './x3dh'

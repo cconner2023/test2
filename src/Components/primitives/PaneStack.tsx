@@ -28,7 +28,7 @@ interface PaneStackProps {
 
 function paneFooter(stack: StackController) {
   return stack.footer || stack.rightFooter ? (
-    <div className="flex items-center justify-between px-2 py-2">
+    <div className="flex items-center justify-between gap-2 pr-2 py-1">
       {stack.footer ?? <div />}
       {stack.rightFooter}
     </div>
@@ -52,11 +52,12 @@ function stackBody(stack: StackController, loading?: boolean) {
   )
 }
 
-function PaneStackPublisher({ host, onClose, stack, loading }: {
+function PaneStackPublisher({ host, onClose, stack, loading, body }: {
   host: PaneHost
   onClose: () => void
   stack: StackController
   loading?: boolean
+  body?: ReactNode
 }) {
   useEscBackout(!loading, () => (stack.onBack ?? onClose)())
   usePublishToPaneHost(host, {
@@ -66,9 +67,39 @@ function PaneStackPublisher({ host, onClose, stack, loading }: {
     actions: stack.headerActions,
     footer: paneFooter(stack),
     onClose,
-    body: stackBody(stack, loading),
+    body: body ?? stackBody(stack, loading),
   })
   return null
+}
+
+export function StackPane({ stack, isOpen, onClose, loading, width, zIndex, children }: {
+  stack: StackController
+  isOpen: boolean
+  onClose: () => void
+  loading?: boolean
+  width?: number
+  zIndex?: number
+  children: ReactNode
+}) {
+  const host = usePaneHost()
+  if (!stack.hasScreen) return null
+  if (host) return isOpen ? <PaneStackPublisher host={host} onClose={onClose} stack={stack} loading={loading} body={children} /> : null
+  return (
+    <PaneCard
+      isOpen={isOpen}
+      onClose={onClose}
+      closeOnEsc={false}
+      title={stack.title ?? ''}
+      onBack={stack.onBack}
+      leading={stack.headerLeft}
+      actions={stack.headerActions}
+      footer={paneFooter(stack)}
+      width={width}
+      zIndex={zIndex}
+    >
+      {children}
+    </PaneCard>
+  )
 }
 
 /** Mobile shell for a stack controller; hosts that own their useStack render this. */
@@ -107,13 +138,9 @@ export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 12
       ) : stack.headerLeft}
       rightContent={stack.rightFooter ?? undefined}
       actions={stack.headerActions}
+      footer={stack.footer ? <div className="flex items-center">{stack.footer}</div> : undefined}
     >
       {children}
-      {stack.footer && (
-        <div className="sticky bottom-0 bg-themewhite3 border-t border-tertiary/10 flex items-center px-2 py-2">
-          {stack.footer}
-        </div>
-      )}
     </Sheet>
   )
 }

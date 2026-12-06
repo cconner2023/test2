@@ -1,4 +1,5 @@
 import { getErrorMessage } from '../Utilities/errorUtils'
+import type { Json } from '../Types/database.types.generated'
 
 export type Result<T, E = string> =
   | { ok: true; data: T }
@@ -58,16 +59,33 @@ export async function callRpc<T = void>(
 // ─── Service-layer result helpers ────────────────────────────
 
 /** Standardised result type for service mutation operations. */
-export type ServiceResult<T extends Record<string, unknown> = Record<string, never>> =
+export type ServiceResult<T extends object = Record<never, never>> =
   | ({ success: true } & T)
   | { success: false; error: string }
 
 export function succeed(): { success: true }
-export function succeed<T extends Record<string, unknown>>(extra: T): { success: true } & T
-export function succeed(extra?: Record<string, unknown>) {
+export function succeed<T extends object>(extra: T): { success: true } & T
+export function succeed(extra?: object) {
   return extra ? { success: true, ...extra } : { success: true }
 }
 
 export function fail(error: string): { success: false; error: string } {
   return { success: false, error }
+}
+
+export function asJson(value: unknown): Json {
+  return value as Json
+}
+
+export function rpcNullable<T>(value: T | null | undefined): T {
+  return value as T
+}
+
+export function rpcRow(data: unknown): Record<string, unknown> | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  return data as Record<string, unknown>
+}
+
+export function rpcRows(data: unknown): Record<string, unknown>[] {
+  return Array.isArray(data) ? (data as Record<string, unknown>[]) : []
 }

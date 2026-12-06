@@ -2,14 +2,13 @@ import { useEffect, useCallback, useState } from 'react'
 import { MapPin, Check, ChevronRight, ChevronLeft, RefreshCw, X, Plus } from 'lucide-react'
 import { latLngToMgrs } from '../../lib/mgrsFormat'
 import { SectionCard } from '@/Components/primitives/Section'
-import { TextInput, TextArea } from '@/Components/primitives/FormInputs'
+import { TextInput, TextArea, CounterInput } from '@/Components/primitives/FormInputs'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type {
   MedevacRequest,
   MedevacMode,
-  MedevacWoundEntry,
   MedevacPrecedence,
   MedevacEquipment,
   MedevacNationality,
@@ -31,11 +30,6 @@ import { ActionPill } from '@/Components/primitives/ActionPill'
 interface MedevacFormProps {
   value?: MedevacRequest | null
   onChange: (req: MedevacRequest) => void
-  /**
-   * Render the inline W/P (wartime/peacetime) mode toggle at the top of the form.
-   * Default true. The KB 9-line surface sets this false because it drives mode
-   * from the drawer's BottomIsland instead (see KnowledgeBaseDrawer).
-   */
   showModeToggle?: boolean
 }
 
@@ -48,7 +42,6 @@ const SMOKE_COLOR_HEX: Record<typeof SMOKE_COLORS[number], string> = {
   White:  '#FFFFFF',
 }
 
-// ── Line metadata ──────────────────────────────────────────────────────────
 const LINE_TITLES_BASE = [
   '',
   'Pickup Site',
@@ -56,10 +49,10 @@ const LINE_TITLES_BASE = [
   'Patients by Precedence',
   'Special Equipment',
   'Patients by Type',
-  '', // 6 — dynamic
+  '',
   'Method of Marking',
   'Patient Nationality',
-  '', // 9 — dynamic
+  '',
 ]
 
 export function getLineTitle(line: number, mode: 'wartime' | 'peacetime'): string {
@@ -68,7 +61,6 @@ export function getLineTitle(line: number, mode: 'wartime' | 'peacetime'): strin
   return LINE_TITLES_BASE[line]
 }
 
-// ── Summary helpers ────────────────────────────────────────────────────────
 function lineSummary(line: number, req: MedevacRequest): { text: string; blank: boolean } {
   switch (line) {
     case 1:
@@ -134,7 +126,6 @@ function lineSummary(line: number, req: MedevacRequest): { text: string; blank: 
   }
 }
 
-// ── Public component ───────────────────────────────────────────────────────
 export function MedevacForm({ value, onChange, showModeToggle = true }: MedevacFormProps) {
   const isMobile = useIsMobile()
   const req = value ?? emptyMedevacRequest()
@@ -143,7 +134,6 @@ export function MedevacForm({ value, onChange, showModeToggle = true }: MedevacF
   return <MedevacFormInner req={req} update={update} isMobile={isMobile} onChange={onChange} showModeToggle={showModeToggle} />
 }
 
-// ── Master list view ───────────────────────────────────────────────────────
 function MedevacFormInner({
   req,
   update,
@@ -159,7 +149,6 @@ function MedevacFormInner({
 }) {
   const [activeLine, setActiveLine] = useState<number | null>(null)
 
-  // L5 + L8 must always sum to L3 total
   const l3total = medevacPatientTotal(req)
   useEffect(() => {
     const patch: Partial<MedevacRequest> = {}
@@ -208,9 +197,6 @@ function MedevacFormInner({
   return (
     <div className="space-y-3">
 
-      {/* Mode toggle (W/P). Rendered inline for embedded consumers (calendar
-          EventForm, map FeatureEditor). The KB 9-line hides this and drives mode
-          from the drawer's BottomIsland instead (showModeToggle=false). */}
       {showModeToggle && (
         <div className="flex items-center justify-end">
           <ActionPill>
@@ -235,7 +221,6 @@ function MedevacFormInner({
         </div>
       )}
 
-      {/* 9-row master list */}
       <SectionCard>
         {([1,2,3,4,5,6,7,8,9] as const).map(line => {
           const { text, blank } = lineSummary(line, req)
@@ -265,7 +250,6 @@ function MedevacFormInner({
         })}
       </SectionCard>
 
-      {/* Per-line editor */}
       <PaneSurface
         isOpen={activeLine !== null}
         onClose={closeAll}
@@ -302,7 +286,6 @@ function MedevacFormInner({
   )
 }
 
-// ── Wound list editor (L6 peacetime) ──────────────────────────────────────
 function WoundListEditor({ req, update }: {
   req: MedevacRequest
   update: (patch: Partial<MedevacRequest>) => void
@@ -366,7 +349,66 @@ function WoundListEditor({ req, update }: {
   )
 }
 
-// ── Per-line editor ────────────────────────────────────────────────────────
+function rowClass(isMobile: boolean) {
+  return `flex items-center justify-between border-b border-primary/6 last:border-0 ${
+    isMobile ? 'px-4 py-3' : 'px-3 py-2.5'
+  }`
+}
+
+function SelectRow({ code, label, selected, onSelect, danger, multi, isMobile }: {
+  code: string; label: string; selected: boolean
+  onSelect: () => void; danger?: boolean; multi?: boolean; isMobile: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`w-full text-left transition-all active:scale-[0.98] ${rowClass(isMobile)} ${
+        selected ? (danger ? 'bg-themeredred/5' : 'bg-themeblue3/5') : ''
+      }`}
+    >
+      <div>
+        <span className="text-[9pt] font-bold text-tertiary mr-2">{code}</span>
+        <span className={`${isMobile ? 'text-sm' : 'text-[10pt]'} ${
+          selected
+            ? danger ? 'text-themeredred font-medium' : 'text-primary font-medium'
+            : 'text-secondary'
+        }`}>{label}</span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        {multi && selected && <span className="text-[9pt] text-tertiary">✓</span>}
+        {!multi && selected && <Check size={13} className={danger ? 'text-themeredred' : 'text-primary'} />}
+      </div>
+    </button>
+  )
+}
+
+function CountRow({ code, label, val, onChg, max, isMobile }: {
+  code?: string; label: string; val: number; onChg: (n: number) => void
+  max?: number; isMobile: boolean
+}) {
+  return (
+    <div className={rowClass(isMobile)}>
+      <div className="min-w-0 pr-3">
+        {code && <span className="text-[9pt] font-bold text-tertiary mr-2">{code}</span>}
+        <span className={`text-secondary ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{label}</span>
+      </div>
+      <CounterInput value={val} onChange={onChg} max={max} ariaLabel={label} />
+    </div>
+  )
+}
+
+function InlineRow({ label, children, isMobile }: {
+  label: string; children: React.ReactNode; isMobile: boolean
+}) {
+  return (
+    <div className={rowClass(isMobile)}>
+      <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{label}</span>
+      {children}
+    </div>
+  )
+}
+
 export function LineEditor({
   line, req, update, isMobile, onL3Grow,
 }: {
@@ -374,7 +416,6 @@ export function LineEditor({
   req: MedevacRequest
   update: (patch: Partial<MedevacRequest>) => void
   isMobile: boolean
-  /** Optional — fired when the L3 patient total increases (TC3 MASCAL queue-grow). */
   onL3Grow?: (delta: number) => void
 }) {
   const [locating, setLocating] = useState(false)
@@ -393,74 +434,13 @@ export function LineEditor({
     )
   }
 
-  const inputCx = `w-full rounded-full border border-themeblue3/10 bg-transparent text-primary placeholder:text-tertiary focus:border-themeblue1/30 focus:outline-none transition-all duration-200 ${
-    isMobile ? 'py-2.5 px-4 text-sm' : 'py-2 px-3 text-[10pt]'
+  const inputCx = `w-full rounded-full border border-themeblue3/10 bg-transparent text-primary placeholder:text-tertiary focus:border-themeblue1/30 focus:outline-none transition-all duration-200 text-base md:text-[10pt] ${
+    isMobile ? 'py-2.5 px-4' : 'py-2 px-3'
   }`
+  const fieldCx = 'flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-[10pt]'
+  const rightFieldCx = `text-right ${fieldCx}`
 
-  const rowCx = `flex items-center justify-between border-b border-primary/6 last:border-0 ${
-    isMobile ? 'px-4 py-3' : 'px-3 py-2.5'
-  }`
-
-  function SelectRow({ code, label, selected, onSelect, danger, multi }: {
-    code: string; label: string; selected: boolean
-    onSelect: () => void; danger?: boolean; multi?: boolean
-  }) {
-    return (
-      <button
-        type="button"
-        onClick={onSelect}
-        className={`w-full text-left transition-all active:scale-[0.98] ${rowCx} ${
-          selected ? (danger ? 'bg-themeredred/5' : 'bg-themeblue3/5') : ''
-        }`}
-      >
-        <div>
-          <span className="text-[9pt] font-bold text-tertiary mr-2">{code}</span>
-          <span className={`${isMobile ? 'text-sm' : 'text-[10pt]'} ${
-            selected
-              ? danger ? 'text-themeredred font-medium' : 'text-primary font-medium'
-              : 'text-secondary'
-          }`}>{label}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {multi && selected && <span className="text-[9pt] text-tertiary">✓</span>}
-          {!multi && selected && <Check size={13} className={danger ? 'text-themeredred' : 'text-primary'} />}
-        </div>
-      </button>
-    )
-  }
-
-  function CountRow({ code, label, val, onChg, hint }: {
-    code?: string; label: string; val: number; onChg: (n: number) => void; hint?: string
-  }) {
-    return (
-      <div className={rowCx}>
-        <div>
-          {code && <span className="text-[9pt] font-bold text-tertiary mr-2">{code}</span>}
-          <span className={`text-secondary ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{label}</span>
-          {hint && <span className="text-[9pt] text-tertiary ml-2">{hint}</span>}
-        </div>
-        <input
-          type="number"
-          min={0}
-          value={val || ''}
-          placeholder="0"
-          onChange={e => onChg(Math.max(0, parseInt(e.target.value) || 0))}
-          className={`w-14 text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none ${
-            isMobile ? 'text-base' : 'text-[10pt]'
-          }`}
-        />
-      </div>
-    )
-  }
-
-  function InlineRow({ label, children }: { label: string; children: React.ReactNode }) {
-    return (
-      <div className={rowCx}>
-        <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{label}</span>
-        {children}
-      </div>
-    )
-  }
+  const rowCx = rowClass(isMobile)
 
   const l3total = medevacPatientTotal(req)
 
@@ -469,12 +449,13 @@ export function LineEditor({
       return (
         <div>
           <div className={rowCx}>
-            <input
-              type="text"
+            <TextInput
+              bare
               value={req.l1}
-              onChange={e => update({ l1: e.target.value.toUpperCase() })}
+              onChange={v => update({ l1: v.toUpperCase() })}
               placeholder="MGRS grid"
-              className="flex-1 bg-transparent font-mono tracking-wider text-primary placeholder:text-tertiary focus:outline-none text-[10pt]"
+              ariaLabel="MGRS grid"
+              inputClassName="flex-1 bg-transparent font-mono tracking-wider text-primary placeholder:text-tertiary focus:outline-none text-base md:text-[10pt]"
             />
             <button
               type="button"
@@ -490,12 +471,13 @@ export function LineEditor({
             </button>
           </div>
           <div className={rowCx}>
-            <input
-              type="text"
+            <TextInput
+              bare
               value={req.l1d ?? ''}
-              onChange={e => update({ l1d: e.target.value })}
+              onChange={v => update({ l1d: v })}
               placeholder="Description (optional)"
-              className={`flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none ${isMobile ? 'text-sm' : 'text-[10pt]'}`}
+              ariaLabel="Pickup site description"
+              inputClassName={fieldCx}
             />
           </div>
         </div>
@@ -504,31 +486,34 @@ export function LineEditor({
     case 2:
       return (
         <div>
-          <InlineRow label="Freq">
-            <input
-              type="text"
+          <InlineRow isMobile={isMobile} label="Freq">
+            <TextInput
+              bare
               value={req.l2f}
-              onChange={e => update({ l2f: e.target.value })}
+              onChange={v => update({ l2f: v })}
               placeholder="46.50"
-              className={`flex-1 text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none ${isMobile ? 'text-sm' : 'text-[10pt]'}`}
+              ariaLabel="Frequency"
+              inputClassName={rightFieldCx}
             />
           </InlineRow>
-          <InlineRow label="Call Sign">
-            <input
-              type="text"
+          <InlineRow isMobile={isMobile} label="Call Sign">
+            <TextInput
+              bare
               value={req.l2c}
-              onChange={e => update({ l2c: e.target.value.toUpperCase() })}
+              onChange={v => update({ l2c: v.toUpperCase() })}
               placeholder="DUSTOFF 6"
-              className={`flex-1 text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none ${isMobile ? 'text-sm' : 'text-[10pt]'}`}
+              ariaLabel="Call sign"
+              inputClassName={rightFieldCx}
             />
           </InlineRow>
-          <InlineRow label="Suffix">
-            <input
-              type="text"
+          <InlineRow isMobile={isMobile} label="Suffix">
+            <TextInput
+              bare
               value={req.l2s ?? ''}
-              onChange={e => update({ l2s: e.target.value.toUpperCase() })}
+              onChange={v => update({ l2s: v.toUpperCase() })}
               placeholder="Alpha"
-              className={`flex-1 text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none ${isMobile ? 'text-sm' : 'text-[10pt]'}`}
+              ariaLabel="Call sign suffix"
+              inputClassName={rightFieldCx}
             />
           </InlineRow>
         </div>
@@ -539,6 +524,7 @@ export function LineEditor({
         <div>
           {(['A','B','C','D','E'] as MedevacPrecedence[]).map(p => (
             <CountRow
+              isMobile={isMobile}
               key={p}
               code={p}
               label={MEDEVAC_PRECEDENCE_LABELS[p]}
@@ -562,6 +548,7 @@ export function LineEditor({
         <div>
           {(['A','B','C','D'] as MedevacEquipment[]).map(eq => (
             <SelectRow
+              isMobile={isMobile}
               key={eq}
               code={eq}
               label={MEDEVAC_EQUIPMENT_LABELS[eq]}
@@ -582,14 +569,16 @@ export function LineEditor({
       return (
         <div>
           <CountRow
-            code="L" label="Litter" val={req.l5l}
+            isMobile={isMobile}
+            code="L" label="Litter" val={req.l5l} max={l3total}
             onChg={n => {
               const newL = Math.min(n, l3total)
               update({ l5l: newL, l5a: Math.max(0, l3total - newL) })
             }}
           />
           <CountRow
-            code="A" label="Ambulatory" val={req.l5a}
+            isMobile={isMobile}
+            code="A" label="Ambulatory" val={req.l5a} max={l3total}
             onChg={n => {
               const newA = Math.min(n, l3total)
               update({ l5l: Math.max(0, l3total - newA), l5a: newA })
@@ -610,6 +599,7 @@ export function LineEditor({
         <div>
           {(['N','P','E','X'] as const).map(s => (
             <SelectRow
+              isMobile={isMobile}
               key={s}
               code={s}
               label={MEDEVAC_SECURITY_LABELS[s]}
@@ -626,6 +616,7 @@ export function LineEditor({
         <div>
           {(['A','B','C','D','E'] as const).map(m => (
             <SelectRow
+              isMobile={isMobile}
               key={m}
               code={m}
               label={MEDEVAC_MARKING_LABELS[m]}
@@ -660,12 +651,13 @@ export function LineEditor({
           )}
           {req.l7 === 'E' && (
             <div className="px-4 py-3">
-              <input
-                type="text"
+              <TextInput
+                bare
                 value={req.l7o ?? ''}
-                onChange={e => update({ l7o: e.target.value })}
+                onChange={v => update({ l7o: v })}
                 placeholder="Describe marking method"
-                className={inputCx}
+                ariaLabel="Marking method"
+                inputClassName={inputCx}
               />
             </div>
           )}
@@ -677,10 +669,12 @@ export function LineEditor({
         <div>
           {(['A','B','C','D','E'] as MedevacNationality[]).map(nat => (
             <CountRow
+              isMobile={isMobile}
               key={nat}
               code={nat}
               label={MEDEVAC_NATIONALITY_LABELS[nat]}
               val={req.l8[nat] ?? 0}
+              max={l3total}
               onChg={n => {
                 const capped = Math.min(n, l3total)
                 if (nat === 'A') {
@@ -708,7 +702,7 @@ export function LineEditor({
               onChange={v => update({ l9p: v })}
               placeholder="Detailed terrain feature description at pickup site"
               rows={4}
-              inputClassName={`w-full rounded-xl border border-themeblue3/10 bg-transparent text-primary placeholder:text-tertiary focus:border-themeblue1/30 focus:outline-none transition-all duration-200 resize-none px-3 py-2 ${isMobile ? 'text-sm' : 'text-[10pt]'}`}
+              inputClassName={`w-full rounded-xl border border-themeblue3/10 bg-transparent text-primary placeholder:text-tertiary focus:border-themeblue1/30 focus:outline-none transition-all duration-200 resize-none px-3 py-2 text-base md:text-[10pt]`}
             />
           </div>
         )
@@ -717,6 +711,7 @@ export function LineEditor({
         <div>
           {(['N','B','C','R'] as const).map(n => (
             <SelectRow
+              isMobile={isMobile}
               key={n}
               code={n}
               label={MEDEVAC_NBC_LABELS[n]}

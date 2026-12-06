@@ -1,6 +1,6 @@
 import { useCallback, useState, useEffect, useRef, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Pin, Plus, Trash2, Users, MessageSquare, Map as MapIcon, Package, FileText } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Pin, Plus, Trash2, MessageSquare, Map as MapIcon, Package } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '../../Hooks/useAuth'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -22,8 +22,6 @@ import { useClinicMedics } from '../../Hooks/useClinicMedics'
 import { useLongPress } from '../../Hooks/useLongPress'
 import { getDisplayName } from '../../Utilities/nameUtils'
 import { lastActivityMessage, activityPreview } from '../../Utilities/conversationActivity'
-import { UserAvatar } from '../Settings/UserAvatar'
-import { useAvatar } from '../../Utilities/AvatarContext'
 import type { SavedNote } from '../../lib/savedNotesDb'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import { displayGroupName, type GroupInfo } from '../../lib/signal/groupTypes'
@@ -39,10 +37,12 @@ import { useClinicCategoryColorsSync } from '../../Hooks/useClinicCategoryColors
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { useRowDensity, type RowDensity } from '@/Components/primitives/rowDensity'
+import { SavedNoteRow } from '../SavedNoteRow'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { EmptyState } from '@/Components/primitives/EmptyState'
-import { SectionCard } from '@/Components/primitives/Section'
+import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard'
 
 const WEEK_PREVIEW_LIMIT = 3
 const NOTES_PREVIEW_LIMIT = 3
@@ -104,13 +104,6 @@ function ConvRowContent({ entry, lastText, unread, isPinned }: {
 
   return (
     <div className="flex items-center gap-4 px-3 py-3 active:bg-themeblue2/5">
-      {entry.type === 'group' ? (
-        <div className="w-8 h-8 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
-          <Users size={15} className="text-themeblue2" />
-        </div>
-      ) : (
-        <UserAvatar avatarId={entry.medic?.avatarId} avatarBlob={entry.medic?.avatarBlob} userId={entry.medic?.id} firstName={entry.medic?.firstName} lastName={entry.medic?.lastName} className="w-8 h-8" />
-      )}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1">
           {isPinned && <Pin size={9} className="text-themeblue2 shrink-0" />}
@@ -177,7 +170,6 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   const openMessagesConversation = useNavigationStore(s => s.openMessagesConversation)
   const { medics } = useClinicMedics()
   const profile = useAuthStore(s => s.profile)
-  const { currentAvatar } = useAvatar()
   const [liftedMenu, setLiftedMenu] = useState<{ rect: DOMRect; row: ReactNode; items: ContextMenuItem[] } | null>(null)
   const closeMenu = useCallback(() => setLiftedMenu(null), [])
   const [ellipsisMenu, setEllipsisMenu] = useState<{ rect: DOMRect; items: ContextMenuItem[] } | null>(null)
@@ -203,7 +195,7 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
           middleInitial: null,
           rank: null,
           credential: null,
-          avatarId: currentAvatar.id,
+          avatarId: null,
         }
         entries.push({ key, type: 'contact', lastMessageTime: lastTime, isSelf: true, medic: selfMedic })
       } else if (groups[key]) {
@@ -314,24 +306,8 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
 
 // ── My Notes widget ──────────────────────────────────────────────────────────
 
-function SavedNoteRowContent({ note }: { note: SavedNote }) {
-  const meta = [
-    note.kind === 'provider' ? 'Provider' : note.dispositionType,
-    new Date(note.savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
-  ].filter(Boolean).join(' · ')
-  return (
-    <div className="flex items-center gap-4 px-3 py-3 active:bg-themeblue2/5">
-      <div className="w-8 h-8 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
-        {note.symptomIcon
-          ? <span className="text-[11pt] leading-none">{note.symptomIcon}</span>
-          : <FileText size={15} className="text-themeblue2" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-[10pt] font-medium text-primary truncate">{note.symptomText}</p>
-        <p className="text-[9pt] text-secondary truncate">{meta}</p>
-      </div>
-    </div>
-  )
+function SavedNoteRowContent({ note, density }: { note: SavedNote; density: RowDensity }) {
+  return <SavedNoteRow note={note} density={density} className="px-3 py-3 active:bg-themeblue2/5" />
 }
 
 /** Device-local My Notes — same entries as the side nav list, newest first. */
@@ -341,6 +317,7 @@ function SavedNotesWidget() {
   const loadNotes = useSavedNotesStore(s => s.load)
   const openSavedNote = useOpenSavedNote()
   const noteActions = useSavedNoteActions()
+  const density = useRowDensity()
   const toggleMenu = useNavigationStore(s => s.toggleMenu)
   const [liftedMenu, setLiftedMenu] = useState<{ rect: DOMRect; note: SavedNote } | null>(null)
   const [ellipsisMenu, setEllipsisMenu] = useState<{ rect: DOMRect; note: SavedNote } | null>(null)
@@ -364,16 +341,16 @@ function SavedNotesWidget() {
               onTap={() => { void openSavedNote(note) }}
               onOpenMenu={(rect) => setLiftedMenu({ rect, note })}
             >
-              <SavedNoteRowContent note={note} />
+              <SavedNoteRowContent note={note} density={density} />
             </ConvRow>
           </div>
           <button
             type="button"
             onClick={(e) => setEllipsisMenu({ note, rect: e.currentTarget.getBoundingClientRect() })}
             aria-label="Note actions"
-            className="w-7 h-7 mr-2 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
+            className="w-8 h-8 mr-2 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
           >
-            <MoreHorizontal size={15} />
+            <MoreHorizontal size={density.iconSize} />
           </button>
         </div>
       ))}
@@ -388,7 +365,7 @@ function SavedNotesWidget() {
       <AnchoredMenu
         isOpen={!!liftedMenu}
         anchorRect={liftedMenu?.rect ?? null}
-        row={liftedMenu ? <SavedNoteRowContent note={liftedMenu.note} /> : null}
+        row={liftedMenu ? <SavedNoteRowContent note={liftedMenu.note} density={density} /> : null}
         items={liftedMenu ? noteActions(liftedMenu.note) : []}
         onClose={closeMenu}
         layout="list"
@@ -562,6 +539,23 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
       .filter(id => id !== 'tracking' || showTrackingWidget)
   )).sort((a, b) => (b === 'week-view' ? 1 : 0) - (a === 'week-view' ? 1 : 0))
 
+  const HALF_WIDTH_IDS: OverviewWidgetId[] = ['map-overlay', 'property']
+  const tiles: { id: OverviewWidgetId; full: boolean }[] = []
+  const pending = [...widgets]
+  while (pending.length > 0) {
+    const id = pending.shift() as OverviewWidgetId
+    if (!HALF_WIDTH_IDS.includes(id)) {
+      tiles.push({ id, full: true })
+      continue
+    }
+    const partnerIdx = pending.findIndex(q => HALF_WIDTH_IDS.includes(q))
+    if (partnerIdx === -1) {
+      tiles.push({ id, full: true })
+      continue
+    }
+    tiles.push({ id, full: false }, { id: pending.splice(partnerIdx, 1)[0], full: false })
+  }
+
   const renderActionOverlay = (id: OverviewWidgetId) => {
     const action = widgetAction(id)
     if (!action) return null
@@ -576,14 +570,12 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     switch (id) {
       case 'map-overlay':
         return (
-          <div key="map-overlay" className="h-full min-h-[120px] p-1.5 relative">
-            <div className="w-full h-full rounded-lg overflow-hidden">
-              <MissionMapCard
-                overlayFeatures={missionOverlayFeatures}
-                overlayId={missionOverlayId}
-                onClick={() => setShowMapOverlayDrawer(true, missionOverlayId)}
-              />
-            </div>
+          <div key="map-overlay" className="h-full min-h-[120px] relative">
+            <MissionMapCard
+              overlayFeatures={missionOverlayFeatures}
+              overlayId={missionOverlayId}
+              onClick={() => setShowMapOverlayDrawer(true, missionOverlayId)}
+            />
             {renderActionOverlay(id)}
           </div>
         )
@@ -639,7 +631,7 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
         return (
           <div key="week-view" ref={weekViewRef} className="px-3 pt-0.5 pb-3.5 relative">
             <div className="grid grid-cols-7 mb-0.5">
-              {weekDays.map((day, i) => {
+              {weekDays.map((_day, i) => {
                 const isWeekend = i >= 5
                 return (
                   <div key={i} className="flex justify-center">
@@ -775,20 +767,24 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
   return (
     <div className="w-full max-w-5xl mx-auto">
       {widgets.length === 0 ? (
-        <SectionCard>
+        <GradientBorderCard>
           <div className="flex items-center justify-center h-[80px]">
             <span className="text-[10pt] text-secondary">No widgets selected</span>
           </div>
-        </SectionCard>
+        </GradientBorderCard>
       ) : (
         <div className="grid grid-cols-2 gap-2">
-          {widgets.map(id => (
-            <SectionCard key={id} className={`flex flex-col ${id === 'week-view' ? 'col-span-2' : ''}`}>
+          {tiles.map(({ id, full }) => (
+            <GradientBorderCard
+              key={id}
+              className={full ? 'col-span-2' : ''}
+              faceClassName="bg-themewhite2 h-full"
+            >
               {id === 'week-view' ? dateNavRow : tileHeader(id)}
               <div className="flex-1 min-h-0">
                 {renderWidget(id)}
               </div>
-            </SectionCard>
+            </GradientBorderCard>
           ))}
         </div>
       )}

@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
-import { Copy, Spline, Hexagon, Navigation } from 'lucide-react';
+import { Copy, Spline, Hexagon } from 'lucide-react';
 import { ToggleSwitch } from '../Settings/ToggleSwitch';
 import { latLngToMgrs } from '../../lib/mgrsFormat';
 import { latLngToUTM } from './utmProjection';
@@ -237,14 +237,8 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, i
     void copyText(mgrs, 'MGRS copied');
   }, [mgrs]);
 
-  const mapsDirUrl = useMemo(() => {
-    if (feature.geometry.length === 0) return '';
-    const [lat, lng] = feature.geometry[0];
-    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-  }, [feature.geometry]);
-
   return (
-    <div className="flex flex-col pb-[calc(env(safe-area-inset-bottom)+3rem)]">
+    <div className="flex flex-col">
       {isEditMode && (
         <div className="rounded-2xl overflow-hidden">
           <TextInput
@@ -283,18 +277,6 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, i
             <div className="text-[9pt] text-tertiary truncate">
               {addressLoading ? 'Locating…' : (address || 'No address')}
             </div>
-            {mapsDirUrl && (
-              <div className="mt-1 flex items-center gap-4">
-                <a
-                  href={mapsDirUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-[9pt] font-medium text-themeblue3 active:scale-95 transition-all"
-                >
-                  <Navigation size={12} /> Directions
-                </a>
-              </div>
-            )}
           </div>
         </div>
       )}

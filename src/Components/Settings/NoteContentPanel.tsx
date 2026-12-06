@@ -1,5 +1,4 @@
 import { ClipboardList, TextCursorInput, ChevronRight, LayoutTemplate, Home, Building2, Sparkles } from 'lucide-react';
-import { useAuthStore } from '../../stores/useAuthStore';
 import { useTemplateSubscription } from '../../Hooks/useTemplateSubscription';
 import { useUserProfile } from '../../Hooks/useUserProfile';
 import { useBetaFlag } from '../../lib/betaFeatures';
@@ -14,7 +13,6 @@ interface NoteContentPanelProps {
 }
 
 export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanelProps) => {
-    const isProviderRole = useAuthStore((s) => s.isProviderRole);
     const { isLoaned, memberships, toggle } = useTemplateSubscription();
 
     // Algorithm → note seeding: opt-in switch, beta flag promoted.
@@ -50,12 +48,12 @@ export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanel
     const tile = 'rounded-xl bg-themewhite2';
     const rows = [
         ...sections,
-        ...(isProviderRole ? [{
+        {
             icon: LayoutTemplate,
             label: 'Provider Templates',
             subtitle: 'Note skeletons from your shortcuts',
             navigateTo: 'provider-templates',
-        }] : []),
+        },
     ];
 
     // Tiles rather than one divided card so the rows can wrap into columns when

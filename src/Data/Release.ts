@@ -4,11 +4,11 @@ export interface ReleaseNoteTypes {
     type: 'bug' | 'added' | 'changed' | 'planned' | 'started'
     text?: string,
     explain?: string
-    /** Role gate — who sees this note. Omit (or 'medic') = everyone. 'supervisor' /
-     *  'provider' hide the note from users who lack that role, since they can't access
+    /** Role gate — who sees this note. Omit (or 'medic') = everyone. 'supervisor'
+     *  hides the note from users who lack that role, since they can't access
      *  the feature anyway. Mirrors GuideSection.tier so a note and its linked User Guide
      *  section stay aligned. */
-    tier?: 'medic' | 'supervisor' | 'provider'
+    tier?: 'medic' | 'supervisor'
     /** id of a User Guide section/subsection (see UserGuideAnchorsById in
      *  src/Data/UserGuide.ts). When set, the note becomes a tappable "Read more"
      *  row that opens the User Guide drawer and scrolls to that anchor. The link

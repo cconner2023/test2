@@ -38,7 +38,7 @@ export interface DeviceRegistrationResult {
 export interface SyncMessagePayload {
   forPeerId: string           // peer this message belongs to
   serialized: string          // serializeContent() output
-  originalMessageType: 'initial' | 'message' | 'request' | 'request-accepted' | 'delete'
+  originalMessageType: 'initial' | 'message' | 'request' | 'request-accepted' | 'delete' | 'sync'
   originalTimestamp: string
   originalMessageId: string   // for dedup on receiving device
   forGroupId?: string         // group this message belongs to (if group message)
@@ -139,6 +139,7 @@ export interface DecryptedSignalMessage {
   reactions?: Record<string, string[]>
   /** Populated on read-sync messages — signals that peer's messages were read on another device. */
   _readSync?: { peerId: string; messageIds: string[]; readAt: string }
+  _deletedRoot?: boolean
   /** Present when this message is a delivery receipt (not a user-visible message).
    *  originIds are the shared fan-out identities of the acked messages — the
    *  sender matches on these so EVERY group member's receipt lands on the right

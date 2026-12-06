@@ -2,27 +2,16 @@ import { ChevronRight } from 'lucide-react';
 import type { GuideChapter } from '../../Data/UserGuide';
 
 interface UserGuideTreeProps {
-    /** Already role-gated + search-filtered chapters. */
     chapters: GuideChapter[];
-    /** Currently scrolled-to anchor id — highlighted in the tree. */
     activeId: string | null;
-    /** Chapter ids that are expanded. Ignored when `expandAll` is set. */
     expandedChapters: Set<string>;
-    /** Section ids that are expanded (reveals their subsections). Ignored when `expandAll`. */
     expandedSections: Set<string>;
     onToggleChapter: (id: string) => void;
     onToggleSection: (id: string) => void;
-    /** Scroll the body to this anchor (and, on mobile, dismiss the sheet). */
     onJump: (anchorId: string) => void;
-    /** Force every branch open — used while a search query is active. */
     expandAll?: boolean;
 }
 
-/**
- * Three-level collapsible table of contents: Chapter → Section → Subsection.
- * Rows split responsibilities — the chevron toggles a branch, the label jumps
- * the body to that anchor. Sections with no subsections are leaves (no chevron).
- */
 export function UserGuideTree({
     chapters,
     activeId,
@@ -39,7 +28,6 @@ export function UserGuideTree({
                 const chapterOpen = expandAll || expandedChapters.has(chapter.id);
                 return (
                     <div key={chapter.id} className="mb-0.5">
-                        {/* L1 — chapter */}
                         <button
                             onClick={() => onToggleChapter(chapter.id)}
                             className="w-full flex items-center gap-1.5 px-3 py-2 text-left active:scale-[0.99] transition-transform"
@@ -53,7 +41,6 @@ export function UserGuideTree({
                             </span>
                         </button>
 
-                        {/* L2 — sections */}
                         <div
                             className="grid transition-[grid-template-rows] duration-200 ease-out"
                             style={{ gridTemplateRows: chapterOpen ? '1fr' : '0fr' }}
@@ -90,7 +77,6 @@ export function UserGuideTree({
                                                 </button>
                                             </div>
 
-                                            {/* L3 — subsections */}
                                             {hasSubs && (
                                                 <div
                                                     className="grid transition-[grid-template-rows] duration-200 ease-out"

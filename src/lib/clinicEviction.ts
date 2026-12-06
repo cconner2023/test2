@@ -77,6 +77,7 @@ export async function evictClinicData(clinicId: string): Promise<void> {
       holders: new Map(),
       clinicMembers: [],
       clinicId: null,
+      rootLocationId: null,
     })
   }
 

@@ -249,7 +249,7 @@ describe('1:1 handshake', () => {
     const vault = await makeParty('bob')
     const aId = await a.km.ensureLocalIdentity()
     const vId = await vault.km.ensureLocalIdentity()
-    const spk = (await vault.store.loadSignedPreKey(vault.bundle.signedPreKey.keyId)) as {
+    const spk = (await vault.store.loadSignedPreKey(vault.bundle.signedPreKey.keyId)) as unknown as {
       keyId: number; publicKey: CryptoKey; privateKey: CryptoKey; publicKeyBase64: string
     }
     const keys = {
@@ -270,7 +270,7 @@ describe('1:1 handshake', () => {
     const m = await makeParty('mallory')
     const mId = await m.km.ensureLocalIdentity()
     const vId = await vault.km.ensureLocalIdentity()
-    const spk = (await vault.store.loadSignedPreKey(vault.bundle.signedPreKey.keyId)) as {
+    const spk = (await vault.store.loadSignedPreKey(vault.bundle.signedPreKey.keyId)) as unknown as {
       keyId: number; publicKey: CryptoKey; privateKey: CryptoKey; publicKeyBase64: string
     }
     const keys = { dhPrivateKey: vId.dhPrivateKey, dhPublicKeyBase64: vId.dhPublicKeyBase64, signedPreKeys: [spk], preKeys: [] }

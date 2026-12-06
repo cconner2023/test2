@@ -41,11 +41,13 @@ function fetchClinicConfig(clinicId: string, key: string): Promise<ClinicConfig>
   const existing = inflight.get(key)
   if (existing) return existing
 
-  const p = supabase
-    .from('clinics')
-    .select(CLINIC_CONFIG_COLUMNS)
-    .eq('id', clinicId)
-    .single()
+  const p = Promise.resolve(
+    supabase
+      .from('clinics')
+      .select(CLINIC_CONFIG_COLUMNS)
+      .eq('id', clinicId)
+      .single()
+  )
     .then(({ data, error }) => {
       inflight.delete(key)
       if (error || !data) {

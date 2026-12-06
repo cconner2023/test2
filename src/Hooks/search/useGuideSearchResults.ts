@@ -7,15 +7,14 @@ import type { SearchResultType } from '@/Types/CatTypes';
 const MAX_RESULTS = 20;
 
 export function useGuideSearchResults(query: string): SearchResultType[] {
-    const { isAuthenticated, isSupervisorRole, isProviderRole } = useAuth();
+    const { isAuthenticated, isSupervisorRole } = useAuth();
 
     return useMemo(() => {
         const q = query.trim().toLowerCase();
         if (!q || !isAuthenticated) return [];
 
         const gate = (s: GuideSection) => {
-            if (s.tier === 'supervisor') return isSupervisorRole;
-            if (s.tier === 'provider') return isProviderRole;
+            if (s.tier === 'supervisor' && !isSupervisorRole) return false;
             return true;
         };
 
@@ -50,5 +49,5 @@ export function useGuideSearchResults(query: string): SearchResultType[] {
             }
         }
         return results;
-    }, [query, isAuthenticated, isSupervisorRole, isProviderRole]);
+    }, [query, isAuthenticated, isSupervisorRole]);
 }

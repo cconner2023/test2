@@ -6,6 +6,7 @@ import { base64ToBytes, bytesToBase64 } from '../../lib/base64Utils'
 import { aesGcmEncrypt } from '../../lib/aesGcm'
 import { padAttachment } from '../../lib/attachmentPadding'
 import { submitOncallVoicemail, type OncallGreetingWire } from '../../lib/oncallAnonService'
+import { AUTH_CARD } from '@/Components/AuthChrome'
 
 const MAX_SECONDS = 60
 
@@ -14,19 +15,13 @@ interface Props {
   passcode: string
   passphrase: string
   callId: string
-  /** Plaintext cluster greeting — auto-played once before recording, if set. */
+
   greeting: OncallGreetingWire | null
   onClose: () => void
 }
 
 type State = 'greeting' | 'idle' | 'recording' | 'sending' | 'done' | 'error'
 
-/**
- * Outside-bundle voicemail composer. Records (≤60s), AES-GCM-encrypts the blob with a
- * random key, and hands the ciphertext + key to the oncall-resolve EDGE FN (which uploads
- * the blob to storage and authors the resolved card E2E). No seal-to-clinic-key, no
- * `src/lib/signal/*` import — just WebCrypto AES-GCM (aesGcm).
- */
 export function OncallVoicemailRecorder({ supabase, passcode, passphrase, callId, greeting, onClose }: Props) {
   const [state, setState] = useState<State>(greeting ? 'greeting' : 'idle')
   const [seconds, setSeconds] = useState(0)
@@ -39,9 +34,6 @@ export function OncallVoicemailRecorder({ supabase, passcode, passphrase, callId
     if (tickRef.current) { clearInterval(tickRef.current); tickRef.current = null }
   }, [])
 
-  // Auto-play the cluster greeting once, then fall through to the recorder. A
-  // play failure (autoplay blocked, decode error) just advances to recording —
-  // the greeting is a courtesy, never a gate.
   useEffect(() => {
     if (state !== 'greeting') return
     if (!greeting) { setState('idle'); return }
@@ -75,8 +67,7 @@ export function OncallVoicemailRecorder({ supabase, passcode, passphrase, callId
     setState('sending')
     try {
       const rec = await controller.stop()
-      // Random AES-256-GCM key; encrypt the padded blob (aesGcmEncrypt prepends the
-      // 12-byte IV). Padding tells oncall-resolve to store on R2 v/, where readers unpad.
+
       const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
       const plain = new Uint8Array(await rec.blob.arrayBuffer())
       const combined = await aesGcmEncrypt(key, padAttachment(plain))
@@ -119,10 +110,8 @@ export function OncallVoicemailRecorder({ supabase, passcode, passphrase, callId
 
   return (
     <>
-      <div className="pb-2">
-        <p className="text-[9pt] font-semibold text-secondary tracking-widest uppercase">Voicemail</p>
-      </div>
-      <div className="rounded-2xl bg-themewhite2 overflow-hidden px-4 py-5">
+      <div className={`${AUTH_CARD} px-4 py-5`}>
+        <p className="text-[9pt] text-tertiary uppercase tracking-widest mb-2">Voicemail</p>
         {state === 'greeting' && (
           <>
             <div className="flex items-center justify-center gap-2 mb-4">

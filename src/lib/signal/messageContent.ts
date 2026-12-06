@@ -3,6 +3,7 @@ import type { EventCategory, EventStatus, CategorySwatchId } from '../../Types/C
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
 import type { LocationTag } from '../../Types/PropertyTypes'
 import type { EchelonReadinessSummary } from '../echelonSummary'
+import type { AuditDomain, AuditEventType, AuditSubjectType } from '../auditTypes'
 
 export interface ReplyTo {
   messageId: string
@@ -139,6 +140,27 @@ export interface ReadinessSummaryContent {
   data: EchelonReadinessSummary
 }
 
+export interface AuditEventPayload {
+  id: string
+  clinic_id: string
+  target_clinic_ids?: string[]
+  originId?: string
+  actor_id: string | null
+  domain: AuditDomain
+  event_type: AuditEventType
+  subject_type: AuditSubjectType
+  subject_id: string
+  occurred_at: string
+  created_at: string
+  payload?: Record<string, unknown> | null
+}
+
+export interface AuditEventContent {
+  type: 'audit_event'
+  action: 'create' | 'update' | 'delete'
+  data: AuditEventPayload
+}
+
 export interface IntakeRequestContent {
   type: 'intake_request'
   intake_id: string
@@ -268,7 +290,7 @@ export interface ReactionContent {
   remove?: boolean
 }
 
-export type MessageContent = TextContent | ImageContent | VoiceContent | FileContent | CalendarEventContent | MapOverlayContent | MapFeatureContent | PropertyEventContent | ReadinessSummaryContent | SharedRefContent | SharedBundleContent | IntakeRequestContent | OncallCallContent | OutsideMessageContent | OutsideSessionContent | OutsideSessionUpdate | OutsideEntityContent | OutsideEntityReplyContent | ReactionContent
+export type MessageContent = TextContent | ImageContent | VoiceContent | FileContent | CalendarEventContent | MapOverlayContent | MapFeatureContent | PropertyEventContent | AuditEventContent | ReadinessSummaryContent | SharedRefContent | SharedBundleContent | IntakeRequestContent | OncallCallContent | OutsideMessageContent | OutsideSessionContent | OutsideSessionUpdate | OutsideEntityContent | OutsideEntityReplyContent | ReactionContent
 
 interface WireReplyTo {
   id: string
@@ -318,13 +340,13 @@ interface WireFile {
 interface WireCalendarEvent {
   t: 'e'
   a: 'c' | 'u' | 'd'
-  d: Record<string, unknown>
+  d: unknown
 }
 
 interface WireMapOverlay {
   t: 'o'
   a: 'c' | 'u' | 'd'
-  d: Record<string, unknown>
+  d: unknown
 }
 
 interface WireMapFeature {
@@ -339,6 +361,12 @@ interface WirePropertyEvent {
   t: 'p'
   a: 'c' | 'u' | 'd'
   e: PropertyEntity
+  d: Record<string, unknown>
+}
+
+interface WireAuditEvent {
+  t: 'au'
+  a: 'c' | 'u' | 'd'
   d: Record<string, unknown>
 }
 
@@ -420,7 +448,7 @@ interface WireOutsideEntityReply {
   ts: string
 }
 
-type WireContent = WireText | WireImage | WireVoice | WireFile | WireCalendarEvent | WireMapOverlay | WireMapFeature | WirePropertyEvent | WireReadinessSummary | WireSharedRef | WireSharedBundle | WireIntake | WireOutsideMessage | WireOutsideEntityReply | WireOncallCall | WireReaction
+type WireContent = WireText | WireImage | WireVoice | WireFile | WireCalendarEvent | WireMapOverlay | WireMapFeature | WirePropertyEvent | WireAuditEvent | WireReadinessSummary | WireSharedRef | WireSharedBundle | WireIntake | WireOutsideMessage | WireOutsideEntityReply | WireOncallCall | WireReaction
 
 function toWireReplyTo(replyTo?: ReplyTo): WireReplyTo | undefined {
   if (!replyTo) return undefined
@@ -468,7 +496,7 @@ export function serializeContent(content: MessageContent): string {
     const wire: WireCalendarEvent = {
       t: 'e',
       a: actionMap[content.action],
-      d: content.data as Record<string, unknown>,
+      d: content.data,
     }
     return JSON.stringify(wire)
   }
@@ -478,7 +506,7 @@ export function serializeContent(content: MessageContent): string {
     const wire: WireMapOverlay = {
       t: 'o',
       a: actionMap[content.action],
-      d: content.data as Record<string, unknown>,
+      d: content.data,
     }
     return JSON.stringify(wire)
   }
@@ -501,6 +529,16 @@ export function serializeContent(content: MessageContent): string {
       t: 'p',
       a: actionMap[content.action],
       e: content.entity,
+      d: content.data as unknown as Record<string, unknown>,
+    }
+    return JSON.stringify(wire)
+  }
+
+  if (content.type === 'audit_event') {
+    const actionMap = { create: 'c', update: 'u', delete: 'd' } as const
+    const wire: WireAuditEvent = {
+      t: 'au',
+      a: actionMap[content.action],
       d: content.data as unknown as Record<string, unknown>,
     }
     return JSON.stringify(wire)
@@ -628,7 +666,8 @@ export interface ParsedContent {
 export function parseMessageContent(raw: string): ParsedContent {
   try {
     const wire = JSON.parse(raw) as WireContent
-    const replyTo = wire.rt ? { messageId: wire.rt.id, preview: wire.rt.p } : undefined
+    const wireReplyTo = 'rt' in wire ? wire.rt : undefined
+    const replyTo = wireReplyTo ? { messageId: wireReplyTo.id, preview: wireReplyTo.p } : undefined
 
     if (wire.t === 't') {
       return {
@@ -745,6 +784,19 @@ export function parseMessageContent(raw: string): ParsedContent {
           entity: wire.e,
           data: wire.d as unknown as PropertyEventPayload,
         } satisfies PropertyEventContent,
+      }
+    }
+
+    if (wire.t === 'au') {
+      const actionMap = { c: 'create', u: 'update', d: 'delete' } as const
+      const action = actionMap[wire.a] ?? 'create'
+      return {
+        plaintext: '[audit]',
+        content: {
+          type: 'audit_event',
+          action,
+          data: wire.d as unknown as AuditEventPayload,
+        } satisfies AuditEventContent,
       }
     }
 

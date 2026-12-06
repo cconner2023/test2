@@ -1,56 +1,22 @@
-/**
- * CONOP map snapshot — pure canvas composite of an event's linked geometry.
- *
- * Renders themed basemap tiles + overlay features (routes/areas/waypoints) +
- * labels into a single PNG, with NO Leaflet instance, NO html2canvas, and NO
- * new dependency. Fully offline: tiles come from the per-overlay IDB cache
- * (getTileFromCache) or an imported source's getBlob, with a network fetch
- * fallback for any CORS-clean source (OSM / Esri imagery). Every
- * drawn pixel originates from a same-origin blob / data URL — a cross-origin
- * server that omits CORS makes fetch() THROW (we skip the tile), so the output
- * canvas is never tainted and toBlob('image/png') always succeeds.
- *
- * Street basemaps are recolored to the active theme via the shared recolorPixels
- * (same math as ThemedTileLayer) so the export matches the in-app look; imagery
- * and topo stay pixel-accurate (matching ThemedTileLayer's street-only recolor).
- *
- * Reuses: computeOverlayBbox + getTileFromCache + getTileSource (mapTileService),
- * recolorPixels + TileTheme (ThemedTileLayer), waypointIconSvg (WaypointIcon),
- * resolveColor (MapOverlayTypes). Projection helpers are exported for tests.
- */
-
 import { getTileSource, getTileFromCache, getTileMeta, computeOverlayBbox } from '../mapTileService'
 import type { TileTheme } from '../../Components/MapOverlay/ThemedTileLayer'
 import { waypointIconSvg } from '../../Components/MapOverlay/WaypointIcon'
 import { resolveColor, type OverlayFeature } from '../../Types/MapOverlayTypes'
 
-// recolorPixels lives in ThemedTileLayer, which imports leaflet. Pull it in
-// dynamically at render time so this module's pure projection helpers stay
-// importable (and unit-testable) without dragging leaflet into the test env.
 type RecolorFn = (data: Uint8ClampedArray, theme: TileTheme) => void
 
 const TILE_PX = 256
 
-// ─────────────────────────── projection (Web Mercator, world pixels) ───────────────────────────
-
-/** Fractional world-pixel X for a longitude at zoom z (256px tiles). */
 export function lngToWorldX(lng: number, z: number): number {
   return ((lng + 180) / 360) * Math.pow(2, z) * TILE_PX
 }
 
-/** Fractional world-pixel Y for a latitude at zoom z (256px tiles). */
 export function latToWorldY(lat: number, z: number): number {
   const rad = (lat * Math.PI) / 180
   const n = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2
   return n * Math.pow(2, z) * TILE_PX
 }
 
-/**
- * Largest zoom (≤ maxZoom) at which the bbox's pixel span fits within w×h.
- * bbox = [west, south, east, north]. A tiny bbox (single waypoint) saturates
- * to maxZoom → "zoom to the feature"; a wide overlay backs off → "zoom to the
- * overlay extent".
- */
 export function fitZoom(
   bbox: [number, number, number, number],
   w: number,
@@ -67,7 +33,6 @@ export function fitZoom(
   return minZoom
 }
 
-/** Expand a bbox outward by a fraction of its own span (breathing room). */
 export function padBbox(
   bbox: [number, number, number, number],
   frac: number,
@@ -83,27 +48,14 @@ export function padBbox(
   ]
 }
 
-// ─────────────────────────── snapshot ───────────────────────────
-
 export interface ConopSnapshotOptions {
   features: OverlayFeature[]
-  /** Overlay whose cached tiles back the offline render. */
   overlayId?: string
-  /**
-   * Every overlay that contributed a drawn feature. The snapshot tries each
-   * one's per-overlay tile cache, so a selection spanning multiple overlays
-   * (or whose feature's overlay differs from the primary) still renders its
-   * basemap instead of leaving the markers floating on blank fill. Falls back
-   * to `overlayId` (single) when omitted.
-   */
   overlayIds?: string[]
-  /** Tile source the overlay's tiles were cached under (defaults to OSM). */
   basemapId?: string
-  /** Active theme palette — basemap is recolored to match (getTileTheme). */
   theme: TileTheme
   width: number
   height: number
-  /** Extra bbox padding as a fraction of span. Default 0.15. */
   padFrac?: number
 }
 
@@ -122,7 +74,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-/** Resolve a tile to a same-origin object URL (cache first, OSM network fallback). */
 async function resolveTileUrl(
   source: ReturnType<typeof getTileSource>,
   overlayIds: string[],
@@ -131,37 +82,22 @@ async function resolveTileUrl(
   x: number,
   y: number,
 ): Promise<{ url: string; revoke: boolean } | null> {
-  // 1. Per-overlay IDB cache (same-origin blob → always clean). The drawn
-  //    geometry can span multiple overlays, so try EACH contributing overlay's
-  //    cache — a tile a feature sits on lives in that feature's overlay cache,
-  //    which may not be the primary overlay.
   for (const overlayId of overlayIds) {
     const cached = await getTileFromCache(overlayId, z, x, y, basemapId)
     if (cached) return { url: URL.createObjectURL(cached), revoke: true }
   }
-  // 2. Imported basemaps (MBTiles / geo-PDF) keep their tiles in IDB, reached
-  //    via the source's own getBlob — same-origin, never tainting, no network.
   if (source.getBlob) {
     const blob = await source.getBlob(z, x, y)
     return blob ? { url: URL.createObjectURL(blob), revoke: true } : null
   }
-  // 3. Network fallback for ANY CORS-clean source — not just street. fetch()→
-  //    blob can NEVER taint the export canvas: a server that omits CORS makes
-  //    fetch() THROW (we fall through to theme-background fill), and any blob we
-  //    DO get is wrapped in a same-origin object URL. esri-imagery
-  //    serves CORS-clean tiles — the same fetch path their bulk download already
-  //    relies on. (The earlier street-only gate conflated this with the <img
-  //    crossOrigin> taint risk in ThemedTileLayer, which fetch() doesn't share.)
   try {
     const res = await fetch(source.url(z, x, y))
     if (res.ok) return { url: URL.createObjectURL(await res.blob()), revoke: true }
   } catch {
-    /* offline / blocked / no-CORS — fall through to background fill */
   }
   return null
 }
 
-/** Draw one tile (recolored to theme) at its world-pixel offset. */
 async function drawTile(
   ctx: CanvasRenderingContext2D,
   source: ReturnType<typeof getTileSource>,
@@ -179,24 +115,18 @@ async function drawTile(
   if (!resolved) return
   try {
     const img = await loadImage(resolved.url)
-    // Recolor on a per-tile scratch canvas (same approach as ThemedTileLayer),
-    // then blit the themed tile into the main canvas.
     const scratch = document.createElement('canvas')
     scratch.width = TILE_PX
     scratch.height = TILE_PX
     const sctx = scratch.getContext('2d')
     if (!sctx) return
     sctx.drawImage(img, 0, 0, TILE_PX, TILE_PX)
-    // Recolor ONLY street tiles — ThemedTileLayer keeps imagery / topo
-    // pixel-accurate, and tinting a satellite/topo scene to the theme would
-    // wreck it. Non-street tiles blit straight through.
     if (source.category === 'street') {
       try {
         const data = sctx.getImageData(0, 0, TILE_PX, TILE_PX)
         recolor(data.data, theme)
         sctx.putImageData(data, 0, 0)
       } catch {
-        /* unexpected taint — blit the un-recolored tile rather than nothing */
       }
     }
     ctx.drawImage(scratch, destX, destY)
@@ -215,7 +145,6 @@ function drawLabel(ctx: CanvasRenderingContext2D, text: string, cx: number, topY
   const h = fontPx + padY * 2
   const x = cx - w / 2
   const y = topY - h
-  // Rounded backing rect — mirrors the .leaflet-tooltip-tactical look.
   const r = 4
   ctx.fillStyle = 'rgba(0,0,0,0.62)'
   ctx.beginPath()
@@ -244,17 +173,11 @@ function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   })
 }
 
-/**
- * Render the linked geometry to a themed PNG. Returns null when there is no
- * drawable geometry (caller hides the export affordance in that case).
- */
 export async function renderConopMapSnapshot(
   opts: ConopSnapshotOptions,
 ): Promise<ConopSnapshotResult | null> {
   const { features, overlayId, overlayIds, basemapId, theme, width, height, padFrac = 0.15 } = opts
 
-  // Every overlay backing the render. The geometry can span overlays, so tiles
-  // are resolved from each one's cache (resolveTileUrl loops them).
   const backingOverlayIds = overlayIds?.length ? overlayIds : overlayId ? [overlayId] : []
 
   const drawable = features.filter((f) => f.geometry && f.geometry.length > 0)
@@ -262,13 +185,6 @@ export async function renderConopMapSnapshot(
   if (!rawBbox) return null
   const bbox = padBbox(rawBbox, padFrac)
 
-  // Align source + zoom to what the overlays' tiles were ACTUALLY bulk-cached
-  // under. Without this we default to OSM and a fit zoom up to 17 — but tiles are
-  // cached only at zoom 8–13/14 and possibly under a non-OSM source (imagery /
-  // topo). The mismatch is a total cache miss → the basemap renders blank ("just
-  // the marker"). Reading TileMetadata realigns both. Across multiple backing
-  // overlays: take the first source seen, and the SHALLOWEST zoomMax so we never
-  // over-zoom past any contributing overlay's cache.
   let effectiveBasemap = basemapId
   let cacheZoomCap = 17
   for (const oid of backingOverlayIds) {
@@ -279,9 +195,6 @@ export async function renderConopMapSnapshot(
   }
 
   const source = getTileSource(effectiveBasemap)
-  // Cap below the source max so a single linked waypoint shows neighborhood
-  // context instead of over-zooming to a 2-block view, and never exceed the
-  // cached zoom range. A whole-overlay bbox backs off further via fitZoom.
   const maxZoom = Math.min(source.maxZoom, cacheZoomCap)
   const z = fitZoom(bbox, width, height, maxZoom, source.minZoom)
   const { recolorPixels } = await import('../../Components/MapOverlay/ThemedTileLayer')
@@ -292,12 +205,10 @@ export async function renderConopMapSnapshot(
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
 
-  // Background fill (theme-consistent) so missing tiles never read as holes.
   const [br, bg, bb] = theme.background
   ctx.fillStyle = `rgb(${br},${bg},${bb})`
   ctx.fillRect(0, 0, width, height)
 
-  // Center the bbox in the canvas → world-pixel origin of the top-left corner.
   const cxWorld = (lngToWorldX(bbox[0], z) + lngToWorldX(bbox[2], z)) / 2
   const cyWorld = (latToWorldY(bbox[3], z) + latToWorldY(bbox[1], z)) / 2
   const originX = cxWorld - width / 2
@@ -308,7 +219,6 @@ export async function renderConopMapSnapshot(
     latToWorldY(lat, z) - originY,
   ]
 
-  // Tiles covering the viewport.
   const tileXMin = Math.floor(originX / TILE_PX)
   const tileXMax = Math.floor((originX + width) / TILE_PX)
   const tileYMin = Math.floor(originY / TILE_PX)
@@ -326,7 +236,6 @@ export async function renderConopMapSnapshot(
   }
   await Promise.all(tileJobs)
 
-  // Areas (filled) first, then routes (stroked) — so lines sit over fills.
   for (const f of drawable) {
     if (f.type !== 'area' || f.geometry.length < 3) continue
     const color = resolveColor(f.style?.color ?? 'var(--color-themeblue2)')
@@ -362,7 +271,6 @@ export async function renderConopMapSnapshot(
     ctx.stroke()
   }
 
-  // Waypoint glyphs (rasterized from the same SVG the map uses).
   const GLYPH = 26
   for (const f of drawable) {
     if (f.type !== 'waypoint' || f.geometry.length === 0) continue
@@ -374,18 +282,15 @@ export async function renderConopMapSnapshot(
       const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg))
       ctx.drawImage(img, px - GLYPH / 2, py - GLYPH / 2, GLYPH, GLYPH)
     } catch {
-      /* skip a glyph that fails to rasterize rather than abort the snapshot */
     }
   }
 
-  // Labels on top of everything.
   for (const f of drawable) {
     if (!f.label) continue
     if (f.type === 'waypoint' && f.geometry.length > 0) {
       const [px, py] = toPx(f.geometry[0][0], f.geometry[0][1])
       drawLabel(ctx, f.label, px, py - GLYPH / 2 - 2)
     } else if ((f.type === 'route' || f.type === 'area') && f.geometry.length > 0) {
-      // Centroid of the vertices.
       let sx = 0
       let sy = 0
       for (const [lat, lng] of f.geometry) {

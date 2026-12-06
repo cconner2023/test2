@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Copy, Share2, FileDown, Stethoscope } from 'lucide-react';
+import { Copy, Share2, FileDown, Plus } from 'lucide-react';
 import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 
@@ -9,7 +9,7 @@ export function noteExportOptions(a: {
     onExportSF600: () => void;
     onExportDD689: () => void;
     onShare: () => void;
-    /** Provider role only — reopens the note in the Provider drawer. */
+    /** Reopens the note in the Blank Note drawer. */
     onEditInProvider?: () => void;
 }): ContextMenuItem[] {
     return [
@@ -17,7 +17,7 @@ export function noteExportOptions(a: {
         { key: 'dd689', label: 'Export DD689 PDF', icon: FileDown, onAction: a.onExportDD689 },
         { key: 'share', label: 'Share note as image', icon: Share2, onAction: a.onShare },
         ...(a.onEditInProvider
-            ? [{ key: 'edit-provider', label: 'Edit in Provider', icon: Stethoscope, onAction: a.onEditInProvider }]
+            ? [{ key: 'edit-provider', label: 'Edit in Blank Note', icon: Plus, onAction: a.onEditInProvider }]
             : []),
     ];
 }

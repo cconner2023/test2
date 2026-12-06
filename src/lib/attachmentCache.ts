@@ -54,6 +54,15 @@ export async function getCachedCiphertext(cacheKey: string): Promise<Uint8Array 
   }
 }
 
+export async function hasCachedCiphertext(cacheKey: string): Promise<boolean> {
+  try {
+    const d = await db()
+    return (await d.getKey('blobs', cacheKey)) !== undefined
+  } catch {
+    return false
+  }
+}
+
 export async function putCachedCiphertext(cacheKey: string, bytes: Uint8Array): Promise<void> {
   try {
     if (bytes.byteLength > CAP_BYTES / 4) return

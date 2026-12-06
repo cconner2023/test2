@@ -34,6 +34,7 @@ import { createIdbSingleton } from '../idbFactory'
 import { encryptString, decryptString } from '../secureStorage'
 import type { DecryptedSignalMessage } from './transportTypes'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
+import { serverNowIso } from '../serverClock'
 
 const logger = createLogger('MessageStore')
 
@@ -173,7 +174,7 @@ export function setOnMessageSaved(cb: ((localUserId: string) => void) | null): v
 export async function saveTombstone(
   conversationKey: string,
   deletedAt: string,
-  recordedAt: string = new Date().toISOString(),
+  recordedAt: string = serverNowIso(),
 ): Promise<void> {
   try {
     const db = await getDb()
@@ -549,7 +550,7 @@ export async function deleteMessages(messageIds: string[]): Promise<void> {
  *  the invariant block at the top of this file. */
 export async function deleteMessagesByOriginId(
   originIds: string[],
-  deletedAt: string = new Date().toISOString(),
+  deletedAt: string = serverNowIso(),
 ): Promise<void> {
   if (originIds.length === 0) return
   try {
@@ -599,7 +600,7 @@ export async function deleteMessagesByOriginId(
  *  origin so it could never come back. Omit `bound` only for a full purge. */
 export async function deleteConversation(
   conversationKey: string,
-  deletedAt: string = new Date().toISOString(),
+  deletedAt: string = serverNowIso(),
   bound?: { through: string; origins?: string[] },
 ): Promise<string[]> {
   try {

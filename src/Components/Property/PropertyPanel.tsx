@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useCallback, useRef, useMemo, memo, type CSSProperties, type ReactNode } from 'react'
-import { MoreHorizontal, Check, ChevronLeft, Map as MapIcon, Camera, ClipboardList, Download, Plus, Pencil, Rows3 } from 'lucide-react'
+import { MoreHorizontal, Check, ChevronLeft, History, Map as MapIcon, Camera, ClipboardList, Download, Package, Plus, Pencil, Rows3 } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -13,7 +13,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { useShallow } from 'zustand/react/shallow'
 import { PropertyLocationTree } from './PropertyLocationTree'
 import { CustodyPanel, type PendingTurnIn } from './CustodyPanel'
-import { PdfPreviewBody, PdfSaveAction } from '@/Components/primitives/PdfPreview'
+import { PdfPreview, PdfPreviewBody, PdfSaveAction } from '@/Components/primitives/PdfPreview'
 import { ItemScanner } from './ItemScanner'
 import { useHandReceipts, type ReceiptItem } from '../../Hooks/useHandReceipts'
 import { buildReprint2062Params, useHandReceiptActions } from '../../Hooks/useHandReceiptActions'
@@ -39,7 +39,7 @@ import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { useClinicName } from '../../Hooks/useClinicNameResolver'
 import type { LocalPropertyItem, LocalPropertyLocation, HandReceipt } from '../../Types/PropertyTypes'
 import { ROOT_LOCATION_NAME } from '../../Types/PropertyTypes'
-import { PropertyItemDetail } from './PropertyItemDetail'
+import { PropertyItemDetail, type PropertyItemDetailHandle } from './PropertyItemDetail'
 import { ItemActionMenu, type ItemActionMenuHandle } from './ItemActionMenu'
 import { Da2062Detail, da2062DetailSubtitle, type Da2062DetailHandle } from './Da2062Detail'
 import { Da2062Editor, type Da2062EditorHandle } from './Da2062Editor'
@@ -50,6 +50,8 @@ import { PropertyAuthorizedPanel } from './PropertyAuthorizedPanel'
 import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/propertyAuthorized'
 import { SignOutForm, type SignOutFormHandle } from './SignOutForm'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { FooterPill } from '@/Components/primitives/FooterPill'
+import { ActionButton } from '@/Components/primitives/ActionButton'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard, PaneSlot, type PaneSide } from '@/Components/primitives/PaneCard'
@@ -61,7 +63,7 @@ export type PropertyView = 'property' | 'property-detail' | 'property-form'
 interface PropertyPanelProps {
   view: PropertyView
   selectedItem?: LocalPropertyItem | null
-  onSelectItem: (item: LocalPropertyItem) => void
+  onSelectItem?: (item: LocalPropertyItem) => void
   onDeleteItem?: (item: LocalPropertyItem) => void
   onAddItem: () => void
   onBack: () => void
@@ -89,6 +91,15 @@ type CardSpec = {
   onClose: () => void
   actions?: ReactNode
   body: ReactNode
+  footer?: ReactNode
+}
+
+function HistoryFooterAction({ onOpen }: { onOpen: () => void }) {
+  return (
+    <FooterPill>
+      <ActionButton icon={History} label="History" onClick={onOpen} />
+    </FooterPill>
+  )
 }
 
 function MoreActionsPill({ onOpen }: { onOpen: (rect: DOMRect) => void }) {
@@ -111,6 +122,7 @@ function PropertyPaneCard({ spec, side, hidden, loading }: { spec: CardSpec | nu
       onBack={spec?.onBack}
       leading={spec?.leading}
       actions={spec?.actions}
+      footer={spec?.footer}
       side={side}
       hidden={hidden}
       loading={loading}
@@ -149,6 +161,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       clinicId: s.clinicId,
       editingItem: s.editingItem,
       setEditingItem: s.setEditingItem,
+      defaultLocationId: s.defaultLocationId,
       setDefaultLocationId: s.setDefaultLocationId,
       locations: s.locations,
       addLocation: s.addLocation,
@@ -160,17 +173,18 @@ export const PropertyPanel = memo(function PropertyPanel({
       deletePmcsEntry: s.deletePmcsEntry,
       stageTurnIn: s.stageTurnIn,
       verifyTurnIn: s.verifyTurnIn,
+      deleteTurnInDoc: s.deleteTurnInDoc,
       unstageTurnInItem: s.unstageTurnInItem,
       holders: s.holders,
       clinicMembers: s.clinicMembers,
       rootLocationId: s.rootLocationId,
+      provision: s.provision,
       bumpTagVersion: s.bumpTagVersion,
     })),
   )
 
   const showAccountability = useFeatureGate('propertyAccountability')
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
-  const [mineOnly, setMineOnly] = useState(false)
   const filterRowCls = (active: boolean) =>
     `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
       active ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3' : 'hover:bg-secondary/5'
@@ -180,19 +194,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       <p className="text-[10pt] font-medium text-tertiary uppercase tracking-wide">{label}</p>
     </div>
   )
-  const propertyFilterPanel = (
-    <div className="flex flex-col">
-      {sectionHeader('My property')}
-      <button className={filterRowCls(!mineOnly)} onClick={() => setMineOnly(false)}>
-        <span className="text-[10pt] font-medium text-primary truncate flex-1">All property</span>
-      </button>
-      <button className={filterRowCls(mineOnly)} onClick={() => setMineOnly(true)}>
-        <span className="text-[10pt] font-medium text-primary truncate flex-1">My property only</span>
-        {mineOnly && <Check size={14} className="text-themeblue2 shrink-0" />}
-      </button>
-    </div>
-  )
-
   const {
     receipts,
     turnIns,
@@ -217,9 +218,8 @@ export const PropertyPanel = memo(function PropertyPanel({
   }, [turnIns.pending])
 
   const handleStageTurnIn = useCallback((item: LocalPropertyItem) => { void store.stageTurnIn([item.id]) }, [store])
-  const handleVerifyTurnIn = useCallback((docId: string, itemIds?: string[]) => { void store.verifyTurnIn(docId, itemIds) }, [store])
 
-  const { exportDA3161 } = useDA3161Export()
+  const { exportDA3161, da3161Preview, downloadDA3161, clearDA3161Preview, status: da3161Status } = useDA3161Export()
   const handleViewTurnIn = useCallback((doc: TurnInDoc) => {
     const d = new Date(doc.recordedAt)
     const ymd = Number.isNaN(d.getTime())
@@ -259,7 +259,6 @@ export const PropertyPanel = memo(function PropertyPanel({
   })
   const hasData = visibleLocations.length > 0 || store.items.length > 0
   const firstLoad = store.isLoading && !hasData
-
   const physicalLocations = useMemo(() => visibleLocations.filter(l => !l.holder_user_id), [visibleLocations])
 
   const personnelZones = useMemo(() => {
@@ -275,14 +274,19 @@ export const PropertyPanel = memo(function PropertyPanel({
 
   const myZoneIds = useMemo(() => collectHolderZoneIds(store.locations, currentUserId), [store.locations, currentUserId])
 
-  const displayItems = useMemo(() => {
-    let items = store.items.filter(i => !i.turned_in_at && !isLinContainer(i) && !isAuthTarget(i) && !isZoneShadow(i))
-    const turnInZoneIds = new Set(store.locations.filter(l => l.is_turn_in_zone).map(l => l.id))
-    const atTurnIn = (i: LocalPropertyItem) => i.location_id != null && turnInZoneIds.has(i.location_id)
-    if (mineOnly && currentUserId)
-      items = items.filter(i => atTurnIn(i) || itemIsMine(i, { currentUserId, myZoneIds }))
-    return items
-  }, [mineOnly, currentUserId, myZoneIds, store.items, store.locations])
+  const bookItems = useMemo(
+    () => store.items.filter(i => !isLinContainer(i) && !isAuthTarget(i) && !isZoneShadow(i)),
+    [store.items],
+  )
+
+  const displayItems = useMemo(() => bookItems.filter(i => !i.turned_in_at), [bookItems])
+
+  const mineIds = useMemo(() => {
+    const out = new Set<string>()
+    if (!currentUserId) return out
+    for (const i of displayItems) if (itemIsMine(i, { currentUserId, myZoneIds })) out.add(i.id)
+    return out
+  }, [displayItems, currentUserId, myZoneIds])
 
   const treeLocations = useMemo(() => [...physicalLocations, ...personnelZones], [physicalLocations, personnelZones])
   const clinicName = useClinicName(store.clinicId) || 'Cluster'
@@ -296,6 +300,8 @@ export const PropertyPanel = memo(function PropertyPanel({
   const da2062DetailRef = useRef<Da2062DetailHandle>(null)
   const da2062EditorRef = useRef<Da2062EditorHandle>(null)
   const recordDetailRef = useRef<PropertyRecordDetailHandle>(null)
+  const itemDetailRef = useRef<PropertyItemDetailHandle>(null)
+  const authDetailRef = useRef<PropertyItemDetailHandle>(null)
   const shortageRef = useRef<PropertyShortageHandle>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [cardMorphEl, setCardMorphEl] = useState<HTMLDivElement | null>(null)
@@ -337,7 +343,60 @@ export const PropertyPanel = memo(function PropertyPanel({
     | null
   >(null)
   const [drawingZone, setDrawingZone] = useState(false)
+  const [startMenuOpen, setStartMenuOpen] = useState(false)
+  const startBtnRef = useRef<HTMLButtonElement>(null)
+  const clusterLocations = useMemo(() => physicalLocations.filter(l => !l.is_turn_in_zone), [physicalLocations])
+  const needsStart =
+    !!store.clinicId && !store.isLoading && !drawingZone && clusterLocations.length === 0
+  const startItems = useMemo(
+    () =>
+      addItems?.map((i) =>
+        i.onAction
+          ? { ...i, onAction: () => { const run = i.onAction!; setStartMenuOpen(false); void store.provision().then(() => run()) } }
+          : i,
+      ),
+    [addItems, store],
+  )
+  const startEl = needsStart ? (
+    <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+      <button
+        ref={startBtnRef}
+        type="button"
+        onClick={() => setStartMenuOpen(true)}
+        className="pointer-events-auto flex flex-col items-center gap-2 px-6 text-tertiary active:scale-95 transition-transform"
+      >
+        <Package className="w-6 h-6" />
+        <p className="text-[10pt]">
+          {bookItems.length === 0 ? 'No property added. Tap to start' : 'No zones yet. Tap to add one'}
+        </p>
+      </button>
+      {startItems && (
+        <AnchoredMenu
+          isOpen={startMenuOpen}
+          anchorRect={null}
+          anchorRef={startBtnRef}
+          items={startItems}
+          onClose={() => setStartMenuOpen(false)}
+          layout="list"
+          header="Add"
+          centered
+        />
+      )}
+    </div>
+  ) : null
   const [desktopSearch, setDesktopSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchRowRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const closeSearch = useCallback(() => { setDesktopSearch(''); setSearchOpen(false); searchInputRef.current?.blur() }, [])
+  useEffect(() => {
+    if (!searchOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (!searchRowRef.current?.contains(e.target as Node)) setSearchOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [searchOpen])
   const [propertyTab, setPropertyTab] = useState<'map' | 'custody'>('map')
   const [showLocations, setShowLocations] = useState(false)
   const [showScanner, setShowScanner] = useState(false)
@@ -420,13 +479,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       mapRef.current?.navigateToZone(zoneId)
     })
   }, [onRegisterNavigateZone, isMobile])
-
-  useEffect(() => {
-    onRegisterOpenCustody?.(() => {
-      if (isMobile) { setMobileItem(null); setMobileForm(null) }
-      setPropertyTab('custody')
-    })
-  }, [onRegisterOpenCustody, isMobile])
 
   useEffect(() => {
     onRegisterNewDA2062?.(() => {
@@ -531,7 +583,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       cameraTo({ kind: 'item', id: item.id })
     }
     if (isMobile) { setMobileItem(item); return }
-    onSelectItem(item)
+    onSelectItem?.(item)
   }, [isMobile, onSelectItem, selectedLocationId, cameraTo])
 
   useEffect(() => {
@@ -622,6 +674,22 @@ export const PropertyPanel = memo(function PropertyPanel({
     setSelectedRecord(null)
   }, [clearDA2062Preview])
 
+  const openCustody = useCallback(() => {
+    setMobileItem(null)
+    setMobileForm(null)
+    setShowLocations(false)
+    store.setEditingItem(null)
+    closeLocationDetail()
+    closeRosterDetail()
+    clearDetailSurfaces()
+    if (!isMobile && (view === 'property-detail' || view === 'property-form')) onBack()
+    setPropertyTab('custody')
+  }, [store, isMobile, view, onBack, closeLocationDetail, closeRosterDetail, clearDetailSurfaces])
+
+  useEffect(() => {
+    onRegisterOpenCustody?.(openCustody)
+  }, [onRegisterOpenCustody, openCustody])
+
   useEffect(() => {
     if (selectedReceiptId && !receipts.some(r => r.handReceiptId === selectedReceiptId)) {
       setSelectedReceiptId(null)
@@ -642,17 +710,21 @@ export const PropertyPanel = memo(function PropertyPanel({
     }
   }, [store])
 
-  const handleConfirmCompleteTurnIn = useCallback(() => {
+  const handleConfirmCompleteTurnIn = useCallback(async () => {
     if (!pendingCompleteTurnIn) return
-    for (const docId of pendingCompleteTurnIn.docIds) handleVerifyTurnIn(docId)
+    const docIds = pendingCompleteTurnIn.docIds
     setPendingCompleteTurnIn(null)
-  }, [pendingCompleteTurnIn, handleVerifyTurnIn])
+    for (const docId of docIds) await store.verifyTurnIn(docId)
+    if (turnInZone && selectedLocationId === turnInZone.id) closeLocationDetail()
+  }, [pendingCompleteTurnIn, store, turnInZone, selectedLocationId, closeLocationDetail])
 
-  const handleConfirmRemoveTurnIn = useCallback(() => {
+  const handleConfirmRemoveTurnIn = useCallback(async () => {
     if (!pendingRemoveTurnIn) return
-    void handleRemoveTurnIn(pendingRemoveTurnIn)
+    const turnIn = pendingRemoveTurnIn
     setPendingRemoveTurnIn(null)
-  }, [pendingRemoveTurnIn, handleRemoveTurnIn])
+    await handleRemoveTurnIn(turnIn)
+    if (turnInZone && selectedLocationId === turnInZone.id) closeLocationDetail()
+  }, [pendingRemoveTurnIn, handleRemoveTurnIn, turnInZone, selectedLocationId, closeLocationDetail])
 
   const handleScanLocate = useCallback((itemId: string) => {
     setShowScanner(false)
@@ -674,7 +746,6 @@ export const PropertyPanel = memo(function PropertyPanel({
   const scannerEl = showScanner ? (
     <ItemScanner
       items={store.items}
-      locations={visibleLocations}
       onLocate={handleScanLocate}
       onLocateZone={handleScanLocateZone}
       onMatch={handleScanExpend}
@@ -849,6 +920,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       clinicName={clinicName}
       locations={visibleLocations}
       items={displayItems}
+      mineIds={mineIds}
       onCreateLocation={store.addLocation}
       onDeleteLocation={store.removeLocation}
       onEditItem={(id, updates) => store.editItem(id, updates)}
@@ -897,6 +969,19 @@ export const PropertyPanel = memo(function PropertyPanel({
     </>
   )
 
+  const turnIn3161PreviewEl = (
+    <PdfPreview
+      preview={da3161Preview}
+      generating={da3161Status === 'generating'}
+      onDownload={downloadDA3161}
+      onClose={clearDA3161Preview}
+      cardHost={isMobile ? sheetHost : cardHost}
+      zIndex={1600}
+      desktopZIndex={70}
+      title="DA 3161"
+    />
+  )
+
   const locationActionMenuEl = (
     <LocationActionMenu
       ref={locationActionRef}
@@ -925,14 +1010,39 @@ export const PropertyPanel = memo(function PropertyPanel({
 
   const selectTab = (id: string) => {
     if (id === 'camera') { setShowScanner(true); return }
-    if (id === 'custody') {
-      setMobileItem(null); setMobileForm(null); closeLocationDetail(); closeRosterDetail(); setShowLocations(false)
-      setPropertyTab('custody')
-      return
-    }
+    if (id === 'custody') { openCustody(); return }
     closeRosterDetail()
     setPropertyTab('map')
   }
+
+  const custodyPanelEl = store.clinicId ? (
+    <CustodyPanel
+      clinicId={store.clinicId}
+      receipts={receipts}
+      itemsById={receiptItemsById}
+      locationNameById={receiptLocationNameById}
+      membersById={receiptMembersById}
+      loading={receiptsLoading}
+      onLocateItem={handleLocateReceiptItem}
+      onSelectReceipt={handleSelectReceipt}
+      onSelectRecord={handleSelectRecord}
+      onOpenItemMenu={openReceiptItemMenu}
+      onEditReceipt={onDeleteItem ? handleEditReceipt : undefined}
+      onSignInReceipt={onDeleteItem ? handleSignInReceipt : undefined}
+      onPrintReceipt={handleReprint}
+      onDeleteReceipt={onDeleteItem ? setPendingDeleteReceipt : undefined}
+      onDeleteRecord={onDeleteItem ? setPendingDeleteRecord : undefined}
+      turnIns={turnIns}
+      onSelectTurnIn={onDeleteItem ? handleSelectTurnIn : undefined}
+      onCompleteTurnIn={onDeleteItem ? setPendingCompleteTurnIn : undefined}
+      onRemoveTurnIn={onDeleteItem ? setPendingRemoveTurnIn : undefined}
+      onViewTurnIn={handleViewTurnIn}
+      onDeleteTurnIn={onDeleteItem ? setPendingDeleteTurnIn : undefined}
+      turnInZoneOpen={!!turnInZone && selectedLocationId === turnInZone.id}
+      selectedReceiptId={selectedReceiptId}
+      selectedRecordId={selectedRecord?.event.id ?? null}
+    />
+  ) : null
 
   const activeForm =
     da2062Editing && selectedReceipt ? (
@@ -1116,13 +1226,16 @@ export const PropertyPanel = memo(function PropertyPanel({
       leading: <MoreActionsPill onOpen={(rect) => openItemMenu(selectedItem, rect, { align: 'left' })} />,
       body: (
         <PropertyItemDetail
+          ref={itemDetailRef}
           item={selectedItem}
           locations={visibleLocations}
           holders={store.holders}
           items={store.items}
           onLocateFiller={handleSelectItem}
+          cardHost={isMobile ? sheetHost : cardHost}
         />
       ),
+      footer: <HistoryFooterAction onOpen={() => itemDetailRef.current?.openHistory()} />,
     } : view === 'property-form' ? {
       key: 'item-form',
       title: store.editingItem ? 'Edit Item' : 'New Item',
@@ -1163,10 +1276,16 @@ export const PropertyPanel = memo(function PropertyPanel({
           holders={store.holders}
           onNavigateZone={(id) => mapRef.current?.navigateToZone(id)}
           onSelectItem={handleSelectItem}
-          onOpenItemMenu={(item, rect) => openItemMenu(item, rect, { view: true })}
+          onOpenItemMenu={openItemMenu}
           onOpenLocationMenu={openLocationMenu}
+          cardHost={isMobile ? sheetHost : cardHost}
         />
       ),
+    } : propertyTab === 'custody' && custodyPanelEl ? {
+      key: 'custody',
+      title: 'Sign-outs',
+      onClose: () => selectTab('map'),
+      body: custodyPanelEl,
     } : null
 
     const overlayOpen = !!(da2062Preview || authorizedOpen || shortageOpen || importOpen)
@@ -1202,19 +1321,20 @@ export const PropertyPanel = memo(function PropertyPanel({
         actions: <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />,
       }),
       onClose: () => setAuthorizedOpen(false),
-      body: (
+      body: authForm ? (
+        <PropertyItemForm
+          ref={authFormRef}
+          editingItem={authForm.item}
+          showAuthorized
+          initialParentId={authForm.parentId}
+          onClose={closeAuthMorph}
+          onSavingChange={setFormSaving}
+        />
+      ) : (
         <div className="px-4 py-4 pb-8">
-          {authForm ? (
-            <PropertyItemForm
-              ref={authFormRef}
-              editingItem={authForm.item}
-              showAuthorized
-              initialParentId={authForm.parentId}
-              onClose={closeAuthMorph}
-              onSavingChange={setFormSaving}
-            />
-          ) : authView ? (
+          {authView ? (
             <PropertyItemDetail
+              ref={authDetailRef}
               item={authView}
               locations={visibleLocations}
               holders={store.holders}
@@ -1223,6 +1343,7 @@ export const PropertyPanel = memo(function PropertyPanel({
               onEditComponent={openAuthEdit}
               onDeleteComponent={deauthorizeComponent}
               onLocateFiller={handleSelectItem}
+              cardHost={isMobile ? sheetHost : cardHost}
             />
           ) : authImport ? (
             <PropertyCSVImport ref={csvImportRef} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={closeAuthMorph} />
@@ -1235,6 +1356,9 @@ export const PropertyPanel = memo(function PropertyPanel({
           )}
         </div>
       ),
+      footer: authView && !authForm
+        ? <HistoryFooterAction onOpen={() => authDetailRef.current?.openHistory()} />
+        : undefined,
     } : shortageOpen ? {
       key: 'shortages',
       title: 'Shortages',
@@ -1261,20 +1385,39 @@ export const PropertyPanel = memo(function PropertyPanel({
     } : null
 
     const cardSide = propertyTab === 'custody' ? 'right' : 'left'
-    const slotHidden = (drawingZone || desktopSearching) && !cardMorphActive
+    const slotHidden = drawingZone && !cardMorphActive
 
     return (
       <>
         <div ref={panelRef} className="flex h-full relative">
           <DesktopRail>
             <RailSearchRow
+              rowRef={searchRowRef}
+              inputRef={searchInputRef}
               value={desktopSearch}
-              onChange={setDesktopSearch}
+              onChange={(v) => { setDesktopSearch(v); setSearchOpen(true) }}
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={(e) => { if (e.key === 'Escape') { setSearchOpen(false); searchInputRef.current?.blur() } }}
               placeholder="Search items, serials, locations"
+              onCancel={searchOpen || desktopSearching ? closeSearch : undefined}
+              dropdown={searchOpen && desktopSearching ? (
+                <PropertySearchOverlay
+                  isVisible
+                  value={desktopSearch}
+                  items={store.items}
+                  locations={visibleLocations}
+                  holders={store.holders}
+                  receipts={receipts}
+                  receiptItemsById={receiptItemsById}
+                  showReceipts={showAccountability}
+                  onSelectItem={(item) => { closeSearch(); clearDetailSurfaces(); handleSelectItem(item) }}
+                  onOpenLocation={(loc) => { closeSearch(); clearDetailSurfaces(); mapRef.current?.navigateToZone(loc.id) }}
+                  onSelectReceiptItem={(item) => { closeSearch(); clearDetailSurfaces(); handleLocateReceiptItem(item) }}
+                />
+              ) : null}
             />
             <div className="flex-1 min-h-0 overflow-y-auto">
               {accountabilityNav}
-              {propertyFilterPanel}
               {sectionHeader('Zones')}
               {firstLoad ? (
                 <SkeletonRows count={5} variant="icon" divided={false} />
@@ -1286,15 +1429,13 @@ export const PropertyPanel = memo(function PropertyPanel({
                   holders={store.holders}
                   searchQuery=""
                   hoverActions
-                  mineOnly={mineOnly}
                   currentUserId={currentUserId}
-                  myZoneIds={myZoneIds}
                   activeLocationId={selectedLocationId}
                   onSelectLocation={(loc) => { clearDetailSurfaces(); handleSelectLocationDesktop(loc) }}
                   onSelectItem={(item) => { clearDetailSurfaces(); handleSelectItem(item) }}
                   onSelectAll={() => { clearDetailSurfaces(); cameraTo({ kind: 'reset' }) }}
                   allSelected={!selectedLocationId}
-                  onOpenItemMenu={(item, rect) => openItemMenu(item, rect, { view: true })}
+                  onOpenItemMenu={openItemMenu}
                   onOpenLocationMenu={openLocationMenu}
                 />
               )}
@@ -1302,59 +1443,9 @@ export const PropertyPanel = memo(function PropertyPanel({
           </DesktopRail>
 
           <div className="flex-1 min-w-0 relative" style={{ '--property-map-left-inset': '372px' } as CSSProperties}>
-            {propertyTab === 'custody' && store.clinicId ? (
-              <CustodyPanel
-                clinicId={store.clinicId}
-                receipts={receipts}
-                itemsById={receiptItemsById}
-                locationNameById={receiptLocationNameById}
-                membersById={receiptMembersById}
-                loading={receiptsLoading}
-                onLocateItem={handleLocateReceiptItem}
-                onSelectReceipt={handleSelectReceipt}
-                onSelectRecord={handleSelectRecord}
-                onOpenItemMenu={openReceiptItemMenu}
-                onEditReceipt={onDeleteItem ? handleEditReceipt : undefined}
-                onSignInReceipt={onDeleteItem ? handleSignInReceipt : undefined}
-                onPrintReceipt={handleReprint}
-                onDeleteReceipt={onDeleteItem ? setPendingDeleteReceipt : undefined}
-                onDeleteRecord={onDeleteItem ? setPendingDeleteRecord : undefined}
-                turnIns={turnIns}
-                onSelectTurnIn={onDeleteItem ? handleSelectTurnIn : undefined}
-                onCompleteTurnIn={onDeleteItem ? setPendingCompleteTurnIn : undefined}
-                onRemoveTurnIn={onDeleteItem ? setPendingRemoveTurnIn : undefined}
-                onViewTurnIn={handleViewTurnIn}
-                onDeleteTurnIn={onDeleteItem ? setPendingDeleteTurnIn : undefined}
-                turnInZoneOpen={!!turnInZone && selectedLocationId === turnInZone.id}
-                selectedReceiptId={selectedReceiptId}
-                selectedRecordId={selectedRecord?.event.id ?? null}
-              />
-            ) : (
-              <>
-                {mapEl}
-                {firstLoad && (
-                  <div aria-hidden="true" className="absolute inset-0 z-40 bg-themewhite pt-2">
-                    <SkeletonRows count={6} />
-                  </div>
-                )}
-                {desktopSearching && (
-                  <PropertySearchOverlay
-                    isVisible
-                    value={desktopSearch}
-                    items={store.items}
-                    locations={visibleLocations}
-                    holders={store.holders}
-                    receipts={receipts}
-                    receiptItemsById={receiptItemsById}
-                    showReceipts={showAccountability}
-                    onSelectItem={(item) => { setDesktopSearch(''); clearDetailSurfaces(); handleSelectItem(item) }}
-                    onOpenLocation={(loc) => { setDesktopSearch(''); clearDetailSurfaces(); mapRef.current?.navigateToZone(loc.id) }}
-                    onSelectReceiptItem={(item) => { setDesktopSearch(''); clearDetailSurfaces(); handleLocateReceiptItem(item) }}
-                  />
-                )}
-              </>
-            )}
-            {!drawingZone && !desktopSearching && (
+            {mapEl}
+            {startEl}
+            {!drawingZone && (
               <BottomIsland
                 glass
                 z="z-20"
@@ -1373,6 +1464,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         </div>
 
         {locationActionMenuEl}
+        {turnIn3161PreviewEl}
         {authViewMenu && authView && (
           <AnchoredMenu
             isOpen
@@ -1435,9 +1527,9 @@ export const PropertyPanel = memo(function PropertyPanel({
         />
         <ConfirmDialog
           visible={!!pendingRemoveTurnIn}
-          title="Remove this turn-in?"
-          subtitle="Un-stages every item back onto the books."
-          confirmLabel="Remove"
+          title="Delete this pending turn-in?"
+          subtitle="Un-stages every item back to where it came from."
+          confirmLabel="Delete"
           variant="danger"
           onConfirm={handleConfirmRemoveTurnIn}
           onCancel={() => setPendingRemoveTurnIn(null)}
@@ -1463,8 +1555,14 @@ export const PropertyPanel = memo(function PropertyPanel({
   const custodyStep = propertyTab === 'custody' && !!store.clinicId && !showLocations && !detailOpen
   const recordStep = custodyStep || !!selectedReceipt || !!selectedRecord
     || (!!selectedLocation && !!turnInZone && selectedLocation.id === turnInZone.id)
-  const sheetOverMap = (showLocations || detailOpen) && !drawingZone && !recordStep
+  const sheetOverMap = (showLocations || detailOpen) && !drawingZone && !recordStep && !sheetMorphActive
     && !(da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen)
+  const sheetItemDetailRef =
+    da2062Preview || importOpen || shortageOpen ? null
+      : authorizedOpen ? (!authForm && authView ? authDetailRef : null)
+      : signOutOpen || da2062Editing || selectedReceipt || selectedRecord || mobileForm ? null
+      : mobileItem ? itemDetailRef
+      : null
   sheetOverMapRef.current = sheetOverMap
   return (
     <>
@@ -1473,11 +1571,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         className="h-full relative"
       >
         {mapEl}
-        {firstLoad && (
-          <div aria-hidden="true" className="absolute inset-0 z-40 bg-themewhite pt-[calc(var(--drawer-header-h,3.5rem)+0.5rem)]">
-            <SkeletonRows count={6} />
-          </div>
-        )}
+        {startEl}
         {!drawingZone && (
           <BottomIsland
             glass
@@ -1559,7 +1653,7 @@ export const PropertyPanel = memo(function PropertyPanel({
           ) : undefined
         }
         height="fit"
-        maxHeight={sheetOverMap ? MAP_SHEET_VH : sheetMorphActive ? 60 : formDrilled ? 85 : da2062Editing ? 60 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : shortageOpen ? 60 : da2062Preview || signOutOpen || importOpen ? 85 : 50}
+        maxHeight={sheetOverMap ? MAP_SHEET_VH : sheetMorphActive ? 90 : formDrilled ? 85 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : shortageOpen ? 60 : da2062Preview || signOutOpen || importOpen ? 85 : recordStep ? 90 : 50}
         maxBodyHeight={sheetOverMap ? MAP_SHEET_BODY_PX : undefined}
         onHeightChange={setSheetLift}
         backdrop={da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen ? 'block' : 'none'}
@@ -1676,61 +1770,39 @@ export const PropertyPanel = memo(function PropertyPanel({
             )
           ) : undefined
         }
+        footer={
+          sheetMorphActive ? (
+            <SheetMorphSlot store={sheetMorph} part="footer" />
+          ) : sheetItemDetailRef ? (
+            <HistoryFooterAction onOpen={() => sheetItemDetailRef.current?.openHistory()} />
+          ) : undefined
+        }
       >
         <div className={sheetMorphActive ? 'hidden' : 'contents'}>
         {treeStep ? (
           <>
             {accountabilityNav}
-            {propertyFilterPanel}
             {sectionHeader('Zones')}
             {firstLoad ? (
-              <SkeletonRows count={5} variant="icon" divided={false} />
+              <SkeletonRows count={6} />
             ) : (
               <PropertyLocationTree
                 locations={treeLocations}
                 items={displayItems}
                 clinicName={clinicName}
-                mineOnly={mineOnly}
                 currentUserId={currentUserId}
-                myZoneIds={myZoneIds}
                 activeLocationId={selectedLocationId}
                 allSelected={!selectedLocationId}
                 onSelectAll={() => cameraTo({ kind: 'reset' })}
                 onSelectLocation={(loc) => cameraTo({ kind: 'zone', id: loc.id })}
                 onSelectItem={(item) => handleSelectItem(item)}
-                onOpenItemMenu={(item, rect) => openItemMenu(item, rect, { view: true })}
+                onOpenItemMenu={openItemMenu}
                 onOpenLocationMenu={openLocationMenu}
               />
             )}
           </>
-        ) : custodyStep && store.clinicId ? (
-          <CustodyPanel
-            inSheet
-            clinicId={store.clinicId}
-            receipts={receipts}
-            itemsById={receiptItemsById}
-            locationNameById={receiptLocationNameById}
-            membersById={receiptMembersById}
-            loading={receiptsLoading}
-            onLocateItem={handleLocateReceiptItem}
-            onSelectReceipt={handleSelectReceipt}
-            onSelectRecord={handleSelectRecord}
-            onOpenItemMenu={openReceiptItemMenu}
-            onEditReceipt={onDeleteItem ? handleEditReceipt : undefined}
-            onSignInReceipt={onDeleteItem ? handleSignInReceipt : undefined}
-            onPrintReceipt={handleReprint}
-            onDeleteReceipt={onDeleteItem ? setPendingDeleteReceipt : undefined}
-            onDeleteRecord={onDeleteItem ? setPendingDeleteRecord : undefined}
-            turnIns={turnIns}
-            onSelectTurnIn={onDeleteItem ? handleSelectTurnIn : undefined}
-            onCompleteTurnIn={onDeleteItem ? setPendingCompleteTurnIn : undefined}
-            onRemoveTurnIn={onDeleteItem ? setPendingRemoveTurnIn : undefined}
-            onViewTurnIn={handleViewTurnIn}
-            onDeleteTurnIn={onDeleteItem ? setPendingDeleteTurnIn : undefined}
-            turnInZoneOpen={!!turnInZone && selectedLocationId === turnInZone.id}
-            selectedReceiptId={selectedReceiptId}
-            selectedRecordId={selectedRecord?.event.id ?? null}
-          />
+        ) : custodyStep ? (
+          custodyPanelEl
         ) : da2062Preview ? (
           <PdfPreviewBody preview={da2062Preview} />
         ) : importOpen ? (
@@ -1744,6 +1816,7 @@ export const PropertyPanel = memo(function PropertyPanel({
             formBody
           ) : authView ? (
             <PropertyItemDetail
+              ref={authDetailRef}
               item={authView}
               locations={visibleLocations}
               holders={store.holders}
@@ -1752,6 +1825,7 @@ export const PropertyPanel = memo(function PropertyPanel({
               onEditComponent={openAuthEdit}
               onDeleteComponent={deauthorizeComponent}
               onLocateFiller={handleSelectItem}
+              cardHost={isMobile ? sheetHost : cardHost}
             />
           ) : authImport ? (
             <div className="px-4 py-4 pb-8">
@@ -1796,11 +1870,13 @@ export const PropertyPanel = memo(function PropertyPanel({
           formBody
         ) : mobileItem ? (
           <PropertyItemDetail
+            ref={itemDetailRef}
             item={mobileItem}
             locations={visibleLocations}
             holders={store.holders}
             items={store.items}
             onLocateFiller={handleSelectItem}
+            cardHost={isMobile ? sheetHost : cardHost}
           />
         ) : selectedLocation ? (
           <PropertyLocationDetail
@@ -1810,8 +1886,9 @@ export const PropertyPanel = memo(function PropertyPanel({
             holders={store.holders}
             onNavigateZone={(id) => mapRef.current?.navigateToZone(id)}
             onSelectItem={handleSelectItem}
-            onOpenItemMenu={(item, rect) => openItemMenu(item, rect, { view: true })}
+            onOpenItemMenu={openItemMenu}
             onOpenLocationMenu={openLocationMenu}
+            cardHost={isMobile ? sheetHost : cardHost}
           />
         ) : null}
         </div>
@@ -1819,6 +1896,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       </Sheet>
 
       {locationActionMenuEl}
+      {turnIn3161PreviewEl}
       {authViewMenu && authView && (
         <AnchoredMenu
           isOpen
@@ -1886,9 +1964,9 @@ export const PropertyPanel = memo(function PropertyPanel({
       />
       <ConfirmDialog
         visible={!!pendingRemoveTurnIn}
-        title="Remove this turn-in?"
-        subtitle="Un-stages every item back onto the books."
-        confirmLabel="Remove"
+        title="Delete this pending turn-in?"
+        subtitle="Un-stages every item back to where it came from."
+        confirmLabel="Delete"
         variant="danger"
         zIndex={1500}
         onConfirm={handleConfirmRemoveTurnIn}

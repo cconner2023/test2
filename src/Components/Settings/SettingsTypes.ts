@@ -30,10 +30,6 @@ export const PANEL = {
     OVERVIEW_WIDGETS: 36,
     STORAGE: 37,
     FEATURE_VOTES: 38,
-    /** About → User Guide. Deliberately absent from PANEL_TARGET: it carries its own
-     *  action because the destination differs by platform — mobile opens the top-level
-     *  UserGuideDrawer, desktop drills into it as a Settings center panel. */
-    USER_GUIDE: 40,
 } as const;
 
 export type PanelId = (typeof PANEL)[keyof typeof PANEL];
@@ -62,6 +58,141 @@ export const PANEL_TARGET: Partial<Record<PanelId, string>> = {
     [PANEL.STORAGE]: 'storage',
     [PANEL.FEATURE_VOTES]: 'feature-votes',
 };
+
+export type SettingsPanelTarget =
+    | 'main'
+    | 'theme-picker'
+    | 'note-content'
+    | 'overview-widgets'
+    | 'pin-setup'
+    | 'notification-settings'
+    | 'release-notes'
+    | 'feedback'
+    | 'privacy-policy'
+    | 'storage'
+    | 'lora'
+    | 'sessions-devices'
+    | 'clinic'
+    | 'user-profile'
+    | 'feature-votes';
+
+export interface SettingsDestination {
+    panel: Exclude<SettingsPanelTarget, 'main'>;
+    label: string;
+    subtitle: string;
+    keywords?: readonly string[];
+    requiresAuth?: boolean;
+    requiresCluster?: boolean;
+    beta?: 'whisperNet';
+}
+
+export const SETTINGS_DESTINATIONS: readonly SettingsDestination[] = [
+    {
+        panel: 'sessions-devices',
+        label: 'Linked Devices',
+        subtitle: 'Add a device or link one by scanning its QR code',
+        keywords: ['device', 'qr', 'session', 'sign out', 'link'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'clinic',
+        label: 'Cluster',
+        subtitle: 'Manage cluster and personnel',
+        keywords: ['clinic', 'unit', 'roster', 'members', 'personnel', 'bas', 'tmc'],
+        requiresAuth: true,
+        requiresCluster: true,
+    },
+    {
+        panel: 'theme-picker',
+        label: 'Appearance',
+        subtitle: 'Theme and display',
+        keywords: ['theme', 'dark', 'light', 'color', 'font', 'density'],
+    },
+    {
+        panel: 'note-content',
+        label: 'App Content',
+        subtitle: 'Exam blocks, templates, order sets',
+        keywords: ['exam', 'template', 'order set', 'plan', 'text expander', 'provider'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'overview-widgets',
+        label: 'Mission Overview',
+        subtitle: 'Widgets shown on the home screen',
+        keywords: ['widget', 'home', 'dashboard', 'overview'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'pin-setup',
+        label: 'Security',
+        subtitle: 'App lock, biometrics, permissions',
+        keywords: ['pin', 'lock', 'passphrase', 'password', 'biometric', 'face id'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'notification-settings',
+        label: 'Notifications',
+        subtitle: 'Push subscriptions and alerts',
+        keywords: ['push', 'alert', 'sound', 'badge'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'user-profile',
+        label: 'Profile',
+        subtitle: 'Name, rank, avatar and account',
+        keywords: ['account', 'rank', 'avatar', 'name', 'sign out', 'leave cluster'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'release-notes',
+        label: 'Release Notes',
+        subtitle: "What's new in this version",
+        keywords: ['changelog', 'version', 'update'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'feature-votes',
+        label: 'Feature Votes',
+        subtitle: 'Vote on what gets built next',
+        keywords: ['vote', 'roadmap', 'request'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'feedback',
+        label: 'Feedback',
+        subtitle: 'Report issues or suggestions',
+        keywords: ['bug', 'issue', 'suggestion', 'support'],
+    },
+    {
+        panel: 'privacy-policy',
+        label: 'Privacy',
+        subtitle: 'Data handling and policy',
+        keywords: ['policy', 'hipaa', 'phi', 'data'],
+    },
+    {
+        panel: 'storage',
+        label: 'Local Storage',
+        subtitle: 'Cached data and sync status',
+        keywords: ['cache', 'offline', 'sync', 'clear'],
+        requiresAuth: true,
+    },
+    {
+        panel: 'lora',
+        label: 'WhisperNet',
+        subtitle: 'LoRa mesh offline messaging',
+        keywords: ['lora', 'mesh', 'radio', 'offline'],
+        requiresAuth: true,
+        beta: 'whisperNet',
+    },
+];
+
+const DESTINATION_BY_PANEL = new Map(SETTINGS_DESTINATIONS.map((d) => [d.panel, d]));
+
+export function settingsRowText(id: PanelId): { label: string; subtitle?: string } {
+    const target = PANEL_TARGET[id];
+    const dest = target ? DESTINATION_BY_PANEL.get(target as SettingsDestination['panel']) : undefined;
+    return { label: dest?.label ?? '', subtitle: dest?.subtitle };
+}
 
 export type SettingsItem =
     /**

@@ -23,6 +23,23 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { EchelonReadinessSummary } from './echelonSummary'
 import type { CompletionType, CompletionResult, Json } from '../Types/database.types'
 import type { LocalPropertyItem, LocalPropertyLocation, LocalDiscrepancy, LocalCustodyEntry, LocationTag } from '../Types/PropertyTypes'
+import {
+  buildCanvasTags,
+  canvasIdOf,
+  cmFromTag,
+  effectiveSlots,
+  findRoot,
+  isCalcTag,
+  isRootLocation,
+  mergeItemLayout,
+  mergeLocationLayout,
+  nextLayoutAt,
+  pinFromTag,
+  placeUnplacedLocations,
+  sameCm,
+  sameShape,
+  slotPinFraction,
+} from './propertyLayout'
 import type { LocalMapOverlay } from '../Types/MapOverlayTypes'
 
 // ---- Tile Cache Types ----
@@ -90,6 +107,7 @@ export interface TileMetadata {
 }
 import { createLogger } from '../Utilities/Logger'
 import { dbName } from './idbEnv'
+import { dropLegacyStore } from './idbFactory'
 import { encryptString, decryptString } from './secureStorage'
 import type { AuditDomain, AuditSubjectType } from './auditTypes'
 
@@ -233,35 +251,20 @@ export interface LocalTrainingCompletion {
   _last_sync_error_message: string | null
 }
 
-/** Shape of an audit_log event stored in IndexedDB. Mirrors the Supabase
- *  audit_log row plus local-only sync metadata. The unified append-only event
- *  store (see auditTypes.ts). `seq` is server-assigned (null until synced);
- *  `payload_enc` is clinic-key ciphertext (enc.v1:) or null for spine-only events. */
 export interface LocalAuditLog extends LocalSyncMeta {
   id: string
-  seq: number | null
   clinic_id: string
+  target_clinic_ids?: string[]
+  originId?: string
   actor_id: string | null
   domain: AuditDomain
   event_type: string
   subject_type: AuditSubjectType
   subject_id: string
   occurred_at: string
-  payload_enc: string | null
-  /**
-   * Plaintext payload, held ONLY while the event is waiting on a clinic key.
-   * emitAudit sets it when encryption could not run, so the fold still sees the
-   * event offline and flushDeferredAudit has something to encrypt later; the
-   * flush clears it the moment payload_enc exists. It is never enqueued, so it
-   * never reaches the wire — this store is already secureStorage-encrypted.
-   */
+  payload?: Record<string, unknown> | null
+  payload_enc?: string | null
   payload_plain?: Record<string, unknown> | null
-  /**
-   * Which write the flush must re-issue for a deferred row. An edit deferred
-   * offline is still an `update` — replaying it as a `create` would collide on
-   * the primary key and strand the correction.
-   */
-  _deferred_action?: 'create' | 'update'
   created_at: string
 }
 
@@ -436,7 +439,7 @@ interface PackageBackEndDB extends DBSchema {
 }
 
 const DB_NAME = 'packagebackend-offline'
-const DB_VERSION = 21
+const DB_VERSION = 22
 
 let dbInstance: IDBPDatabase<PackageBackEndDB> | null = null
 
@@ -447,8 +450,11 @@ let dbInstance: IDBPDatabase<PackageBackEndDB> | null = null
 export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
   if (dbInstance) return dbInstance
 
+  let upgradedFrom = -1
+
   dbInstance = await openDB<PackageBackEndDB>(dbName(DB_NAME), DB_VERSION, {
     upgrade(db, oldVersion, _newVersion, transaction) {
+      upgradedFrom = oldVersion
       // ---- Legacy notes store (no longer used, kept for schema compat) ----
       if (oldVersion < 1) {
         const notesStore = (db as any).createObjectStore('notes', { keyPath: 'id' })
@@ -562,9 +568,7 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
       // was removed before any user-visible usage; the v10 create block is
       // gone, so this delete only fires for existing v10/v11 installs.
       if (oldVersion < 12) {
-        if (db.objectStoreNames.contains('mapPhotos')) {
-          db.deleteObjectStore('mapPhotos')
-        }
+        dropLegacyStore(db, 'mapPhotos')
       }
 
       // v13 retired the per-device `vaultCursors` store: the clinic vault drain
@@ -653,13 +657,20 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
       if (oldVersion < 21) {
         transaction.objectStore('auditLog').createIndex('by-sync', '_sync_status')
       }
+
     },
   })
+
+  try {
+    if ((await dbInstance.count('locationTags')) > 0) await foldLegacyLocationTags()
+  } catch (e) {
+    logger.warn('Legacy location tag fold failed:', e)
+  }
 
   // Post-open migration: upgrade existing trainingCompletions rows from v2 format.
   // IndexedDB upgrade transactions can't do async iteration with await in all
   // browsers, so we do this after the DB is fully opened.
-  if (DB_VERSION === 3) {
+  if (upgradedFrom >= 0 && upgradedFrom < 3) {
     try {
       const tx = dbInstance.transaction('trainingCompletions', 'readwrite')
       const store = tx.objectStore('trainingCompletions')
@@ -746,7 +757,7 @@ async function decryptQueueItem(item: SyncQueueItem): Promise<SyncQueueItem> {
  * it replaces the payload rather than creating a duplicate.
  */
 export async function addToSyncQueue(
-  item: Omit<SyncQueueItem, 'id' | 'created_at' | 'synced_at' | 'status' | 'retry_count' | 'last_error'>
+  item: Omit<SyncQueueItem, 'id' | 'created_at' | 'synced_at' | 'status' | 'retry_count' | 'last_error' | 'next_retry_at'>
 ): Promise<SyncQueueItem> {
   const db = await getDb()
 
@@ -762,7 +773,7 @@ export async function addToSyncQueue(
       return { ...existing, payload: item.payload, status: 'synced' }
     }
 
-    if (existing.action === 'create' && item.action === 'update') {
+    if ((existing.action === 'create' || existing.action === 'update') && item.action === 'update') {
       const existingPayload = await decryptPayload(existing.payload)
       const mergedPayload = { ...existingPayload, ...item.payload }
       existing.payload = await encryptPayload(mergedPayload)
@@ -1081,67 +1092,26 @@ export async function getLocalAuditLogsByClinicDomain(
   const rows = await db.getAllFromIndex('auditLog', 'by-clinic', clinicId)
   return rows
     .filter((r) => r.domain === domain)
-    .sort((a, b) => {
-      if (a.seq != null && b.seq != null) return a.seq - b.seq
-      return new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime()
-    })
+    .sort(byAuditTime)
 }
 
-/**
- * Audit events parked in 'error' state — the encrypt-or-defer backlog. Scoped to
- * one clinic, or every clinic when `clinicId` is omitted; the flush wants the
- * unscoped read because an event is stamped with the clinic the actor was
- * SUPERVISING when they wrote it, which is not necessarily their own.
- *
- * Only rows still carrying a plaintext payload are returned: a row without one
- * has nothing left to encrypt, so the flush would spin forever on an event it
- * can never complete.
- */
-export async function getDeferredAuditLogs(clinicId?: string): Promise<LocalAuditLog[]> {
+export function byAuditTime(a: LocalAuditLog, b: LocalAuditLog): number {
+  const d = new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime()
+  if (d !== 0) return d
+  const c = new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  return c !== 0 ? c : a.id.localeCompare(b.id)
+}
+
+export async function getAllLocalAuditLogs(): Promise<LocalAuditLog[]> {
   const db = await getDb()
-  const rows = clinicId
-    ? await db.getAllFromIndex('auditLog', 'by-clinic-sync', [clinicId, 'error'])
-    : await db.getAllFromIndex('auditLog', 'by-sync', 'error')
-  return rows.filter((r) => r.payload_plain != null)
-}
-
-/** Read one scope's audit delta cursor. Missing = never pulled = seq 0. */
-export async function getAuditCursor(key: string): Promise<number> {
-  try {
-    const db = await getDb()
-    return (await db.get('auditCursors', key))?.seq ?? 0
-  } catch (error) {
-    logger.warn('getAuditCursor failed:', error)
-    return 0
-  }
-}
-
-/**
- * Advance a scope's cursor. Monotonic by construction — a pull that returns
- * nothing (or fails, and so returns nothing) must never rewind the mark and
- * re-pull events already cached.
- */
-export async function putAuditCursor(key: string, seq: number): Promise<void> {
-  try {
-    const db = await getDb()
-    const current = (await db.get('auditCursors', key))?.seq ?? 0
-    if (seq <= current) return
-    await db.put('auditCursors', { key, seq, ts: Date.now() })
-  } catch (error) {
-    // Best effort: a dropped cursor costs one redundant full pull, not data.
-    logger.warn('putAuditCursor failed:', error)
-  }
+  return db.getAll('auditLog')
 }
 
 /** Get all local audit events about a subject (user/item/algorithm), oldest first. */
 export async function getLocalAuditLogsBySubject(subjectId: string): Promise<LocalAuditLog[]> {
   const db = await getDb()
   const rows = await db.getAllFromIndex('auditLog', 'by-subject', subjectId)
-  // seq is null until synced; fall back to occurred_at for local ordering.
-  return rows.sort((a, b) => {
-    if (a.seq != null && b.seq != null) return a.seq - b.seq
-    return new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime()
-  })
+  return rows.sort(byAuditTime)
 }
 
 /** Get a single local audit event by id (for in-place edit/delete of PMCS hx). */
@@ -1272,7 +1242,10 @@ export async function getAllLocalPropertyItems(): Promise<LocalPropertyItem[]> {
  */
 export async function saveLocalPropertyItem(item: LocalPropertyItem): Promise<void> {
   const db = await getDb()
-  await db.put('propertyItems', item)
+  const tx = db.transaction('propertyItems', 'readwrite')
+  const existing = await tx.store.get(item.id)
+  await tx.store.put(mergeItemLayout(existing, item))
+  await tx.done
 }
 
 /**
@@ -1322,7 +1295,10 @@ export async function getAllLocalPropertyLocations(): Promise<LocalPropertyLocat
  */
 export async function saveLocalPropertyLocation(location: LocalPropertyLocation): Promise<void> {
   const db = await getDb()
-  await db.put('propertyLocations', location)
+  const tx = db.transaction('propertyLocations', 'readwrite')
+  const existing = await tx.store.get(location.id)
+  await tx.store.put(mergeLocationLayout(existing, location))
+  await tx.done
 }
 
 /**
@@ -1337,117 +1313,195 @@ export async function deleteLocalPropertyLocation(locationId: string): Promise<v
 // Location Tags Operations
 // ============================================================
 
-/**
- * Get all local location tags for a given canvas location.
- */
+function inClinic(row: { clinic_id: string; target_clinic_ids?: string[] }, clinicId: string): boolean {
+  return row.clinic_id === clinicId || (row.target_clinic_ids?.includes(clinicId) ?? false)
+}
+
+async function readClinicLayoutRows(clinicIds: Set<string>): Promise<{ locs: LocalPropertyLocation[]; items: LocalPropertyItem[] }> {
+  const db = await getDb()
+  const tx = db.transaction(['propertyLocations', 'propertyItems'], 'readonly')
+  const allLocs = await tx.objectStore('propertyLocations').getAll()
+  const items = await tx.objectStore('propertyItems').getAll()
+  await tx.done
+  const locs = allLocs.filter((l) => [...clinicIds].some((c) => inClinic(l, c)))
+  return { locs, items }
+}
+
+async function readCanvasTags(canvasIds: string[]): Promise<Map<string, LocationTag[]>> {
+  const db = await getDb()
+  const clinics = new Set<string>()
+  for (const id of canvasIds) {
+    const canvas = await db.get('propertyLocations', id)
+    if (canvas) clinics.add(canvas.clinic_id)
+  }
+  const { locs, items } = await readClinicLayoutRows(clinics)
+  const all = new Map<string, LocationTag[]>()
+  for (const c of clinics) {
+    const clinicLocs = locs.filter((l) => inClinic(l, c))
+    const ids = new Set(clinicLocs.map((l) => l.id))
+    const root = findRoot(clinicLocs, c)
+    const built = buildCanvasTags(clinicLocs, items.filter((i) => i.location_id && ids.has(i.location_id)), root?.id ?? null)
+    for (const [k, v] of built) all.set(k, v)
+  }
+  const out = new Map<string, LocationTag[]>()
+  for (const id of canvasIds) out.set(id, all.get(id) ?? [])
+  return out
+}
+
 export async function getLocalLocationTags(locationId: string): Promise<LocationTag[]> {
-  const db = await getDb()
-  return db.getAllFromIndex('locationTags', 'by-location', locationId)
+  return (await readCanvasTags([locationId])).get(locationId) ?? []
 }
 
-/**
- * Get local location tags for multiple canvas locations in a single transaction.
- * Returns a Map of locationId → tags[].
- */
 export async function getLocalLocationTagsBatch(locationIds: string[]): Promise<Map<string, LocationTag[]>> {
-  const db = await getDb()
-  const tx = db.transaction('locationTags', 'readonly')
-  const idx = tx.objectStore('locationTags').index('by-location')
-  const result = new Map<string, LocationTag[]>()
-  for (const id of locationIds) {
-    result.set(id, await idx.getAll(id))
-  }
-  await tx.done
-  return result
+  return readCanvasTags(locationIds)
 }
 
-/**
- * Full-replace all tags for a location in IndexedDB.
- * Deletes existing tags for the location, then inserts the new set.
- */
-export async function saveLocalLocationTags(locationId: string, tags: LocationTag[]): Promise<void> {
+export interface CanvasLayoutDiff {
+  locations: Map<string, Partial<LocalPropertyLocation>>
+  items: Map<string, Partial<LocalPropertyItem>>
+}
+
+export interface CanvasLayoutOptions {
+  layoutAt?: string
+  clearable?: Set<string> | null
+}
+
+export async function diffCanvasLayout(canvasId: string, tags: LocationTag[], opts: CanvasLayoutOptions = {}): Promise<CanvasLayoutDiff> {
   const db = await getDb()
-  const tx = db.transaction('locationTags', 'readwrite')
-  const store = tx.objectStore('locationTags')
-  // Delete existing tags for this location
-  const existing = await store.index('by-location').getAllKeys(locationId)
-  for (const key of existing) {
-    await store.delete(key)
-  }
-  // Insert new tags
+  const diff: CanvasLayoutDiff = { locations: new Map(), items: new Map() }
+  const canvas = await db.get('propertyLocations', canvasId)
+  if (!canvas) return diff
+  const { locs: clinicLocs, items } = await readClinicLayoutRows(new Set([canvas.clinic_id]))
+  const rootId = findRoot(clinicLocs, canvas.clinic_id)?.id ?? null
+  const computed = placeUnplacedLocations(clinicLocs, rootId)
+  const canvasGeom = computed.get(canvasId) ? { ...canvas, ...computed.get(canvasId) } : canvas
+  const canvasItems = items.filter((i) => i.location_id === canvasId && !i.deleted_at)
+  const slots = effectiveSlots(canvasItems)
+  const locById = new Map(clinicLocs.map((l) => [l.id, l]))
+  const itemById = new Map(items.map((i) => [i.id, i]))
+  const at = (existing: string | null | undefined) => opts.layoutAt ?? nextLayoutAt(existing)
+  const seenLocs = new Set<string>()
+  const seenItems = new Set<string>()
   for (const tag of tags) {
-    await store.put(tag)
+    if (tag.target_type === 'location') {
+      const loc = locById.get(tag.target_id)
+      if (!loc) continue
+      seenLocs.add(loc.id)
+      if (!(tag.width ?? 0) || !(tag.height ?? 0)) continue
+      const g = cmFromTag(tag, canvasGeom)
+      const shape = tag.rects ?? null
+      if (loc.px_cm == null && isCalcTag(tag)) {
+        const calc = computed.get(loc.id)
+        if (calc && sameCm(calc, g) && !shape) continue
+      }
+      if (loc.px_cm === g.px_cm && loc.py_cm === g.py_cm && loc.w_cm === g.w_cm && loc.d_cm === g.d_cm && sameShape(loc.shape, shape)) continue
+      diff.locations.set(loc.id, { ...g, shape, placed: 'user', layout_at: at(loc.layout_at) })
+    } else {
+      const item = itemById.get(tag.target_id)
+      if (!item) continue
+      seenItems.add(item.id)
+      const p = pinFromTag(tag, canvasGeom)
+      if (item.pin_x_cm == null && isCalcTag(tag)) {
+        const slot = slots.get(item.id)
+        if (slot != null) {
+          const calc = pinFromTag(slotPinFraction(slot), canvasGeom)
+          if (calc.pin_x_cm === p.pin_x_cm && calc.pin_y_cm === p.pin_y_cm) continue
+        }
+      }
+      if (item.pin_x_cm === p.pin_x_cm && item.pin_y_cm === p.pin_y_cm) continue
+      diff.items.set(item.id, { ...p, placed: 'user', layout_at: at(item.layout_at) })
+    }
+  }
+  const clearable = opts.clearable === undefined ? null : opts.clearable
+  const mayClear = (id: string) => clearable === null || clearable.has(id)
+  if (opts.clearable !== undefined && opts.clearable !== null && opts.clearable.size === 0) return diff
+  for (const loc of clinicLocs) {
+    if (seenLocs.has(loc.id) || loc.px_cm == null || !mayClear(loc.id)) continue
+    if (canvasIdOf(loc, rootId) !== canvasId) continue
+    diff.locations.set(loc.id, { px_cm: null, py_cm: null, w_cm: null, d_cm: null, shape: null, placed: null, layout_at: at(loc.layout_at) })
+  }
+  for (const item of canvasItems) {
+    if (seenItems.has(item.id) || item.pin_x_cm == null || !mayClear(item.id)) continue
+    diff.items.set(item.id, { pin_x_cm: null, pin_y_cm: null, placed: null, layout_at: at(item.layout_at) })
+  }
+  return diff
+}
+
+export async function applyCanvasLayoutLocally(diff: CanvasLayoutDiff): Promise<void> {
+  const db = await getDb()
+  const tx = db.transaction(['propertyLocations', 'propertyItems'], 'readwrite')
+  const locStore = tx.objectStore('propertyLocations')
+  const itemStore = tx.objectStore('propertyItems')
+  for (const [id, patch] of diff.locations) {
+    const existing = await locStore.get(id)
+    if (existing) await locStore.put(mergeLocationLayout(existing, { ...existing, ...patch }))
+  }
+  for (const [id, patch] of diff.items) {
+    const existing = await itemStore.get(id)
+    if (existing) await itemStore.put(mergeItemLayout(existing, { ...existing, ...patch }))
   }
   await tx.done
 }
 
-/**
- * Read a canvas's local tag version (0 if never stamped). The version is a ms
- * timestamp of the latest LOCAL edit or authoritative server pull; it gates the
- * clinic-vault tag channel so a stale snapshot can't reset fresher geometry.
- */
-export async function getLocalTagCanvasVersion(locationId: string): Promise<number> {
-  const db = await getDb()
-  const row = await db.get('locationTagCanvasMeta', locationId)
-  return row?.version ?? 0
+export async function saveLocalLocationTags(locationId: string, tags: LocationTag[], layoutAt: string): Promise<boolean> {
+  const diff = await diffCanvasLayout(locationId, tags, { layoutAt, clearable: new Set() })
+  if (diff.locations.size === 0 && diff.items.size === 0) return false
+  await applyCanvasLayoutLocally(diff)
+  return true
 }
 
-/** Stamp a canvas's local tag version (ms timestamp). */
-export async function setLocalTagCanvasVersion(locationId: string, version: number): Promise<void> {
+async function foldLegacyLocationTags(): Promise<void> {
   const db = await getDb()
-  await db.put('locationTagCanvasMeta', { location_id: locationId, version })
-}
-
-/**
- * Remove all local tags that reference a given target (e.g., a deleted location).
- * Scans all tags and deletes those where target_id matches.
- */
-export async function deleteLocalTagsByTarget(targetId: string): Promise<Set<string>> {
-  const db = await getDb()
-  const tx = db.transaction('locationTags', 'readwrite')
-  const store = tx.objectStore('locationTags')
-  // Track which canvases lost a tag so we can bump their versions below and the
-  // caller can durably sync the new (tile-free) canvas to the server.
-  const affectedCanvases = new Set<string>()
-  let cursor = await store.openCursor()
-  while (cursor) {
-    if (cursor.value.target_id === targetId) {
-      affectedCanvases.add(cursor.value.location_id)
-      await cursor.delete()
+  const tags = await db.getAll('locationTags')
+  if (tags.length === 0) return
+  const metas = await db.getAll('locationTagCanvasMeta')
+  const versionOf = new Map(metas.map((m) => [m.location_id, m.version]))
+  const byCanvas = new Map<string, LocationTag[]>()
+  for (const t of tags) {
+    const list = byCanvas.get(t.location_id)
+    if (list) list.push(t)
+    else byCanvas.set(t.location_id, [t])
+  }
+  const allLocs = await db.getAll('propertyLocations')
+  const locById = new Map(allLocs.map((l) => [l.id, l]))
+  const depthOf = (id: string): number => {
+    let d = 0
+    let cur = locById.get(id)
+    while (cur && d < 64) {
+      if (cur.parent_id == null) return isRootLocation(cur) ? d : d + 1
+      d++
+      cur = locById.get(cur.parent_id)
     }
+    return d
+  }
+  const ordered = [...byCanvas.keys()].sort((x, y) => depthOf(x) - depthOf(y))
+  for (const canvasId of ordered) {
+    if (!locById.has(canvasId)) continue
+    const v = versionOf.get(canvasId)
+    const diff = await diffCanvasLayout(canvasId, byCanvas.get(canvasId)!, {
+      layoutAt: new Date(v && v > 0 ? v : 0).toISOString(),
+      clearable: new Set(),
+    })
+    for (const [id] of [...diff.locations]) {
+      const cur = await db.get('propertyLocations', id)
+      if (cur && cur.px_cm != null) diff.locations.delete(id)
+    }
+    for (const [id] of [...diff.items]) {
+      const cur = await db.get('propertyItems', id)
+      if (cur && cur.pin_x_cm != null) diff.items.delete(id)
+    }
+    await applyCanvasLayoutLocally(diff)
+  }
+  const tx = db.transaction(['locationTags', 'locationTagCanvasMeta', 'syncQueue'], 'readwrite')
+  await tx.objectStore('locationTags').clear()
+  await tx.objectStore('locationTagCanvasMeta').clear()
+  const q = tx.objectStore('syncQueue')
+  let cursor = await q.openCursor()
+  while (cursor) {
+    if (cursor.value.table_name === 'location_tags') await cursor.delete()
     cursor = await cursor.continue()
   }
   await tx.done
-
-  // Stamp the affected canvases as freshly mutated so the clinic-vault tag
-  // channel (a stale snapshot/envelope) can't re-add the just-deleted tile —
-  // critical when the deletion empties a canvas, since an empty canvas with a
-  // version stamp is no longer freely re-seeded.
-  const now = Date.now()
-  for (const canvasId of affectedCanvases) {
-    await setLocalTagCanvasVersion(canvasId, now)
-  }
-  return affectedCanvases
-}
-
-/**
- * Get canvas IDs that have pending tag sync queue items.
- */
-export async function getPendingTagCanvasIds(): Promise<Set<string>> {
-  const db = await getDb()
-  const tx = db.transaction('syncQueue', 'readonly')
-  const store = tx.objectStore('syncQueue')
-  const ids = new Set<string>()
-  let cursor = await store.openCursor()
-  while (cursor) {
-    const item = cursor.value
-    if (item.table_name === 'location_tags' && item.status === 'pending') {
-      ids.add(item.record_id)
-    }
-    cursor = await cursor.continue()
-  }
-  await tx.done
-  return ids
 }
 
 // ============================================================

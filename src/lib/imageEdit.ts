@@ -75,5 +75,5 @@ export function cropToFile(
 
   const dataUrl = canvas.toDataURL('image/jpeg', quality)
   const bytes = dataUrlToBytes(dataUrl)
-  return new File([bytes], jpgName(name), { type: 'image/jpeg' })
+  return new File([bytes as BlobPart], jpgName(name), { type: 'image/jpeg' })
 }

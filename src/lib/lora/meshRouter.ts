@@ -454,7 +454,7 @@ export class MeshRouter {
     }
   }
 
-  private async computeFrameSignature(encoded: Uint8Array): Promise<Uint8Array> {
+  private async computeFrameSignature(encoded: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
     if (!this.signingKey) return new Uint8Array(LORA_SIGNATURE)
     // Sign everything except the last 8 bytes (signature field)
     const toSign = encoded.subarray(0, encoded.length - LORA_SIGNATURE)

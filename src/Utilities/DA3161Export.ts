@@ -78,7 +78,7 @@ export async function generateDA3161(params: DA3161Params): Promise<Uint8Array> 
 
   const draw = (page: import('pdf-lib').PDFPage, text: string, x: number, y: number, maxWidth?: number) =>
     page.drawText(text, { x, y, size: sz, font, color: black, ...(maxWidth ? { maxWidth } : {}) })
-  const drawCentered = (page: import('pdf-lib').PDFPage, text: string, cx: number, y: number, size = sz) => {
+  const drawCentered = (page: import('pdf-lib').PDFPage, text: string, cx: number, y: number, size: number = sz) => {
     const w = font.widthOfTextAtSize(text, size)
     page.drawText(text, { x: cx - w / 2, y, size, font, color: black })
   }

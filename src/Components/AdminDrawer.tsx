@@ -8,6 +8,7 @@ import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { PaneCard } from '@/Components/primitives/PaneCard'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, type PaneHost } from '@/Components/primitives/paneHost'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
+import { MobileSearchPill } from '@/Components/primitives/MobileSearchPill'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -46,24 +47,6 @@ import type { FeatureVoteSuggestion } from '../lib/featureVotingService'
 
 const logger = createLogger('AdminSystemInbox')
 
-/*
- * Admin panel — ONE navigation model, two layouts:
- *
- *   section (Directory · Inbox, plus Locations · Votes behind the rail gear)
- *     └ detail (desktop: lifted card over the main pane · mobile: sheet; a
- *       system thread goes full-panel on mobile)
- *         └ lateral hops (user → their cluster → a sibling) push a breadcrumb trail
- *
- * Desktop is the Property / Tracking split: DesktopRail (search · section nav ·
- * people filter · cluster tree) beside a main pane that always shows real
- * content (the people table, the inbox), with the detail floated over the main
- * pane as a lifted card. Tapping a cluster in the rail scopes the table to it.
- * Mobile keeps the list + bottom island + sheet.
- *
- * Every detail speaks the same contract — it owns its edit/delete state and
- * publishes header pills (onHeaderActions), dirtiness (onDirtyChange) and
- * completion (onDeleted / onClose / onCreated). The shell only routes.
- */
 
 type Section = 'directory' | 'inbox' | 'locations' | 'votes'
 
@@ -85,11 +68,8 @@ type Detail =
 
 const TRAIL_MAX = 3
 
-/** Desktop lifted detail card width. */
 const DETAIL_W = 420
 
-/** Entity identity — the React key (a hop remounts the detail fresh), the mobile
- *  sheet's morph key, and (for triage kinds) the inbox's feed key. */
 function detailKey(d: Detail): string {
     switch (d.kind) {
         case 'user': return `user:${d.user?.id ?? 'new'}`
@@ -116,15 +96,10 @@ function detailTitle(d: Detail, peerName: (id: string) => string): string {
     }
 }
 
-/** The rendered detail's React key — `edit` is part of it so the tree's Edit on
- *  the already-open entity remounts it straight into its edit overlay. */
 const paneKey = (d: Detail) => detailKey(d) + ((d.kind === 'user' || d.kind === 'clinic') && d.edit ? ':edit' : '')
 
-/** A trail entry re-opens in view mode, never back into an edit overlay. */
 const settled = (d: Detail): Detail => (d.kind === 'user' || d.kind === 'clinic' ? { ...d, edit: false } : d)
 
-/** The just-approved account, optimistically shaped so the user detail can open
- *  at once — its own load replaces it with the canonical record. */
 function userFromRequest(id: string, r: AccountRequest, roles: string[], clinicId: string | null): AdminUser {
     return {
         id,
@@ -181,13 +156,13 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
 
     const [section, setSection] = useState<Section>('directory')
     const [queries, setQueries] = useState<Partial<Record<Section, string>>>({})
+    const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
     const [detail, setDetail] = useState<Detail | null>(null)
     const [trail, setTrail] = useState<Detail[]>([])
     const [headerActions, setHeaderActions] = useState<ReactNode>(null)
     const [dirty, setDirty] = useState(false)
     const [confirmDiscard, setConfirmDiscard] = useState(false)
     const pendingNav = useRef<(() => void) | null>(null)
-    // Desktop only — the rail's cluster scope + people filter, and the two anchored menus.
     const [scopeClinicId, setScopeClinicId] = useState<string | null>(null)
     const [peopleFilter, setPeopleFilter] = useState<PeopleFilter>(EMPTY_PEOPLE_FILTER)
     const [addMenuRect, setAddMenuRect] = useState<DOMRect | null>(null)
@@ -200,29 +175,21 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         onActiveChange: setDetailCovered,
     }), [nestedPaneStore])
 
-    // The drawer is mounted for everyone — only read the triage feed while a dev has it open.
     const inbox = useAdminInbox(isVisible && isDevRole)
     const threads = useAdminSystemConversations()
 
-    // System-inbox drain while the panel is open, so user → SYSTEM replies surface
-    // in their threads without polling the rest of the app.
     useEffect(() => {
         if (!isVisible || !isDevRole || !isPageVisible) return
         drainSystemInbox().catch(e => logger.warn('admin drawer drain failed:', e instanceof Error ? e.message : e))
     }, [isVisible, isDevRole, isPageVisible])
 
-    // ── Navigation ───────────────────────────────────────────────────────────
-    /** Run `action` now, or behind the discard confirm while a detail has unsaved edits. */
     const guard = useCallback((action: () => void) => {
         if (!dirty) { action(); return }
         pendingNav.current = action
         setConfirmDiscard(true)
     }, [dirty])
 
-    /** Swap the detail. `lateral` (a hop from inside a detail) pushes the current
-     *  one onto the trail; anything opened from a list starts a fresh trail. */
     const show = useCallback((next: Detail | null, lateral = false) => {
-        // A hop to the entity already shown doesn't add a crumb.
         if (!lateral) setTrail([])
         else if (detail && (!next || detailKey(next) !== detailKey(detail))) setTrail(t => [...t, settled(detail)].slice(-TRAIL_MAX))
         setDetail(next)
@@ -232,7 +199,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const open = useCallback((next: Detail) => guard(() => show(next)), [guard, show])
     const hop = useCallback((next: Detail) => guard(() => show(next, true)), [guard, show])
 
-    /** One level up: back along the trail, else close the detail. Unguarded — for completions. */
     const pop = useCallback(() => {
         setDetail(trail[trail.length - 1] ?? null)
         setTrail(t => t.slice(0, -1))
@@ -248,6 +214,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
 
     const switchSection = useCallback((id: string) => guard(() => {
         setSection(id as Section)
+        if (!SECTIONS.find(s => s.id === id)?.search) setMobileSearchOpen(false)
         show(null)
     }), [guard, show])
 
@@ -255,6 +222,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         show(null)
         setSection('directory')
         setQueries({})
+        setMobileSearchOpen(false)
         setScopeClinicId(null)
         setPeopleFilter(EMPTY_PEOPLE_FILTER)
         onClose()
@@ -281,9 +249,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const isMobileThread = isMobile && detail?.kind === 'thread'
     const swipeHandlers = useSwipeBack(isMobileThread ? back : undefined, isMobileThread)
 
-    // ── Detail callbacks ─────────────────────────────────────────────────────
-    // A detail refreshes its record in place. Matched on id so a late load from
-    // the detail we just hopped away from can't overwrite the new one.
     const patchUser = useCallback((u: AdminUser) =>
         setDetail(d => (d?.kind === 'user' && d.user?.id === u.id ? { ...d, user: u } : d)), [])
     const patchClinic = useCallback((c: AdminClinic) =>
@@ -297,7 +262,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         invalidate('users')
     }, [])
 
-    // Invalidate BEFORE listing — listClinics is memoized on the clinics generation.
     const onClinicCreated = useCallback(async (id: string) => {
         invalidate('clinics')
         const clinic = (await listClinics()).find(c => c.id === id)
@@ -313,8 +277,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         else pop()
     }, [pop])
 
-    // Approval lands on the new user — in edit mode if any post-approval step
-    // needs finishing by hand.
     const onRequestApproved = useCallback((
         userId: string,
         request: AccountRequest,
@@ -324,7 +286,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         invalidate('requests', 'users')
     }, [show])
 
-    // Stable: details memoize their header actions on this callback.
     const hopToThread = useCallback((peerId: string) => hop({ kind: 'thread', peerId }), [hop])
     const openThread = isDevRole ? hopToThread : undefined
     const peerName = (id: string) => (peerProfiles[id] ? getDisplayName(peerProfiles[id]) : 'System thread')
@@ -388,8 +349,8 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         }
     }
 
-    // ── Section list ─────────────────────────────────────────────────────────
-    const query = isMobile ? '' : queries[section] ?? ''
+    const query = queries[section] ?? ''
+    const setQuery = (q: string) => setQueries(prev => ({ ...prev, [section]: q }))
     const activeKey = detail ? detailKey(detail) : null
 
     const renderList = () => {
@@ -435,7 +396,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         }
     }
 
-    // A dot, not a count: something is waiting on an admin (a pending account or an unread reply).
     const inboxNeedsAttention = inbox.items.some(i => i.kind === 'request' && i.data.status === 'pending')
         || threads.some(t => t.unreadCount > 0)
 
@@ -474,15 +434,11 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const searchPlaceholder = SECTIONS.find(s => s.id === section)?.search
     const listPane = (
         <div className="relative h-full flex flex-col">
-            {/* pb clears the floating island. */}
             <div className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-24 ${isMobile ? 'pt-[var(--drawer-header-h,3.5rem)]' : ''}`}>{renderList()}</div>
             {!(isMobile && detail) && island}
         </div>
     )
 
-    // ── Detail chrome ────────────────────────────────────────────────────────
-    // The last detail is held through a dismiss so the card (desktop) and sheet
-    // (mobile) leave WITH their content instead of emptying, then animating.
     const shownDetail = useHeldWhileOpen(!!detail, detail)
     const title = shownDetail ? detailTitle(shownDetail, peerName) : ''
     const crumbs = trail.length > 0 ? (
@@ -502,18 +458,35 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         </span>
     ) : undefined
 
-    // Desktop creates from the drawer header (Tracking's Check-in idiom); mobile
-    // keeps the island FAB.
     const desktopAdd = isMobile ? null
         : section === 'directory' ? <PillButton icon={Plus} onClick={e => setAddMenuRect(e.currentTarget.getBoundingClientRect())} label="Add new" />
         : section === 'locations' ? <PillButton icon={Plus} onClick={() => open({ kind: 'location', location: null })} label="New location" />
         : null
 
+    const mobileSearchable = isMobile && !!searchPlaceholder
     const header = isMobileThread
         ? { title, showBack: true, onBack: back, rightContent: headerActions }
         : {
             title: 'Admin Panel',
-            rightContent: (
+            rightContentFill: mobileSearchable && mobileSearchOpen,
+            rightContent: mobileSearchable ? (
+                <>
+                    <MobileSearchPill
+                        value={query}
+                        onChange={setQuery}
+                        open={mobileSearchOpen}
+                        onOpen={() => setMobileSearchOpen(true)}
+                        onClose={() => { setMobileSearchOpen(false); setQuery('') }}
+                        placeholder={section === 'directory' ? 'Search people...' : searchPlaceholder}
+                        label="Search admin panel"
+                    />
+                    {!mobileSearchOpen && (
+                        <HeaderPill>
+                            <PillButton icon={X} onClick={handleClose} label="Close" />
+                        </HeaderPill>
+                    )}
+                </>
+            ) : (
                 <HeaderPill>
                     {desktopAdd}
                     <PillButton icon={X} onClick={handleClose} label="Close" />
@@ -522,7 +495,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             hideDefaultClose: true,
         }
 
-    // ── Desktop: rail · main pane · lifted detail card ───────────────────────
     const railRowCls = (active: boolean) =>
         `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 border-l-2 ${
             active ? 'bg-themeblue3/8 border-l-themeblue3' : 'border-l-transparent hover:bg-secondary/5'
@@ -540,7 +512,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         )
     }
 
-    // The Directory row doubles as "All people": it clears the cluster scope.
     const goDirectory = () => {
         if (section === 'directory') setScopeClinicId(null)
         else guard(() => { setSection('directory'); setScopeClinicId(null); show(null) })
@@ -555,7 +526,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             <div ref={gearAnchorRef}>
                 <RailSearchRow
                     value={query}
-                    onChange={q => setQueries(prev => ({ ...prev, [section]: q }))}
+                    onChange={setQuery}
                     placeholder={section === 'directory' ? 'Search people...' : searchPlaceholder ?? 'Search...'}
                     onSettings={() => setGearOpen(true)}
                     settingsLabel="Locations and feature votes"
@@ -600,9 +571,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         <div className="h-full overflow-y-auto overscroll-y-contain pt-2 pb-6">{renderList()}</div>
     )
 
-    // Lifted card over the main pane (PaneCard). Hops between details swap the
-    // body (keyed) without replaying the entrance. Esc runs `back` (useEscBackout
-    // above), so the card's own Esc is off.
     const detailCard = !isMobile && shownDetail && (
         <>
             <PaneCard
@@ -638,6 +606,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                 onClose={handleClose}
                 fullHeight="95dvh"
                 mobilePanel
+                searchScope="admin"
                 header={header}
                 scrollDisabled
                 glassHeader={isMobile}
@@ -651,8 +620,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                         </div>
                     </div>
                 ) : detail?.kind === 'thread' ? (
-                    // Chat owns its scroll — a fit-height sheet would fight it, so a
-                    // thread is a full-panel push on mobile.
                     <ContentWrapper slideDirection="left" swipeHandlers={swipeHandlers}>
                         <div key={paneKey(detail)} className="h-full pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
                             {renderDetail(detail)}

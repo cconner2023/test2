@@ -1,5 +1,5 @@
 // NavTop.tsx - Simplified version with grouped props
-import { X, ChevronLeft, ChevronDown, Info, MessageSquare, Upload, BookOpen, Search } from "lucide-react";
+import { X, ChevronLeft, ChevronDown, Info, MessageSquare, Upload, Search } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useSpring, animated } from '@react-spring/web';
 import type { NavTopProps } from "../Types/NavTopTypes";
@@ -27,7 +27,6 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
     const {
         onBackClick,
         onMenuClick,
-        onKnowledgeBaseClick,
         onInfoClick,
         onMessagesClick,
         onSearchClick,
@@ -90,27 +89,12 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
         }
     }, [isSearchExpanded, inputRef]);
 
-    // Handle mobile search icon click
-    const handleMobileSearchClick = () => {
-        if (!isSearchExpanded && onSearchExpandToggle) {
-            onSearchExpandToggle();
-            onSearchFocus?.();
-        }
-    };
-
     // Handle search input focus
     const handleSearchFocus = () => {
         if (!isSearchExpanded && onSearchExpandToggle) {
             onSearchExpandToggle();
         }
         onSearchFocus?.();
-    };
-
-    // Handle search input blur
-    const handleSearchBlur = () => {
-        if (!hasSearchInput && isSearchExpanded) {
-            onSearchCollapse?.();
-        }
     };
 
     // Handle clear search - unified for both mobile and desktop
@@ -139,7 +123,7 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         <div className="flex items-center pl-1">
                                 <button
                                     onClick={onMenuClick}
-                                    className="group relative w-[2.6875rem] h-[2.6875rem] flex flex-col items-center justify-center gap-[5px] active:scale-95 transition-transform"
+                                    className="group relative w-[3rem] h-[3rem] flex flex-col items-center justify-center gap-[5px] active:scale-95 transition-transform"
                                     aria-label="Open menu"
                                 >
                                     <i className="block h-[1.8px] w-[18px] rounded-full bg-primary" />
@@ -148,11 +132,11 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                                         <span className="absolute top-2 right-1.5 w-2 h-2 rounded-full bg-themeredred ring-2 ring-themewhite" aria-label={totalUnread > 0 ? 'Unread messages' : 'New in settings'} />
                                     )}
                                 </button>
-                                <div className={`transition-all duration-300 ease-out overflow-hidden flex items-center justify-center ${showBack ? 'w-[2.6875rem] opacity-100' : 'w-0 opacity-0'}`}>
+                                <div className={`transition-all duration-300 ease-out overflow-hidden flex items-center justify-center ${showBack ? 'w-[3rem] opacity-100' : 'w-0 opacity-0'}`}>
                                     <button
                                         onClick={onBackClick}
                                         tabIndex={showBack ? 0 : -1}
-                                        className={`w-[2.6875rem] h-[2.6875rem] shrink-0 rounded-full flex items-center justify-center text-primary active:scale-95 transition-all duration-200 ${showBack ? '' : 'pointer-events-none'}`}
+                                        className={`w-[3rem] h-[3rem] shrink-0 rounded-full flex items-center justify-center text-primary active:scale-95 transition-all duration-200 ${showBack ? '' : 'pointer-events-none'}`}
                                         aria-label="Go back"
                                         title="Go back"
                                     >
@@ -162,7 +146,7 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         </div>
                     )}
 
-                    {/* Desktop: Back + KB. The avatar lives in NavRail. */}
+                    {/* Desktop: Back. The avatar lives in NavRail. */}
                     {!isMobile && (
                         <div className="flex justify-center items-center shrink-0 gap-2">
                             <animated.div
@@ -187,18 +171,6 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                                     </span>
                                 </button>
                             </animated.div>
-                            {/* Knowledge Base */}
-                            <button
-                                onClick={onKnowledgeBaseClick}
-                                className={BUTTON_CLASSES.desktop}
-                                aria-label="Knowledge Base"
-                                title="Knowledge Base"
-                            >
-                                <BookOpen className="w-4 h-4 stroke-themeblue1" />
-                                <span className="hidden lg:inline text-[10pt] text-tertiary ml-2">
-                                    Knowledge Base
-                                </span>
-                            </button>
                         </div>
                     )}
                 </div>
@@ -210,14 +182,14 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         <button
                             type="button"
                             onClick={shell.onClose}
-                            className="flex items-center gap-1 max-w-full min-h-[2.75rem] text-left active:opacity-70"
+                            className="flex items-center gap-1 max-w-full min-h-[3rem] text-left active:opacity-70"
                             aria-label={`Close ${shell.title}`}
                         >
                             <span className="truncate text-[10.5pt] font-semibold text-primary">{shell.title}</span>
                             <ChevronDown className="w-3.5 h-3.5 shrink-0 text-primary opacity-55 animate-fadeIn" />
                         </button>
                     ) : (
-                        <div className="flex items-center min-h-[2.75rem]">
+                        <div className="flex items-center min-h-[3rem]">
                             <span className="truncate text-[10.5pt] font-semibold text-primary">
                                 {dynamicTitle || 'ADTMC'}
                             </span>
@@ -235,13 +207,13 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                             <div className={`flex items-center ${mobileFade}`}>
                                 <div className={`
                                     transition-all duration-300 ease-out overflow-hidden
-                                    ${shouldShowInfoButton ? 'w-[2.6875rem] opacity-100' : 'w-0 opacity-0'}
+                                    ${shouldShowInfoButton ? 'w-[3rem] opacity-100' : 'w-0 opacity-0'}
                                     flex items-center justify-center
                                 `}>
                                     {shouldShowInfoButton && (
                                         <button
                                             onClick={onInfoClick}
-                                            className="w-[2.6875rem] h-[2.6875rem] rounded-full flex items-center justify-center text-primary active:scale-95 transition-all duration-200"
+                                            className="w-[3rem] h-[3rem] rounded-full flex items-center justify-center text-primary active:scale-95 transition-all duration-200"
                                             aria-label="Info"
                                             title="Info"
                                         >
@@ -252,7 +224,7 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
 
                                 {rightSlot}
                             </div>
-                            {onSearchClick && <div className="w-[2.6875rem] h-[2.6875rem] ml-1 shrink-0" />}
+                            {onSearchClick && <div className="w-[3rem] h-[3rem] ml-1 shrink-0" />}
                         </div>
                     )}
                 </div>
@@ -261,7 +233,7 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
             {isMobile && onSearchClick && (
                 <div className="absolute inset-y-0 left-2 right-2 flex items-center gap-1 pointer-events-none">
                     <div
-                        className={`flex-1 min-w-0 flex items-center h-[2.6875rem] rounded-full bg-themewhite border border-themeblue3/20 shadow-xs focus-within:border-themeblue1/40 transition-[clip-path,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${mobileSearchOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+                        className={`flex-1 min-w-0 flex items-center h-[3rem] rounded-full bg-themewhite border border-themeblue3/20 shadow-xs focus-within:border-themeblue1/40 transition-[clip-path,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${mobileSearchOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
                         style={{ clipPath: mobileSearchOpen ? 'inset(0 0 0 0 round 9999px)' : 'inset(0 50% 0 50% round 9999px)' }}
                     >
                         <input
@@ -292,7 +264,7 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                             inputRef.current?.focus()
                             onSearchClick()
                         }}
-                        className={`relative w-[2.6875rem] h-[2.6875rem] shrink-0 rounded-full flex items-center justify-center pointer-events-auto active:scale-95 transition-colors duration-300 ${mobileSearchOpen ? 'bg-tertiary/10 text-tertiary' : 'text-primary'}`}
+                        className={`relative w-[3rem] h-[3rem] shrink-0 rounded-full flex items-center justify-center pointer-events-auto active:scale-95 transition-colors duration-300 ${mobileSearchOpen ? 'bg-tertiary/10 text-tertiary' : 'text-primary'}`}
                         aria-label={mobileSearchOpen ? 'Close search' : 'Search'}
                     >
                         <Search

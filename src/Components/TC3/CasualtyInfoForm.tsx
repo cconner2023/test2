@@ -2,18 +2,26 @@ import { memo, useState, useCallback } from 'react'
 import { Plus, Check, RotateCcw, User, ChevronRight } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3EditorSurface } from './TC3EditorSurface'
-import { TextInput, DatePickerInput, PickerInput } from '@/Components/primitives/FormInputs'
+import { TextInput, DatePickerInput, TimePickerInput } from '@/Components/primitives/FormInputs'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
 import { EmptyState } from '@/Components/primitives/EmptyState'
-import type { EvacPriority, BloodType } from '../../Types/TC3Types'
-import { MILITARY_TIME_OPTIONS } from '../../Types/CalendarTypes'
+import type { EvacPriority, BloodType, TriageCategory } from '../../Types/TC3Types'
 import { militaryToHHMM, hhmmToMilitary, toDateKey, toLocalISOString } from '../../Utilities/dates'
+import { TRIAGE_CATEGORIES, EVAC_PRECEDENCES, triageDefaultEvac, triageCode, evacCode } from '../../Utilities/tc3Triage'
 
-const EVAC_OPTIONS: { value: EvacPriority; label: string; color: string }[] = [
-  { value: 'Urgent', label: 'U', color: 'bg-themeredred' },
-  { value: 'Priority', label: 'P', color: 'bg-amber-500' },
-  { value: 'Routine', label: 'R', color: 'bg-themegreen' },
-]
+const TRIAGE_CHIP_COLOR: Record<string, string> = {
+  Immediate: 'bg-themeredred',
+  Delayed: 'bg-amber-500',
+  Minor: 'bg-themegreen',
+  Expectant: 'bg-themeblue3',
+}
+
+const EVAC_CHIP_COLOR: Record<string, string> = {
+  Urgent: 'bg-themeredred',
+  Priority: 'bg-amber-500',
+  Routine: 'bg-themegreen',
+  Convenience: 'bg-themeblue3',
+}
 
 const SEX_OPTIONS = [
   { value: 'M' as const, label: 'M' },
@@ -40,13 +48,8 @@ function hasData(c: typeof EMPTY_CASUALTY) {
   )
 }
 
-/** Local `YYYY-MM-DDTHH:MM` for auto-populating DTG fields on a fresh card.
- *  Minutes are snapped to the nearest 30 so the value lands on a valid
- *  MILITARY_TIME_OPTIONS entry (otherwise the time picker renders blank). */
 function nowLocalISO() {
-  const d = new Date()
-  d.setMinutes(d.getMinutes() < 15 ? 0 : d.getMinutes() < 45 ? 30 : 60, 0, 0)
-  return toLocalISOString(d)
+  return toLocalISOString(new Date())
 }
 
 function formatDT(iso: string) {
@@ -63,14 +66,14 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
   const updateCasualty = useTC3Store((s) => s.updateCasualty)
   const evacuation = useTC3Store((s) => s.card.evacuation)
   const updateEvacuation = useTC3Store((s) => s.updateEvacuation)
-  const expectant = useTC3Store((s) => s.card.expectant)
-  const setExpectant = useTC3Store((s) => s.setExpectant)
+  const triage = useTC3Store((s) => s.card.triage)
+  const setTriage = useTC3Store((s) => s.setTriage)
 
   const [popoverVisible, setPopoverVisible] = useState(false)
 
   const [draft, setDraft] = useState({ ...EMPTY_CASUALTY })
   const [draftEvac, setDraftEvac] = useState<EvacPriority>('Urgent')
-  const [draftExpectant, setDraftExpectant] = useState(false)
+  const [draftTriage, setDraftTriage] = useState<TriageCategory>('Immediate')
 
   const openPopover = useCallback(() => {
     const { battleRosterNo, lastName, firstName, unit, sex, bloodType, service, allergies, dateTimeOfInjury, dateTimeOfTreatment } = casualty
@@ -81,24 +84,28 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
       dateTimeOfTreatment: dateTimeOfTreatment || now,
     })
     setDraftEvac(evacuation.priority)
-    setDraftExpectant(expectant)
+    setDraftTriage(triage)
     setPopoverVisible(true)
-  }, [casualty, evacuation.priority, expectant])
+  }, [casualty, evacuation.priority, triage])
 
   const handleAccept = useCallback(() => {
     updateCasualty(draft)
+    setTriage(draftTriage)
     updateEvacuation({ priority: draftEvac })
-    setExpectant(draftExpectant)
-  }, [draft, draftEvac, draftExpectant, updateCasualty, updateEvacuation, setExpectant])
+  }, [draft, draftEvac, draftTriage, updateCasualty, updateEvacuation, setTriage])
 
   const handleReset = useCallback(() => {
     setDraft({ ...EMPTY_CASUALTY })
     setDraftEvac('Urgent')
-    setDraftExpectant(false)
+    setDraftTriage('Immediate')
     updateCasualty(EMPTY_CASUALTY)
-    updateEvacuation({ priority: 'Urgent' })
-    setExpectant(false)
-  }, [updateCasualty, updateEvacuation, setExpectant])
+    setTriage('Immediate')
+  }, [updateCasualty, setTriage])
+
+  const pickTriage = useCallback((value: TriageCategory) => {
+    setDraftTriage(value)
+    if (value) setDraftEvac(triageDefaultEvac(value))
+  }, [])
 
   const updateDraft = useCallback((fields: Partial<typeof draft>) => {
     setDraft(prev => ({ ...prev, ...fields }))
@@ -123,14 +130,14 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
           className="w-full rounded-2xl bg-themewhite2 overflow-hidden text-left active:scale-95 transition-all hover:bg-themeblue2/5"
         >
           <div className="flex items-center gap-3 px-4 py-3">
-            {expectant ? (
-              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-neutral-800">
+            {triage === 'Expectant' ? (
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-themeblue3">
                 <span className="text-[14pt] font-medium text-white">E</span>
               </div>
-            ) : evacuation.priority ? (
-              <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10`}>
+            ) : triage || evacuation.priority ? (
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10">
                 <span className="text-[14pt] font-medium text-tertiary">
-                  {evacuation.priority === 'Urgent' ? 'U' : evacuation.priority === 'Priority' ? 'P' : 'R'}
+                  {triageCode(triage) || evacCode(evacuation.priority)}
                 </span>
               </div>
             ) : (
@@ -177,31 +184,37 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
         title="Casualty Info"
         preview={
           <div>
-            {/* Triage — EVAC precedence (U/P/R) + Expectant. Expectant is a
-                separate disposition (sinks to the foot of the ladder), so it is
-                mutually exclusive with an evac priority here. */}
             <div className="px-4 py-3 border-b border-primary/6">
               <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Triage</span>
               <ChipBar className="mt-1.5">
-                {EVAC_OPTIONS.map((opt) => (
+                {TRIAGE_CATEGORIES.map((opt) => (
                   <Chip
                     key={opt.value}
-                    active={draftEvac === opt.value && !draftExpectant}
-                    activeClass={opt.color}
-                    title={`EVAC: ${opt.label}`}
-                    onClick={() => { setDraftExpectant(false); setDraftEvac(prev => prev === opt.value ? '' : opt.value) }}
+                    active={draftTriage === opt.value}
+                    activeClass={TRIAGE_CHIP_COLOR[opt.value]}
+                    title={`Triage: ${opt.label}`}
+                    onClick={() => pickTriage(draftTriage === opt.value ? '' : opt.value)}
                   >
-                    {opt.label}
+                    {opt.code}
                   </Chip>
                 ))}
-                <Chip
-                  active={draftExpectant}
-                  activeClass="bg-neutral-800"
-                  title="Expectant"
-                  onClick={() => setDraftExpectant(v => !v)}
-                >
-                  E
-                </Chip>
+              </ChipBar>
+            </div>
+
+            <div className="px-4 py-3 border-b border-primary/6">
+              <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Evac</span>
+              <ChipBar className="mt-1.5">
+                {EVAC_PRECEDENCES.map((opt) => (
+                  <Chip
+                    key={opt.value}
+                    active={draftEvac === opt.value}
+                    activeClass={EVAC_CHIP_COLOR[opt.value]}
+                    title={`Evac: ${opt.label}`}
+                    onClick={() => setDraftEvac(draftEvac === opt.value ? '' : opt.value)}
+                  >
+                    {opt.code}
+                  </Chip>
+                ))}
               </ChipBar>
             </div>
 
@@ -302,13 +315,12 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
                 />
               </div>
               <div className="flex-1 min-w-0 border-l border-primary/6">
-                <PickerInput
+                <TimePickerInput
                   value={draft.dateTimeOfInjury.slice(11) ? hhmmToMilitary(draft.dateTimeOfInjury.slice(11)) : ''}
                   onChange={(mil) => {
                     const date = draft.dateTimeOfInjury.slice(0, 10) || toDateKey(new Date())
                     updateDraft({ dateTimeOfInjury: `${date}T${militaryToHHMM(mil)}` })
                   }}
-                  options={MILITARY_TIME_OPTIONS}
                   placeholder="Injury time"
                 />
               </div>
@@ -327,13 +339,12 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
                 />
               </div>
               <div className="flex-1 min-w-0 border-l border-primary/6">
-                <PickerInput
+                <TimePickerInput
                   value={draft.dateTimeOfTreatment.slice(11) ? hhmmToMilitary(draft.dateTimeOfTreatment.slice(11)) : ''}
                   onChange={(mil) => {
                     const date = draft.dateTimeOfTreatment.slice(0, 10) || toDateKey(new Date())
                     updateDraft({ dateTimeOfTreatment: `${date}T${militaryToHHMM(mil)}` })
                   }}
-                  options={MILITARY_TIME_OPTIONS}
                   placeholder="Treatment time"
                 />
               </div>

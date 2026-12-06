@@ -8,7 +8,6 @@ import { useLoadingMorph } from '@/Components/primitives/useLoadingMorph';
 import { DRAWER_TIMING } from '@/Utilities/constants';
 import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP } from '@/Components/primitives/BaseOverlay';
 import { Scrim } from '@/Components/primitives/Scrim';
-import { GlassBand } from '@/Components/primitives/GlassBand';
 
 type SheetHeight = 'fit' | 'snap';
 type SheetBackdrop = 'dismiss' | 'block' | 'none';
@@ -31,6 +30,7 @@ interface SheetProps {
     leftContent?: ReactNode;
     rightContent?: ReactNode;
     actions?: ReactNode;
+    footer?: ReactNode;
 
     backdrop?: SheetBackdrop;
 
@@ -58,6 +58,7 @@ export function Sheet({
     leftContent,
     rightContent,
     actions,
+    footer,
     backdrop = height === 'snap' ? 'block' : 'dismiss',
     draggable = true,
     zIndex = height === 'snap' ? 1200 : Z.SHEET,
@@ -178,18 +179,6 @@ export function Sheet({
     const dragStartY = useRef(0);
     const fitDraggable = !isSnap && draggable;
 
-    const fitChromeRef = useRef<HTMLDivElement>(null);
-    const [fitChromeH, setFitChromeH] = useState(0);
-    useEffect(() => {
-        if (isSnap || !isMounted || !fitChromeRef.current) return;
-        const el = fitChromeRef.current;
-        const measure = () => setFitChromeH(el.offsetHeight);
-        measure();
-        const ro = new ResizeObserver(measure);
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, [isSnap, isMounted, isOpen]);
-
     const opted = loading !== undefined && !isSnap;
     const morphActive = opted;
     const PUCK_W = 140;
@@ -290,8 +279,7 @@ export function Sheet({
     const holdTransition = isDragging || travelDragging;
 
     const fitChrome = (
-        <div ref={fitChromeRef} className="absolute top-0 inset-x-0 z-10">
-            <GlassBand edge="top" surface="raised" className="inset-0" />
+        <div className="shrink-0">
             <div
                 className="pt-2.5 pb-1.5"
                 data-drag-zone={draggable ? '' : undefined}
@@ -328,17 +316,13 @@ export function Sheet({
     );
     const fitBody = (
         <div
-            className="min-h-0 overflow-y-auto overscroll-y-contain isolate"
-            style={{
-                paddingTop: fitChromeH,
-                maxHeight: maxBodyHeight != null
-                    ? `min(${maxBodyHeight + fitChromeH}px, min(${maxHeight}svh, calc(${viewportCap})))`
-                    : `min(${maxHeight}svh, calc(${viewportCap}))`,
-            }}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
+            style={maxBodyHeight != null ? { maxHeight: maxBodyHeight } : undefined}
         >
             {children}
         </div>
     );
+    const fitFooter = footer ? <div className="shrink-0">{footer}</div> : null;
 
     return createPortal(
         <OverlayStackContext.Provider value={effectiveZ + STACK_BUMP}>
@@ -374,9 +358,14 @@ export function Sheet({
                         aria-modal="true"
                         aria-label={title}
                     >
-                        <animated.div ref={morphContentRef} style={{ opacity: contentFade.opacity }}>
+                        <animated.div
+                            ref={morphContentRef}
+                            className="flex flex-col"
+                            style={{ opacity: contentFade.opacity, maxHeight: `min(${maxHeight}svh, calc(${viewportCap}))` }}
+                        >
                             {fitChrome}
                             {fitBody}
+                            {fitFooter}
                         </animated.div>
                         <animated.div
                             className="absolute inset-0 flex items-center justify-center"
@@ -465,11 +454,13 @@ export function Sheet({
                             >
                                 {children}
                             </div>
+                            {fitFooter}
                         </>
                     ) : (
                         <>
                             {fitChrome}
                             {fitBody}
+                            {fitFooter}
                         </>
                     )}
                 </div>

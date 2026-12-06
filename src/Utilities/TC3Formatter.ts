@@ -1,10 +1,23 @@
 // Utilities/TC3Formatter.ts
 // Pure formatting functions for generating readable note text from TC3 Card state.
 
-import type { TC3Card, MedCategory } from '../Types/TC3Types'
+import type { BodyRegion, TC3Card, MedCategory } from '../Types/TC3Types'
 import type { UserTypes } from '../Data/User'
 import { formatSignature } from './NoteFormatter'
 import { getRegionLabel } from './bodyRegionMap'
+import { markerDetail, markerLabel } from './tc3MarkerCatalog'
+
+function markerNumbers(card: TC3Card): Map<string, number> {
+  return new Map(card.markers.map((m, i) => [m.id, i + 1]))
+}
+
+function tag(n: number | undefined): string {
+  return n ? `#${n} ` : ''
+}
+
+function regionOf(m: { bodyRegion: BodyRegion | ''; x: number; y: number }): string {
+  return m.bodyRegion ? getRegionLabel(m.bodyRegion) : `(${Math.round(m.x)}%, ${Math.round(m.y)}%)`
+}
 
 function fmt(label: string, value: string): string {
   return value ? `${label}: ${value}` : ''
@@ -21,6 +34,7 @@ function fmtDateTime(iso: string): string {
 function formatCasualty(card: TC3Card): string {
   const c = card.casualty
   const lines: string[] = ['CASUALTY INFORMATION']
+  if (card.triage) lines.push(`TRIAGE: ${card.triage}`)
   if (card.evacuation.priority) lines.push(`EVAC: ${card.evacuation.priority}`)
   if (c.battleRosterNo) lines.push(`Battle Roster #: ${c.battleRosterNo}`)
   if (c.lastName || c.firstName) lines.push(`Name: ${[c.lastName, c.firstName].filter(Boolean).join(', ')}`)
@@ -44,37 +58,29 @@ function formatCasualty(card: TC3Card): string {
   return lines.length > 1 ? lines.join('\n') : ''
 }
 
-function formatInjuries(card: TC3Card): string {
-  if (card.markers.length > 0) {
-    const lines: string[] = ['INJURIES & PROCEDURES']
-    card.markers.forEach((m, i) => {
-      const region = m.bodyRegion ? getRegionLabel(m.bodyRegion) : `(${Math.round(m.x)}%, ${Math.round(m.y)}%)`
-      const items = [...m.injuries, ...m.treatments, ...m.procedures]
-      const label = items.length > 0 ? items.join(', ') : 'Marker'
-      const prio = m.priority ? ` [${m.priority}]` : ''
-      lines.push(`${i + 1}. ${label}${prio}`)
-      lines.push(`   ${region}`)
-      if (m.dateTime) lines.push(`   ${m.dateTime.replace('T', ' ')}`)
-      if (m.description) lines.push(`   ${m.description}`)
-      if (m.procedures.length > 0 && m.gauge) lines.push(`   ${m.procedures.join('/')} ${m.gauge}`)
-    })
-    return lines.join('\n')
-  }
-
-  if (card.injuries.length === 0) return ''
+function formatInjuries(card: TC3Card, nums: Map<string, number>): string {
   const lines: string[] = ['INJURIES']
-  card.injuries.forEach((inj, i) => {
-    const region = inj.bodyRegion ? getRegionLabel(inj.bodyRegion) : `(${Math.round(inj.x)}%, ${Math.round(inj.y)}%)`
-    lines.push(`${i + 1}. ${inj.type} (${region})`)
-    if (inj.description) lines.push(`   ${inj.description}`)
-    if (inj.treatmentLinks && inj.treatmentLinks.length > 0) {
-      inj.treatmentLinks.forEach(link => lines.push(`   → ${link.description}`))
-    }
+
+  card.markers.filter(m => m.kind === 'injury').forEach(m => {
+    const detail = markerDetail(m)
+    const label = detail ? `${markerLabel(m)} — ${detail}` : markerLabel(m)
+    const prio = m.priority ? ` [${m.priority}]` : ''
+    lines.push(`${tag(nums.get(m.id))}${label}${prio}`)
+    lines.push(`   ${regionOf(m)}`)
+    if (m.dateTime) lines.push(`   ${m.dateTime.replace('T', ' ')}`)
+    if (m.description) lines.push(`   ${m.description}`)
   })
-  return lines.join('\n')
+
+  card.injuries.forEach(inj => {
+    lines.push(`${inj.type} (${regionOf(inj)})`)
+    if (inj.description) lines.push(`   ${inj.description}`)
+    inj.treatmentLinks?.forEach(link => lines.push(`   → ${link.description}`))
+  })
+
+  return lines.length > 1 ? lines.join('\n') : ''
 }
 
-function formatTreatments(card: TC3Card): string {
+function formatTreatments(card: TC3Card, nums: Map<string, number>): string {
   const m = card.march
   const lines: string[] = ['TREATMENTS']
   let hasContent = false
@@ -83,11 +89,11 @@ function formatTreatments(card: TC3Card): string {
     hasContent = true
     lines.push('[C] HEMORRHAGE CONTROL')
     m.massiveHemorrhage.tourniquets.forEach(tq => {
-      lines.push(`  TQ (${tq.tqCategory}): ${tq.type} @ ${tq.location}`)
+      lines.push(`  ${tag(nums.get(tq.injuryId ?? ''))}TQ (${tq.tqCategory}): ${tq.type} @ ${tq.location}`)
       if (tq.time) lines.push(`  Time: ${tq.time}`)
     })
     m.massiveHemorrhage.hemostatics.forEach(h => {
-      lines.push(`  Dressing (${h.dressingType}): ${h.type}`)
+      lines.push(`  ${tag(nums.get(h.injuryId ?? ''))}Dressing (${h.dressingType}): ${h.type}`)
       if (h.location) lines.push(`  Location: ${h.location}`)
     })
   }
@@ -107,9 +113,13 @@ function formatTreatments(card: TC3Card): string {
 
   const breathItems: string[] = []
   if (m.respiration.o2) breathItems.push(`O2 via ${m.respiration.o2Method || '?'}`)
-  if (m.respiration.needleDecomp.performed) breathItems.push(`Needle-D (${m.respiration.needleDecomp.side})`)
+  if (m.respiration.needleDecomp.performed) {
+    breathItems.push(`${tag(nums.get(m.respiration.needleDecomp.markerId ?? ''))}Needle-D (${m.respiration.needleDecomp.side})`)
+  }
   if (m.respiration.chestTube) breathItems.push('Chest-Tube')
-  if (m.respiration.chestSeal.applied) breathItems.push(`Chest-Seal (${m.respiration.chestSeal.side})`)
+  if (m.respiration.chestSeal.applied) {
+    breathItems.push(`${tag(nums.get(m.respiration.chestSeal.markerId ?? ''))}Chest-Seal (${m.respiration.chestSeal.side})`)
+  }
   if (breathItems.length > 0) {
     hasContent = true
     lines.push('[B] BREATHING')
@@ -120,7 +130,7 @@ function formatTreatments(card: TC3Card): string {
   return lines.join('\n')
 }
 
-function formatMedications(card: TC3Card): string {
+function formatMedications(card: TC3Card, nums: Map<string, number>): string {
   if (card.medications.length === 0) return ''
   const lines: string[] = ['MEDICATIONS ADMINISTERED']
 
@@ -136,7 +146,7 @@ function formatMedications(card: TC3Card): string {
     if (!meds || meds.length === 0) continue
     lines.push(`[${cat.toUpperCase()}]`)
     meds.forEach(med => {
-      lines.push(`  ${med.name} ${med.dose} ${med.route}`)
+      lines.push(`  ${tag(nums.get(med.id))}${med.name} ${med.dose} ${med.route}`)
       if (med.time) lines.push(`  Time: ${med.time}`)
     })
   }
@@ -144,19 +154,19 @@ function formatMedications(card: TC3Card): string {
   return lines.join('\n')
 }
 
-function formatFluids(card: TC3Card): string {
+function formatFluids(card: TC3Card, nums: Map<string, number>): string {
   const circ = card.march.circulation
   if (circ.fluids.length === 0 && circ.bloodProducts.length === 0 && circ.ivAccess.length === 0) return ''
   const lines: string[] = ['FLUIDS & BLOOD PRODUCTS']
 
-  circ.ivAccess.forEach(iv => lines.push(`Access: ${iv.type} ${iv.gauge} @ ${iv.site}`))
+  circ.ivAccess.forEach(iv => lines.push(`${tag(nums.get(iv.id))}Access: ${iv.type} ${iv.gauge} @ ${iv.site}`))
   if (circ.fluids.length > 0) {
     lines.push('FLUIDS:')
-    circ.fluids.forEach(f => lines.push(`  ${f.type} ${f.volume} ${f.route} @ ${f.time}`))
+    circ.fluids.forEach(f => lines.push(`  ${tag(nums.get(f.markerId ?? ''))}${f.type} ${f.volume} ${f.route} @ ${f.time}`))
   }
   if (circ.bloodProducts.length > 0) {
     lines.push('BLOOD PRODUCTS:')
-    circ.bloodProducts.forEach(b => lines.push(`  ${b.type} ${b.volume} ${b.route} @ ${b.time}`))
+    circ.bloodProducts.forEach(b => lines.push(`  ${tag(nums.get(b.markerId ?? ''))}${b.type} ${b.volume} ${b.route} @ ${b.time}`))
   }
 
   return lines.join('\n')
@@ -215,6 +225,7 @@ function formatFirstResponder(card: TC3Card): string {
 /** Format a MIST handoff report for verbal/radio pre-hospital transfer. */
 export function formatMISTReport(card: TC3Card): string {
   const lines: string[] = ['MIST REPORT', '-----------']
+  const nums = markerNumbers(card)
 
   // M — Mechanism
   const mTypes = card.mechanism.types.length > 0 ? [...card.mechanism.types] : []
@@ -226,18 +237,12 @@ export function formatMISTReport(card: TC3Card): string {
 
   // I — Injuries
   const injuryLines: string[] = []
-  if (card.markers.length > 0) {
-    card.markers.forEach((m, i) => {
-      if (m.injuries.length === 0) return
-      const region = m.bodyRegion ? getRegionLabel(m.bodyRegion) : `(${Math.round(m.x)}%, ${Math.round(m.y)}%)`
-      injuryLines.push(`${i + 1}. ${m.injuries.join(', ')} (${region})`)
-    })
-  } else if (card.injuries.length > 0) {
-    card.injuries.forEach((inj, i) => {
-      const region = inj.bodyRegion ? getRegionLabel(inj.bodyRegion) : `(${Math.round(inj.x)}%, ${Math.round(inj.y)}%)`
-      injuryLines.push(`${i + 1}. ${inj.type} (${region})`)
-    })
-  }
+  card.markers.filter(m => m.kind === 'injury').forEach(m => {
+    injuryLines.push(`${tag(nums.get(m.id))}${markerLabel(m)} (${regionOf(m)})`)
+  })
+  card.injuries.forEach(inj => {
+    injuryLines.push(`${inj.type} (${regionOf(inj)})`)
+  })
   if (injuryLines.length > 0) {
     lines.push(`I - INJURIES: ${injuryLines[0]}`)
     injuryLines.slice(1).forEach(l => lines.push(`              ${l}`))
@@ -271,20 +276,27 @@ export function formatMISTReport(card: TC3Card): string {
   const mh = card.march.massiveHemorrhage
   mh.tourniquets.forEach(tq => {
     const timePart = tq.time ? ` ${tq.time}` : ''
-    tLines.push(`TQ (${tq.type}) @ ${tq.location}${timePart}`)
+    tLines.push(`${tag(nums.get(tq.injuryId ?? ''))}TQ (${tq.type}) @ ${tq.location}${timePart}`)
   })
   mh.hemostatics.forEach(h => {
     const locPart = h.location ? ` @ ${h.location}` : ''
-    tLines.push(`${h.type} (${h.dressingType})${locPart}`)
+    tLines.push(`${tag(nums.get(h.injuryId ?? ''))}${h.type} (${h.dressingType})${locPart}`)
   })
+  const resp = card.march.respiration
+  if (resp.needleDecomp.performed) {
+    tLines.push(`${tag(nums.get(resp.needleDecomp.markerId ?? ''))}Needle-D (${resp.needleDecomp.side})`)
+  }
+  if (resp.chestSeal.applied) {
+    tLines.push(`${tag(nums.get(resp.chestSeal.markerId ?? ''))}Chest-Seal (${resp.chestSeal.side})`)
+  }
   card.medications.forEach(med => {
     const timePart = med.time ? ` ${med.time}` : ''
-    tLines.push(`${med.name} ${med.dose} ${med.route}${timePart}`)
+    tLines.push(`${tag(nums.get(med.id))}${med.name} ${med.dose} ${med.route}${timePart}`)
   })
   const circ = card.march.circulation
-  circ.ivAccess.forEach(iv => tLines.push(`${iv.type} access ${iv.gauge} @ ${iv.site}`))
-  circ.fluids.forEach(f => tLines.push(`${f.volume} ${f.type} given`))
-  circ.bloodProducts.forEach(b => tLines.push(`${b.volume} ${b.type} given`))
+  circ.ivAccess.forEach(iv => tLines.push(`${tag(nums.get(iv.id))}${iv.type} access ${iv.gauge} @ ${iv.site}`))
+  circ.fluids.forEach(f => tLines.push(`${tag(nums.get(f.markerId ?? ''))}${f.volume} ${f.type} given`))
+  circ.bloodProducts.forEach(b => tLines.push(`${tag(nums.get(b.markerId ?? ''))}${b.volume} ${b.type} given`))
 
   if (tLines.length > 0) {
     lines.push(`T - TREATMENT: ${tLines[0]}`)
@@ -293,7 +305,7 @@ export function formatMISTReport(card: TC3Card): string {
     lines.push('T - TREATMENT: None')
   }
 
-  // Evac priority
+  lines.push(`TRIAGE CATEGORY: ${card.triage || 'Not assigned'}`)
   lines.push(`EVAC PRIORITY: ${card.evacuation.priority || 'Not assigned'}`)
 
   return lines.join('\n')
@@ -302,20 +314,21 @@ export function formatMISTReport(card: TC3Card): string {
 /** Assemble the full TC3 card into a plain text note. */
 export function formatTC3Note(card: TC3Card, profile?: UserTypes): string {
   const sections: string[] = []
+  const nums = markerNumbers(card)
 
   const casualty = formatCasualty(card)
   if (casualty) sections.push(casualty)
 
-  const injuries = formatInjuries(card)
+  const injuries = formatInjuries(card, nums)
   if (injuries) sections.push(injuries)
 
-  const treatments = formatTreatments(card)
+  const treatments = formatTreatments(card, nums)
   if (treatments) sections.push(treatments)
 
-  const meds = formatMedications(card)
+  const meds = formatMedications(card, nums)
   if (meds) sections.push(meds)
 
-  const fluids = formatFluids(card)
+  const fluids = formatFluids(card, nums)
   if (fluids) sections.push(fluids)
 
   const vitals = formatVitals(card)

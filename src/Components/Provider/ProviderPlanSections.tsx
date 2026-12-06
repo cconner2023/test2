@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
-import { Check, X, RotateCcw, GripVertical, Type } from 'lucide-react';
+import { Check, X, RotateCcw, GripVertical } from 'lucide-react';
 import { SearchInput } from '@/Components/primitives/SearchInput';
-import { TextInput } from '@/Components/primitives/FormInputs';
+import { CounterInput } from '@/Components/primitives/FormInputs';
 import { PillButton } from '@/Components/primitives/HeaderPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
@@ -187,29 +187,20 @@ function SelectedList({ items, onReorder, onRemove, medQty, onMedQtyChange }: {
               )}
             </span>
             {it.catKey === 'meds' && (
-              <span className="shrink-0 w-12">
-                <TextInput
-                  bare
-                  type="number"
-                  inputMode="numeric"
-                  value={(effectiveMedQty(it.tag, medQty) ?? 0) > 0 ? String(effectiveMedQty(it.tag, medQty)) : ''}
-                  onChange={(v) => {
-                    const n = parseInt(v, 10);
-                    onMedQtyChange(it.tag, Number.isFinite(n) && n > 0 ? n : 0);
-                  }}
-                  placeholder="Qty"
-                  ariaLabel={`Quantity of ${medTagLabel(it.tag)}`}
-                  inputClassName="w-full bg-themewhite2 rounded-lg px-2 py-1 text-base md:text-sm text-right tabular-nums text-primary placeholder:text-tertiary focus:outline-none"
-                />
-              </span>
+              <CounterInput
+                value={effectiveMedQty(it.tag, medQty) ?? 0}
+                onChange={(n) => onMedQtyChange(it.tag, n)}
+                min={0}
+                ariaLabel={medTagLabel(it.tag)}
+              />
             )}
             <button
               type="button"
               onClick={() => onRemove(it.catKey, it.tag)}
-              className="shrink-0 p-1 text-tertiary active:text-themeredred transition-colors"
+              className="shrink-0 ml-3 p-2 -mr-1 text-tertiary active:text-themeredred transition-colors"
               aria-label={`Remove ${it.tag}`}
             >
-              <X size={12} />
+              <X size={14} />
             </button>
           </div>
         );
@@ -222,12 +213,10 @@ function SelectedList({ items, onReorder, onRemove, medQty, onMedQtyChange }: {
 //    (+ custom add) on top → order-set chips → Selected list → all-category picker.
 //    Category is implicit (each tag knows its category). ─────────────────────────
 
-function PlanEditorBody({ planState, orderSets, allTags, showFreeText, onToggleTag, onReorderTag, onApplyOrderSet, onAdditionalChange, onMedQtyChange }: {
+function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderTag, onApplyOrderSet, onAdditionalChange, onMedQtyChange }: {
   planState: PlanState;
   orderSets: MergedPlanOrderSet[];
   allTags: Record<PlanBlockKey, string[]>;
-  /** Header ellipsis "Free text" reveals the block; once it holds text it stays open. */
-  showFreeText: boolean;
   onToggleTag: (key: PlanBlockKey, tag: string) => void;
   onReorderTag: (key: PlanBlockKey, from: number, to: number) => void;
   onApplyOrderSet: (os: PlanOrderSet) => void;
@@ -236,7 +225,6 @@ function PlanEditorBody({ planState, orderSets, allTags, showFreeText, onToggleT
 }) {
   const [search, setSearch] = useState('');
   const additional = planState.additional ?? '';
-  const freeTextOpen = showFreeText || !!additional.trim();
 
   const selectedFlat: SelectedEntry[] = ALL_BLOCK_KEYS.flatMap(key =>
     planState.states[key].selectedTags.map(tag => ({ catKey: key, tag })),
@@ -248,17 +236,12 @@ function PlanEditorBody({ planState, orderSets, allTags, showFreeText, onToggleT
 
   return (
     <div className="space-y-3">
-      {/* Search on top. Free-text + Reset now live in the header ellipsis (left of title). */}
       <SearchInput value={search} onChange={setSearch} placeholder="Search items" className="w-full" />
 
-      {/* Free-text block — the shared expander-aware section primitive (same as HPI /
-          Assessment), appended to the plan. */}
-      {freeTextOpen && (
-        <div>
-          <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Free Text</p>
-          <TextSectionEditor value={additional} onChange={onAdditionalChange} placeholder="Free text…" />
-        </div>
-      )}
+      <div>
+        <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Free Text</p>
+        <TextSectionEditor value={additional} onChange={onAdditionalChange} placeholder="Free text…" flush />
+      </div>
 
       {/* Order sets — with the rest of the plan, above the picker (not the center). */}
       {orderSets.length > 0 && (
@@ -331,24 +314,19 @@ export function usePlanPaneScreens({
 }): { screens: Record<string, StackScreen> } {
   const base = planState ?? FRESH_PLAN_STATE;
   const allTags = allTagsFor(base, orderTags, instructionTags);
-  const [showFreeText, setShowFreeText] = useState(false);
 
   const commit = (next: PlanState) => {
     onPlanStateChange(next);
     onPlanNoteChange(generatePlanText(next));
   };
 
-  // Free text (reveal block) + Reset (clear plan) — shared by the pane's headerLeft
-  // ellipsis and any overlay shell that surfaces them via headerActions.
   const headerMenuItems: ContextMenuItem[] = [
-    { key: 'freetext', label: 'Free text', icon: Type, onAction: () => setShowFreeText(true) },
     { key: 'reset', label: 'Reset', icon: RotateCcw, destructive: true, onAction: () => commit(freshPlanState()) },
   ];
 
   const screens: Record<string, StackScreen> = {
     [`${keyPrefix}s-plan`]: {
       title: 'Plan',
-      // Ellipsis (Free text · Reset) rides the header's LEFT; Done joins Close on the right.
       headerLeft: (
         <PlanHeaderMenu items={headerMenuItems} />
       ),
@@ -360,7 +338,6 @@ export function usePlanPaneScreens({
           planState={base}
           orderSets={orderSets}
           allTags={allTags}
-          showFreeText={showFreeText}
           onToggleTag={(key, tag) => commit(toggleTag(base, key, tag))}
           onReorderTag={(key, from, to) => commit(reorderTag(base, key, from, to))}
           onApplyOrderSet={(os) => commit(applyOrderSet(base, os))}

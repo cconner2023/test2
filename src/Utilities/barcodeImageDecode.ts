@@ -20,6 +20,11 @@ export async function decodeImageBarcode(file: File): Promise<ImageBarcodeResult
   return decodeCanvas(canvas, createReader())
 }
 
+export async function decodeImageBarcodeAs(file: File, formats: BarcodeFormat[]): Promise<ImageBarcodeResult> {
+  const canvas = await fileToCanvas(file)
+  return decodeCanvas(canvas, createReader(formats))
+}
+
 /**
  * Decode every multi-symbol part in an image (a shared grid PNG, a DD689 page,
  * or a photo of a printed series). A multi-symbol image usually defeats a
@@ -226,23 +231,23 @@ async function fileToCanvas(file: File): Promise<HTMLCanvasElement> {
   return canvas
 }
 
-function createReader(): MultiFormatReader {
+export function createReader(formats: BarcodeFormat[] = [BarcodeFormat.DATA_MATRIX, BarcodeFormat.QR_CODE]): MultiFormatReader {
   const hints = new Map<DecodeHintType, any>()
   hints.set(DecodeHintType.TRY_HARDER, true)
-  hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.DATA_MATRIX, BarcodeFormat.QR_CODE])
+  hints.set(DecodeHintType.POSSIBLE_FORMATS, formats)
   const reader = new MultiFormatReader()
   reader.setHints(hints)
   return reader
 }
 
-function decodeCanvas(canvas: HTMLCanvasElement, reader: MultiFormatReader): ImageBarcodeResult {
+export function decodeCanvas(canvas: HTMLCanvasElement, reader: MultiFormatReader): ImageBarcodeResult {
   const luminanceSource = new HTMLCanvasElementLuminanceSource(canvas)
 
   let result
   try {
-    result = reader.decode(new BinaryBitmap(new HybridBinarizer(luminanceSource)))
+    result = reader.decodeWithState(new BinaryBitmap(new HybridBinarizer(luminanceSource)))
   } catch {
-    result = reader.decode(new BinaryBitmap(new GlobalHistogramBinarizer(luminanceSource)))
+    result = reader.decodeWithState(new BinaryBitmap(new GlobalHistogramBinarizer(luminanceSource)))
   }
 
   const text = result.getText()

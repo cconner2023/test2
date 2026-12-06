@@ -14,7 +14,7 @@ import { useIsMobile } from '../../Hooks/useIsMobile'
  * Mobile is the surface these were drawn for and is unchanged. Desktop drops the
  * ornament that only reads as a touch affordance and takes the 10pt floor.
  */
-interface RowDensity {
+export interface RowDensity {
     isMobile: boolean
     /** The one primary string in a row. Pair with `font-medium`. */
     label: string

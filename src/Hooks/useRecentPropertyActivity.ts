@@ -41,8 +41,10 @@ export function useRecentPropertyActivity(clinicId: string | null): AuditEvent[]
         .filter((e) => ACTIVITY_EVENT_TYPES.has(e.eventType))
         .filter((e) => new Date(e.occurredAt).getTime() >= cutoff)
         .sort((a, b) => {
-          if (a.seq != null && b.seq != null) return b.seq - a.seq
-          return new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+          const d = new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+          if (d !== 0) return d
+          const c = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          return c !== 0 ? c : b.id.localeCompare(a.id)
         })
       setEvents(recent)
     })()

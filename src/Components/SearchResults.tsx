@@ -8,12 +8,13 @@ import { useState, useEffect, useMemo } from 'react';
 import {
     LayoutGrid, Stethoscope, ListTree, Pill, GraduationCap, ClipboardCheck,
     Calculator, User, Users, MessageSquare, CalendarDays, Layers, MapPin,
-    Package, Warehouse, FileText, Search, Phone, Building2, BookOpenText, Shield, IdCard, type LucideIcon,
+    Package, Warehouse, FileText, Search, Phone, Building2, BookOpenText, Shield, IdCard, SlidersHorizontal, type LucideIcon,
 } from 'lucide-react';
 import type { SearchResultType } from "../Types/CatTypes";
 import { SkeletonRows } from '@/Components/primitives/Skeleton';
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs';
 import { kbCategories } from '../Data/KnowledgeBaseCategories'
+import { SEARCH_BUCKETS, bucketOf, type SearchBucket } from '@/Hooks/search/searchScope'
 
 export interface SearchResultsProps {
     results: SearchResultType[]
@@ -50,37 +51,26 @@ const TYPE_CONFIG: Record<string, { label: string; icon: LucideIcon; tint: strin
     'kb-entry': { label: 'Knowledge Base', icon: BookOpenText, tint: 'bg-themeblue3/10 text-themeblue1' },
     'guide-section': { label: 'Guide', icon: BookOpenText, tint: 'bg-themewhite2 text-secondary' },
     'map-place': { label: 'Place', icon: MapPin, tint: 'bg-themeyellow/15 text-themeyellow' },
+    'settings-item': { label: 'Settings', icon: SlidersHorizontal, tint: 'bg-themewhite2 text-secondary' },
 }
 
 const FALLBACK_TYPE = { label: '', icon: Search, tint: 'bg-themewhite2 text-tertiary' }
 
-// Result type → scope bucket for the filter chips.
-type Scope = 'all' | 'clinical' | 'comms' | 'calendar' | 'map' | 'property' | 'people' | 'guide'
+type Scope = 'all' | SearchBucket
 
-const SCOPE_OF: Record<string, Exclude<Scope, 'all'>> = {
-    category: 'clinical', CC: 'clinical', DDX: 'clinical',
-    training: 'clinical', screener: 'clinical', calculator: 'clinical',
-    medication: 'clinical',
-    'chat-contact': 'comms', 'chat-group': 'comms', 'chat-message': 'comms',
-    'calendar-event': 'calendar',
-    'map-overlay': 'map', 'map-feature': 'map', 'map-place': 'map',
-    'property-item': 'property', 'property-zone': 'property', 'da2062': 'property',
-    'tracking-entry': 'clinical',
-    'kb-entry': 'clinical',
-    call: 'comms',
-    'roster-member': 'people', 'admin-user': 'people', 'admin-clinic': 'people', 'admin-location': 'people',
-    'guide-section': 'guide',
+const SCOPE_LABEL: Record<SearchBucket, string> = {
+    clinical: 'Clinical',
+    comms: 'Comms',
+    property: 'Property',
+    calendar: 'Calendar',
+    map: 'Map',
+    settings: 'Settings',
+    guide: 'Guide',
+    people: 'People',
 }
 
-const SCOPES: { key: Exclude<Scope, 'all'>; label: string }[] = [
-    { key: 'clinical', label: 'Clinical' },
-    { key: 'comms', label: 'Comms' },
-    { key: 'calendar', label: 'Calendar' },
-    { key: 'map', label: 'Map' },
-    { key: 'property', label: 'Property' },
-    { key: 'people', label: 'People' },
-    { key: 'guide', label: 'Guide' },
-]
+const SCOPES: { key: SearchBucket; label: string }[] =
+    SEARCH_BUCKETS.map(key => ({ key, label: SCOPE_LABEL[key] }))
 
 const TRAINING_LABELS: Record<string, string> = {
     medcom: 'MEDCOM',
@@ -132,14 +122,14 @@ export function SearchResults({
     const counts = useMemo(() => {
         const c: Record<string, number> = {}
         for (const r of results) {
-            const s = SCOPE_OF[r.type]
-            if (s) c[s] = (c[s] ?? 0) + 1
+            const s = bucketOf(r.type)
+            c[s] = (c[s] ?? 0) + 1
         }
         return c
     }, [results])
 
     const visible = useMemo(
-        () => scope === 'all' ? results : results.filter(r => SCOPE_OF[r.type] === scope),
+        () => scope === 'all' ? results : results.filter(r => bucketOf(r.type) === scope),
         [results, scope],
     )
 

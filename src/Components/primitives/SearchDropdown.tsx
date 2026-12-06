@@ -55,7 +55,7 @@ export function SearchDropdownCard({
             {selfScroll
                 ? <div className="flex flex-col flex-1 min-h-0">{children}</div>
                 : <div className={`min-h-0 overflow-y-auto overscroll-contain ${header ? '' : 'py-1'}`}>{children}</div>}
-            {footer && <div className="shrink-0 border-t border-tertiary/10">{footer}</div>}
+            {footer && <div className="shrink-0">{footer}</div>}
         </div>
     )
 }

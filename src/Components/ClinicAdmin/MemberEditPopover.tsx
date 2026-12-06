@@ -23,7 +23,6 @@ import {
   loanSoldierToClinic,
   loanSoldierToAssociatedClinic,
   transferSoldierToClinic,
-  setSoldierHomeClinic,
   endLoanFromClinic,
   supervisorResetUserPassword,
   supervisorUpdateUserEmail,
@@ -122,7 +121,7 @@ export function MemberEditPopover({
   const [editEmail, setEditEmail] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [ranksByComponent, setRanksByComponent] = useState<Record<string, string[]> | null>(null)
+  const [ranksByComponent, setRanksByComponent] = useState<Record<string, readonly string[]> | null>(null)
   const [componentOptions, setComponentOptions] = useState<string[]>([])
   // Live stack nav — sub-screens (loans / transfer / reset) drill off the detail
   // root; handlers that navigate outside a render closure use this.
@@ -214,7 +213,6 @@ export function MemberEditPopover({
     // Reset the sub-screen flags so a reopen starts on the detail root.
     setLoansMode(false)
     setMoveMode(null)
-    setResetMode(false)
     onClose()
   }, [onClose])
 
@@ -314,9 +312,6 @@ export function MemberEditPopover({
   const [pendingCode, setPendingCode] = useState('')
   // Promote-to-home: target clinic id pending confirmation; only the home-clinic
   // supervisor (loanState === 'home') ever sees the inline action.
-  const [promoteTarget, setPromoteTarget] = useState<{ clinicId: string; clinicName: string } | null>(null)
-  const [promoting, setPromoting] = useState(false)
-  const [promoteError, setPromoteError] = useState<string | null>(null)
 
   // Reset the multi-select state every time the overlay opens.
   useEffect(() => {
@@ -422,36 +417,11 @@ export function MemberEditPopover({
     setLoansApplying(false)
   }, [memberId, loansApplying, overCap, activeLoans, selectedLoanIds, pendingCode, onChanged])
 
-  // ─── Promote loan → home cluster ─────────────────────────────────────
-  // Supervisor is a global user quality, not per-clinic, and auth_clinic_ids()
-  // returns home + every loan clinic — so a loaned supervisor may legitimately
-  // be authorized over the soldier's home cluster from any viewing context.
-  // Gate the action on the global supervisor flag and let the server enforce
-  // actual home-clinic authority via supervisor_set_home_clinic.
-  const canPromoteHome = false
-  const confirmPromote = useCallback(async () => {
-    if (!memberId || !promoteTarget || promoting) return
-    setPromoting(true)
-    setPromoteError(null)
-    const r = await setSoldierHomeClinic(memberId, promoteTarget.clinicId)
-    setPromoting(false)
-    if (!r.success) {
-      setPromoteError(r.error)
-      return
-    }
-    invalidate('users', 'clinics')
-    setPromoteTarget(null)
-    onChanged()
-    handleClose()
-  }, [memberId, promoteTarget, promoting, onChanged, handleClose])
-
   // ─── Reset Password ──────────────────────────────────────────────────
-  const [resetMode, setResetMode] = useState(false)
   const resetPw = useResetPasswordFlow(supervisorResetUserPassword)
   const [resetError, setResetError] = useState<string | null>(null)
 
   const closeReset = useCallback(() => {
-    setResetMode(false)
     setResetError(null)
     resetPw.reset()
     resetPw.cancelConfirm()
@@ -594,7 +564,6 @@ export function MemberEditPopover({
       onAction: () => {
         resetPw.reset()
         setResetError(null)
-        setResetMode(true)
         navRef.current?.push('reset')
       },
     })
@@ -871,11 +840,7 @@ export function MemberEditPopover({
                   const toggleable = canToggleRow(c.clinicId)
                   const state = rowState.get(c.clinicId) ?? 'idle'
                   const err = rowError.get(c.clinicId)
-                  // Inline promote only when the row is an actual loan (selected
-                  // pre-edit) and the viewer is the home-cluster supervisor.
-                  const isActiveLoan = activeLoans.some((l) => l.clinicId === c.clinicId)
-                  const showPromote = canPromoteHome && isActiveLoan && !loansApplying
-                  // Row is a div (not a button) so the inline promote
+                  // Row is a div (not a button) so an inline
                   // ActionButton isn't nested in a button — mobile would
                   // swallow the inner tap otherwise.
                   const handleRowActivate = () => {
@@ -914,13 +879,6 @@ export function MemberEditPopover({
                           </p>
                         )}
                       </div>
-                      {showPromote && (
-                        <ActionButton
-                          icon={Home}
-                          label="Make home cluster"
-                          onClick={() => setPromoteTarget({ clinicId: c.clinicId, clinicName: c.clinicName })}
-                        />
-                      )}
                       {checked && <Check size={14} className="text-themeblue2 shrink-0" />}
                     </div>
                   )
@@ -1014,28 +972,7 @@ export function MemberEditPopover({
           />
         </FooterPill>
       ),
-      render: () => (
-        <>
-          {loansBody}
-          <ConfirmDialog
-            visible={!!promoteTarget}
-            title={promoteTarget ? `Make ${clusterLabel(promoteTarget.clinicId, promoteTarget.clinicName)} the home cluster?` : ''}
-            subtitle={
-              promoteError
-                ? promoteError
-                : `${homeClinicName ? clusterLabel(homeClinicId, homeClinicName) : 'The current home'} becomes a loan; other active loans stay in place.`
-            }
-            confirmLabel="Make home"
-            processing={promoting}
-            onConfirm={confirmPromote}
-            onCancel={() => {
-              if (promoting) return
-              setPromoteError(null)
-              setPromoteTarget(null)
-            }}
-          />
-        </>
-      ),
+      render: () => loansBody,
     },
     transfer: {
       title: 'Transfer to cluster',

@@ -1,18 +1,14 @@
-/*
- * Public outside-event-intake stylesheet.
- *
- * SEPARATE from src/App.css. Scoped source detection limits the emitted
- * utility set to classes actually referenced under src/Components/Public/
- * and the intake entry — keeps the anon bundle tight and ensures we don't
- * accidentally surface main-app classes through this build.
- */
+
 @import "tailwindcss" source(none);
 @source "./Components/Public";
+@source "./Components/AuthChrome.tsx";
+@source "./Components/LoginArt.tsx";
+@source "./Components/primitives/LoadingOverlay.tsx";
+@source "./Components/primitives/HudLoader.tsx";
+@source "./Components/primitives/Scrim.tsx";
 @source "./intake-entry.tsx";
 @source "../intake.html";
 
-/* Anon page has no theme picker — pin to the default-light palette so
-   themeblue/themewhite/etc. utilities resolve without a data-theme attr. */
 :root {
   --color-themeredred: rgb(170, 65, 65, 1);
   --color-themered: rgba(160, 105, 100, 1);
@@ -30,6 +26,25 @@
   --color-tertiary: rgba(103, 111, 120, 1);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-themeredred: rgba(192, 85, 83, 1);
+    --color-themered: rgba(163, 108, 103, 1);
+    --color-themeyellow: rgba(255, 194, 34, 1);
+    --color-themegreen: rgba(100, 151, 96, 1);
+    --color-themewhite: rgba(24, 31, 38, 1);
+    --color-themewhite2: rgba(30, 38, 47, 1);
+    --color-themewhite3: rgba(35, 44, 54, 1);
+    --color-themegray1: rgba(47, 59, 70, 1);
+    --color-themeblue1: rgba(129, 161, 181, 1);
+    --color-themeblue2: rgba(30, 147, 177, 1);
+    --color-themeblue3: rgba(33, 90, 117, 1);
+    --color-primary: rgba(219, 226, 233, 1);
+    --color-secondary: rgba(174, 185, 196, 1);
+    --color-tertiary: rgba(137, 151, 165, 1);
+  }
 }
 
 @theme {
@@ -57,7 +72,97 @@ html, body {
   color: var(--color-primary);
 }
 
-/* iOS Safari zooms on focus when input font-size < 16px. */
 input, select, textarea {
   font-size: 16px !important;
+}
+
+@keyframes glitchRing {
+  0%, 92% { transform: none; }
+  92.6% { transform: translateX(-5px); }
+  93.8% { transform: translateX(6px); }
+  95% { transform: none; }
+  96.2% { transform: translateX(-3px); }
+  97.4%, 100% { transform: none; }
+}
+
+@keyframes glitchFringeB {
+  0%, 92% { transform: translateX(-4px); opacity: 0.55; }
+  92.6% { transform: translateX(-13px); opacity: 0.85; }
+  93.8% { transform: translateX(9px); opacity: 0.75; }
+  95% { transform: translateX(-4px); opacity: 0.55; }
+  96.2% { transform: translateX(-16px); opacity: 0.8; }
+  97.4%, 100% { transform: translateX(-4px); opacity: 0.55; }
+}
+
+@keyframes glitchFringeR {
+  0%, 92% { transform: translateX(4px); opacity: 0.55; }
+  92.6% { transform: translateX(14px); opacity: 0.85; }
+  93.8% { transform: translateX(-8px); opacity: 0.75; }
+  95% { transform: translateX(4px); opacity: 0.55; }
+  96.2% { transform: translateX(17px); opacity: 0.8; }
+  97.4%, 100% { transform: translateX(4px); opacity: 0.55; }
+}
+
+@keyframes glitch404 {
+  0%, 92% {
+    transform: none;
+    text-shadow: 4px 0 var(--color-themeblue2), -4px 0 var(--color-themeredred);
+  }
+  92.6% {
+    transform: translateX(-4px);
+    text-shadow: 13px 0 var(--color-themeblue2), -7px 0 var(--color-themeredred);
+  }
+  93.8% {
+    transform: translateX(5px);
+    text-shadow: -10px 0 var(--color-themeblue2), 12px 0 var(--color-themeredred);
+  }
+  95% {
+    transform: none;
+    text-shadow: 4px 0 var(--color-themeblue2), -4px 0 var(--color-themeredred);
+  }
+  96.2% {
+    transform: translateX(-2px);
+    text-shadow: 16px 0 var(--color-themeblue2), -9px 0 var(--color-themeredred);
+  }
+  97.4%, 100% {
+    transform: none;
+    text-shadow: 4px 0 var(--color-themeblue2), -4px 0 var(--color-themeredred);
+  }
+}
+
+@keyframes glitch404Sub {
+  0%, 92% {
+    transform: none;
+    text-shadow: 1px 0 var(--color-themeblue2), -1px 0 var(--color-themeredred);
+  }
+  92.6% {
+    transform: translateX(3px);
+    text-shadow: 5px 0 var(--color-themeblue2), -3px 0 var(--color-themeredred);
+  }
+  93.8% {
+    transform: translateX(-4px);
+    text-shadow: -4px 0 var(--color-themeblue2), 5px 0 var(--color-themeredred);
+  }
+  95% {
+    transform: none;
+    text-shadow: 1px 0 var(--color-themeblue2), -1px 0 var(--color-themeredred);
+  }
+  96.2% {
+    transform: translateX(2px);
+    text-shadow: 6px 0 var(--color-themeblue2), -4px 0 var(--color-themeredred);
+  }
+  97.4%, 100% {
+    transform: none;
+    text-shadow: 1px 0 var(--color-themeblue2), -1px 0 var(--color-themeredred);
+  }
+}
+
+.glitch-ring { animation: glitchRing 6.5s steps(1, end) infinite; }
+.glitch-fringe-b { transform: translateX(-4px); opacity: 0.55; animation: glitchFringeB 6.5s steps(1, end) infinite; }
+.glitch-fringe-r { transform: translateX(4px); opacity: 0.55; animation: glitchFringeR 6.5s steps(1, end) infinite; }
+.glitch-404 { animation: glitch404 6.5s steps(1, end) infinite; }
+.glitch-404-sub { animation: glitch404Sub 6.5s steps(1, end) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .glitch-ring, .glitch-fringe-b, .glitch-fringe-r, .glitch-404, .glitch-404-sub { animation: none; }
 }

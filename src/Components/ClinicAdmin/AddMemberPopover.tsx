@@ -312,7 +312,7 @@ function CreateForm(props: CreateFormProps) {
   const [userData, setUserData] = useState<{
     credentials: string[]
     components: string[]
-    ranksByComponent: Record<string, string[]>
+    ranksByComponent: Record<string, readonly string[]>
   } | null>(null)
 
   useEffect(() => {

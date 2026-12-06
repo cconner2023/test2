@@ -4,20 +4,6 @@ import { stp68wTraining } from './TrainingTaskList';
 export const menuData: sideMenuDataType[] = [
     // Roles — role-gated, top of nav
     {
-        text: 'Provider',
-        icon: 'provider',
-        action: 'provider',
-        group: 'roles',
-        access: 'provider',
-    },
-    {
-        text: 'Supervisor',
-        icon: 'supervisor',
-        action: 'supervisor',
-        group: 'roles',
-        access: 'supervisor',
-    },
-    {
         text: 'Admin',
         icon: 'admin',
         action: 'admin',
@@ -25,6 +11,12 @@ export const menuData: sideMenuDataType[] = [
         access: 'admin',
     },
     // Utility — tools
+    {
+        text: 'Blank Note',
+        icon: 'provider',
+        action: 'provider',
+        group: 'utility',
+    },
     {
         text: "TC3",
         icon: 'tc3',
@@ -47,10 +39,12 @@ export const menuData: sideMenuDataType[] = [
         badge: true,
     },
     {
-        text: "Knowledge Base",
+        text: "Training",
         icon: 'knowledgebase',
         action: 'knowledgebase',
         group: 'modules',
+        stage: 'beta',
+        gate: 'knowledgeBase',
     },
     {
         text: "Calendar",

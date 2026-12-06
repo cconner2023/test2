@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
 import { Check, X, Copy, ChevronRight, ChevronLeft } from 'lucide-react'
-import type { Component } from '../../Data/User'
 import { submitAccountRequest, checkRequestStatus, type AccountRequest } from '../../lib/accountRequestService'
 import { TextInput, PickerInput, PasswordInput } from '@/Components/primitives/FormInputs'
 import { UicPinInput } from '@/Components/DomainInputs'
@@ -253,7 +252,15 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
 
     setSubmitting(false)
 
-    if (result.success && result.statusCheckToken) {
+    if (!result.success) {
+      const errorMsg = result.error || 'Failed to submit request'
+      setError(errorMsg)
+      if (errorMsg.includes('pending request for this email already exists')) {
+        setIsDuplicateError(true)
+      } else if (errorMsg.includes('account with this email already exists')) {
+        setIsAccountExistsError(true)
+      }
+    } else if (result.statusCheckToken) {
       setSubmitted(true)
       setStatusCheckToken(result.statusCheckToken)
       saveTokenLocally(email, result.statusCheckToken)
@@ -278,13 +285,7 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
         notes: notes || null,
       })
     } else {
-      const errorMsg = result.error || 'Failed to submit request'
-      setError(errorMsg)
-      if (errorMsg.includes('pending request for this email already exists')) {
-        setIsDuplicateError(true)
-      } else if (errorMsg.includes('account with this email already exists')) {
-        setIsAccountExistsError(true)
-      }
+      setError('Failed to submit request')
     }
   }
 

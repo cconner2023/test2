@@ -1,6 +1,6 @@
-import { useMemo, useState, useEffect } from 'react'
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState, useEffect } from 'react'
 import { AlertTriangle, MoreHorizontal, Eye, Pencil, Trash2 } from 'lucide-react'
-import { SectionCard } from '@/Components/primitives/Section'
+import { SectionHeader } from '@/Components/primitives/Section'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type { LocalPropertyItem, LocalPropertyLocation, HolderInfo } from '../../Types/PropertyTypes'
@@ -8,7 +8,8 @@ import { expiryStatus } from '../../Types/PropertyTypes'
 import { isLinContainer, groupAuthorized, fillersByLineKey, lineKeyOf } from '../../Utilities/propertyAuthorized'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { fetchItemLedger } from '../../lib/propertyService'
-import { ItemTimeline } from '../Timeline/ItemTimeline'
+import { ItemTimeline, type ItemTimelineHandle } from '../Timeline/ItemTimeline'
+import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
 
 interface PropertyItemDetailProps {
   item: LocalPropertyItem
@@ -26,6 +27,13 @@ interface PropertyItemDetailProps {
   /** Locate a filler ON THE MAP from the "On hand" section (see below). Wired to the host's
    *  handleSelectItem. When omitted the fillers render as read-only rows. */
   onLocateFiller?: (item: LocalPropertyItem) => void
+  /** History browses by morphing the host's detail card (desktop) / bottom sheet
+   *  (mobile); omitted → it opens as its own pane overlay. */
+  cardHost?: CardMorphHost
+}
+
+export interface PropertyItemDetailHandle {
+  openHistory: () => void
 }
 
 function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
@@ -43,9 +51,6 @@ const EXPIRY_LABELS = {
   expiring: { label: 'EXPIRING SOON', dot: 'bg-themeyellow', text: 'text-themeyellow' },
 } as const
 
-/** Loud, unmissable status flag riding the top-right edge of the details card
- *  (depleted stock / expired). Solid red so it reads at a glance, unlike the
- *  quiet inline Expires row it replaces. */
 function WarnBadge({ label }: { label: string }) {
   return (
     <span className="flex items-center gap-1 text-[9pt] font-semibold tracking-wide uppercase px-2 py-1 rounded-full bg-themeredred text-themewhite shadow-sm">
@@ -63,8 +68,13 @@ function WarnBadge({ label }: { label: string }) {
  * make up its aggregated on-hand, each tapping through to locate on the map), notes,
  * components, and the lifecycle timeline.
  */
-export function PropertyItemDetail({ item, locations, holders, items, onViewComponent, onEditComponent, onDeleteComponent, onLocateFiller }: PropertyItemDetailProps) {
+export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyItemDetailProps>(function PropertyItemDetail(
+  { item, locations, holders, items, onViewComponent, onEditComponent, onDeleteComponent, onLocateFiller, cardHost },
+  ref,
+) {
   const isMobile = useIsMobile()
+  const timelineRef = useRef<ItemTimelineHandle | null>(null)
+  useImperativeHandle(ref, () => ({ openHistory: () => timelineRef.current?.open() }), [])
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
 
   // Outstanding custody for a non-serialized stack: who holds how many right now,
@@ -149,28 +159,22 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
   // Component ellipsis (View · Edit · Delete=de-authorize) anchor.
   const [compMenu, setCompMenu] = useState<{ item: LocalPropertyItem; rect: DOMRect } | null>(null)
 
+  const padX = isMobile ? 'px-4' : 'px-3'
+  const rowPad = `${padX} ${isMobile ? 'py-3' : 'py-2.5'}`
+  const rowCls = `flex items-center gap-3 ${rowPad} border-b border-primary/5 last:border-b-0`
+
   return (
-    <div className={`flex flex-col h-full ${isMobile ? 'px-4 py-4 space-y-4' : 'px-3 py-3 space-y-3'}`}>
-      {/* Details card — title lives in the host header, so here we lead with the
-          accountability flag + description, then the identity fields. The relative
-          wrapper hosts the warning badge(s) riding the top-right edge (SectionCard
-          is overflow-hidden, so the badge must be a lifted sibling). */}
-      <div className="relative">
-        {(isDepleted || isExpired) && (
-          <div className="absolute top-0 right-3 -translate-y-1/2 z-10 flex items-center gap-1.5">
+    <div className="flex flex-col h-full">
+      <div className="divide-y divide-themeblue3/10">
+        {(isMissing || isDepleted || isExpired) && (
+          <div className={`${rowPad} flex items-center gap-1.5 flex-wrap`}>
+            {isMissing && <WarnBadge label="Missing" />}
             {isDepleted && <WarnBadge label="Depleted" />}
             {isExpired && <WarnBadge label="Expired" />}
           </div>
         )}
-        <SectionCard>
-        <div className={isMobile ? 'px-4 py-2' : 'px-3 py-2'}>
-          {/* Accountability flag only — health/serviceability now lives in PMCS. */}
-          {isMissing && (
-            <div className="flex items-center gap-2 py-2 border-b border-primary/5">
-              <span className="h-2 w-2 rounded-full bg-themeredred" />
-              <span className="text-[9pt] font-semibold text-themeredred tracking-widest uppercase">Missing</span>
-            </div>
-          )}
+
+        <div className={`${padX} py-1`}>
           {item.nomenclature && (
             <p className={`py-2 border-b border-primary/5 text-primary ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{item.nomenclature}</p>
           )}
@@ -186,8 +190,6 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
             <div className="flex justify-between items-baseline gap-4 py-2 border-b border-primary/5 last:border-b-0">
               <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase shrink-0">Expires</span>
               <div className="flex items-center gap-1.5">
-                {/* Expired alarm now lives in the top-right badge; here we keep only the
-                    quieter "expiring soon" inline cue. */}
                 {expiry === 'expiring' && <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${EXPIRY_LABELS.expiring.dot}`} />}
                 <span className={`text-[10pt] text-right truncate ${expiry === 'expiring' ? EXPIRY_LABELS.expiring.text : 'text-primary'}`}>
                   {item.expiry_date}
@@ -197,53 +199,38 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
             </div>
           )}
         </div>
-        </SectionCard>
-      </div>
 
-      {/* Signed out — who holds how many right now (non-serialized stacks split
-          across holders; the single Holder row above only covers serialized items). */}
-      {outstanding.length > 0 && (
-        <SectionCard>
-          <div className={isMobile ? 'px-4 py-2' : 'px-3 py-2'}>
-            <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase">Signed out</span>
-            <div className="mt-1">
-              {outstanding.map(o => (
-                <div key={o.key} className="flex justify-between items-baseline gap-4 py-2 border-b border-primary/5 last:border-b-0">
-                  <span className={`text-primary truncate ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{o.label}</span>
-                  <span className="text-[10pt] font-medium text-secondary shrink-0 tabular-nums">×{o.qty}</span>
-                </div>
-              ))}
+        {outstanding.length > 0 && (
+          <div className={rowPad}>
+            <SectionHeader>Signed out</SectionHeader>
+            {outstanding.map(o => (
+              <div key={o.key} className="flex justify-between items-baseline gap-4 py-1.5 border-b border-primary/5 last:border-b-0">
+                <span className={`text-primary truncate ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{o.label}</span>
+                <span className="text-[10pt] font-medium text-secondary shrink-0 tabular-nums">×{o.qty}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {fillers.length > 0 && (
+          <div>
+            <div className={`${padX} ${isMobile ? 'pt-3' : 'pt-2.5'}`}>
+              <SectionHeader>On hand</SectionHeader>
             </div>
-          </div>
-        </SectionCard>
-      )}
-
-      {/* On hand — the located stacks that fill this authorized line (its on-hand is a sum
-          across zones). Each row taps through to locate that stack on the map. */}
-      {fillers.length > 0 && (
-        <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase">On hand</span>
-          </div>
-          <SectionCard>
             {fillers.map(f => {
               const fLoc = f.location_id ? locations.find(l => l.id === f.location_id) : null
               const fHolder = f.current_holder_id ? holders.get(f.current_holder_id) : null
-              // Where the stack sits: its zone, else its holder (signed out), else unplaced.
               const place = fLoc?.name ?? fHolder?.displayName ?? 'Unplaced'
               const rowInner = (
                 <>
                   <div className="min-w-0 flex-1">
                     <span className={`block text-primary truncate ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{f.name}</span>
-                    {/* Serial is the ONLY identity that isn't self-evident in this LIN/NSN
-                        context — surface it so two like stacks are tellable apart. */}
                     {f.serial_number && <span className="block text-[9pt] text-tertiary truncate">{f.serial_number}</span>}
                     <span className="block text-[9pt] text-tertiary truncate">{place}</span>
                   </div>
                   <span className="text-[10pt] font-medium text-secondary shrink-0 tabular-nums">×{f.quantity}</span>
                 </>
               )
-              const rowCls = `flex items-center gap-3 ${isMobile ? 'px-4 py-3' : 'px-3 py-2'} border-b border-primary/5 last:border-b-0`
               return onLocateFiller ? (
                 <button key={f.id} type="button" onClick={() => onLocateFiller(f)} className={`w-full text-left hover:bg-secondary/5 transition-colors ${rowCls}`}>
                   {rowInner}
@@ -252,48 +239,35 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
                 <div key={f.id} className={rowCls}>{rowInner}</div>
               )
             })}
-          </SectionCard>
-        </div>
-      )}
-
-      {/* Notes */}
-      {item.notes && (
-        <SectionCard>
-          <div className={isMobile ? 'px-4 py-3' : 'px-3 py-2'}>
-            <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase">Notes</span>
-            <p className={`mt-1 text-secondary whitespace-pre-wrap ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{item.notes}</p>
           </div>
-        </SectionCard>
-      )}
+        )}
 
-      {/* Components — auth context (LIN): cards IDENTICAL to the Cluster Hand Receipt (name ·
-          nomenclature · NSN, on-hand / authorized centered right). Trailing ellipsis =
-          View · Edit · Delete (de-authorize); a row tap opens the component's own card; the "+"
-          adds a component parented to this LIN. No count indicator. */}
-      {authLines ? (
-        <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase">Components</span>
+        {item.notes && (
+          <div className={rowPad}>
+            <SectionHeader>Notes</SectionHeader>
+            <p className={`text-secondary whitespace-pre-wrap ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{item.notes}</p>
           </div>
-          <SectionCard>
+        )}
+
+        {authLines ? (
+          <div>
+            <div className={`${padX} ${isMobile ? 'pt-3' : 'pt-2.5'}`}>
+              <SectionHeader>Components</SectionHeader>
+            </div>
             {authLines.length === 0 ? (
-              <div className={`${isMobile ? 'px-4 py-3' : 'px-3 py-2'} text-[10pt] text-tertiary`}>
+              <div className={`${rowPad} text-[10pt] text-tertiary`}>
                 No components assigned yet — add one with +
               </div>
             ) : (
               authLines.map(l => {
                 const comp = items.find(i => i.id === l.itemId)
                 return (
-                  <div
-                    key={l.itemId}
-                    className={`group flex items-center gap-2 ${isMobile ? 'px-4 py-3' : 'px-3 py-2'} border-b border-primary/5 last:border-b-0`}
-                  >
+                  <div key={l.itemId} className={`flex items-center gap-2 ${rowPad} border-b border-primary/5 last:border-b-0`}>
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => comp && onViewComponent?.(comp)}>
                       <span className="block text-[10pt] text-primary truncate">{l.name}</span>
                       {l.nomenclature && <span className="block text-[9pt] text-tertiary truncate">{l.nomenclature}</span>}
                       {l.nsn && <span className="block text-[9pt] text-tertiary truncate">Material/NSN {l.nsn}</span>}
                     </button>
-                    {/* On-hand / authorized, both in base (EA) units so the pair is directly comparable. */}
                     <span className="text-[10pt] text-tertiary tabular-nums shrink-0">{l.onHand} / {l.authorizedBase}</span>
                     <button
                       type="button"
@@ -307,21 +281,18 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
                 )
               })
             )}
-          </SectionCard>
-        </div>
-      ) : subItems.length > 0 && (
-        <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase">Components</span>
           </div>
-          <SectionCard>
+        ) : subItems.length > 0 && (
+          <div>
+            <div className={`${padX} ${isMobile ? 'pt-3' : 'pt-2.5'}`}>
+              <SectionHeader>Components</SectionHeader>
+            </div>
             {subItems.map(sub => {
               const subLoc = sub.location_id ? locations.find(l => l.id === sub.location_id) : null
-              // Where the component lives: its own location, else its holder (signed out).
               const subHolder = sub.current_holder_id ? holders.get(sub.current_holder_id) : null
               const place = subLoc?.name ?? subHolder?.displayName ?? null
               return (
-                <div key={sub.id} className={`flex items-center gap-3 ${isMobile ? 'px-4 py-3' : 'px-3 py-2'} border-b border-primary/5 last:border-b-0`}>
+                <div key={sub.id} className={rowCls}>
                   <div className="min-w-0 flex-1">
                     <span className={`block text-primary truncate ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{sub.name}</span>
                     <span className="block text-[9pt] text-tertiary truncate">
@@ -333,9 +304,20 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
                 </div>
               )
             })}
-          </SectionCard>
-        </div>
-      )}
+          </div>
+        )}
+
+        <ItemTimeline
+          ref={timelineRef}
+          hideRow
+          subjectId={item.id}
+          clinicId={item.clinic_id}
+          locations={locations}
+          holders={holders}
+          cardHost={cardHost}
+          zIndex={isMobile ? 1300 : undefined}
+        />
+      </div>
 
       {/* Component ellipsis menu (auth context) — View · Edit · Delete (de-authorize). */}
       {compMenu && (
@@ -353,15 +335,7 @@ export function PropertyItemDetail({ item, locations, holders, items, onViewComp
         />
       )}
 
-      {/* Lifecycle timeline (creation, move, assign/transfer, edit, expend, faults) */}
-      <ItemTimeline
-        subjectId={item.id}
-        clinicId={item.clinic_id}
-        locations={locations}
-        holders={holders}
-      />
-
       <div className={isMobile ? 'h-16 shrink-0' : 'h-8 shrink-0'} />
     </div>
   )
-}
+})

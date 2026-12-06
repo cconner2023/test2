@@ -29,7 +29,6 @@ import { uint8ToBase64, base64ToUint8 } from '../Utilities/textCodec'
 import { aesGcmEncrypt, aesGcmDecrypt } from './aesGcm'
 import { succeed, fail, type ServiceResult } from './result'
 import { getErrorMessage } from '../Utilities/errorUtils'
-import type { LocalNote } from './offlineDb'
 
 const logger = createLogger('CryptoService')
 
@@ -38,14 +37,6 @@ const logger = createLogger('CryptoService')
 /** Prefix marking a field value as encrypted. Enables idempotent
  *  encrypt (skip if prefixed) and graceful decrypt (skip if not). */
 const ENCRYPTED_PREFIX = 'enc.v1:'
-
-/** Fields containing PHI/PII that get encrypted for authenticated users.
- *  Only hpi_encoded remains — all other sensitive fields (display_name,
- *  rank, symptom_text, etc.) have been dropped from the notes table.
- *  Their metadata is derived from hpi_encoded at read time. */
-const SENSITIVE_FIELDS: ReadonlyArray<keyof LocalNote> = [
-  'hpi_encoded',         // PHI — clinical narrative (single source of truth)
-] as const
 
 // ---- Key Store (separate IDB database) ----
 
@@ -355,17 +346,6 @@ export async function prefetchBarcodeKey(): Promise<void> {
 
 // ---- Determine Encryption Clinic ----
 
-/**
- * Get the effective clinic ID for encryption/decryption of a note.
- * Uses clinic_id if set, otherwise falls back to visible_clinic_ids[0]
- * (the importer's clinic for imported notes).
- */
-function getEffectiveClinicId(
-  note: { clinic_id?: string | null; visible_clinic_ids?: string[] }
-): string | null {
-  return note.clinic_id || note.visible_clinic_ids?.[0] || null
-}
-
 // ---- Field-Level Encrypt/Decrypt ----
 
 /** Check if a string value is already encrypted. */
@@ -397,148 +377,10 @@ async function decryptField(key: CryptoKey, value: string): Promise<string> {
 // ---- Note-Level Encrypt/Decrypt ----
 
 /**
- * Encrypt sensitive fields of a note before storing in IndexedDB.
- *
- * Idempotent: fields already carrying the enc.v1: prefix are skipped,
- * so server-reconciled notes (already ciphertext) pass through safely.
- * Guest notes and notes without a clinic context are returned unchanged.
- */
-export async function encryptNote(note: LocalNote): Promise<LocalNote> {
-  if (note.user_id === 'guest') return note
-
-  const clinicId = getEffectiveClinicId(note)
-  if (!clinicId) {
-    logger.debug('No clinic context for note, skipping encryption')
-    return note
-  }
-
-  const key = await getClinicKey(clinicId)
-  if (!key) {
-    logger.warn('Clinic key not available, skipping encryption')
-    return note
-  }
-
-  const encrypted = { ...note }
-
-  for (const field of SENSITIVE_FIELDS) {
-    const value = encrypted[field]
-    if (typeof value === 'string' && value.length > 0 && !isEncrypted(value)) {
-      encrypted[field] = await encryptField(key, value) as never
-    }
-  }
-
-  return encrypted
-}
-
-/**
- * Decrypt sensitive fields of a note after reading from IndexedDB.
- *
- * Handles both encrypted fields (enc.v1: prefix) and legacy plaintext
- * gracefully. If the clinic key is unavailable, returns the note as-is
- * with a warning.
- */
-export async function decryptNote(note: LocalNote): Promise<LocalNote> {
-  if (note.user_id === 'guest') return note
-
-  // Check if any field is actually encrypted before loading the key
-  const hasEncryptedFields = SENSITIVE_FIELDS.some((field) => {
-    const val = note[field]
-    return typeof val === 'string' && isEncrypted(val)
-  })
-  if (!hasEncryptedFields) return note
-
-  const clinicId = getEffectiveClinicId(note)
-  if (!clinicId) {
-    logger.warn('Cannot decrypt note: no clinic context')
-    return note
-  }
-
-  const key = await getClinicKey(clinicId)
-  if (!key) {
-    logger.warn('Cannot decrypt note: clinic key not available')
-    return note
-  }
-
-  const decrypted = { ...note }
-
-  for (const field of SENSITIVE_FIELDS) {
-    const value = decrypted[field]
-    if (typeof value === 'string' && value.length > 0) {
-      try {
-        decrypted[field] = await decryptField(key, value) as never
-      } catch (err) {
-        // Field may be corrupted or from a different key — leave as-is
-        logger.warn(`Failed to decrypt field "${field}" on note ${note.id}:`, err)
-      }
-    }
-  }
-
-  return decrypted
-}
-
-/**
- * Decrypt multiple notes in parallel for batch reads.
- */
-export async function decryptNotes(notes: LocalNote[]): Promise<LocalNote[]> {
-  return Promise.all(notes.map(decryptNote))
-}
-
-/**
- * Decrypt sensitive fields on a raw server note row.
- *
- * Used for:
- * - Clinic notes fetched via RPC (fetchClinicNotesFromServer)
- * - Realtime payloads from Supabase Realtime
- *
- * Works with any object shape that has the standard note field names.
- * Returns a new object with decrypted fields.
- */
-export async function decryptServerNoteRow<T extends Record<string, unknown>>(
-  row: T,
-  clinicIdHint?: string | null
-): Promise<T> {
-  const effectiveClinicId =
-    clinicIdHint ||
-    (row.clinic_id as string | null) ||
-    ((row.visible_clinic_ids as string[] | undefined)?.[0]) ||
-    null
-
-  if (!effectiveClinicId) return row
-
-  // Quick check: any fields actually encrypted?
-  const hasEncrypted = SENSITIVE_FIELDS.some((f) => {
-    const v = row[f as string]
-    return typeof v === 'string' && isEncrypted(v)
-  })
-  if (!hasEncrypted) return row
-
-  const key = await getClinicKey(effectiveClinicId)
-  if (!key) return row
-
-  const decrypted = { ...row }
-  for (const field of SENSITIVE_FIELDS) {
-    const value = decrypted[field as string]
-    if (typeof value === 'string' && value.length > 0) {
-      try {
-        ;(decrypted as Record<string, unknown>)[field as string] =
-          await decryptField(key, value)
-      } catch (err) {
-        logger.warn(`Failed to decrypt server note field "${field}":`, err)
-      }
-    }
-  }
-
-  return decrypted
-}
-
-// ---- Audit Payload Encrypt/Decrypt ----
-
-/**
  * Encrypt an audit event payload object for at-rest storage on the wire.
  * Returns `enc.v1:<base64(IV + ciphertext)>`, or null if the clinic key is
  * unavailable (offline + never cached).
  *
- * IMPORTANT — this does NOT degrade to plaintext the way encryptNote does.
  * Audit rows must never reach Supabase as cleartext payload. Callers MUST
  * treat a null return as "cannot encrypt — defer the wire write" (keep the
  * event in the local, secureStorage-encrypted queue and retry once the key
@@ -690,13 +532,3 @@ export async function rotateClinicKey(
   }
 }
 
-export async function reencryptNote(
-  note: { hpi_encoded: string },
-  oldKeyBase64: string,
-  newKeyBase64: string
-): Promise<string> {
-  const oldKey = await importKey(oldKeyBase64)
-  const plaintext = await decryptField(oldKey, note.hpi_encoded)
-  const newKey = await importKey(newKeyBase64)
-  return encryptField(newKey, plaintext)
-}

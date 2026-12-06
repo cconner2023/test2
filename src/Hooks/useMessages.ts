@@ -74,10 +74,11 @@ import { useCalendarStore } from '../stores/useCalendarStore'
 import { isCalendarEvent, routeCalendarEvent } from '../lib/calendarRouting'
 import { isMapOverlay, isMapFeature, routeMapOverlay, routeMapFeature } from '../lib/mapOverlayRouting'
 import { isPropertyEvent, routePropertyEvent } from '../lib/propertyEventRouting'
+import { isAuditEvent, routeAuditEvent } from '../lib/auditRouting'
 import { uploadEncryptedAttachment, attachmentFailureMessage, deleteAttachments } from '../lib/signal/attachmentService'
 import { emitErrorToast } from '../lib/errorFeedback'
-import { createBackup, markHydrationComplete, scheduleBackup } from '../lib/signal/backupService'
-import { ok as okResult, err as errResult, type Result } from '../lib/result'
+import { createBackup, markHydrationComplete } from '../lib/signal/backupService'
+import { ok as okResult, type Result } from '../lib/result'
 import { errorBus } from '../lib/errorBus'
 import { ErrorCode } from '../lib/errorCodes'
 import { resizeImage, getImageDimensions, generateThumbnail, dataUrlToBlob } from '../Utilities/imageUtils'
@@ -85,6 +86,7 @@ import type { VoiceRecordingResult } from '../Utilities/voiceUtils'
 import type { DecryptedSignalMessage, SyncMessagePayload } from '../lib/signal/transportTypes'
 import { rpcResultToBundle } from '../lib/clinicFanOut'
 import { useMessagingStore } from '../stores/useMessagingStore'
+import { serverNowIso } from '../lib/serverClock'
 
 const logger = createLogger('Messages')
 
@@ -538,6 +540,11 @@ export function useMessages(): UseMessagesReturn {
       return
     }
 
+    if (isAuditEvent(msg.content)) {
+      await routeAuditEvent(msg.content).catch(() => {})
+      return
+    }
+
     // Emoji reactions are folded onto the target message (out-of-band, like
     // calendar/overlay sync) — never surfaced as a bubble or counted unread.
     // The reactor identity is the reaction's senderId. Persist the mutated
@@ -609,6 +616,7 @@ export function useMessages(): UseMessagesReturn {
       // No channel key ⇒ revoked, expired, or a device that never held it. Dropping
       // is correct: this is the kill switch and the 24h expiry working as designed.
       if (text === null) return
+      if (!userId) return
 
       // Identity is the outside_entity_messages row id, SHARED with the catch-up
       // drain — so the same reply can arrive by either path exactly once, and an
@@ -623,7 +631,7 @@ export function useMessages(): UseMessagesReturn {
         content: { type: 'text', text },
         messageType: 'message',
         createdAt: reply.created_at,
-        readAt: activePeerRef.current === reply.entity_id ? new Date().toISOString() : null,
+        readAt: activePeerRef.current === reply.entity_id ? serverNowIso() : null,
         originId: reply.message_id,
       }
       addMessage(relayed)
@@ -632,7 +640,7 @@ export function useMessages(): UseMessagesReturn {
     }
 
     if (msg.senderId === userId && msg.recipientId === userId && !msg.readAt) {
-      msg.readAt = new Date().toISOString()
+      msg.readAt = serverNowIso()
       markMessagesRead([msg.id]).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.handleIncomingMessage', message: 'Failed to mark self-note as read', timestamp: Date.now(), metadata: { error: e } })
       )
@@ -644,7 +652,7 @@ export function useMessages(): UseMessagesReturn {
       !msg.readAt &&
       activePeerRef.current === (msg.groupId ?? msg.senderId)
     ) {
-      const readAtTs = new Date().toISOString()
+      const readAtTs = serverNowIso()
       msg.readAt = readAtTs
       markMessagesRead([msg.id]).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.handleIncomingMessage', message: 'Failed to mark message as read on server', timestamp: Date.now(), metadata: { error: e } })
@@ -773,7 +781,7 @@ export function useMessages(): UseMessagesReturn {
   const buildReplyTo = useCallback((peerId: string, threadId: string): ReplyTo | undefined => {
     const msgs = useMessagingStore.getState().conversations[peerId]
     const root = msgs?.find(m => m.originId === threadId) ?? msgs?.find(m => m.id === threadId)
-    if (!root) return undefined
+    if (!root) return { messageId: threadId, preview: '' }
     const preview = (root.plaintext || 'Photo').slice(0, 50)
     return { messageId: root.originId ?? root.id, preview }
   }, [])
@@ -817,7 +825,7 @@ export function useMessages(): UseMessagesReturn {
     if (peerId === userId) {
       const localId = crypto.randomUUID()
       const originId = crypto.randomUUID()
-      const now = new Date().toISOString()
+      const now = serverNowIso()
       addMessage({
         id: localId,
         senderId: userId,
@@ -874,7 +882,7 @@ export function useMessages(): UseMessagesReturn {
     if (peerId === SYSTEM_USER_ID) {
       const localId = crypto.randomUUID()
       const originId = crypto.randomUUID()
-      const now = new Date().toISOString()
+      const now = serverNowIso()
       const content: MessageContent = { type: 'text', text, ...(replyTo && { replyTo }) }
       addMessage({
         id: localId,
@@ -926,7 +934,7 @@ export function useMessages(): UseMessagesReturn {
         recipientId: peerId,
         plaintext: text,
         messageType: 'request',
-        createdAt: new Date().toISOString(),
+        createdAt: serverNowIso(),
         readAt: null,
         status: 'sending',
         originId,
@@ -946,7 +954,7 @@ export function useMessages(): UseMessagesReturn {
         updateMessageStatus(peerId, localId, result.data)
         sendSyncToOwnDevices(userId, localDeviceId, {
           forPeerId: peerId, serialized, originalMessageType: 'request',
-          originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+          originalTimestamp: serverNowIso(), originalMessageId: result.data,
         }, undefined, originId).catch(e =>
           errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.sendRequest', message: 'Failed to sync request to own devices', timestamp: Date.now(), metadata: { error: e } })
         )
@@ -971,7 +979,7 @@ export function useMessages(): UseMessagesReturn {
       plaintext: text,
       content: textContent,
       messageType: 'message',
-      createdAt: new Date().toISOString(),
+      createdAt: serverNowIso(),
       readAt: null,
       status: 'sending',
       originId,
@@ -991,7 +999,7 @@ export function useMessages(): UseMessagesReturn {
       updateMessageStatus(peerId, localId, result.data)
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: peerId, serialized, originalMessageType: 'message',
-        originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+        originalTimestamp: serverNowIso(), originalMessageId: result.data,
       }, undefined, originId).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.sendMessage', message: 'Failed to sync message to own devices', timestamp: Date.now(), metadata: { error: e } })
       )
@@ -1024,7 +1032,7 @@ export function useMessages(): UseMessagesReturn {
     // Self-notes: encrypt to own devices only.
     if (peerId === userId) {
       const localId = crypto.randomUUID()
-      const now = new Date().toISOString()
+      const now = serverNowIso()
       addMessage({
         id: localId, senderId: userId, recipientId: userId, plaintext: preview,
         content, messageType: 'message', createdAt: now, readAt: now,
@@ -1058,7 +1066,7 @@ export function useMessages(): UseMessagesReturn {
     if (status === 'none' && !opts?.openAsRequest) return false
 
     const localId = crypto.randomUUID()
-    const now = new Date().toISOString()
+    const now = serverNowIso()
     addMessage({
       id: localId, senderId: userId, recipientId: peerId, plaintext: preview,
       content, messageType, createdAt: now, readAt: null,
@@ -1132,7 +1140,7 @@ export function useMessages(): UseMessagesReturn {
           if (!result.ok) return
           sendSyncToOwnDevices(userId, localDeviceId, {
             forPeerId: conversationKey, serialized, originalMessageType: 'message',
-            originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+            originalTimestamp: serverNowIso(), originalMessageId: result.data,
           }, conversationKey, originId).catch(() => {})
           return
         }
@@ -1142,7 +1150,7 @@ export function useMessages(): UseMessagesReturn {
         if (!result.ok) return
         sendSyncToOwnDevices(userId, localDeviceId, {
           forPeerId: conversationKey, serialized, originalMessageType: 'message',
-          originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+          originalTimestamp: serverNowIso(), originalMessageId: result.data,
         }, undefined, originId).catch(() => {})
       } catch (e) {
         logger.error('reactToMessage error:', e instanceof Error ? e.message : e)
@@ -1178,7 +1186,7 @@ export function useMessages(): UseMessagesReturn {
 
     const localId = crypto.randomUUID()
     const originId = crypto.randomUUID()
-    const now = new Date().toISOString()
+    const now = serverNowIso()
     const content: MessageContent = { type: 'text', text }
 
     addMessage({
@@ -1281,7 +1289,7 @@ export function useMessages(): UseMessagesReturn {
 
     const localId = crypto.randomUUID()
     const originId = crypto.randomUUID()
-    const now = new Date().toISOString()
+    const now = serverNowIso()
     const content: MessageContent = { type: 'text', text }
 
     addMessage({
@@ -1353,7 +1361,7 @@ export function useMessages(): UseMessagesReturn {
     if (peerId === userId) {
       const localId = crypto.randomUUID()
       const originId = crypto.randomUUID()
-      const now = new Date().toISOString()
+      const now = serverNowIso()
       store().setSending(peerId, true)
       try {
         const { resizedDataUrl, width, height, thumbnail } = await resizeAndThumbnail(file, opts?.original)
@@ -1447,7 +1455,7 @@ export function useMessages(): UseMessagesReturn {
         plaintext: 'Photo',
         content: placeholderContent,
         messageType: 'message',
-        createdAt: new Date().toISOString(),
+        createdAt: serverNowIso(),
         readAt: null,
         status: 'sending',
         originId,
@@ -1480,7 +1488,7 @@ export function useMessages(): UseMessagesReturn {
       updateMessageStatus(peerId, localId, result.data)
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: peerId, serialized, originalMessageType: 'message',
-        originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+        originalTimestamp: serverNowIso(), originalMessageId: result.data,
       }, undefined, originId).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.sendImage', message: 'Failed to sync image to own devices', timestamp: Date.now(), metadata: { error: e } })
       )
@@ -1519,7 +1527,7 @@ export function useMessages(): UseMessagesReturn {
     if (peerId === userId) {
       const localId = crypto.randomUUID()
       const originId = crypto.randomUUID()
-      const now = new Date().toISOString()
+      const now = serverNowIso()
       store().setSending(peerId, true)
       try {
         const placeholderContent: VoiceContent = {
@@ -1595,7 +1603,7 @@ export function useMessages(): UseMessagesReturn {
       addMessage({
         id: localId, senderId: userId, recipientId: peerId,
         plaintext: 'Voice message', content: placeholderContent,
-        messageType: 'message', createdAt: new Date().toISOString(),
+        messageType: 'message', createdAt: serverNowIso(),
         readAt: null, status: 'sending', originId,
       })
 
@@ -1626,7 +1634,7 @@ export function useMessages(): UseMessagesReturn {
       updateMessageStatus(peerId, localId, result.data)
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: peerId, serialized, originalMessageType: 'message',
-        originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+        originalTimestamp: serverNowIso(), originalMessageId: result.data,
       }, undefined, originId).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.sendVoice', message: 'Failed to sync voice to own devices', timestamp: Date.now(), metadata: { error: e } })
       )
@@ -1664,10 +1672,10 @@ export function useMessages(): UseMessagesReturn {
     if (unreadIds.length === 0 && !(peerId in state.unreadCounts)) return
 
     // Clear local unread immediately
-    store().markAsRead(peerId, unreadIds, new Date().toISOString())
+    store().markAsRead(peerId, unreadIds, serverNowIso())
 
     if (unreadIds.length > 0) {
-      const readAtTs = new Date().toISOString()
+      const readAtTs = serverNowIso()
 
       markMessagesRead(unreadIds).then(result => {
         if (!result.ok) logger.warn('markMessagesRead failed:', result.error)
@@ -1729,13 +1737,13 @@ export function useMessages(): UseMessagesReturn {
         recipientId: peerId,
         plaintext: '',
         messageType: 'request-accepted',
-        createdAt: new Date().toISOString(),
+        createdAt: serverNowIso(),
         readAt: null,
       })
 
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: peerId, serialized, originalMessageType: 'request-accepted',
-        originalTimestamp: new Date().toISOString(), originalMessageId: messageId,
+        originalTimestamp: serverNowIso(), originalMessageId: messageId,
       }).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.acceptRequest', message: 'Failed to sync accept to own devices', timestamp: Date.now(), metadata: { error: e } })
       )
@@ -1791,7 +1799,7 @@ export function useMessages(): UseMessagesReturn {
     // then blocks any later resurrection (realtime echo, backup restore,
     // vault drain on a new device). For legacy rows with no originId, fall
     // back to the by-id helper. Backup is scheduled after both complete.
-    const deletedAt = new Date().toISOString()
+    const deletedAt = serverNowIso()
     const idbDeletes: Promise<unknown>[] = []
     if (originIds.length > 0) {
       idbDeletes.push(deleteMessagesByOriginIdFromDb(originIds, deletedAt))
@@ -1976,7 +1984,7 @@ export function useMessages(): UseMessagesReturn {
 
     // Multi-device sync — notify own devices to delete this conversation too
     if (userId && localDeviceId) {
-      const deletedAt = new Date().toISOString()
+      const deletedAt = serverNowIso()
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: conversationKey,
         // through + origins: the bound our other devices apply (see
@@ -2019,7 +2027,7 @@ export function useMessages(): UseMessagesReturn {
     if (!userId || !localDeviceId) return false
 
     const localId = crypto.randomUUID()
-    const now = new Date().toISOString()
+    const now = serverNowIso()
 
     addMessage({
       id: localId,
@@ -2077,7 +2085,7 @@ export function useMessages(): UseMessagesReturn {
 
     const localId = crypto.randomUUID()
     const originId = crypto.randomUUID()
-    const now = new Date().toISOString()
+    const now = serverNowIso()
     const textContent: MessageContent = { type: 'text', text, ...(replyTo && { replyTo }) }
 
     addMessage({
@@ -2151,8 +2159,8 @@ export function useMessages(): UseMessagesReturn {
         plaintext: 'Photo',
         content: placeholderContent,
         messageType: 'message',
-        createdAt: new Date().toISOString(),
-        readAt: new Date().toISOString(),
+        createdAt: serverNowIso(),
+        readAt: serverNowIso(),
         status: 'sending',
         groupId,
         originId,
@@ -2192,7 +2200,7 @@ export function useMessages(): UseMessagesReturn {
       updateMessageStatus(groupId, localId, result.data)
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: groupId, serialized, originalMessageType: 'message',
-        originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+        originalTimestamp: serverNowIso(), originalMessageId: result.data,
       }, groupId, originId).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.sendGroupImage', message: 'Failed to sync group image to own devices', timestamp: Date.now(), metadata: { error: e } })
       )
@@ -2222,8 +2230,8 @@ export function useMessages(): UseMessagesReturn {
       addMessage({
         id: localId, senderId: userId, recipientId: groupId,
         plaintext: 'Voice message', content: placeholderContent,
-        messageType: 'message', createdAt: new Date().toISOString(),
-        readAt: new Date().toISOString(), status: 'sending',
+        messageType: 'message', createdAt: serverNowIso(),
+        readAt: serverNowIso(), status: 'sending',
         groupId, originId,
       })
 
@@ -2261,7 +2269,7 @@ export function useMessages(): UseMessagesReturn {
       updateMessageStatus(groupId, localId, result.data)
       sendSyncToOwnDevices(userId, localDeviceId, {
         forPeerId: groupId, serialized, originalMessageType: 'message',
-        originalTimestamp: new Date().toISOString(), originalMessageId: result.data,
+        originalTimestamp: serverNowIso(), originalMessageId: result.data,
       }, groupId, originId).catch(e =>
         errorBus.emit({ code: ErrorCode.SYNC_FAILED, source: 'useMessages.sendGroupVoice', message: 'Failed to sync group voice to own devices', timestamp: Date.now(), metadata: { error: e } })
       )

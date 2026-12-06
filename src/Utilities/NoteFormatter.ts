@@ -205,7 +205,7 @@ export function findTriggeringDecisionMaking(
 function formatDecisionMakingItems(items: decisionMakingType[]): string {
     const sections: string[] = [];
 
-    items.forEach((item, index) => {
+    items.forEach(item => {
         const itemLines: string[] = [];
 
         if (item.text) {

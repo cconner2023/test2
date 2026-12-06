@@ -14,9 +14,10 @@ import { useUserGuideNav } from './useUserGuideNav';
 interface UserGuideDrawerProps {
     isVisible: boolean;
     onClose: () => void;
+    onAction?: (action: string) => void;
 }
 
-export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
+export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawerProps) {
     const isMobile = useIsMobile();
     const [tocOpen, setTocOpen] = useState(false);
 
@@ -26,7 +27,6 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
         jumpTo, bodyScrollRef,
     } = useUserGuideNav(isVisible);
 
-    // Jumping from the mobile Contents sheet also dismisses it.
     const handleJump = useCallback((anchorId: string) => {
         jumpTo(anchorId);
         setTocOpen(false);
@@ -38,9 +38,6 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
         onClose();
     }, [onClose, setQuery]);
 
-    // ── Header ───────────────────────────────────────────────────────────────
-    // Desktop: plain title + close — the search lives at the top of the left pane
-    // (matches the Property primitive). Mobile: [TOC pill] · close.
     const headerConfig = useMemo(() => {
         if (!isMobile) {
             return {
@@ -80,23 +77,22 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
                 isVisible={isVisible}
                 onClose={handleClose}
                 mobilePanel
+                searchScope="guide"
                 fullHeight="95dvh"
                 header={headerConfig}
                 glassHeader={isMobile}
                 scrollDisabled
             >
                 {isMobile ? (
-                    // Mobile — single scrolling body; TOC lives in the sheet.
                     <div
                         ref={bodyScrollRef}
                         className="h-full overflow-y-auto"
                         style={{ paddingTop: 'var(--drawer-header-h, 3.5rem)' }}
                     >
-                        {emptyState || <UserGuideBody chapters={visibleChapters} isMobile />}
+                        {emptyState || <UserGuideBody chapters={visibleChapters} isMobile onAction={onAction} />}
                         <p className="text-[9pt] text-tertiary text-center pb-10">User Guide · v{USER_GUIDE_VERSION}</p>
                     </div>
                 ) : (
-                    // Desktop — two panes: tree (left) + body (right).
                     <div className="h-full flex">
                         <DesktopRail>
                             <RailSearchRow value={query} onChange={setQuery} placeholder="Search the guide" />
@@ -115,25 +111,19 @@ export function UserGuideDrawer({ isVisible, onClose }: UserGuideDrawerProps) {
                         </DesktopRail>
                         <div className="relative flex-1 min-w-0">
                             <div ref={bodyScrollRef} className="h-full overflow-y-auto">
-                                {emptyState || <UserGuideBody chapters={visibleChapters} isMobile={false} />}
+                                {emptyState || <UserGuideBody chapters={visibleChapters} isMobile={false} onAction={onAction} />}
                                 <p className="text-[9pt] text-tertiary text-center pb-10">User Guide · v{USER_GUIDE_VERSION}</p>
                             </div>
                         </div>
                     </div>
                 )}
 
-            {/* Mobile TOC — content-hugging sheet capped at 70dvh, opened by the
-                header Contents pill. Portals to body so it escapes the drawer's
-                transformed / glass-isolated stacking context. */}
             {isMobile && (
                 <Sheet
                     isOpen={tocOpen}
                     onClose={() => setTocOpen(false)}
                     title="Contents"
                     maxHeight={60}
-                    // Fit sheets default to Z.SHEET (50), but this nests over the
-                    // full-screen guide drawer (z-60) — lift it so the TOC isn't
-                    // trapped behind the drawer (matches the snap-sheet default).
                     zIndex={1200}
                 >
                     <div className="pb-2">

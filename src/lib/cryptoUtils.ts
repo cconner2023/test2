@@ -1,4 +1,4 @@
-export function hexToBytes(hex: string): Uint8Array {
+export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const matches = hex.match(/.{2}/g)
   if (!matches) return new Uint8Array(0)
   return new Uint8Array(matches.map(b => parseInt(b, 16)))

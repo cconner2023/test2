@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { X, Plus, ChevronLeft, ChevronRight } from 'lucide-react'
+import { X, Plus } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
@@ -8,6 +8,7 @@ import { CalendarPanel, type CalendarPanelActions } from './Calendar/CalendarPan
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { MiniCalendar } from './Calendar/MiniCalendar'
+import { DatePickerPane } from '@/Components/primitives/FormInputs'
 import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PersonnelRow, PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
@@ -18,7 +19,6 @@ import { useIsMobile } from '../Hooks/useIsMobile'
 import { useAuth } from '../Hooks/useAuth'
 import { useClinicMedics } from '../Hooks/useClinicMedics'
 import { useClinicGroupedMedics } from '../Hooks/useClinicGroupedMedics'
-import { UserAvatar } from './Settings/UserAvatar'
 import { getDisplayName } from '../Utilities/nameUtils'
 import { CategoryColorSettings } from './Calendar/CategoryColorSettings'
 import { SupervisorClinicFilterPanel, ClusterFilterPanel } from './SupervisorClinicSwitcher'
@@ -58,7 +58,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
     const initialDate = useNavigationStore(s => s.calendarDrawerInitialDate)
     const clearInitialDate = useNavigationStore(s => s.clearCalendarDrawerInitialDate)
 
-    // Snap to the staged initial date (or today) and trigger scroll whenever the drawer opens
     useEffect(() => {
         if (isVisible) {
             const key = initialDate || toDateKey(new Date())
@@ -71,48 +70,9 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
     const [showDatePopover, setShowDatePopover] = useState(false)
     const [showSettings, setShowSettings] = useState(false)
     const panelActions = useRef<CalendarPanelActions | null>(null)
-    const [controlsDisplayMonth, setControlsDisplayMonth] = useState(() => {
-        const [y, m] = selectedDate.split('-').map(Number)
-        return new Date(y, m - 1, 1)
-    })
-
-    const controlsMonthLabel = controlsDisplayMonth.toLocaleDateString('en-US', {
-        month: 'long',
-        year: 'numeric',
-    })
-
-    const controlsPrevMonth = useCallback(() => {
-        setControlsDisplayMonth(d => new Date(d.getFullYear(), d.getMonth() - 1, 1))
-    }, [])
-
-    const controlsNextMonth = useCallback(() => {
-        setControlsDisplayMonth(d => new Date(d.getFullYear(), d.getMonth() + 1, 1))
-    }, [])
-
-    const controlsMonthNav = (
-        <div className="flex items-center gap-3 flex-1 justify-center">
-            <button
-                onClick={controlsPrevMonth}
-                className="w-8 h-8 flex items-center justify-center rounded-full text-tertiary hover:text-primary transition-colors active:scale-95"
-            >
-                <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="text-sm font-semibold text-primary min-w-[120px] text-center">
-                {controlsMonthLabel}
-            </span>
-            <button
-                onClick={controlsNextMonth}
-                className="w-8 h-8 flex items-center justify-center rounded-full text-tertiary hover:text-primary transition-colors active:scale-95"
-            >
-                <ChevronRight className="w-4 h-4" />
-            </button>
-        </div>
-    )
-
     const { medics } = useClinicMedics()
     const { ownClinicMedics } = useClinicGroupedMedics(medics)
     const { subClusters } = useSubClusters()
-    // Collapsed sub-cluster groups in the grouped personnel tree (local UI state).
     const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
     const toggleGroupCollapse = (id: string) =>
         setCollapsedGroups(prev => {
@@ -127,22 +87,12 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         setShowDatePopover(false)
     }, [setSelectedDate])
 
-    // Per-view layout prefs (Weekends / Day layout / Troops cells)
-    // now live on the calendar's view-config popover (island "view options" button).
-    // The settings drawer keeps only clinic-level config (supervisor).
     const layoutSection = isSupervisorRole ? (
         <div className="px-5 py-4">
             <CategoryColorSettings />
         </div>
     ) : null
 
-    // Personnel filter sidebar panel — literally the supervisor rail's rows now,
-    // via PersonnelRow / PersonnelGroupBand rather than by resemblance. The
-    // full clinic roster is grouped by sub-cluster (HQ/unassigned bucket for null
-    // or stale ids); only groups with assigned people render. Tapping a group
-    // header filters every member at once (this absorbs the old SubClusterFilter
-    // panel — it's the same sub-unit scoping, one level up). Members toggle
-    // individually; the chevron collapses a group.
     const HQ_GROUP_ID = '__hq__'
     const searchedMedics = ownClinicMedics.filter(medic => {
         const q = rosterSearchQuery.trim().toLowerCase()
@@ -160,7 +110,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         const key = m.subClusterId && knownSubIds.has(m.subClusterId) ? m.subClusterId : HQ_GROUP_ID
         groupBuckets.get(key)!.push(m)
     }
-    // Only group when the clinic actually defines sub-clusters; otherwise a flat list.
     const grouped = subClusters.length > 0
     const visibleGroups = groupOrder
         .map(g => ({ ...g, medics: groupBuckets.get(g.id)! }))
@@ -171,7 +120,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         return (
             <PersonnelRow
                 key={medic.id}
-                avatar={<UserAvatar avatarId={medic.avatarId} avatarBlob={medic.avatarBlob} userId={medic.id} firstName={medic.firstName} lastName={medic.lastName} className="w-8 h-8" />}
                 name={getDisplayName(medic)}
                 sub={medic.credential}
                 selected={isSelected}
@@ -187,7 +135,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 <p className="text-[9pt] font-semibold text-secondary uppercase tracking-wider">Filter Personnel</p>
             </div>
 
-            {/* All Personnel — clears filter to show all events */}
             <button
                 className={`w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
                     personnelFilter.length === 0
@@ -199,10 +146,8 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 <span className="text-[10pt] font-medium text-primary truncate flex-1">All Personnel</span>
             </button>
 
-            {/* Flat list when there are no sub-clusters to group by */}
             {!grouped && <div>{searchedMedics.map(renderMedicRow)}</div>}
 
-            {/* Grouped (by sub-cluster) tree — group header filters the whole group */}
             {grouped && visibleGroups.map(group => {
                 const ids = group.medics.map(m => m.id)
                 const collapsed = collapsedGroups.has(group.id)
@@ -237,6 +182,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
             isVisible={isVisible}
             onClose={onClose}
             mobilePanel
+            searchScope="calendar"
             header={{
                 title: isMobile ? '' : 'Calendar',
                 rightContentFill: isMobile,
@@ -282,12 +228,8 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         >
             <div className="relative h-full">
                 <div className="flex absolute inset-0 overflow-hidden">
-                    {/* Contextual sidebar — desktop only, hidden for troops-to-task (has its own personnel column).
-                        Always open: event details float in a card over the schedule, not a right pane. */}
                     {!isMobile && viewMode !== 'troops' && (
                         <DesktopRail>
-                            {/* Settings gear holds clinic config (supervisor only);
-                                per-view layout prefs moved to the island "view options" button. */}
                             <RailSearchRow
                                 value={rosterSearchQuery}
                                 onChange={setRosterSearchQuery}
@@ -308,53 +250,34 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                         </DesktopRail>
                     )}
 
-                    {/* Schedule — right pane (or full width on mobile) */}
                     <div className="flex-1 min-w-0">
-                        <CalendarPanel onBack={onClose} scrollNonce={scrollNonce} onOpenControls={() => setShowDatePopover(true)} actionsRef={panelActions} />
+                        <CalendarPanel scrollNonce={scrollNonce} onOpenControls={() => setShowDatePopover(true)} actionsRef={panelActions} />
                     </div>
 
                 </div>
 
-                <PaneSurface
+                <DatePickerPane
                     isOpen={showDatePopover}
                     onClose={() => setShowDatePopover(false)}
-                    title=""
-                    ariaLabel="Pick a date"
-                    width={340}
-                >
-                    <div className="flex items-center justify-between px-3 py-2">
-                        {controlsMonthNav}
-                    </div>
-                    <div className="px-1 pb-2">
-                        <MiniCalendar
-                            selectedDate={selectedDate}
-                            onSelectDate={handleMobileDateSelect}
-                            events={events}
-                            hideHeader
-                            displayMonth={controlsDisplayMonth}
-                            onDisplayMonthChange={setControlsDisplayMonth}
-                        />
-                    </div>
-                </PaneSurface>
+                    value={selectedDate}
+                    onChange={handleMobileDateSelect}
+                    title="Jump to date"
+                />
 
-                {/* Calendar settings — PaneSurface: fit Sheet on mobile (layout +
-                    filters), lifted card over the schedule on desktop (layout only;
-                    the filters live in the rail there). */}
                 <PaneSurface
                     isOpen={showSettings}
                     onClose={() => setShowSettings(false)}
                     title="Calendar Settings"
                 >
-                    {/* Fixed pad only — the Sheet owns var(--sab); repeating it double-counts. */}
                     <div className="pb-4">
-                        {layoutSection}
                         {isMobile && (
                             <>
                                 <SupervisorClinicFilterPanel />
                                 <ClusterFilterPanel />
-                                                                {personnelFilterPanel}
+                                {personnelFilterPanel}
                             </>
                         )}
+                        {layoutSection}
                     </div>
                 </PaneSurface>
             </div>

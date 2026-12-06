@@ -16,7 +16,7 @@ import { formatSignature } from '../Utilities/NoteFormatter';
 import { getColorClasses } from '../Utilities/ColorUtilities';
 import { UI_TIMING } from '../Utilities/constants';
 import { copyWithHtml } from '../Utilities/clipboardUtils';
-import type { RestoredNote } from '../stores/useNavigationStore';
+import type { AlgorithmNoteDraft, RestoredNote } from '../stores/useNavigationStore';
 import { EMPTY_HISTORY, type NoteHistory } from '../Utilities/noteHistory';
 
 type PageId = string;
@@ -37,6 +37,7 @@ export interface NoteEditorConfig {
     shareSymptomText?: string;
     /** Reopened My Notes entry — initial editor content. */
     restore?: RestoredNote;
+    draft?: AlgorithmNoteDraft;
 }
 
 export function useNoteEditor(config: NoteEditorConfig) {
@@ -54,6 +55,7 @@ export function useNoteEditor(config: NoteEditorConfig) {
         colors: _colors,
         shareSymptomText,
         restore,
+        draft,
     } = config;
 
     const { profile } = useUserProfile();
@@ -62,15 +64,16 @@ export function useNoteEditor(config: NoteEditorConfig) {
     const formClinicName = useClusterLabel(useAuthStore(s => s.clinicId), profile.clinicName);
 
     // --- Note content state ---
-    const [note, setNote] = useState(restore?.hpi ?? '');
+    const seed = restore ?? draft;
+    const [note, setNote] = useState(seed?.hpi ?? '');
     const [previewNote, setPreviewNote] = useState('');
-    const [peNote, setPeNote] = useState(restore?.peNote ?? '');
-    const [peState, setPeState] = useState<PEState | null>(restore?.peState ?? null);
-    const [planNote, setPlanNote] = useState(restore?.planNote ?? '');
+    const [peNote, setPeNote] = useState(seed?.peNote ?? '');
+    const [peState, setPeState] = useState<PEState | null>(seed?.peState ?? null);
+    const [planNote, setPlanNote] = useState(seed?.planNote ?? '');
     const [assessmentNote, setAssessmentNote] = useState(restore?.assessmentNote ?? '');
-    const [history, setHistory] = useState<NoteHistory>(restore?.history ?? EMPTY_HISTORY);
-    const [selectedDdx, setSelectedDdx] = useState<string[]>(restore?.selectedDdx ?? []);
-    const [customDdx, setCustomDdx] = useState<string[]>(restore?.customDdx ?? []);
+    const [history, setHistory] = useState<NoteHistory>(seed?.history ?? EMPTY_HISTORY);
+    const [selectedDdx, setSelectedDdx] = useState<string[]>(seed?.selectedDdx ?? []);
+    const [customDdx, setCustomDdx] = useState<string[]>(seed?.customDdx ?? []);
     const [encodedValue, setEncodedValue] = useState('');
 
     // --- Page navigation state ---
@@ -88,7 +91,7 @@ export function useNoteEditor(config: NoteEditorConfig) {
     const { generateNote } = useNoteCapture(algorithmOptions, cardStates);
     const signature = formatSignature(profile);
     const { shareNote, shareStatus } = useNoteShare();
-    const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview } = useDD689Export();
+    const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview, buildRedactedDD689 } = useDD689Export();
     const { exportSF600, sf600ExportStatus, sf600Preview, downloadSF600, clearSF600Preview } = useSF600Export();
 
     // --- Preview note generation ---
@@ -226,7 +229,7 @@ export function useNoteEditor(config: NoteEditorConfig) {
         // Handlers
         handleCopy, handleShare, handleExportDD689, handleExportSF600,
         shareStatus, exportStatus, sf600ExportStatus,
-        dd689Preview, downloadDD689, clearDD689Preview,
+        dd689Preview, downloadDD689, clearDD689Preview, buildRedactedDD689,
         sf600Preview, downloadSF600, clearSF600Preview,
 
         // Refs

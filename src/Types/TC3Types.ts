@@ -12,15 +12,20 @@ export type IVType = 'IV' | 'IO'
 export type ProcedureType = 'IV' | 'IO'
 export type AVPU = 'A' | 'V' | 'P' | 'U'
 export type NeedleDecompSide = 'left' | 'right' | 'bilateral' | 'none'
-export type EvacPriority = '' | 'Urgent' | 'Priority' | 'Routine'
+export type EvacPriority = '' | 'Urgent' | 'Priority' | 'Routine' | 'Convenience'
+export type TriageCategory = '' | 'Immediate' | 'Delayed' | 'Minor' | 'Expectant'
 export type TriagePriority = 'U' | 'P' | 'R' | 'E' | ''
 export type BloodType = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-' | 'Unk' | ''
 
 export type BodyRegion =
   | 'head-front' | 'head-back'
   | 'neck-front' | 'neck-back'
+  | 'shoulder-left-front' | 'shoulder-right-front'
+  | 'shoulder-left-back' | 'shoulder-right-back'
   | 'chest-left' | 'chest-right' | 'abdomen' | 'genitalia'
   | 'back-upper' | 'back-lower'
+  | 'pelvis-left-front' | 'pelvis-right-front'
+  | 'pelvis-left-back' | 'pelvis-right-back'
   | 'upper-arm-left-front' | 'upper-arm-right-front'
   | 'upper-arm-left-back' | 'upper-arm-right-back'
   | 'forearm-left-front' | 'forearm-right-front'
@@ -35,6 +40,9 @@ export type BodyRegion =
   | 'foot-left-back' | 'foot-right-back'
 
 export type TreatmentCategory = 'tourniquet' | 'hemostatic' | 'chestSeal' | 'needleDecomp' | 'other'
+
+/** Body-diagram marker type — the first level of the place/edit context menu. */
+export type MarkerKind = 'injury' | 'treatment' | 'intervention' | 'med' | 'fluid' | 'blood'
 
 export interface TC3InjuryTreatmentLink {
   treatmentCategory: TreatmentCategory
@@ -89,23 +97,35 @@ export interface TC3Procedure {
   time: string        // time established (HH:MM)
 }
 
-/** Unified body diagram marker — consolidates injuries, treatments, and IV/IO procedures */
+/** One placed item on the body diagram. A pin holds EXACTLY ONE item: its
+ *  `kind` is the context-menu type the medic picked first and `code` is the
+ *  specific thing picked second. Several pins stack next to each other (a GSW
+ *  pin with a TQ pin just above it) rather than one pin carrying a list. */
 export interface TC3Marker {
   id: string
   x: number               // % position on body diagram
   y: number
   bodyRegion: BodyRegion | ''
 
-  // Multi-select from checklist
-  injuries: InjuryType[]
-  treatments: TreatmentCategory[]
-  procedures: ProcedureType[]
+  kind: MarkerKind
+  /** injury -> InjuryType · treatment -> TreatmentCategory · intervention ->
+   *  ProcedureType · med -> drug name · fluid/blood -> product name. */
+  code: string
 
-  // Conditional detail fields
-  gauge: string            // IV/IO gauge (e.g. '18g')
+  // Conditional detail — only the fields this kind uses are populated
+  gauge: string            // intervention: IV/IO gauge (e.g. '18g')
   tqType: TourniquetType
   tqCategory: TQCategory
   dressingType: DressingType
+  dose: string             // med
+  volume: string           // fluid / blood
+  route: MedRoute | ''     // med / fluid / blood
+  medCategory: MedCategory | ''
+  side: 'R' | 'L' | 'both' | ''   // eye shield
+  /** Airway device type for an airway pin, delivery method for an O2 pin. */
+  detail: string
+  /** fluid / blood: the IV or IO pin it ran through — its route and site. */
+  accessId: string
 
   // Triage + datetime
   priority: TriagePriority
@@ -167,7 +187,7 @@ export interface TC3Card {
     otherDescription: string
   }
 
-  // Section 3: Unified body diagram markers (injuries + treatments + procedures)
+  // Section 3: Body diagram markers — one placed item each
   markers: TC3Marker[]
 
   // Legacy arrays — kept for codec backward compatibility, empty for new cards
@@ -200,8 +220,8 @@ export interface TC3Card {
     }
     circulation: {
       ivAccess: TC3IVAccess[]
-      fluids: { type: string; volume: string; route: MedRoute; time: string }[]
-      bloodProducts: { type: string; volume: string; route: MedRoute; time: string }[]
+      fluids: { type: string; volume: string; route: MedRoute; time: string; markerId?: string }[]
+      bloodProducts: { type: string; volume: string; route: MedRoute; time: string; markerId?: string }[]
     }
   }
 
@@ -216,11 +236,7 @@ export interface TC3Card {
     priority: EvacPriority
   }
 
-  // Triage disposition — Expectant (black). Kept OFF `evacuation` on purpose: the
-  // 9-line evac field has no Expectant band and must not carry one (it flows into
-  // DD1380/MIST). Expectant is a separate axis that sinks the casualty to the foot
-  // of the triage ladder regardless of evac precedence.
-  expectant: boolean
+  triage: TriageCategory
 
   // OTHER section (DD 1380)
   other: {

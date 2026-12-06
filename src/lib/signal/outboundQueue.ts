@@ -15,6 +15,7 @@ import { createIdbSingleton } from '../idbFactory'
 import { encryptString, decryptString } from '../secureStorage'
 import type { SendMessageParams, SendBatchParams } from './transport'
 import type { SignalMessageType } from './transportTypes'
+import { serverNowIso } from '../serverClock'
 
 const logger = createLogger('OutboundQueue')
 
@@ -80,7 +81,7 @@ export async function enqueue(params: SendMessageParams): Promise<void> {
       originId: params.originId ?? null,
       messageType: params.messageType,
       payload: encPayload,
-      createdAt: new Date().toISOString(),
+      createdAt: serverNowIso(),
       status: 'pending',
       retryCount: 0,
       batchId: null,
@@ -114,7 +115,7 @@ export async function enqueueBatch(params: SendBatchParams): Promise<void> {
         originId: params.originId ?? null,
         messageType: m.messageType,
         payload: encPayload,
-        createdAt: new Date().toISOString(),
+        createdAt: serverNowIso(),
         status: 'pending',
         retryCount: 0,
         batchId,

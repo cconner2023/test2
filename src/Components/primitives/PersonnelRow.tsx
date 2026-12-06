@@ -4,29 +4,25 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 /**
  * The roster row, and the group band above it. ONE component for every surface
  * that lists a clinic's people: the calendar's personnel filter, the supervisor
- * rail's cluster tree, and — in reading order if not in markup — the messaging
- * contact list. They were three hand-rolled lists of the same object; a medic's
+ * rail's cluster tree. They were hand-rolled lists of the same object; a medic's
  * name sat at a different weight in each.
  *
- * Not a TreeRow. That primitive indents to carry level and gives its rows no
- * avatar, which suits a hand receipt's nested stock numbers. People are not a
- * hierarchy you drill — they are a flat list you scan by face, so the group band
- * carries the grouping and the rows stay flush.
+ * Not a TreeRow. That primitive indents to carry level, which suits a hand
+ * receipt's nested stock numbers. People are not a hierarchy you drill — they
+ * are a flat list, so the group band carries the grouping and the rows stay
+ * flush.
  *
  * The left rail is always present and merely uncoloured when unselected. Adding
  * a border on selection alone shifts every row 2px sideways as you pick down a
  * list, which reads as the list flinching.
  */
 
-/** Depth indents the BAND only. Rows stay flush — their avatars already give the
- *  list a left edge, and indenting them would misalign that column. */
+/** Depth indents the BAND only. Rows stay flush. */
 function bandIndent(depth: number): string {
   return `${16 + depth * 16}px`
 }
 
 interface PersonnelRowProps {
-  /** Avatar element, sized by the caller (rails use w-8, chat lists w-10). */
-  avatar: ReactNode
   name: string
   /** Credential, loan state — one line under the name. */
   sub?: ReactNode
@@ -38,7 +34,7 @@ interface PersonnelRowProps {
   trailing?: ReactNode
 }
 
-export function PersonnelRow({ avatar, name, sub, selected, onClick, trailing }: PersonnelRowProps) {
+export function PersonnelRow({ name, sub, selected, onClick, trailing }: PersonnelRowProps) {
   return (
     <button
       type="button"
@@ -51,7 +47,6 @@ export function PersonnelRow({ avatar, name, sub, selected, onClick, trailing }:
           : 'border-l-transparent enabled:hover:bg-secondary/5'
       }`}
     >
-      {avatar}
       <div className="flex-1 min-w-0">
         <p className="text-[10pt] text-secondary truncate">{name}</p>
         {sub != null && <p className="text-[9pt] text-tertiary truncate">{sub}</p>}

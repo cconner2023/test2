@@ -10,7 +10,7 @@
  * Dismissible once per session (sessionStorage).
  */
 
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback } from 'react'
 import { Download, Share } from 'lucide-react'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useInstallCapability } from '../../Hooks/useInstallPrompt'

@@ -1,21 +1,15 @@
 import { memo, useState } from 'react'
-import { ChevronRight, Crosshair } from 'lucide-react'
-import { SectionHeader } from '@/Components/primitives/Section'
+import { ChevronRight } from 'lucide-react'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { GlassBand } from '@/Components/primitives/GlassBand'
-import { useIsMobile } from '../../Hooks/useIsMobile'
-import { useTQAlerts } from '../../Hooks/useTQAlerts'
+import { useIsMobile, useIsWide } from '../../Hooks/useIsMobile'
 import { useTC3Store } from '../../stores/useTC3Store'
 import type { TC3Card } from '../../Types/TC3Types'
 import { CasualtyInfoForm } from './CasualtyInfoForm'
 import { MechanismForm } from './MechanismForm'
 import { BodyDiagram } from './BodyDiagram'
 import { VitalsForm } from './VitalsForm'
-import { MARCHForm } from './MARCHForm'
 import { NotesPanel } from './NotesPanel'
-import { getRegionLabel, summarizeMarker } from '../../Utilities/bodyRegionMap'
-import { TQAlertBanner } from './TQAlertBanner'
-import { bandOf, BAND_META } from './casualtyOrder'
 
 function isPopulated(card: TC3Card): boolean {
   return (
@@ -31,11 +25,23 @@ function isPopulated(card: TC3Card): boolean {
 
 /**
  * The whole patient card as ONE scrollable column — the DD1380 front and back
- * merged (casualty · mechanism · body diagram · markers · vitals · MARCH · notes
- * ). Replaces the old desktop 2-column grid and the mobile front/back
- * wizard carousel; used by TC3Drawer on both platforms. The TQ alert banner
- * stays pinned above the scroll; export (Note & Barcode) is the bottom-right
+ * merged (casualty · mechanism · body diagram · vitals · notes). Replaces the
+ * old desktop 2-column grid and the mobile front/back wizard carousel; used by
+ * TC3Drawer on both platforms. Export (Note & Barcode) is the bottom-right
  * advance FAB over a glass footer — the WriteNote NoteWizardFooter idiom.
+ *
+ * The Markers list and the Interventions list are both gone: the body diagram's
+ * leader-line labels already name every pin, and treatment vs intervention is
+ * differentiated on the marker itself.
+ *
+ * THREE LAYOUTS, NOT TWO. The side-by-side body pane only goes up at `lg`
+ * (useIsWide) — at `md` the drawer's casualty rail already eats the width, so a
+ * half-pane figure there was narrower than the forms beside it. md therefore
+ * gets the same single column as mobile with the figure inline, and only the
+ * mobile chrome (glass header clearance, safe-area padding, roster Sheet) stays
+ * keyed to useIsMobile. There is no divider between the two lg panes: the body
+ * pane's backdrop feathers in from its top and left edges instead, so the seam
+ * is a fade rather than a rule.
  *
  * SURFACE: themewhite — the drawer's own surface, matching the roster rail and
  * the detail pane either side of it. It is NOT a canvas-coloured full-bleed
@@ -45,82 +51,51 @@ function isPopulated(card: TC3Card): boolean {
  * HEADER CLEARANCE: on mobile TC3Drawer floats a glass header, so the clearance
  * lives INSIDE this column rather than on the host wrapper — content has to
  * scroll UNDER the frosted band or the glass has nothing to blur and degrades
- * to a static bar. The TQ banner is the one thing that must never sit under it
- * (a blurred casualty alert is useless), so when a banner is showing IT takes
- * the clearance and the scroller starts below it. `--drawer-header-h` is only
- * published while the header floats, so the `0px` fallback makes every one of
- * these a no-op on desktop.
+ * to a static bar. `--drawer-header-h` is only published while the header
+ * floats, so the `0px` fallback makes it a no-op on desktop.
  */
 export const TC3CardColumn = memo(function TC3CardColumn() {
   const card = useTC3Store((s) => s.card)
   const openExport = useTC3Store((s) => s.openExport)
   const [editingMarker, setEditingMarker] = useState<string | null>(null)
-  const { alerts } = useTQAlerts()
   const isMobile = useIsMobile()
-  const hasTQBanner = alerts.length > 0
+  const twoPane = useIsWide()
 
-  const markerCount = card.markers.length
   const hasData = isPopulated(card)
 
+  const diagramProps = { editingMarkerId: editingMarker, onEditMarker: setEditingMarker }
+
   return (
-    <div
-      className="relative h-full flex flex-col bg-themewhite"
-      style={hasTQBanner ? { paddingTop: 'var(--drawer-header-h, 0px)' } : undefined}
-    >
-      <TQAlertBanner alerts={alerts} />
+    <div className="relative h-full flex bg-themewhite">
+      <div className={`relative h-full flex flex-col min-w-0 ${twoPane ? 'w-1/2' : 'w-full'}`}>
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <div
+            className={`w-full px-3 space-y-6 ${hasData ? 'pb-28' : 'pb-4'}`}
+            style={{ paddingTop: 'calc(var(--drawer-header-h, 0px) + 1rem)' }}
+          >
+            <CasualtyInfoForm />
 
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div
-          className={`w-full px-3 space-y-6 ${hasData ? 'pb-28' : 'pb-4'}`}
-          style={{ paddingTop: hasTQBanner ? '1rem' : 'calc(var(--drawer-header-h, 0px) + 1rem)' }}
-        >
-          <CasualtyInfoForm />
+            <MechanismForm />
 
-          <MechanismForm />
-
-          <div>
-            <BodyDiagram editingMarkerId={editingMarker} onEditMarker={setEditingMarker} />
-          </div>
-
-          {/* Marker list summary */}
-          {markerCount > 0 && (
-            <div className="space-y-1.5">
-              <SectionHeader>Markers</SectionHeader>
-              <div className="rounded-2xl bg-themewhite2 overflow-hidden divide-y divide-tertiary/8">
-                {card.markers.map((m) => {
-                  const typeLabel = summarizeMarker(m)
-                  const regionLabel = m.bodyRegion ? getRegionLabel(m.bodyRegion) : null
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setEditingMarker(m.id)}
-                      className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-themeblue2/5 active:scale-95 transition-all"
-                    >
-                      <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10">
-                        <Crosshair size={18} className="text-tertiary" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-primary">{typeLabel}</p>
-                        {regionLabel && <p className="text-[9pt] text-secondary mt-0.5">{regionLabel}</p>}
-                        {m.description && <p className="text-[9pt] text-tertiary mt-0.5 truncate">{m.description}</p>}
-                      </div>
-                      <ChevronRight size={16} className="text-tertiary shrink-0" />
-                    </button>
-                  )
-                })}
+            {!twoPane && (
+              <div>
+                <BodyDiagram {...diagramProps} />
               </div>
-            </div>
-          )}
+            )}
 
-          <VitalsForm />
+            <VitalsForm />
 
-          <MARCHForm />
+            <NotesPanel />
 
-          <NotesPanel />
-
+          </div>
         </div>
       </div>
+
+      {twoPane && (
+        <div className="w-1/2 min-w-0 h-full">
+          <BodyDiagram {...diagramProps} fill />
+        </div>
+      )}
 
       {/* Export — advance FAB over a glass footer (WriteNote NoteWizardFooter idiom). */}
       {hasData && (
@@ -133,7 +108,6 @@ export const TC3CardColumn = memo(function TC3CardColumn() {
             onClick={() => openExport()}
             icon={ChevronRight}
             label="Export note & barcode"
-            colorClass={(BAND_META[bandOf(card)] ?? BAND_META['']).tint.shell}
           />
         </div>
       )}
