@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Plus, Check, Navigation, Layers, Pencil, Clock, MessageSquare, Share2, Copy, LocateFixed, RadioTower } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Plus, Check, Navigation, Layers, Pencil, Clock, MessageSquare, Share2, Copy, LocateFixed, RadioTower, Spline, Hexagon } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AddFab } from '@/Components/primitives/AddFab';
 import { ActionPill } from '@/Components/primitives/ActionPill';
@@ -23,7 +23,10 @@ import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper';
 import { useEscBackout } from '../../Hooks/useEscBackout';
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay';
-import { TextInput } from '@/Components/primitives/FormInputs';
+import { FieldCell, FieldGrid } from '@/Components/primitives/FieldCell';
+import { ListGroupLabel } from '@/Components/primitives/Section';
+import { ListItemRow } from '@/Components/primitives/ListItemRow';
+import { SearchInput } from '@/Components/primitives/SearchInput';
 import { useGeolocation } from '../../Hooks/useGeolocation';
 import { useIsMobile } from '../../Hooks/useIsMobile';
 import { useAuth } from '../../Hooks/useAuth';
@@ -89,65 +92,164 @@ import { copyText } from '../../Utilities/clipboardUtils';
 import { downloadBlob } from '../../Utilities/downloadUtils';
 import { toDateKey } from '../../Utilities/dates';
 
-function VertexCoordInput({ onAdd }: { onAdd: (lat: number, lng: number) => void }) {
+function ReadoutGrid({ rows, cols = 1 }: { rows: { label: string; value: string }[]; cols?: 1 | 2 }) {
+  return (
+    <FieldGrid cols={cols}>
+      {rows.map(row => (
+        <FieldCell key={row.label} bare label={row.label}>
+          <div className="text-[10pt] font-mono text-primary truncate" title={row.value}>{row.value}</div>
+        </FieldCell>
+      ))}
+    </FieldGrid>
+  );
+}
+
+function featureNavTarget(feature: OverlayFeature): { point: [number, number]; via: string } | null {
+  if (feature.geometry.length === 0) return null;
+  if (feature.type === 'waypoint') {
+    return { point: feature.geometry[0], via: WAYPOINT_LABELS[feature.waypoint_type ?? 'circle'] };
+  }
+  if (feature.type === 'route') return { point: feature.geometry[0], via: 'Route start' };
+  let lat = 0;
+  let lng = 0;
+  for (const [a, b] of feature.geometry) { lat += a; lng += b; }
+  const n = feature.geometry.length;
+  return { point: [lat / n, lng / n], via: 'Area centre' };
+}
+
+function featureNavLabel(feature: OverlayFeature): string {
+  return feature.label
+    || (feature.type === 'waypoint' ? 'Waypoint' : feature.type === 'route' ? 'Route' : 'Area');
+}
+
+function FeatureNavIcon({ feature }: { feature: OverlayFeature }) {
+  if (feature.type === 'waypoint') {
+    return <WaypointIcon type={feature.waypoint_type ?? 'circle'} color={feature.style.color} size={20} />;
+  }
+  if (feature.type === 'route') return <Spline size={16} color={feature.style.color} />;
+  return <Hexagon size={16} color={feature.style.color} />;
+}
+
+function formatMetres(m: number): string {
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
+
+function VertexSearch({ features, from, onAdd }: {
+  features: OverlayFeature[];
+  from: [number, number] | null;
+  onAdd: (lat: number, lng: number) => void;
+}) {
+  const bearingReference = useMapPrefsStore(s => s.bearingReference);
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const matches = useMemo(() => {
+    const q = value.trim().toLowerCase();
+    if (!q) return [];
+    const out: { feature: OverlayFeature; point: [number, number]; via: string; grid: string }[] = [];
+    for (const feature of features) {
+      const target = featureNavTarget(feature);
+      if (!target) continue;
+      const grid = latLngToMgrs(target.point[0], target.point[1], 5) || '';
+      const hay = `${featureNavLabel(feature)} ${target.via} ${grid} ${feature.notes ?? ''}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+      out.push({ feature, point: target.point, via: target.via, grid: grid || '—' });
+      if (out.length === 8) break;
+    }
+    return out;
+  }, [features, value]);
+
+  const add = useCallback((lat: number, lng: number) => {
+    setValue('');
+    setError(null);
+    onAdd(lat, lng);
+  }, [onAdd]);
+
   const submit = useCallback(async () => {
     const q = value.trim();
     if (!q || busy) return;
+    if (matches.length > 0) {
+      add(matches[0].point[0], matches[0].point[1]);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const r = await resolveSearch(q);
       if (!r) {
-        setError('Could not resolve coordinate or address');
+        setError('No feature, coordinate or address matched');
         return;
       }
-      onAdd(r.lat, r.lng);
-      setValue('');
+      add(r.lat, r.lng);
     } catch {
       setError('Lookup failed');
     } finally {
       setBusy(false);
     }
-  }, [value, busy, onAdd]);
+  }, [value, busy, matches, add]);
+
   return (
     <div>
-      <div className="flex items-center border-b border-primary/6">
-        <div className="flex-1 min-w-0">
-          <TextInput
-            value={value}
-            onChange={(v) => { setValue(v); setError(null); }}
-            placeholder="MGRS, UTM, lat,lng, or address"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={submit}
-          disabled={!value.trim() || busy}
-          aria-label="Add vertex"
-          className="shrink-0 w-9 h-9 mr-3 rounded-full bg-themeblue3 text-white flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
-        >
-          <Plus size={16} />
-        </button>
+      <div className="px-3 py-2 border-b border-primary/6">
+        <SearchInput
+          value={value}
+          onChange={(v) => { setValue(v); setError(null); }}
+          onSubmit={submit}
+          placeholder="Feature, MGRS, UTM, lat/lng, address"
+        />
       </div>
-      {error && <ErrorDisplay message={error} />}
+      {busy && <ErrorDisplay type="sync" strip message="Looking up…" />}
+      {error && <ErrorDisplay type="error" strip message={error} />}
+      {matches.map(({ feature, point, via, grid }) => {
+        const leg = from ? haversine(from[0], from[1], point[0], point[1]) : null;
+        return (
+          <ListItemRow
+            key={feature.id}
+            className="px-3 py-2 border-b border-primary/6 active:scale-[0.99] transition-all"
+            onClick={() => add(point[0], point[1])}
+            left={(
+              <span className="shrink-0 w-7 h-7 rounded-full bg-themewhite flex items-center justify-center">
+                <FeatureNavIcon feature={feature} />
+              </span>
+            )}
+            center={(
+              <>
+                <p className="text-[10pt] font-medium text-primary truncate">{featureNavLabel(feature)}</p>
+                <p className="text-[9pt] text-tertiary truncate">{via} · {grid}</p>
+              </>
+            )}
+            right={leg ? (
+              <span className="shrink-0 text-right text-[9pt] font-mono tabular-nums text-tertiary leading-tight">
+                {formatMetres(leg.distanceM)}
+                <br />
+                {formatBearing(leg.bearing, bearingReference, point[0], point[1])}
+              </span>
+            ) : undefined}
+          />
+        );
+      })}
     </div>
   );
 }
 
-function TempRouteBody({ points, closed = false, onRemoveVertex, onAddVertex }: { points: [number, number][]; closed?: boolean; onRemoveVertex?: (index: number) => void; onAddVertex?: (lat: number, lng: number) => void }) {
+function TempRouteBody({ points, closed = false, features = [], onRemoveVertex, onAddVertex }: {
+  points: [number, number][];
+  closed?: boolean;
+  features?: OverlayFeature[];
+  onRemoveVertex?: (index: number) => void;
+  onAddVertex?: (lat: number, lng: number) => void;
+}) {
+  const bearingReference = useMapPrefsStore(s => s.bearingReference);
   if (points.length === 0) return null;
+  const search = onAddVertex && !closed
+    ? <VertexSearch features={features} from={points[points.length - 1]} onAdd={onAddVertex} />
+    : null;
   if (points.length < 2) {
     return (
       <div>
-        {onAddVertex && <VertexCoordInput onAdd={onAddVertex} />}
-        <div className="p-3">
-          <div className="px-2.5 py-2 rounded-lg bg-themeblue3/10 text-[10pt] text-primary">
-            Tap map to set next end point.
-          </div>
-        </div>
+        {search}
+        <ErrorDisplay type="info" strip message="Tap the map to set the next end point." />
       </div>
     );
   }
@@ -160,69 +262,57 @@ function TempRouteBody({ points, closed = false, onRemoveVertex, onAddVertex }: 
   const [sLat, sLng] = points[0];
   const [eLat, eLng] = points[points.length - 1];
   const { bearing } = haversine(sLat, sLng, eLat, eLng);
-  const distance = totalM >= 1000 ? `${(totalM / 1000).toFixed(2)} km` : `${Math.round(totalM)} m`;
-  const startMgrs = latLngToMgrs(sLat, sLng, 5) || '—';
-  const endMgrs = latLngToMgrs(eLat, eLng, 5) || '—';
-  const rows: Array<{ label: string; value: string }> = [
+  const metrics: Array<{ label: string; value: string }> = [
     { label: 'Shape', value: closed ? 'Closed (area)' : 'Open (route)' },
-    { label: 'Distance', value: distance },
-    { label: 'Bearing', value: `${Math.round(bearing)}°` },
+    { label: 'Distance', value: formatMetres(totalM) },
+    { label: 'Bearing', value: formatBearing(bearing, bearingReference, (sLat + eLat) / 2, (sLng + eLng) / 2) },
     { label: 'Legs', value: String(closed ? points.length : points.length - 1) },
-    { label: 'Start', value: startMgrs },
-    { label: 'End', value: endMgrs },
+  ];
+  const ends: Array<{ label: string; value: string }> = [
+    { label: 'Start', value: latLngToMgrs(sLat, sLng, 5) || '—' },
+    { label: 'End', value: latLngToMgrs(eLat, eLng, 5) || '—' },
   ];
   const canRemove = points.length > 2;
   return (
     <div>
-      {onAddVertex && !closed && <VertexCoordInput onAdd={onAddVertex} />}
-    <div className="flex flex-col gap-2 p-3">
-      {rows.map(row => (
-        <div key={row.label} className="px-2.5 py-2 rounded-lg bg-themewhite2/60 dark:bg-themewhite3/60">
-          <div className="text-[9pt] font-medium text-tertiary uppercase tracking-wide">{row.label}</div>
-          <div className="text-[10pt] font-mono text-primary truncate" title={row.value}>{row.value}</div>
-        </div>
-      ))}
-      <div className="mt-1">
-        <div className="text-[9pt] font-medium text-tertiary uppercase tracking-wide px-2.5 mb-1">Vertices</div>
-        <div className="rounded-lg overflow-hidden border border-tertiary/10">
-          {points.map(([lat, lng], idx) => {
-            const isEnd = idx === points.length - 1;
-            const role = idx === 0 ? 'Start' : isEnd ? 'End' : `Via ${idx}`;
-            const coord = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-            const legLabel = idx > 0 ? (() => {
-              const [pLat, pLng] = points[idx - 1];
-              const { distanceM, bearing } = haversine(pLat, pLng, lat, lng);
-              const dist = distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`;
-              return `${dist} · ${Math.round(bearing).toString().padStart(3, '0')}°`;
-            })() : null;
-            return (
-              <div key={idx}>
-                {legLabel && (
-                  <div className="px-2.5 py-1 text-[9pt] font-mono text-tertiary bg-themewhite2/20 dark:bg-themewhite3/20 border-b border-tertiary/10">
-                    ↓ {legLabel}
-                  </div>
-                )}
-                <div className="flex items-center gap-2 px-2.5 py-1.5 border-b last:border-b-0 border-tertiary/10 bg-themewhite2/40 dark:bg-themewhite3/40">
-                  <div className="text-[9pt] font-medium text-tertiary w-12 shrink-0">{role}</div>
-                  <div className="text-[10pt] font-mono text-primary flex-1 min-w-0 truncate" title={coord}>{coord}</div>
-                  {onRemoveVertex && canRemove && (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveVertex(idx)}
-                      className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-tertiary hover:text-themeredred active:scale-95 transition-all"
-                      aria-label={`Remove ${role}`}
-                      title={`Remove ${role}`}
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
+      {search}
+      <ReadoutGrid cols={2} rows={metrics} />
+      <ReadoutGrid rows={ends} />
+      <ListGroupLabel>Vertices</ListGroupLabel>
+      {points.map(([lat, lng], idx) => {
+        const isEnd = idx === points.length - 1;
+        const role = idx === 0 ? 'Start' : isEnd ? 'End' : `Via ${idx}`;
+        const coord = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        const legLabel = idx > 0 ? (() => {
+          const [pLat, pLng] = points[idx - 1];
+          const leg = haversine(pLat, pLng, lat, lng);
+          return `${formatMetres(leg.distanceM)} · ${formatBearing(leg.bearing, bearingReference, (pLat + lat) / 2, (pLng + lng) / 2)}`;
+        })() : null;
+        return (
+          <div key={idx}>
+            {legLabel && (
+              <div className="px-3 py-1 text-[9pt] font-mono text-tertiary border-b border-primary/6">
+                ↓ {legLabel}
               </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+            )}
+            <ListItemRow
+              as="div"
+              className="px-3 py-1 border-b border-primary/6 last:border-b-0"
+              left={<span className="w-12 shrink-0 text-[9pt] font-medium text-tertiary">{role}</span>}
+              center={<div className="text-[10pt] font-mono text-primary truncate" title={coord}>{coord}</div>}
+              right={onRemoveVertex && canRemove ? (
+                <ActionButton
+                  icon={X}
+                  iconSize={14}
+                  variant="danger"
+                  label={`Remove ${role}`}
+                  onClick={() => onRemoveVertex(idx)}
+                />
+              ) : undefined}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -236,21 +326,14 @@ function TempPointBody({ lat, lng }: { lat: number; lng: number }) {
     const n = Math.round(u.northing).toString().padStart(7, '0');
     utm = `${u.zone}${u.northern ? 'N' : 'S'} ${e} ${n}`;
   } catch {  }
-  const latLng = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  const rows: Array<{ label: string; value: string }> = [
-    { label: 'MGRS', value: mgrs },
-    { label: 'UTM', value: utm },
-    { label: 'Lat / Lng', value: latLng },
-  ];
   return (
-    <div className="flex flex-col gap-2 p-3">
-      {rows.map(row => (
-        <div key={row.label} className="px-2.5 py-2 rounded-lg bg-themewhite2/60 dark:bg-themewhite3/60">
-          <div className="text-[9pt] font-medium text-tertiary uppercase tracking-wide">{row.label}</div>
-          <div className="text-[10pt] font-mono text-primary truncate" title={row.value}>{row.value}</div>
-        </div>
-      ))}
-    </div>
+    <ReadoutGrid
+      rows={[
+        { label: 'MGRS', value: mgrs },
+        { label: 'UTM', value: utm },
+        { label: 'Lat / Lng', value: `${lat.toFixed(6)}, ${lng.toFixed(6)}` },
+      ]}
+    />
   );
 }
 
@@ -264,14 +347,9 @@ function presenceAgeLabel(iso: string): string {
 
 function LocationRows({ rows, note }: { rows: { label: string; value: string }[]; note: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2 p-3">
-      {rows.map(row => (
-        <div key={row.label} className="px-2.5 py-2 rounded-lg bg-themewhite2/60 dark:bg-themewhite3/60">
-          <div className="text-[9pt] font-medium text-tertiary uppercase tracking-wide">{row.label}</div>
-          <div className="text-[10pt] font-mono text-primary truncate" title={row.value}>{row.value}</div>
-        </div>
-      ))}
-      <p className="px-1 text-[9pt] text-tertiary">{note}</p>
+    <div>
+      <ReadoutGrid rows={rows} />
+      <p className="px-3 py-2 text-[9pt] text-tertiary">{note}</p>
     </div>
   );
 }
@@ -618,6 +696,30 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     mapRef.current?.flyTo(position.lat, position.lng, Math.max(mapZoom, 15));
   }, [position, mapZoom]);
 
+  const pendingLocateRef = useRef(false);
+
+  const handleOpenMyLocation = useCallback(() => {
+    setTempPoint(null);
+    setTempRoute(null);
+    setShowMobileTree(false);
+    setSelectedFeatureId(null);
+    setLocationSubjectUserId(null);
+    setShowMyLocation(true);
+    if (position) {
+      pendingLocateRef.current = false;
+      mapRef.current?.flyTo(position.lat, position.lng, Math.max(mapZoom, 15));
+    } else {
+      pendingLocateRef.current = true;
+      startWatching();
+    }
+  }, [position, mapZoom, startWatching]);
+
+  useEffect(() => {
+    if (!pendingLocateRef.current || !position) return;
+    pendingLocateRef.current = false;
+    mapRef.current?.flyTo(position.lat, position.lng, Math.max(mapZoom, 15));
+  }, [position, mapZoom]);
+
   const canShareLocation = !!user && !!activeClinicId && presenceBeta;
 
   const handleCloseLocation = useCallback(() => {
@@ -847,8 +949,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setVisibleOverlayIds(prev => new Set([...prev, ...fresh]));
   }, [receivedOverlays]);
 
-  const focusReceived = useCallback((features: OverlayFeature[]) => {
-    const bbox = computeOverlayBbox(features);
+  const focusReceived = useCallback((overlay: LocalMapOverlay) => {
+    setVisibleOverlayIds(prev => prev.has(overlay.id) ? prev : new Set([...prev, overlay.id]));
+    const bbox = computeOverlayBbox(overlay.features);
     if (bbox) mapRef.current?.fitBounds(bbox);
   }, []);
 
@@ -1546,7 +1649,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     setSelectedFeatureId(null);
     setLocationSubjectUserId(userId !== user?.id ? userId : null);
     setShowMyLocation(true);
-  }, [user, handleCloseTempPoint, handleCloseTempRoute]);
+    if (userId === user?.id && position) {
+      mapRef.current?.flyTo(position.lat, position.lng, Math.max(mapZoom, 15));
+    }
+  }, [user, position, mapZoom, handleCloseTempPoint, handleCloseTempRoute]);
 
   const handleUpdateSelectedFeature = useCallback((updated: OverlayFeature) => {
     setFeatures(prev => prev.map(f => f.id === updated.id ? updated : f));
@@ -2093,7 +2199,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         )}
       </>
     ),
-    children: <TempRouteBody points={tempRoute.points} onRemoveVertex={handleRemoveTempRouteVertex} onAddVertex={handleAddTempRouteVertex} />,
+    children: <TempRouteBody points={tempRoute.points} closed={tempRoute.closed} features={features} onRemoveVertex={handleRemoveTempRouteVertex} onAddVertex={handleAddTempRouteVertex} />,
   } : {
     title: locationTitle,
     leading: locationHeaderMenu,
@@ -2165,7 +2271,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 visibleOverlayIds={visibleOverlayIds}
                 selectedFeatureId={selectedFeatureId}
                 selectedOverlayId={selectedOverlayId}
-                onMakeActive={(o) => isPresenceOverlayId(o.id) ? handleFocusPersonnel() : receivedIds.has(o.id) ? focusReceived(o.features) : handleOpenOverlay(o as MapOverlay)}
+                onMakeActive={(o) => isPresenceOverlayId(o.id) ? handleFocusPersonnel() : receivedIds.has(o.id) ? focusReceived(o) : handleOpenOverlay(o as MapOverlay)}
                 onToggleVisible={handleToggleVisible}
                 onRenameOverlay={handleRenameOverlay}
                 onDeleteOverlay={handleDeleteOverlay}
@@ -2223,13 +2329,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 onPresenceClick={handlePresenceClick}
                 selectedPresenceUserId={showMyLocation ? (locationSubjectUserId ?? user?.id ?? null) : null}
                 myLocationShared={myLocationShared}
-                onOpenMyLocation={() => {
-                  handleCloseTempPoint();
-                  handleCloseTempRoute();
-                  setShowMobileTree(false);
-                  setLocationSubjectUserId(null);
-                  setShowMyLocation(true);
-                }}
+                onOpenMyLocation={handleOpenMyLocation}
                 readOnlyFeatures={visibleReadOnlyFeatures}
                 tempPoint={tempPoint}
                 tempRoute={tempRoute}
@@ -2241,7 +2341,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   isOpen={geoPdfFormOpen}
                   onClose={() => setGeoPdfFormOpen(false)}
                   title="Import geo-PDF"
-                  height="fit"
                   maxHeight={85}
                   backdrop="block"
                   zIndex={1200}
@@ -2257,7 +2356,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   isOpen={showMobileTree || !!selectedFeature}
                   onClose={handleCloseFeatureEditor}
                   loading={savingOverlay}
-                  height="fit"
                   maxHeight={MAP_SHEET_VH}
                   maxBodyHeight={MAP_SHEET_BODY_PX}
                   onHeightChange={sheetLift.tree}
@@ -2345,7 +2443,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           selectedOverlayId={selectedOverlayId}
                           onMakeActive={(o) => {
                             if (isPresenceOverlayId(o.id)) handleFocusPersonnel();
-                            else if (receivedIds.has(o.id)) focusReceived(o.features);
+                            else if (receivedIds.has(o.id)) focusReceived(o);
                             else handleOpenOverlay(o as MapOverlay);
                             setShowMobileTree(false);
                           }}
@@ -2386,7 +2484,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 <Sheet
                   isOpen={showMyLocation && !selectedFeature && !tempPoint && !tempRoute}
                   onClose={handleCloseLocation}
-                  height="fit"
                   maxHeight={MAP_SHEET_VH}
                   maxBodyHeight={MAP_SHEET_BODY_PX}
                   onHeightChange={sheetLift.location}
@@ -2408,7 +2505,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 <Sheet
                   isOpen={!!tempPoint && !selectedFeature}
                   onClose={handleCloseTempPoint}
-                  height="fit"
                   maxHeight={MAP_SHEET_VH}
                   maxBodyHeight={MAP_SHEET_BODY_PX}
                   onHeightChange={sheetLift.tempPoint}
@@ -2437,7 +2533,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                 <Sheet
                   isOpen={!!tempRoute && !tempPoint && !selectedFeature}
                   onClose={handleCloseTempRoute}
-                  height="fit"
                   maxHeight={MAP_SHEET_VH}
                   maxBodyHeight={MAP_SHEET_BODY_PX}
                   onHeightChange={sheetLift.tempRoute}
@@ -2473,7 +2568,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                     </>
                   )}
                 >
-                  {tempRoute && <TempRouteBody points={tempRoute.points} closed={tempRoute.closed} onRemoveVertex={handleRemoveTempRouteVertex} onAddVertex={handleAddTempRouteVertex} />}
+                  {tempRoute && <TempRouteBody points={tempRoute.points} closed={tempRoute.closed} features={features} onRemoveVertex={handleRemoveTempRouteVertex} onAddVertex={handleAddTempRouteVertex} />}
                 </Sheet>
               )}
 

@@ -355,20 +355,19 @@ function useBrnFoot(entry: TrackingEntry) {
   return { left, right }
 }
 
-export function BrnSheetHead({ entry, reserveRight = false, only }: { entry: TrackingEntry; reserveRight?: boolean; only?: 'title' | 'place' }) {
+export function BrnSheetHead({ entry, only }: { entry: TrackingEntry; only?: 'title' | 'place' }) {
   const { net } = useBoardScope()
   const { left } = useBrnFoot(entry)
   const uic = originUic(net.clusters, entry)
-  const pad = reserveRight ? 'pr-32' : ''
   return (
     <>
       {only !== 'place' && (
-        <p className={`min-w-0 truncate leading-tight ${pad}`}>
-          <span className="text-[17pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
-          {uic && <span className="text-[17pt] font-mono font-bold tracking-wide text-primary"> · {uic}</span>}
+        <p className="min-w-0 truncate leading-tight">
+          <span className="text-[15pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
+          {uic && <span className="text-[15pt] font-mono font-bold tracking-wide text-primary"> · {uic}</span>}
         </p>
       )}
-      {only !== 'title' && <p className={`${only ? '' : 'mt-0.5 '}min-w-0 truncate text-[9.5pt] text-tertiary ${pad}`}>{left}</p>}
+      {only !== 'title' && <p className={`${only ? '' : 'mt-0.5 '}min-w-0 truncate text-[9.5pt] text-tertiary`}>{left}</p>}
     </>
   )
 }

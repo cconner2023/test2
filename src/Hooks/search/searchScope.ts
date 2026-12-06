@@ -65,9 +65,17 @@ const MAIN_EXCLUDED: ReadonlySet<SearchResultKind> = new Set<SearchResultKind>([
     ...DOMAIN_TYPES.guide,
 ])
 
-const SCOPE_SETS = Object.fromEntries(
-    Object.entries(SCOPE_TYPES).map(([scope, types]) => [scope, new Set(types)]),
-) as Record<ShellSearchScope, ReadonlySet<SearchResultKind>>
+const SCOPE_SETS: Record<ShellSearchScope, ReadonlySet<SearchResultKind>> = {
+    comms: new Set(SCOPE_TYPES.comms),
+    calendar: new Set(SCOPE_TYPES.calendar),
+    map: new Set(SCOPE_TYPES.map),
+    property: new Set(SCOPE_TYPES.property),
+    tracking: new Set(SCOPE_TYPES.tracking),
+    training: new Set(SCOPE_TYPES.training),
+    admin: new Set(SCOPE_TYPES.admin),
+    guide: new Set(SCOPE_TYPES.guide),
+    settings: new Set(SCOPE_TYPES.settings),
+}
 
 export function allowsType(scope: ShellSearchScope | null, type: SearchResultKind): boolean {
     return scope ? SCOPE_SETS[scope].has(type) : !MAIN_EXCLUDED.has(type)

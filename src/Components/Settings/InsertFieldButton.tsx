@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import { TextCursor, ChevronDown } from 'lucide-react';
 import { TextArea } from '@/Components/primitives/FormInputs';
-import { FooterPill } from '@/Components/primitives/FooterPill';
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { HINT } from './TemplateBuilder';
@@ -10,7 +9,7 @@ import { ListGroupLabel } from '@/Components/primitives/Section';
 
 /**
  * Insert-field UI for the simple shortcut editor. NO overlay. The TYPE is chosen from
- * the `[ ]` trigger INSIDE the text box (FieldInsertButton): it opens a lifted menu of
+ * the `[ ]` trigger (FieldInsertButton): it opens a lifted menu of
  * the field types. Picking a type reveals the in-card <InsertFieldForm> (label /
  * options) while the mounted-but-CSS-hidden editor preserves the caret; commit rides
  * the host header's Insert check.
@@ -44,9 +43,9 @@ export function buildFieldInfo(d: InsertDraft): { label: string; field: FieldInf
     };
 }
 
-/** In-textarea insert control — the `[ ]` trigger, options in a lifted menu. Its
- *  mousedown guard keeps the editor's caret alive while the menu opens. `type` marks
- *  the row a draft is already on, so re-picking switches type in place. */
+/** The `[ ]` trigger, options in a lifted menu. Its mousedown guard keeps the editor's
+ *  caret alive while the menu opens. `type` marks the row a draft is already on, so
+ *  re-picking switches type in place. */
 export function FieldInsertButton({
     type, onPick,
 }: {
@@ -59,20 +58,25 @@ export function FieldInsertButton({
         { key: 'variable', label: 'Variable', icon: TextCursor, selected: type === 'variable', onAction: () => onPick('variable') },
         { key: 'dropdown', label: 'Dropdown', icon: ChevronDown, selected: type === 'dropdown', onAction: () => onPick('dropdown') },
     ];
+    const dismissKeyboard = () => {
+        const el = document.activeElement as HTMLElement | null;
+        if (el && el !== btnRef.current && typeof el.blur === 'function') el.blur();
+    };
     return (
-        <FooterPill>
+        <div className="flex items-center px-2 py-1.5">
             <button
                 ref={btnRef}
                 type="button"
+                onPointerDown={dismissKeyboard}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setOpen(true)}
                 aria-label="Insert field"
                 aria-haspopup="menu"
                 aria-expanded={open}
                 title="Insert field"
-                className="w-9 h-9 rounded-full flex items-center justify-center transition-all bg-themeblue2/8 text-primary active:scale-95"
+                className="w-11 h-11 rounded-full flex items-center justify-center transition-all bg-themeblue2/8 text-primary active:scale-95"
             >
-                <span className="font-mono text-[10pt] font-semibold">[ ]</span>
+                <span className="font-mono text-[11pt] font-semibold">[ ]</span>
             </button>
             <AnchoredMenu
                 isOpen={open}
@@ -84,7 +88,7 @@ export function FieldInsertButton({
                 align="left"
                 direction="up"
             />
-        </FooterPill>
+        </div>
     );
 }
 

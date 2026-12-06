@@ -1,17 +1,3 @@
-/**
- * Server-side encrypted message backup.
- *
- * Crypto flow:
- *   password --> PBKDF2(600k, SHA-256) --> master CryptoKey (non-extractable)
- *   export:  master key wraps per-backup AES-256-GCM key (random salt + IV)
- *   import:  password re-derives key at restore time
- *
- * The plaintext password is NEVER stored. Only a non-extractable CryptoKey
- * lives in module scope for the duration of the session.
- *
- * Any device creates/updates backups. All devices restore on login.
- */
-
 import { deflateRaw, inflateRaw } from 'pako'
 import { supabase } from '../supabase'
 import { dbName } from '../idbEnv'
@@ -39,18 +25,10 @@ import { currentVaultCursor } from './vaultCursor'
 
 const logger = createLogger('BackupService')
 
-// ---- Module-level state ----
-
-/** Non-extractable AES-256-GCM key derived from the user's password at sign-in. */
 let _backupKey: CryptoKey | null = null
 
-/** Promise that resolves when the key derivation is complete.
- *  restoreBackup awaits this so it doesn't race with the PBKDF2 derivation
- *  that runs fire-and-forget from signIn(). */
 let _backupKeyReady: Promise<void> | null = null
 
-/** Fixed app-level salt for deriving the cached backup master key.
- *  This is NOT the per-backup salt (that is random each time). */
 const BACKUP_MASTER_SALT = new Uint8Array([
   0x41, 0x44, 0x54, 0x4d, 0x43, 0x2d, 0x42, 0x4b,
   0x55, 0x50, 0x2d, 0x4d, 0x41, 0x53, 0x54, 0x45,
@@ -59,80 +37,50 @@ const BACKUP_MASTER_SALT = new Uint8Array([
 ])
 
 let _backupTimer: ReturnType<typeof setTimeout> | null = null
-/** Timestamp of the first dirty event since last successful backup.
- *  Caps the debounce so active conversations don't postpone backups forever. */
+
 let _firstDirtyAt: number | null = null
-/** Periodic interval that fires backups independently of message saves. */
+
 let _periodicTimer: ReturnType<typeof setInterval> | null = null
-/** The userId bound to the current backup scheduler. */
+
 let _scheduledUserId: string | null = null
-/** Whether the pagehide listener has been registered. */
+
 let _pagehideRegistered = false
-/** Whether this device has completed initial IDB hydration.
- *  Prevents a fresh device from overwriting the backup before restoring. */
+
 let _hydrationComplete = false
 
-/** Whether restoreBackup has finished (success, failure, or empty server row).
- *  createBackup is a no-op until this is true — otherwise a freshly-signed-in
- *  device can upload its pre-restore IDB snapshot and overwrite the server's
- *  richer snapshot. This is what causes the "device wipe" symptom: a peer
- *  device receives a delete envelope, deletes from IDB, schedules a backup,
- *  and the backup races the still-in-flight restore. */
 let _restoreCompleted = false
 
-/** Settles when the current restoreBackup finishes (any outcome). The vault
- *  inbox waits on it so a new device seeds its cursor from the snapshot. */
 let _restoreSettled: Promise<void> = new Promise(() => {})
 let _resolveRestoreSettled: () => void = () => {}
 
-/** Newest vault_watermark among the snapshots restoreBackup folded in — every
- *  vault row at or below it is in the restored history (null: none recorded). */
 let _restoredVaultWatermark: string | null = null
 
-/** Resolves once restoreBackup has finished on this page (any outcome). */
 export function whenRestoreSettled(): Promise<void> {
   return _restoreSettled
 }
 
-/** See _restoredVaultWatermark. */
 export function getRestoredVaultWatermark(): string | null {
   return _restoredVaultWatermark
 }
 
-/** Single-flight lock for createBackup. Multiple concurrent invocations
- *  (delete handler + incoming sync + periodic timer) collapse into one
- *  upload so a snapshot taken mid-transaction can't overwrite a clean one. */
 let _createBackupInFlight: Promise<void> | null = null
 
-/** Whether anything has changed since the last successful backup.
- *  Set true on every scheduleBackup (message save / initial schedule),
- *  cleared on a successful insert in doCreateBackup. The periodic timer
- *  skips the upload when this is false so an idle session stops re-uploading
- *  an identical snapshot (and re-running trim) every BACKUP_PERIODIC_MS —
- *  the dominant source of idle REST/egress traffic. The debounce/max-wait
- *  path is unaffected: real changes still back up promptly. */
 let _dirtySinceLastBackup = false
 
 export function markHydrationComplete(): void {
   _hydrationComplete = true
 }
 
-/** Max time (ms) from first unsaved change before a backup is forced. */
 const BACKUP_MAX_WAIT_MS = 30_000
-/** Periodic backup interval (ms). */
-const BACKUP_PERIODIC_MS = 60_000
-/** How many backup snapshots to retain server-side per user.
- *  See 20260514_signal_backups_multi_snapshot. A clean snapshot survives
- *  at least N-1 bad writes; restoreBackup walks newest-first and falls
- *  back to older snapshots if a newer one fails to decrypt. */
-const BACKUP_RETAIN_COUNT = 3
 
-// ---- IDB persistence for the non-extractable CryptoKey ----
+const BACKUP_PERIODIC_MS = 60_000
+
+const BACKUP_RETAIN_COUNT = 3
 
 const BACKUP_KEY_DB = 'adtmc-backup-key'
 const BACKUP_KEY_STORE = 'keys'
 const BACKUP_KEY_ID = 'master'
-/** IDB key for the legacy salt-only derived key, kept until migration succeeds. */
+
 const BACKUP_KEY_LEGACY_ID = 'master-legacy'
 
 function openKeyDb(): Promise<IDBDatabase> {
@@ -218,22 +166,10 @@ async function clearLegacyKeyFromIdb(): Promise<void> {
   db.close()
 }
 
-// ---- Key management ----
-
-/**
- * Derive a non-extractable AES-256-GCM CryptoKey from the password and cache it.
- * The plaintext password is never stored; it goes out of scope in the caller.
- * The derived CryptoKey is persisted to IndexedDB so it survives page refreshes.
- *
- * The userId is mixed into the salt so different users with the same password
- * derive distinct keys. The fixed BACKUP_MASTER_SALT is preserved as a prefix
- * for backward-compatibility detection in restoreBackup.
- */
 export function deriveAndStoreBackupKey(password: string, userId: string): Promise<void> {
   _backupKeyReady = (async () => {
     const enc = new TextEncoder()
 
-    // Per-user salt: fixed prefix + userId bytes
     const userSaltBytes = enc.encode(userId)
     const combinedSalt = new Uint8Array(BACKUP_MASTER_SALT.length + userSaltBytes.length)
     combinedSalt.set(BACKUP_MASTER_SALT)
@@ -255,14 +191,13 @@ export function deriveAndStoreBackupKey(password: string, userId: string): Promi
       },
       keyMaterial,
       { name: 'AES-GCM', length: 256 },
-      false,                // non-extractable
+      false,
       ['encrypt', 'decrypt'],
     )
     persistKeyToIdb(_backupKey).catch(() =>
       logger.warn('Failed to persist backup key to IDB')
     )
-    // Also derive and persist the legacy key (no userId) so restoreBackup can
-    // fall back to it when decrypting backups created before this change.
+
     deriveLegacyBackupKey(password).then(legacyKey =>
       persistLegacyKeyToIdb(legacyKey).catch(() =>
         logger.warn('Failed to persist legacy backup key to IDB')
@@ -272,10 +207,6 @@ export function deriveAndStoreBackupKey(password: string, userId: string): Promi
   return _backupKeyReady
 }
 
-/**
- * Derive a legacy backup key using only the fixed BACKUP_MASTER_SALT (no userId).
- * Used internally by restoreBackup to migrate existing backups to the new format.
- */
 async function deriveLegacyBackupKey(password: string): Promise<CryptoKey> {
   const enc = new TextEncoder()
   const keyMaterial = await crypto.subtle.importKey(
@@ -299,7 +230,6 @@ async function deriveLegacyBackupKey(password: string): Promise<CryptoKey> {
   )
 }
 
-/** Wipe cached key, detach callbacks, stop all timers (called on sign-out). */
 export function clearBackupKey(): void {
   _backupKey = null
   _backupKeyReady = null
@@ -319,20 +249,13 @@ export function clearBackupKey(): void {
     clearInterval(_periodicTimer)
     _periodicTimer = null
   }
-  // Detach the onMessageSaved callback to prevent stale backup triggers
+
   setOnMessageSaved(null)
   clearKeyFromIdb().catch(() => {})
 }
 
-/** @deprecated Use clearBackupKey(). Alias kept for backward compatibility. */
 export const clearBackupPassword = clearBackupKey
 
-// ---- Crypto helpers ----
-
-/**
- * Derive a key from a raw password and a per-backup salt.
- * Used only during importBackup where the user provides their password directly.
- */
 async function deriveKeyFromPassword(password: string, salt: Uint8Array): Promise<CryptoKey> {
   const enc = new TextEncoder()
   const keyMaterial = await crypto.subtle.importKey(
@@ -356,10 +279,7 @@ async function deriveKeyFromPassword(password: string, salt: Uint8Array): Promis
   )
 }
 
-/** Encrypt data using the cached backup CryptoKey. */
 async function encryptWithKey(data: Uint8Array, key: CryptoKey): Promise<{ salt: string; ciphertext: string }> {
-  // We still store a random "salt" per backup for the DB schema compat,
-  // but the actual encryption uses the pre-derived master key directly.
   const salt = crypto.getRandomValues(new Uint8Array(32))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const encrypted = await crypto.subtle.encrypt(
@@ -367,7 +287,7 @@ async function encryptWithKey(data: Uint8Array, key: CryptoKey): Promise<{ salt:
     key,
     data as BufferSource,
   )
-  // Prepend IV to ciphertext
+
   const combined = new Uint8Array(iv.length + encrypted.byteLength)
   combined.set(iv, 0)
   combined.set(new Uint8Array(encrypted), iv.length)
@@ -377,7 +297,6 @@ async function encryptWithKey(data: Uint8Array, key: CryptoKey): Promise<{ salt:
   }
 }
 
-/** Decrypt data using the cached backup CryptoKey. */
 async function decryptWithKey(ciphertextB64: string, key: CryptoKey): Promise<Uint8Array> {
   const combined = base64ToBytes(ciphertextB64)
   const iv = combined.slice(0, 12)
@@ -390,7 +309,6 @@ async function decryptWithKey(ciphertextB64: string, key: CryptoKey): Promise<Ui
   return new Uint8Array(decrypted)
 }
 
-/** Decrypt data using a password string (for import/restore where user provides the password). */
 export async function decryptWithPassword(ciphertextB64: string, saltB64: string, password: string): Promise<Uint8Array> {
   const salt = base64ToBytes(saltB64)
   const combined = base64ToBytes(ciphertextB64)
@@ -405,8 +323,6 @@ export async function decryptWithPassword(ciphertextB64: string, saltB64: string
   return new Uint8Array(decrypted)
 }
 
-// ---- Backup payload ----
-
 interface BackupPayloadV1 {
   version: 1
   createdAt: string
@@ -417,40 +333,19 @@ interface BackupPayloadV2 {
   version: 2
   createdAt: string
   messages: StoredMessage[]
-  tombstones: Record<string, string>  // conversationKey → deletedAt ISO
+  tombstones: Record<string, string>
 }
 
 interface BackupPayloadV3 {
   version: 3
   createdAt: string
   messages: StoredMessage[]
-  /** Conversation-level tombstones (conversationKey → deletedAt ISO). */
   tombstones: Record<string, string>
-  /** Per-message tombstones (originId → deletedAt ISO). Carries the delete
-   *  log across device rebirths so backup restore can't resurrect a deleted
-   *  message. See messageStore invariant block. */
   originTombstones: Record<string, string>
-  /**
-   * OPTIONAL — outbound outside-contact channel records (keys + metadata), so a
-   * second device can read an email channel the first device opened. These used to
-   * ride the backup for free because the key sat inside a message; it moved to its
-   * own store, so it has to be carried explicitly.
-   *
-   * DELIBERATELY NOT A VERSION BUMP. `restoreBackup` REJECTS any snapshot whose
-   * version it doesn't recognise, so publishing a v4 would make every device on an
-   * older build silently discard all backups — and since the snapshot is
-   * last-writer-wins per user, one stale device would then overwrite the good one.
-   * An unknown optional key on a v3 payload is ignored by those builds instead.
-   *
-   * Absent on payloads written before this existed, and on any written by an older
-   * build — hence optional, never assumed.
-   */
   outsideChannels?: OutsideEntityChannel[]
 }
 
 type BackupPayload = BackupPayloadV1 | BackupPayloadV2 | BackupPayloadV3
-
-// ---- Load messages from IndexedDB directly (bypasses at-rest encryption) ----
 
 async function loadRawMessages(): Promise<StoredMessage[]> {
   const convos = await loadAllConversations()
@@ -460,14 +355,11 @@ async function loadRawMessages(): Promise<StoredMessage[]> {
       all.push(msg as StoredMessage)
     }
   }
-  // Sort newest-first for truncation
+
   all.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
   return all
 }
 
-// ---- Internal flush helper ----
-
-/** Run createBackup immediately, reset dirty tracking. */
 async function flushBackup(userId: string): Promise<void> {
   _firstDirtyAt = null
   if (_backupTimer) {
@@ -477,29 +369,14 @@ async function flushBackup(userId: string): Promise<void> {
   await createBackup(userId)
 }
 
-// ---- Public API ----
-
-/** Create an encrypted backup and upsert to Supabase.
- *
- *  Gated on _restoreCompleted: never uploads before restoreBackup has finished,
- *  so a freshly-signed-in device can't clobber the server snapshot with its
- *  pre-restore IDB state. Single-flight: concurrent invocations (delete handler
- *  + incoming sync + periodic timer + pagehide flush) coalesce into one upload.
- *
- *  Returns true only when the snapshot was actually inserted server-side.
- *  Callers like the vault-drain ack rely on this to know the just-drained
- *  messages are durably persisted before they mark them read on the server.
- */
 export async function createBackup(userId: string): Promise<boolean> {
   if (!_restoreCompleted) {
     logger.info('createBackup deferred — restoreBackup has not completed yet')
     return false
   }
   if (_createBackupInFlight) {
-    try { await _createBackupInFlight } catch { /* swallow — surface as false */ }
-    // Coalesced caller doesn't know whether the upload succeeded; treat as
-    // best-effort. The vault-drain ack path schedules its own createBackup
-    // and is the primary flight, so this fallthrough is rare.
+    try { await _createBackupInFlight } catch {  }
+
     return true
   }
 
@@ -511,18 +388,16 @@ export async function createBackup(userId: string): Promise<boolean> {
       _createBackupInFlight = null
     }
   })()
-  try { await _createBackupInFlight } catch { /* doCreateBackup never throws */ }
+  try { await _createBackupInFlight } catch {  }
   return uploaded
 }
 
-/** Returns true iff the snapshot row was inserted server-side. */
 async function doCreateBackup(userId: string): Promise<boolean> {
-  try { if (_backupKeyReady) await _backupKeyReady } catch { /* fall through to IDB */ }
+  try { if (_backupKeyReady) await _backupKeyReady } catch {  }
   if (!_backupKey) {
-    // Session restored without password (e.g. PWA reopen) — try IDB
     try {
       _backupKey = await loadKeyFromIdb()
-    } catch { /* IDB unavailable */ }
+    } catch {  }
   }
   if (!_backupKey) {
     logger.warn('No backup key cached, skipping backup')
@@ -535,15 +410,14 @@ async function doCreateBackup(userId: string): Promise<boolean> {
       logger.info('Skipping empty backup — hydration not yet complete')
       return false
     }
-    // Cap at max messages
+
     if (messages.length > SIGNAL.BACKUP_MAX_MESSAGES) {
       messages = messages.slice(0, SIGNAL.BACKUP_MAX_MESSAGES)
     }
 
     const tombstones = await getAllTombstones()
     const originTombstones = await getAllOriginTombstones()
-    // Live channels only — getAll sweeps expired records, and a 24h-dead channel is
-    // just key material nobody can use.
+
     const outsideChannels = await getAllOutsideEntityChannels().catch(() => [])
 
     const payload: BackupPayloadV3 = {
@@ -555,7 +429,6 @@ async function doCreateBackup(userId: string): Promise<boolean> {
       ...(outsideChannels.length > 0 ? { outsideChannels } : {}),
     }
 
-    // Compress, enforce size limit by halving message count
     let compressed = deflateRaw(new TextEncoder().encode(JSON.stringify(payload)))
     while (compressed.length > SIGNAL.BACKUP_MAX_BYTES && messages.length > 100) {
       messages = messages.slice(0, Math.floor(messages.length / 2))
@@ -565,9 +438,6 @@ async function doCreateBackup(userId: string): Promise<boolean> {
 
     const { salt, ciphertext } = await encryptWithKey(compressed, _backupKey)
 
-    // Multi-snapshot retention (see 20260514_signal_backups_multi_snapshot).
-    // Each createBackup inserts a NEW row; trim_signal_backups RPC prunes to
-    // the last N. A clean snapshot survives at least N-1 bad writes.
     const { error } = await supabase
       .from('signal_backups')
       .insert({
@@ -577,8 +447,7 @@ async function doCreateBackup(userId: string): Promise<boolean> {
         message_count: messages.length,
         backup_version: 3,
         created_at: new Date().toISOString(),
-        // This device's vault cursor: every vault row at or below it is in this
-        // snapshot, so the server reap may delete it (reap_personal_vaults).
+
         vault_watermark: currentVaultCursor()?.createdAt ?? null,
       })
 
@@ -587,14 +456,9 @@ async function doCreateBackup(userId: string): Promise<boolean> {
       return false
     }
     logger.info(`Backup created: ${messages.length} messages, ${compressed.length} bytes compressed`)
-    // Snapshot is durable server-side — clear the dirty flag so the periodic
-    // timer won't re-upload an identical snapshot until something changes again.
+
     _dirtySinceLastBackup = false
-    // Pruning to BACKUP_RETAIN_COUNT is handled server-side by the pg_cron job
-    // `trim-signal-backups` (calls public.trim_all_signal_backups, every 15 min).
-    // Clients no longer trim per-insert — that was a second PostgREST call on
-    // every backup. Extra rows between cron runs are harmless: restoreBackup
-    // pulls newest-first and only reads BACKUP_RETAIN_COUNT.
+
     return true
   } catch (err) {
     logger.warn('Backup creation failed:', err)
@@ -602,13 +466,6 @@ async function doCreateBackup(userId: string): Promise<boolean> {
   }
 }
 
-/**
- * DEVICE-HANDOFF (Option A) — read-only gather of this device's decrypted history
- * (messages + both tombstone sets) in the same shape `doCreateBackup` serializes,
- * so an existing unlocked device can hand it to a newly-provisioning one
- * (src/lib/deviceHandoff.ts). The linkee re-applies it via the normal restore path
- * (P3). No encryption, no upload, no IDB writes, no `_restoreCompleted` gate touch.
- */
 export async function exportHistoryForHandoff(): Promise<{
   messages: StoredMessage[]
   tombstones: Record<string, string>
@@ -623,18 +480,8 @@ export async function exportHistoryForHandoff(): Promise<{
   return { messages, tombstones, originTombstones }
 }
 
-/** Hard cap on restoreBackup wall-clock time. If any internal await hangs
- *  (network stall, wedged IDB transaction, never-resolving PBKDF2), the gate
- *  still opens after this so the device can back up new activity. */
 const RESTORE_HARD_TIMEOUT_MS = 15_000
 
-/** Restore messages from an encrypted backup on Supabase.
- *
- *  Opens the createBackup gate (_restoreCompleted) in a finally block so all
- *  exit paths (success, no-backup-found, decrypt failure, missing key, hang,
- *  exception in initCalendarTombstones) unblock the gate. Never staying gated
- *  indefinitely is intentional: a permanent block would mean no device could
- *  ever back up after a restore failure. */
 export async function restoreBackup(userId: string): Promise<void> {
   _restoreSettled = new Promise<void>(resolve => { _resolveRestoreSettled = resolve })
   _restoredVaultWatermark = null
@@ -647,45 +494,23 @@ export async function restoreBackup(userId: string): Promise<void> {
 
   let usedLegacyKey = false
   try {
-    // Warm the calendar tombstone set before routing any restored messages.
-    // restoreBackup can race processClinicVaultMessages at login; without this,
-    // a 'c' from the personal backup for a clinic-deleted event could bypass
-    // the routeCalendarEvent tombstone guard if the backup finishes first.
-    // Wrapped so a thrown error still hits the finally and opens the gate.
     try { await initCalendarTombstones(); await initOverlayTombstones() } catch (err) {
       logger.warn('initCalendarTombstones failed during restoreBackup:', err)
     }
 
-    try { if (_backupKeyReady) await _backupKeyReady } catch { /* fall through to IDB */ }
+    try { if (_backupKeyReady) await _backupKeyReady } catch {  }
     if (!_backupKey) {
-      // Session restored without password (e.g. page refresh) — try IDB
       try {
         _backupKey = await loadKeyFromIdb()
-      } catch { /* IDB unavailable */ }
+      } catch {  }
     }
     if (!_backupKey) {
       logger.warn('No backup key cached, skipping restore')
       return
     }
 
-    // Multi-snapshot FOLD: pull the most recent N snapshots AND the richest
-    // (max message_count) snapshot, decrypt every one that decodes, and UNION
-    // their messages + tombstones across all of them. This backfills a sparse
-    // newest snapshot (e.g. one a device wrote right after restoring poorly)
-    // from an older high-water snapshot, instead of trusting the newest alone —
-    // the failure mode that loses sent messages on primary-device replacement.
-    // Server-side trim_all_signal_backups protects the high-water snapshot from
-    // recency-only pruning. saveMessage's id de-dupe + the unioned origin
-    // tombstones (restored first, below) keep the fold delete-correct: an older
-    // snapshot can never resurrect a message tombstoned in a newer one. After a
-    // fold the device's IDB is rich again, so its next backup self-heals.
     type SnapRow = { snapshot_id: string; salt: string; ciphertext: string; created_at: string; vault_watermark: string | null; message_count: number | null }
 
-    // One read for both sets. trim_all_signal_backups keeps the newest
-    // BACKUP_RETAIN_COUNT plus the high-water row, so a user has at most
-    // BACKUP_RETAIN_COUNT + 1 rows and this window holds all of them (the limit
-    // only bounds the download if the trim cron ever stops). The high-water
-    // snapshot (most messages) may be older than the recent window.
     const { data: allSnaps, error } = await supabase
       .from('signal_backups')
       .select('snapshot_id, salt, ciphertext, created_at, vault_watermark, message_count')
@@ -701,7 +526,6 @@ export async function restoreBackup(userId: string): Promise<void> {
     const richSnaps = [allSnaps.reduce((best, s) =>
       (s.message_count ?? 0) > (best.message_count ?? 0) ? s : best)]
 
-    // Merge recent + high-water, newest-first, de-duped by snapshot_id.
     const snapshots: SnapRow[] = []
     const seenSnapIds = new Set<string>()
     for (const s of [...recentSnaps, ...(richSnaps ?? [])] as SnapRow[]) {
@@ -710,14 +534,8 @@ export async function restoreBackup(userId: string): Promise<void> {
       snapshots.push(s)
     }
 
-    // Legacy key (encrypted before userId salt) loaded once, used as a
-    // per-snapshot fallback if the primary key fails.
     const legacyKey = await loadLegacyKeyFromIdb().catch(() => null)
 
-    // Fold every decryptable snapshot into one payload. Messages keep the FIRST
-    // occurrence by id and we iterate newest-first, so the freshest copy (with
-    // the most up-to-date read state) wins; tombstones are a strict union with
-    // latest-deletedAt on conflict, so every delete is honored.
     const mergedMessages: StoredMessage[] = []
     const seenMessageIds = new Set<string>()
     const mergedTombstones: Record<string, string> = {}
@@ -761,10 +579,7 @@ export async function restoreBackup(userId: string): Promise<void> {
             }
           }
         }
-        // Outbound outside-contact channels. Optional (absent from older payloads);
-        // first snapshot wins per entity since the key never changes for a channel's
-        // 24h life. A conversation delete removes the record locally AND revokes the
-        // server row, so a stale snapshot can only ever restore a dead key.
+
         if (candidate.version === 3 && Array.isArray(candidate.outsideChannels)) {
           for (const ch of candidate.outsideChannels) {
             if (ch?.entity_id && !mergedOutsideChannels.has(ch.entity_id)) {
@@ -789,6 +604,11 @@ export async function restoreBackup(userId: string): Promise<void> {
       logger.info(`Folded ${mergedMessages.length} messages from ${foldedCount} snapshots`)
     }
 
+    const localTombstones = await getAllTombstones().catch(() => ({} as Record<string, string>))
+    for (const entityId of [...mergedOutsideChannels.keys()]) {
+      if (mergedTombstones[entityId] || localTombstones[entityId]) mergedOutsideChannels.delete(entityId)
+    }
+
     const payload: BackupPayloadV3 = {
       version: 3,
       createdAt: new Date().toISOString(),
@@ -798,8 +618,6 @@ export async function restoreBackup(userId: string): Promise<void> {
       ...(mergedOutsideChannels.size > 0 ? { outsideChannels: [...mergedOutsideChannels.values()] } : {}),
     }
 
-    // Channel keys before messages: a restored outside reply is undecryptable without
-    // its channel record, and routeOutsideEntityReply drops what it can't open.
     if (payload.outsideChannels) {
       for (const ch of payload.outsideChannels) {
         await putOutsideEntityChannel(ch).catch(() => {})
@@ -809,8 +627,6 @@ export async function restoreBackup(userId: string): Promise<void> {
 
     let restored = 0
 
-    // V2+: restore tombstones FIRST so the saveMessage tombstone guards fire correctly.
-    // V3 additionally restores per-originId tombstones (the canonical delete identity).
     if (payload.tombstones) {
       for (const [conversationKey, deletedAt] of Object.entries(payload.tombstones)) {
         await saveTombstone(conversationKey, deletedAt)
@@ -819,7 +635,7 @@ export async function restoreBackup(userId: string): Promise<void> {
     }
     if (payload.version === 3 && payload.originTombstones) {
       const originEntries = Object.entries(payload.originTombstones)
-      // Group by deletedAt so a single saveOriginTombstones call writes each batch atomically.
+
       const byDeletedAt = new Map<string, string[]>()
       for (const [originId, deletedAt] of originEntries) {
         const bucket = byDeletedAt.get(deletedAt) ?? []
@@ -832,8 +648,6 @@ export async function restoreBackup(userId: string): Promise<void> {
       logger.info(`Restored ${originEntries.length} origin tombstones`)
     }
 
-    // Pre-scan: collect event/overlay/feature IDs that have a delete action so
-    // we don't resurrect them when replaying earlier create messages.
     const deletedEventIds = new Set<string>()
     const deletedOverlayIds = new Set<string>()
     const deletedFeatureKeys = new Set<string>()
@@ -848,23 +662,17 @@ export async function restoreBackup(userId: string): Promise<void> {
     }
 
     for (const msg of payload.messages) {
-      // Standalone reaction rows are out-of-band cruft from a pre-fold build:
-      // reactions are folded onto their target row, never persisted as their
-      // own bubble. Skip them so an old backup can't resurrect '[reaction]'
-      // chat bubbles. The real reaction state rides the target message.
       if (msg.content?.type === 'reaction' || msg.plaintext === '[reaction]') {
         continue
       }
       await saveMessage(msg, userId, { preserveReadAt: true })
-      // Route calendar events, but skip create/update for events that
-      // were later deleted — prevents backup from resurrecting them.
+
       if (isCalendarEvent(msg.content)) {
         if (msg.content.action === 'delete' || !deletedEventIds.has(msg.content.data.id)) {
           routeCalendarEvent(msg.content)
         }
       } else if (isMapOverlay(msg.content)) {
         if (msg.content.action === 'delete' || !deletedOverlayIds.has(msg.content.data.id)) {
-          // Serial await — shared IDB row under RMW.
           await routeMapOverlay(msg.content).catch(() => {})
         }
       } else if (isMapFeature(msg.content)) {
@@ -884,42 +692,21 @@ export async function restoreBackup(userId: string): Promise<void> {
   } catch (err) {
     logger.warn('Backup restore failed:', err)
   } finally {
-    // Open the createBackup gate. All exit paths land here — including
-    // "no backup found" and decrypt failures — so a session never gets
-    // permanently locked out of backing up. Set BEFORE the legacy-key
-    // migration so its createBackup call passes the gate.
     _restoreCompleted = true
     clearTimeout(hardTimeout)
     _resolveRestoreSettled()
   }
 
-  // Migration: re-encrypt with the current (per-user) key and clear legacy key slot.
-  // Runs after the gate opens so the createBackup actually fires.
   if (usedLegacyKey) {
     createBackup(userId).catch(() => {})
     clearLegacyKeyFromIdb().catch(() => {})
   }
 }
 
-/**
- * DEVICE-HANDOFF (Option A) — apply history handed off from an existing device
- * (src/lib/deviceHandoff.ts) into this device's IDB. The bundle was sealed
- * device→device, so no server backup key is involved — we apply the plaintext
- * {messages, tombstones} directly.
- *
- * The apply logic is DELIBERATELY DUPLICATED from restoreBackup's apply block
- * (lines ~736-807) rather than extracted, to keep the login-critical restoreBackup
- * byte-for-byte untouched. KEEP THE TWO IN SYNC if the apply/routing logic changes:
- * tombstones FIRST (so saveMessage guards fire), then messages with delete-pre-scan
- * + calendar/overlay/feature routing, reactions skipped, read-state preserved.
- * Does NOT touch the _restoreCompleted gate (restoreBackup at recovery login already
- * opened it). Returns the number of messages applied.
- */
 export async function applyHistoryFromHandoff(
   userId: string,
   history: { messages: StoredMessage[]; tombstones: Record<string, string>; originTombstones: Record<string, string> }
 ): Promise<number> {
-  // Tombstones first so the saveMessage tombstone guards fire correctly.
   for (const [conversationKey, deletedAt] of Object.entries(history.tombstones)) {
     await saveTombstone(conversationKey, deletedAt)
   }
@@ -933,7 +720,6 @@ export async function applyHistoryFromHandoff(
     await saveOriginTombstones(originIds, deletedAt)
   }
 
-  // Pre-scan deletes so earlier create messages don't resurrect deleted entities.
   const deletedEventIds = new Set<string>()
   const deletedOverlayIds = new Set<string>()
   const deletedFeatureKeys = new Set<string>()
@@ -972,7 +758,6 @@ export async function applyHistoryFromHandoff(
   return applied
 }
 
-/** Delete the backup row for a user. */
 export async function deleteBackup(userId: string): Promise<void> {
   try {
     const { error } = await supabase
@@ -988,41 +773,23 @@ export async function deleteBackup(userId: string): Promise<void> {
   }
 }
 
-/**
- * Schedule a backup with capped debounce + periodic fallback + pagehide flush.
- *
- * - Debounce: each message save resets a short timer, but a max-wait cap
- *   ensures a backup fires within BACKUP_MAX_WAIT_MS of the first change.
- * - Periodic: an interval fires every BACKUP_PERIODIC_MS regardless of
- *   message activity, so idle sessions still get fresh backups.
- * - Pagehide: best-effort flush before the page goes away.
- *
- * Any device can call this — not gated on primary role.
- */
 export function scheduleBackup(userId: string): void {
   _scheduledUserId = userId
 
-  // Mark dirty: a message was saved (or this is the initial schedule). The
-  // periodic timer only uploads when this is set, so idle sessions stop
-  // churning out identical snapshots.
   _dirtySinceLastBackup = true
 
-  // Register so every future saveMessage() triggers a debounced backup
   setOnMessageSaved(scheduleBackup)
 
-  // Track when the first unsaved change happened
   if (_firstDirtyAt === null) {
     _firstDirtyAt = Date.now()
   }
 
-  // If we've exceeded the max-wait cap, flush immediately
   const elapsed = Date.now() - _firstDirtyAt
   if (elapsed >= BACKUP_MAX_WAIT_MS) {
     flushBackup(userId).catch(err => logger.warn('Max-wait backup failed:', err))
     return
   }
 
-  // Otherwise reset the debounce timer (capped to remaining max-wait time)
   if (_backupTimer) clearTimeout(_backupTimer)
   const delay = Math.min(SIGNAL.BACKUP_DEBOUNCE_MS, BACKUP_MAX_WAIT_MS - elapsed)
   _backupTimer = setTimeout(() => {
@@ -1030,26 +797,18 @@ export function scheduleBackup(userId: string): void {
     flushBackup(userId).catch(err => logger.warn('Scheduled backup failed:', err))
   }, delay)
 
-  // Start periodic interval (once per scheduleBackup lifecycle)
   if (!_periodicTimer) {
     _periodicTimer = setInterval(() => {
-      // Dirty-gate: skip the upload when nothing has changed since the last
-      // successful backup. A failed/deferred backup leaves the flag dirty and
-      // retries on the next tick.
       if (_scheduledUserId && _dirtySinceLastBackup) {
         createBackup(_scheduledUserId).catch(err => logger.warn('Periodic backup failed:', err))
       }
     }, BACKUP_PERIODIC_MS)
   }
 
-  // Register pagehide listener (once) to flush before the page goes away
   if (!_pagehideRegistered && typeof window !== 'undefined') {
     _pagehideRegistered = true
     window.addEventListener('pagehide', () => {
       if (_scheduledUserId) {
-        // Best-effort synchronous-ish flush — createBackup is async but the
-        // browser gives pagehide handlers a brief window to fire keepalive fetches.
-        // We kick it off; if the page survives long enough it completes.
         flushBackup(_scheduledUserId).catch(() => {})
       }
     })

@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useImperativeHandle, forwardRef, memo } from 'react'
-import { usePropertyPhotoMap, commitPropertyPhoto, removePropertyPhoto } from '../../lib/propertyPhotoService'
+import { usePropertyPhotoMap } from '../../lib/propertyPhotoService'
 import { flushSync } from 'react-dom'
-import { Pencil, Check, PenTool, Minus, Scissors, Merge, X, Copy, Camera, Trash2, Maximize2, Move, ChevronLeft, ChevronRight, Plus, Package, Activity } from 'lucide-react'
+import { Pencil, Check, PenTool, Minus, Scissors, Merge, X, Copy, Trash2, Plus, Activity } from 'lucide-react'
 import { PropertyIsoView, IsoItemMarker, WORLD_ASPECT } from './PropertyIsoView'
 import type { IsoViewHandle, Cam } from './PropertyIsoView'
 import { computeItemIssues } from '../../lib/propertyIssues'
@@ -14,7 +14,6 @@ import { rectIntersectsReservedBand, bumpRectAboveReservedBand } from '../../lib
 import { calcTagId, effectiveSlots, isCalcTag, slotPinFraction } from '../../lib/propertyLayout'
 import { buildTagIndex, findLCA } from '../../lib/tagIndex'
 import type { TagIndex } from '../../lib/tagIndex'
-import { ActionButton } from '@/Components/primitives/ActionButton'
 import { CanvasEditOverlay } from './CanvasEditOverlay'
 import type { CanvasEditHandle } from './CanvasEditOverlay'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -68,7 +67,7 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
     const wasMoved = dragState.current.moved
     dragState.current = null
     setDragOffset(null)
-    if (!wasMoved) return
+    if (!wasMoved) { onToggleSelect(item); return }
 
     const container = containerRef.current
     if (!container) return
@@ -76,7 +75,7 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
     const newX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
     const newY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
     onMove(pin.target_id, newX, newY)
-  }, [onMove, pin.target_id, containerRef])
+  }, [onMove, pin.target_id, containerRef, onToggleSelect, item])
 
   const isDragging = dragOffset !== null && (dragState.current?.moved ?? false)
 
@@ -156,7 +155,6 @@ function flattenToWorld(tagIndex: TagIndex, rootId: string, explode?: ExplodeSpe
 
 
 
-const TAP_THRESHOLD = 8
 
 const BASE_CANVAS_SCALE = 3
 
@@ -175,16 +173,13 @@ export interface MapNavHandle {
 
 interface PropertyLocationMapProps {
   clinicId: string
-  clinicName: string
   locations: LocalPropertyLocation[]
   items: LocalPropertyItem[]
   mineIds?: Set<string>
   onCreateLocation: (data: Omit<PropertyLocation, 'id' | 'created_at' | 'updated_at'>) => Promise<{ success: boolean; location?: LocalPropertyLocation } | undefined>
   onDeleteLocation: (id: string) => Promise<unknown>
   onEditItem?: (id: string, updates: { location_id?: string | null }) => Promise<unknown>
-  onUpdateLocation?: (id: string, updates: Partial<PropertyLocation>) => Promise<unknown>
   onSelectItem?: (item: LocalPropertyItem) => void
-  onCreateItem?: () => void
   selectedItem?: LocalPropertyItem | null
   onSelectZone?: (locationId: string | null) => void
   onZoneDrawn?: (rect: { x: number; y: number; width: number; height: number }, canvasId: string) => void
@@ -196,17 +191,16 @@ function readLeftInset(el: HTMLElement | null): number {
   return parseFloat(getComputedStyle(el).getPropertyValue('--property-map-left-inset')) || 0
 }
 
-export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapProps>(function PropertyLocationMap({ clinicId, locations, items, mineIds, onCreateLocation, onDeleteLocation, onEditItem, onUpdateLocation, onSelectItem, onCreateItem, onSelectZone, onZoneDrawn, onDrawingChange, selectedItem }, ref) {
+export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapProps>(function PropertyLocationMap({ clinicId, locations, items, mineIds, onCreateLocation, onDeleteLocation, onEditItem, onSelectItem, onSelectZone, onZoneDrawn, onDrawingChange, selectedItem }, ref) {
   const store = usePropertyStore()
   const isMobile = useIsMobile()
   const zoomLiftRef = useRestingBottom<HTMLDivElement>()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [tagIndex, setTagIndex] = useState<TagIndex | null>(null)
   const [canvasScale, setCanvasScale] = useState(1)
+  const [viewScale, setViewScale] = useState(1)
   const [isEditing, setIsEditing] = useState(false)
   const [isDrawing, setIsDrawing] = useState(false)
-  const [isResizing, setIsResizing] = useState(false)
-  const [isMoving, setIsMoving] = useState(false)
   const [drawOnce, setDrawOnce] = useState(false)
   const [editCanvasId, setEditCanvasId] = useState<string | null>(null)
   const [editCanvasTags, setEditCanvasTags] = useState<LocationTag[]>([])
@@ -217,18 +211,13 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   editItemPinsRef.current = editItemPins
   const hiddenRootTagsRef = useRef<LocationTag[]>([])
   const editZoneOverlayRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ startX: number; startY: number; scrollX: number; scrollY: number; zoneId: string | null; itemId: string | null } | null>(null)
-  const suppressClickRef = useRef(false)
+  const dragRef = useRef<{ startX: number; startY: number; scrollX: number; scrollY: number } | null>(null)
   const lcaCleanupRef = useRef<(() => void) | null>(null)
   const isPinchingRef = useRef(false)
   const pinchEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [editSelectionCount, setEditSelectionCount] = useState(0)
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
-  const [itemMoveMode, setItemMoveMode] = useState(false)
   const [pendingItemDelete, setPendingItemDelete] = useState<LocalPropertyItem[] | null>(null)
-  const [namingState, setNamingState] = useState<{ index: number; existingLabel: string } | null>(null)
-  const [nameInput, setNameInput] = useState('')
-  const nameInputRef = useRef<HTMLInputElement>(null)
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null)
   const focusedItemIdRef = useRef<string | null>(null)
   focusedItemIdRef.current = focusedItemId
@@ -363,19 +352,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     const byTargetId = new Map<string, LocationTag>()
     for (const t of allWorldTags) byTargetId.set(t.target_id, t)
 
-    const depthOf = new Map<string, number>()
-    for (const tag of allWorldTags) {
-      let depth = 0
-      let canvasId = tag.location_id
-      while (canvasId && canvasId !== rootLocationId) {
-        depth++
-        const parentTag = byTargetId.get(canvasId)
-        if (!parentTag) break
-        canvasId = parentTag.location_id
-      }
-      depthOf.set(tag.target_id, depth)
-    }
-
     const ancestorIds = new Set<string>()
     if (selectedId) {
       ancestorIds.add(selectedId)
@@ -390,17 +366,16 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     return allWorldTags.filter((tag) => {
       if (hiddenOverviewZoneIds.has(tag.target_id) && tag.target_id !== selectedId && !ancestorIds.has(tag.target_id)) return false
       if (opaqueZoneIds?.has(tag.target_id)) return true
-      const depth = depthOf.get(tag.target_id) ?? 0
-      if (depth === 0) return true
+      if (!tag.location_id || tag.location_id === rootLocationId) return true
       if (tag.location_id === selectedId) return true
       if (ancestorIds.has(tag.target_id)) return true
 
       const parent = byTargetId.get(tag.location_id)
       if (!parent) return false
-      const parentFill = Math.max((parent.width ?? 0), (parent.height ?? 0)) * canvasScale
+      const parentFill = Math.max((parent.width ?? 0), (parent.height ?? 0)) * viewScale
       return parentFill >= LOD_FILL_THRESHOLD
     })
-  }, [allWorldTags, rootLocationId, canvasScale, store.selectedZoneId, hiddenOverviewZoneIds, opaqueZoneIds])
+  }, [allWorldTags, rootLocationId, viewScale, store.selectedZoneId, hiddenOverviewZoneIds, opaqueZoneIds])
 
   const visibleTagsWithPins: LocationTag[] = useMemo(() => {
     const selectedId = store.selectedZoneId
@@ -613,6 +588,21 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
 
   const zoomViaLCA = useCallback(
     (fromId: string, toId: string, toTag: LocationTag, center = false) => {
+      const liveIso = isEditingRef.current ? null : isoRef.current
+      if (liveIso) {
+        const toRect = { x: toTag.x, y: toTag.y, width: toTag.width ?? 0, height: toTag.height ?? 0 }
+        const opts = { targetId: toTag.target_id, leftInset: readLeftInset(scrollRef.current) }
+        if (liveIso.canShift(toRect, opts)) {
+          if (lcaCleanupRef.current) {
+            lcaCleanupRef.current()
+            lcaCleanupRef.current = null
+            store.setTransitionState('idle')
+          }
+          zoomToTag(toTag, center)
+          return
+        }
+      }
+
       if (!tagIndex || !rootLocationId) {
         zoomToTag(toTag, center)
         return
@@ -741,6 +731,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   const reFitRef = useRef<() => void>(() => {})
   reFitRef.current = () => {
     if (isPinchingRef.current) return
+    if (!isEditingRef.current && isoRef.current?.isUserAdjusted()) return
     const focusedItem = focusedItemIdRef.current
     if (focusedItem && focusItemPin(focusedItem)) return
     const pendingItem = pendingFocusItemRef.current
@@ -960,8 +951,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
 
     const begin = (cam: Cam | null) => {
       setIsDrawing(startDrawing)
-      setIsResizing(false)
-      setIsMoving(false)
       setIsoFlat(true)
       setIsEditing(true)
       isEditingRef.current = true
@@ -1031,14 +1020,9 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     isEditingRef.current = false
     requestAnimationFrame(() => reFitRef.current())
     setIsDrawing(false)
-    setIsResizing(false)
-    setIsMoving(false)
     setEditCanvasId(null)
     setEditItemPins([])
     setSelectedItemIds(new Set())
-    setItemMoveMode(false)
-    setNamingState(null)
-    setNameInput('')
     if (drawOnce) {
       setDrawOnce(false)
       onDrawingChangeRef.current?.(false)
@@ -1047,12 +1031,11 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
 
   const handleZoneSelectionChange = useCallback((count: number) => {
     setEditSelectionCount(count)
-    if (count > 0) { setSelectedItemIds(new Set()); setItemMoveMode(false) }
+    if (count > 0) setSelectedItemIds(new Set())
   }, [])
 
   const handleToggleItemSelect = useCallback((item: LocalPropertyItem) => {
     editRef.current?.clearSelection()
-    setItemMoveMode(false)
     setSelectedItemIds((prev) => {
       const next = new Set(prev)
       if (next.has(item.id)) next.delete(item.id)
@@ -1073,7 +1056,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     for (const it of sel) await store.removeItem(it.id)
     setEditItemPins((prev) => prev.filter((p) => !ids.has(p.target_id)))
     setSelectedItemIds(new Set())
-    setItemMoveMode(false)
     setPendingItemDelete(null)
   }, [pendingItemDelete, store])
 
@@ -1084,10 +1066,9 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     await store.mergeItems(source.id, target.id)
     setEditItemPins((prev) => prev.filter((p) => p.target_id !== source.id))
     setSelectedItemIds(new Set())
-    setItemMoveMode(false)
   }, [selectedItemIds, store])
 
-  useEffect(() => { setSelectedItemIds(new Set()); setItemMoveMode(false) }, [editCanvasId])
+  useEffect(() => { setSelectedItemIds(new Set()) }, [editCanvasId])
 
   const handleStartDrawZone = useCallback(async (parentId: string | null) => {
     if (!rootLocationId) {
@@ -1096,7 +1077,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     }
     const canvasId = parentId ?? rootLocationId
     store.selectZone(parentId)
-    setNamingState(null)
     setDrawOnce(true)
     onDrawingChangeRef.current?.(true)
     await handleEnterEdit(true, canvasId)
@@ -1122,25 +1102,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       onZoneDrawnRef.current?.(outRect, canvasId)
     }
   }, [editCanvasId, rootLocationId, handleExitEdit])
-
-  const handleExternalNameConfirm = useCallback(() => {
-    editRef.current?.confirmName(nameInput)
-    setNamingState(null)
-    setNameInput('')
-  }, [nameInput])
-
-  const handleExternalNameCancel = useCallback(() => {
-    editRef.current?.cancelName()
-    setNamingState(null)
-    setNameInput('')
-  }, [])
-
-  useEffect(() => {
-    if (namingState) {
-      setNameInput(namingState.existingLabel)
-      setTimeout(() => nameInputRef.current?.focus(), 50)
-    }
-  }, [namingState])
 
   const tagIndexRef = useRef(tagIndex)
   tagIndexRef.current = tagIndex
@@ -1326,55 +1287,28 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     [editCanvasId, rootLocationId, clinicId, onCreateLocation, onDeleteLocation, onEditItem, handleExitEdit, store],
   )
 
-  const drillUp = useCallback(() => {
-    if (!store.selectedZoneId) return
-
-    const currentLoc = locations.find((l) => l.id === store.selectedZoneId)
-    const parentId = currentLoc?.parent_id ?? null
-
-    if (parentId) {
-      store.selectZone(parentId)
-      const parentTag = allWorldTags.find((t) => t.target_id === parentId)
-      if (parentTag) zoomToTag(parentTag)
-    } else {
-      handleResetZoom()
-    }
-  }, [store, locations, allWorldTags, zoomToTag, handleResetZoom])
-
-
   const handlePanStart = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return
     if (e.clientX < 20 || e.clientX > window.innerWidth - 20) return
-    if (isEditing && isDrawing) return
+    if (isDrawing) return
     if ((e.target as HTMLElement).closest('[data-zoom-controls]')) return
-    if (isEditing && (e.target as HTMLElement).closest('[data-zone]')) return
-    if (isEditing && (e.target as HTMLElement).closest('[data-item-pin]')) return
-
-    if (isMobile && e.pointerType === 'touch' && !isEditing) return
+    if ((e.target as HTMLElement).closest('[data-zone]')) return
+    if ((e.target as HTMLElement).closest('[data-item-pin]')) return
 
     const el = scrollRef.current
     if (!el) return
 
-    const zoneEl = (e.target as HTMLElement).closest('[data-zone-target]')
-    const zoneId = zoneEl?.getAttribute('data-zone-target') ?? null
-    const itemEl = (e.target as HTMLElement).closest('[data-item-target]')
-    const itemId = itemEl?.getAttribute('data-item-target') ?? null
-    dragRef.current = { startX: e.clientX, startY: e.clientY, scrollX: el.scrollLeft, scrollY: el.scrollTop, zoneId, itemId }
+    dragRef.current = { startX: e.clientX, startY: e.clientY, scrollX: el.scrollLeft, scrollY: el.scrollTop }
 
     if (!isMobile && e.pointerType === 'mouse') {
       el.setPointerCapture(e.pointerId)
       el.style.cursor = 'grabbing'
     }
-  }, [isEditing, isDrawing, isMobile])
+  }, [isDrawing, isMobile])
 
   const handlePanMove = useCallback((e: React.PointerEvent) => {
     if (!dragRef.current) return
     if (!isMobile && e.pointerType === 'mouse') {
-      const dx = Math.abs(e.clientX - dragRef.current.startX)
-      const dy = Math.abs(e.clientY - dragRef.current.startY)
-      if (dx > TAP_THRESHOLD || dy > TAP_THRESHOLD) {
-        suppressClickRef.current = true
-      }
       const el = scrollRef.current
       if (!el) return
       el.scrollLeft = dragRef.current.scrollX - (e.clientX - dragRef.current.startX)
@@ -1383,63 +1317,16 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   }, [isMobile])
 
   const handlePanEnd = useCallback((e: React.PointerEvent) => {
-    const d = dragRef.current
-    if (!d) return
+    if (!dragRef.current) return
     dragRef.current = null
-
     if (!isMobile && e.pointerType === 'mouse') {
       const el = scrollRef.current
       if (el) {
         try { el.releasePointerCapture(e.pointerId) } catch {}
         el.style.cursor = ''
       }
-
-      if (!isEditing) {
-        const dx = Math.abs(e.clientX - d.startX)
-        const dy = Math.abs(e.clientY - d.startY)
-        if (dx < TAP_THRESHOLD && dy < TAP_THRESHOLD) {
-          suppressClickRef.current = true
-          if (d.itemId) {
-            const it = itemsRef.current.find((i) => i.id === d.itemId)
-            if (it) handleItemTap(it)
-          } else if (d.zoneId) {
-            handleZoneTap(d.zoneId)
-          } else if (store.selectedZoneId) {
-            if (!stepOutRef.current()) store.selectZone(null)
-          }
-        }
-      }
     }
-    setTimeout(() => { suppressClickRef.current = false }, 0)
-  }, [isMobile, isEditing, store, handleZoneTap, handleItemTap])
-
-  const handleCanvasClick = useCallback((e: React.MouseEvent) => {
-    if (isEditing) return
-    if (suppressClickRef.current) return
-    if ((e.target as HTMLElement).closest('[data-zone-target]')) return
-    if ((e.target as HTMLElement).closest('[data-zoom-controls]')) return
-    if (store.selectedZoneId) {
-      if (!stepOutRef.current()) store.selectZone(null)
-    }
-  }, [isEditing, store])
-
-  const contextId = store.selectedZoneId
-
-  const childLocations: LocalPropertyLocation[] = useMemo(() => {
-    return locations.filter((l) => (contextId ? l.parent_id === contextId : !l.parent_id))
-  }, [locations, contextId])
-
-  const childZoneCards = useMemo(() => {
-    return childLocations.map((loc) => {
-      const tag = allWorldTags.find((t) => t.target_id === loc.id)
-      return { location: loc, tag }
-    })
-  }, [childLocations, allWorldTags])
-
-  const contextItems: LocalPropertyItem[] = useMemo(() => {
-    if (!contextId) return items
-    return items.filter((i) => i.location_id === contextId)
-  }, [contextId, items])
+  }, [isMobile])
 
   const handleConfirmZoneDelete = useCallback(async () => {
     if (!pendingZoneDelete || !clinicId) return
@@ -1465,62 +1352,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
 
   const photoMap = usePropertyPhotoMap(locations)
 
-  const photoInputRef = useRef<HTMLInputElement>(null)
-  const [photoTargetId, setPhotoTargetId] = useState<string | null>(null)
-  const [holderBlockName, setHolderBlockName] = useState<string | null>(null)
-  const [inlinePrompt, setInlinePrompt] = useState<{ mode: 'rename'; value: string } | null>(null)
-  const inlineInputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (inlinePrompt) setTimeout(() => inlineInputRef.current?.focus(), 50)
-  }, [inlinePrompt])
-  useEffect(() => {
-    if (!store.selectedZoneId) { setInlinePrompt(null) }
-  }, [store.selectedZoneId])
-
-  const handlePhotoUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file || !photoTargetId || !onUpdateLocation) return
-    try {
-      const { resizeImage } = await import('../../Utilities/imageUtils')
-      const resized = await resizeImage(file, 800, 0.7)
-      const prev = locations.find(l => l.id === photoTargetId)?.photo_ref
-      await onUpdateLocation(photoTargetId, await commitPropertyPhoto(resized, 'property_locations', prev))
-    } catch {  }
-    e.target.value = ''
-    setPhotoTargetId(null)
-  }, [photoTargetId, onUpdateLocation, locations])
-
-  const triggerPhotoUpload = useCallback((locationId: string) => {
-    setPhotoTargetId(locationId)
-    photoInputRef.current?.click()
-  }, [])
-
-  const isZoomed = canvasScale > 1 / BASE_CANVAS_SCALE
-
-  const handleRenameZoneConfirm = useCallback(async (newName: string) => {
-    if (!store.selectedZoneId || !newName.trim() || !onUpdateLocation) return
-    const trimmed = newName.trim()
-
-    await onUpdateLocation(store.selectedZoneId, { name: trimmed })
-
-    const tag = allWorldTags.find((t) => t.target_id === store.selectedZoneId)
-    if (tag && tagIndex) {
-      const parentCanvasTags = tagIndex.byCanvas.get(tag.location_id) ?? []
-      const updated = parentCanvasTags.map((t) =>
-        t.target_id === store.selectedZoneId ? { ...t, label: trimmed } : t,
-      )
-      await upsertLocationTags(tag.location_id, updated)
-      store.bumpTagVersion()
-    }
-  }, [store, allWorldTags, tagIndex, onUpdateLocation])
-
-  const handleInlineConfirm = useCallback(async () => {
-    if (!inlinePrompt?.value.trim()) return
-    const value = inlinePrompt.value.trim()
-    setInlinePrompt(null)
-    await handleRenameZoneConfirm(value)
-  }, [inlinePrompt, handleRenameZoneConfirm])
+  const isZoomed = viewScale > 1 / BASE_CANVAS_SCALE
 
   const zoomBy = useCallback((factor: number) => {
     if (!isEditingRef.current && isoRef.current) {
@@ -1623,33 +1455,12 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     }
   }, [zoomBy])
 
-  useEffect(() => {
-    const el = scrollRef.current
-    if (!el || (!isMoving && !isResizing && !itemMoveMode)) return
-
-    const prevent = (e: TouchEvent) => {
-      if (e.touches.length >= 2) return
-      e.preventDefault()
-    }
-
-    el.addEventListener('touchmove', prevent, { passive: false })
-    return () => el.removeEventListener('touchmove', prevent)
-  }, [isMoving, isResizing, itemMoveMode])
-
   const contentW = vpSize.w * canvasScale
   const contentH = contentW / WORLD_ASPECT
   const padX = vpSize.w
   const padY = vpSize.h
   const totalW = contentW + padX * 2
   const totalH = contentH + padY * 2
-
-  const hasSelectedPhoto = store.selectedZoneId ? !!(photoMap?.get(store.selectedZoneId)) : false
-
-  const selectedZoneLabel = store.selectedZoneId
-    ? allWorldTags.find((t) => t.target_id === store.selectedZoneId)?.label
-      ?? locations.find((l) => l.id === store.selectedZoneId)?.name
-      ?? 'Canvas'
-    : 'All Items'
 
   const itemSel = selectedItemIds.size
   const zoneSel = itemSel === 0 ? editSelectionCount : 0
@@ -1682,7 +1493,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
           onItemTap={handleItemTap}
           onSelectFloor={handleSelectFloor}
           onBackgroundTap={handleIsoBackgroundTap}
-          onScaleChange={isEditing ? undefined : setCanvasScale}
+          onScaleChange={setViewScale}
           visibleBeforeFrame={didInitialFitRef.current}
           flat={isoFlat}
           editing={isEditing}
@@ -1690,14 +1501,13 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         />
         <div
           ref={scrollRef}
-          className={`absolute inset-0 isolate ${isEditing ? 'overflow-auto' : 'overflow-hidden pointer-events-none'} ${isEditing ? (isDrawing ? 'cursor-crosshair' : isResizing ? 'cursor-nwse-resize' : isMoving ? 'cursor-move' : 'cursor-default') : 'cursor-default'}`}
-          style={{ touchAction: (isDrawing || isMoving || isResizing || itemMoveMode) ? 'none' : 'pan-x pan-y', scrollbarWidth: 'none' }}
+          className={`absolute inset-0 isolate ${isEditing ? 'overflow-auto' : 'overflow-hidden pointer-events-none'} ${isEditing && isDrawing ? 'cursor-crosshair' : 'cursor-default'}`}
+          style={{ touchAction: isDrawing ? 'none' : 'pan-x pan-y', scrollbarWidth: 'none' }}
           onScroll={isEditing ? syncIsoToScroll : undefined}
           onPointerDown={isEditing ? handlePanStart : undefined}
           onPointerMove={isEditing ? handlePanMove : undefined}
           onPointerUp={isEditing ? handlePanEnd : undefined}
           onPointerCancel={isEditing ? handlePanEnd : undefined}
-          onClick={isEditing ? handleCanvasClick : undefined}
         >
           {isEditing && parentBounds ? (
             <div className="relative" style={{ width: totalW, height: totalH }}>
@@ -1716,16 +1526,12 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                       tags={editCanvasTags}
                       canvasId={editCanvasId!}
                       drawMode={isDrawing}
-                      resizeMode={isResizing}
-                      moveMode={isMoving}
                       scale={1}
                       editRef={editRef}
                       onSave={handleEditSave}
                       onDeleteZone={(targetId, label) => setPendingZoneDelete({ targetId, label })}
                       onSelectionChange={handleZoneSelectionChange}
                       photoMap={photoMap}
-                      externalNamePrompt
-                      onNamingChange={setNamingState}
                       onDrawComplete={handleDrawOnceComplete}
                     />
                     {parentBounds.rects && parentBounds.rects.length > 0 && (
@@ -1765,7 +1571,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                             mine={!!mineIds?.has(item.id)}
                             containerRef={editZoneOverlayRef}
                             selected={selectedItemIds.has(pin.target_id)}
-                            draggable={itemMoveMode && selectedItemIds.size === 1 && selectedItemIds.has(pin.target_id)}
+                            draggable={selectedItemIds.size === 1 && selectedItemIds.has(pin.target_id)}
                             onMove={(targetId, newX, newY) =>
                               setEditItemPins((prev) =>
                                 prev.map((p) => (p.target_id === targetId ? { ...p, x: newX, y: newY } : p)),
@@ -1787,16 +1593,12 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                   tags={editCanvasTags}
                   canvasId={editCanvasId || rootLocationId!}
                   drawMode={isDrawing}
-                  resizeMode={isResizing}
-                  moveMode={isMoving}
                   scale={1}
                   editRef={editRef}
                   onSave={handleEditSave}
                   onDeleteZone={(targetId, label) => setPendingZoneDelete({ targetId, label })}
                   onSelectionChange={handleZoneSelectionChange}
                   photoMap={photoMap}
-                  externalNamePrompt
-                  onNamingChange={setNamingState}
                   onDrawComplete={handleDrawOnceComplete}
                 />
               </div>
@@ -1858,30 +1660,12 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
           <div className={`absolute right-3 z-20 flex flex-col items-end ${isMobile ? 'top-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]' : 'top-3'}`}>
             <div className="rounded-full border border-tertiary/20 bg-themewhite p-0.5 flex items-center shadow-sm">
               <button
-                onClick={() => { setIsDrawing((d) => !d); setIsResizing(false); setIsMoving(false) }}
+                onClick={() => setIsDrawing((d) => !d)}
                 className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${isDrawing ? 'bg-themeblue3 text-white' : 'text-tertiary hover:text-primary'}`}
                 title="Draw zone"
               >
                 <PenTool size={15} />
               </button>
-              {zoneSel === 1 && (
-                <button
-                  onClick={() => { setIsMoving((m) => !m); setIsDrawing(false); setIsResizing(false) }}
-                  className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${isMoving ? 'bg-themegreen text-white' : 'text-tertiary hover:text-primary'}`}
-                  title="Move"
-                >
-                  <Move size={15} />
-                </button>
-              )}
-              {zoneSel === 1 && (
-                <button
-                  onClick={() => { setIsResizing((r) => !r); setIsDrawing(false); setIsMoving(false) }}
-                  className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${isResizing ? 'bg-themeyellow text-white' : 'text-tertiary hover:text-primary'}`}
-                  title="Resize"
-                >
-                  <Maximize2 size={15} />
-                </button>
-              )}
               {zoneSel >= 1 && <div className="h-5 w-px shrink-0 bg-tertiary/15" />}
               {zoneSel >= 1 && (
                 <button
@@ -1921,15 +1705,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                 </button>
               )}
               {itemSel >= 1 && <div className="h-5 w-px shrink-0 bg-tertiary/15" />}
-              {itemSel === 1 && (
-                <button
-                  onClick={() => setItemMoveMode((m) => !m)}
-                  className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${itemMoveMode ? 'bg-themegreen text-white' : 'text-tertiary hover:text-primary'}`}
-                  title="Move"
-                >
-                  <Move size={15} />
-                </button>
-              )}
               {itemSel >= 1 && (
                 <button
                   onClick={handleDeleteSelectedItems}
@@ -1965,170 +1740,15 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
               </button>
             </div>
 
-            {drawOnce && !namingState && (
+            {drawOnce && (
               <div className="mt-1.5 px-4 py-2 rounded-full bg-themewhite2 border border-themeblue3/20 shadow-sm text-[9pt] font-medium text-themeblue2">
                 Draw the new zone
               </div>
             )}
-
-            {namingState && (
-              <div className="mt-1.5 flex items-center gap-2 w-[calc(100vw-2rem)] max-w-xs">
-                <input
-                  ref={nameInputRef}
-                  type="text"
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleExternalNameConfirm()
-                    if (e.key === 'Escape') handleExternalNameCancel()
-                  }}
-                  placeholder={namingState.existingLabel ? 'Rename zone' : 'Name this zone'}
-                  className="flex-1 min-w-0 rounded-full py-2.5 px-4 border border-themeblue1/30 shadow-xs bg-themewhite2 focus:outline-none text-base text-primary placeholder:text-tertiary transition-all duration-300"
-                />
-                <button
-                  onClick={handleExternalNameCancel}
-                  className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-themewhite2 border border-themeblue3/10 text-tertiary hover:text-primary active:scale-95 transition-all duration-300"
-                >
-                  <X size={20} />
-                </button>
-                <button
-                  onClick={handleExternalNameConfirm}
-                  disabled={!nameInput.trim()}
-                  className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-themeblue3 text-white border border-themeblue1/30 disabled:opacity-30 active:scale-95 transition-all duration-300"
-                >
-                  <Check size={20} />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {store.selectedZoneId && !onSelectZone && (!isEditing || !!inlinePrompt) && (
-          <div className="absolute top-[72px] right-3 z-40 w-52 max-h-[60%] flex flex-col rounded-xl border border-tertiary/15 bg-themewhite shadow-md overflow-hidden">
-            <div className="shrink-0 flex items-center gap-1 px-3 py-2 bg-themewhite3/50 border-b border-primary/10">
-              {inlinePrompt ? (
-                <>
-                  <input
-                    ref={inlineInputRef}
-                    type="text"
-                    value={inlinePrompt.value}
-                    onChange={(e) => setInlinePrompt((p) => p ? { ...p, value: e.target.value } : p)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleInlineConfirm()
-                      if (e.key === 'Escape') setInlinePrompt(null)
-                    }}
-                    onBlur={handleInlineConfirm}
-                    className="flex-1 min-w-0 text-[9pt] font-medium text-primary bg-transparent border-b border-themeblue3/50 focus:outline-none"
-                  />
-                  <button
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setInlinePrompt(null)}
-                    className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
-                  >
-                    <X size={11} />
-                  </button>
-                  <button
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={handleInlineConfirm}
-                    disabled={!inlinePrompt.value.trim()}
-                    className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-themeblue2 active:scale-95 transition-all disabled:opacity-30"
-                  >
-                    <Check size={11} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  {locations.find((l) => l.id === store.selectedZoneId)?.parent_id && (
-                    <button
-                      onClick={drillUp}
-                      className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                      aria-label="Back to parent zone"
-                    >
-                      <ChevronLeft size={12} />
-                    </button>
-                  )}
-                  <span
-                    className="text-[9pt] font-medium text-primary truncate flex-1 cursor-text"
-                    onClick={() => setInlinePrompt({ mode: 'rename', value: selectedZoneLabel ?? '' })}
-                  >
-                    {selectedZoneLabel}
-                  </span>
-                  <button
-                    onClick={() => store.selectZone(null)}
-                    className="shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                  >
-                    <X size={11} />
-                  </button>
-                </>
-              )}
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {childZoneCards.length === 0 && contextItems.length === 0 ? (
-                <p className="text-[9pt] text-tertiary text-center py-4 px-3">Nothing here yet</p>
-              ) : (
-                <>
-                  {childZoneCards.map(({ location, tag }) => {
-                    const itemCount = items.filter((i) => i.location_id === location.id).length
-                    return (
-                      <button
-                        key={location.id}
-                        onClick={() => tag ? handleZoneTap(location.id) : store.selectZone(location.id)}
-                        className="w-full flex items-center gap-2 px-3 py-2.5 hover:bg-themeblue3/5 active:bg-themeblue3/10 transition-colors border-b border-primary/5 last:border-b-0"
-                      >
-                        <div className="w-2 h-2 rounded-sm bg-themeblue3/40 shrink-0" />
-                        <span className="text-[9pt] font-medium text-primary truncate flex-1 text-left">{location.name}</span>
-                        {itemCount > 0 && <span className="text-[9pt] text-tertiary shrink-0">{itemCount}</span>}
-                        <ChevronRight size={12} className="text-tertiary shrink-0" />
-                      </button>
-                    )
-                  })}
-                  {childZoneCards.length > 0 && contextItems.length > 0 && (
-                    <div className="h-px bg-primary/10 mx-3 my-0.5" />
-                  )}
-                  {contextItems.map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => onSelectItem?.(item)}
-                      className="w-full flex items-center gap-2 px-3 py-2.5 hover:bg-tertiary/5 active:bg-tertiary/10 transition-colors border-b border-primary/5 last:border-b-0"
-                    >
-                      <span className="text-[9pt] text-primary truncate flex-1 text-left">{item.name}</span>
-                      <ChevronRight size={12} className="text-tertiary shrink-0" />
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
-
-            <div className="shrink-0 border-t border-primary/10">
-              <div className="flex items-center justify-around px-3 py-2">
-                <ActionButton icon={Plus} label="Add child zone" onClick={() => handleEnterEdit(true)} />
-                <ActionButton icon={Camera} label={hasSelectedPhoto ? 'Change photo' : 'Add photo'} onClick={() => triggerPhotoUpload(store.selectedZoneId!)} />
-                {onCreateItem && <ActionButton icon={Package} label="New item" onClick={onCreateItem} />}
-                {hasSelectedPhoto && <ActionButton icon={X} label="Remove photo" onClick={() => onUpdateLocation?.(store.selectedZoneId!, removePropertyPhoto(locations.find(l => l.id === store.selectedZoneId)?.photo_ref))} />}
-                <ActionButton
-                  icon={Trash2}
-                  label="Delete zone"
-                  onClick={() => {
-                    if (!store.selectedZoneId) return
-                    const loc = locations.find((l) => l.id === store.selectedZoneId)
-                    if (loc?.holder_user_id) { setHolderBlockName(loc.name); return }
-                    setPendingZoneDelete({ targetId: store.selectedZoneId, label: selectedZoneLabel })
-                  }}
-                />
-              </div>
-            </div>
           </div>
         )}
 
       </div>
-
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handlePhotoUpload}
-      />
 
       <ConfirmDialog
         visible={!!pendingZoneDelete}
@@ -2151,15 +1771,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         variant="danger"
         onConfirm={handleConfirmItemDelete}
         onCancel={() => setPendingItemDelete(null)}
-      />
-
-      <ConfirmDialog
-        visible={!!holderBlockName}
-        title="Can't delete this location"
-        subtitle={`${holderBlockName} is an active cluster member. Remove them from the cluster to delete their location.`}
-        confirmLabel="Got it"
-        onConfirm={() => setHolderBlockName(null)}
-        onCancel={() => setHolderBlockName(null)}
       />
     </div>
   )

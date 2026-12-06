@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { ChevronDown, Map as MapIcon, MapPin, Plus } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuAction, MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 import type { OverlayOption } from './EventForm'
@@ -84,25 +84,12 @@ export function LocationPicker({
         const matchedFeatures = q ? features.filter(f => f.label.toLowerCase().includes(q)) : features
         if (!nameHit && matchedFeatures.length === 0) continue
         const isLinked = linkedOverlaySet.has(o.id)
-        const linkedFeatureCount = featureAnchorMap.get(o.id)?.size ?? 0
-        rows.push({
-          id: o.id,
-          label: o.name,
-          sub: isLinked
-            ? 'All features included'
-            : linkedFeatureCount > 0
-            ? `${linkedFeatureCount} of ${features.length} feature${features.length === 1 ? '' : 's'}`
-            : `${features.length} feature${features.length === 1 ? '' : 's'}`,
-          icon: MapIcon,
-          selected: isLinked,
-        })
+        rows.push({ id: o.id, label: o.name, selected: isLinked })
         if (isLinked) continue
         for (const f of matchedFeatures) {
           rows.push({
             id: `${o.id}${FEATURE_SEP}${f.id}`,
             label: f.label,
-            sub: o.name,
-            icon: MapPin,
             selected: featureAnchorMap.get(o.id)?.has(f.id) ?? false,
           })
         }

@@ -875,8 +875,9 @@ export function TrainingPanel({
       level={level}
       explode={explode}
       insets={isMobile
-        ? { left: 60, right: 16, top: 16, bottom: 16 + canvasSheetInset }
+        ? { left: 60, right: 16, top: 16, bottom: 16 }
         : { left: 60, right: 72, top: 24, bottom: 96 }}
+      sheetInset={isMobile ? canvasSheetInset : 0}
       selectedBuildingId={canvasModel.selectedBuildingId}
       selectedStemId={canvasModel.selectedStemId}
       selectedGroupId={canvasModel.selectedGroupId}
@@ -1013,7 +1014,6 @@ export function TrainingPanel({
                 {drillSubtitle && <div className="truncate text-[9pt] text-tertiary font-mono">{drillSubtitle}</div>}
               </div>
             ) : undefined}
-            height="fit"
             maxHeight={drill ? drillSheetHeight : MAP_SHEET_VH}
             maxBodyHeight={drillCapped ? MAP_SHEET_BODY_PX : undefined}
             onHeightChange={handleSheetHeight}

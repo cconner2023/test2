@@ -7,9 +7,10 @@ import { DrawerTravelContext, type DrawerTravel } from '@/Components/primitives/
 import { useNavigationStore } from '@/stores/useNavigationStore'
 import { SHELL_HOST_ID, useShellStore } from '@/stores/useShellStore'
 import type { ShellSearchScope } from '@/Hooks/search/searchScope'
+import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport'
 
 const PARTIAL_TOP = 'calc(var(--sat, 0px) + var(--nav-h,4rem) + 4px)'
-const ROW_H = 58
+export const SHELL_ROW_H = 58
 const BAR_H = 74
 const BAR_GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0.09 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>',
@@ -33,6 +34,15 @@ export interface ShellCardApi {
   }
 }
 
+export function ShellGrabber() {
+  return (
+    <div
+      aria-hidden
+      className="absolute left-1/2 top-[7px] -ml-[19px] w-[38px] h-[5px] rounded-full bg-tertiary/25"
+    />
+  )
+}
+
 export const ShellCardContext = createContext<ShellCardApi | null>(null)
 export const useShellCard = () => useContext(ShellCardContext)
 
@@ -51,41 +61,6 @@ interface ComponentCardProps {
   glass?: boolean
   searchScope?: ShellSearchScope
   children: ReactNode | ((close: () => void) => ReactNode)
-}
-
-type Keyboard = { top: number; bottom: number } | null
-
-function useKeyboardViewport(active: boolean): Keyboard {
-  const [kb, setKb] = useState<Keyboard>(null)
-  useEffect(() => {
-    const vv = window.visualViewport
-    if (!active || !vv) { setKb(null); return }
-    let base = vv.height
-    let baseWidth = window.innerWidth
-    const fit = () => {
-      if (window.innerWidth !== baseWidth) { baseWidth = window.innerWidth; base = vv.height }
-      base = Math.max(base, vv.height, document.documentElement.clientHeight)
-      if (base - vv.height <= 80) { setKb((p) => (p ? null : p)); return }
-      const top = Math.max(0, vv.offsetTop)
-      const bottom = Math.max(0, window.innerHeight - vv.offsetTop - vv.height)
-      setKb((p) => (p && p.top === top && p.bottom === bottom ? p : { top, bottom }))
-    }
-    fit()
-    vv.addEventListener('resize', fit)
-    vv.addEventListener('scroll', fit)
-    window.addEventListener('resize', fit)
-    const settle = () => requestAnimationFrame(fit)
-    document.addEventListener('focusin', settle)
-    document.addEventListener('focusout', settle)
-    return () => {
-      vv.removeEventListener('resize', fit)
-      vv.removeEventListener('scroll', fit)
-      window.removeEventListener('resize', fit)
-      document.removeEventListener('focusin', settle)
-      document.removeEventListener('focusout', settle)
-    }
-  }, [active])
-  return kb
 }
 
 const hostMoving = () =>!!document.getElementById(SHELL_HOST_ID)?.style.transform
@@ -228,7 +203,7 @@ export function ComponentCard({
   const hasBar = !!barOwner
   const close = () => requestClose('right')
   const content = typeof children === 'function' ? children(close) : children
-  const rowHeight = `${ROW_H}px`
+  const rowHeight = `${SHELL_ROW_H}px`
   const transform = phase === 'enter' || phase === 'out-right'
     ? 'translateX(105%)'
     : phase === 'out-down'
@@ -290,10 +265,7 @@ export function ComponentCard({
             style={{ height: rowHeight, touchAction: 'none' }}
           >
             {glass && <GlassBand edge="top" className="inset-0" />}
-            <div
-              aria-hidden
-              className="absolute left-1/2 top-[7px] -ml-[19px] w-[38px] h-[5px] rounded-full bg-tertiary/25"
-            />
+            <ShellGrabber />
             <DesktopChrome>
               <div className="flex items-center gap-0.5 min-w-0">
                 {showBack && onBack && <PillButton icon={ChevronLeft} onClick={onBack} label="Go back" />}

@@ -11,6 +11,7 @@ import type { ParsedNote } from '../Utilities/NoteCodec';
 import type { TC3Card } from '../Types/TC3Types';
 import { assembleNote, formatSignature } from '../Utilities/NoteFormatter';
 import { formatHistory } from '../Utilities/noteHistory';
+import { NOTE_HEADERS, algorithmHeader } from '../Utilities/noteHeaders';
 import { medevacFromCompact, medevacToText } from '../lib/reportExport';
 import type { MedevacRequest } from '../Types/MedevacTypes';
 
@@ -83,10 +84,15 @@ export const useNoteImport = () => {
         // 1b. Provider-only note (PRV prefix) — no algorithm to reconstruct
         if (parsed.symptomCode === 'PRV') {
             const parts: string[] = [];
-            if (parsed.providerHpi) { parts.push('HPI'); parts.push(parsed.providerHpi); }
-            if (parsed.providerPe) { parts.push(''); parts.push('Physical Exam'); parts.push(parsed.providerPe); }
-            if (parsed.providerAssessment) { parts.push(''); parts.push('Assessment'); parts.push(parsed.providerAssessment); }
-            if (parsed.providerPlan) { parts.push(''); parts.push('Plan'); parts.push(parsed.providerPlan); }
+            const prvHistory = formatHistory(parsed.providerHistory);
+            if (parsed.providerHpi || prvHistory) {
+                parts.push(NOTE_HEADERS.subjective);
+                if (parsed.providerHpi) parts.push(parsed.providerHpi);
+                if (prvHistory) parts.push(prvHistory);
+            }
+            if (parsed.providerPe) { parts.push(''); parts.push(NOTE_HEADERS.objective); parts.push(parsed.providerPe); }
+            if (parsed.providerAssessment) { parts.push(''); parts.push(NOTE_HEADERS.assessment); parts.push(parsed.providerAssessment); }
+            if (parsed.providerPlan) { parts.push(''); parts.push(NOTE_HEADERS.plan); parts.push(parsed.providerPlan); }
             const providerAuthor = parsed.providerUser
                 ? formatSignature(parsed.providerUser) || 'Unknown Provider'
                 : 'Unknown Provider';
@@ -169,35 +175,39 @@ export const useNoteImport = () => {
                 parts.push(header);
                 parts.push(combined);
             };
-            addMerged('HPI:', medicSubjective || undefined, providerSubjective || undefined);
-            addMerged('PHYSICAL EXAM:', result.sections.physicalExam, parsed.providerPe);
-            if (result.sections.algorithm) { parts.push(''); const t = selectedSymptom?.icon && selectedSymptom?.text ? `${selectedSymptom.icon}: ${selectedSymptom.text}:` : 'ALGORITHM:'; parts.push(t); parts.push(result.sections.algorithm); }
-            if (result.sections.differentials) { parts.push(''); parts.push('DIFFERENTIALS:'); parts.push(result.sections.differentials); }
-            if (result.sections.decisionMaking) { parts.push(''); parts.push('DECISION MAKING:'); parts.push(result.sections.decisionMaking); }
-            addMerged('ASSESSMENT:', result.sections.assessment, parsed.providerAssessment);
-            addMerged('PLAN:', result.sections.plan, parsed.providerPlan);
+            if (result.sections.chiefComplaint) {
+                parts.push(NOTE_HEADERS.chiefComplaint);
+                parts.push(result.sections.chiefComplaint);
+            }
+            addMerged(NOTE_HEADERS.subjective, medicSubjective || undefined, providerSubjective || undefined);
+            addMerged(NOTE_HEADERS.objective, result.sections.physicalExam, parsed.providerPe);
+            if (result.sections.algorithm) { parts.push(''); parts.push(algorithmHeader(selectedSymptom)); parts.push(result.sections.algorithm); }
+            if (result.sections.differentials) { parts.push(''); parts.push(NOTE_HEADERS.differentials); parts.push(result.sections.differentials); }
+            if (result.sections.decisionMaking) { parts.push(''); parts.push(NOTE_HEADERS.decisionMaking); parts.push(result.sections.decisionMaking); }
+            addMerged(NOTE_HEADERS.assessment, result.sections.assessment, parsed.providerAssessment);
+            addMerged(NOTE_HEADERS.plan, result.sections.plan, parsed.providerPlan);
             if (medicSig) { parts.push(''); parts.push(medicSig); }
             fullNote = parts.join('\n').trim();
         } else if (hasMixed) {
             // Layout: [header, medicText, providerText, isMedicOnly]
-            const layout: [string, string | undefined, string | undefined, boolean][] = [
-                ['HPI:', medicSubjective || undefined, providerSubjective || undefined, false],
-                ['PHYSICAL EXAM:', result.sections.physicalExam, parsed.providerPe, false],
-            ];
+            const layout: [string, string | undefined, string | undefined, boolean][] = [];
+            if (result.sections.chiefComplaint) {
+                layout.push([NOTE_HEADERS.chiefComplaint, result.sections.chiefComplaint, undefined, true]);
+            }
+            layout.push([NOTE_HEADERS.subjective, medicSubjective || undefined, providerSubjective || undefined, false]);
+            layout.push([NOTE_HEADERS.objective, result.sections.physicalExam, parsed.providerPe, false]);
             // Algorithm, DDx + Decision Making are medic-only sections
             if (result.sections.algorithm) {
-                const title = selectedSymptom?.icon && selectedSymptom?.text
-                    ? `${selectedSymptom.icon}: ${selectedSymptom.text}:` : 'ALGORITHM:';
-                layout.push([title, result.sections.algorithm, undefined, true]);
+                layout.push([algorithmHeader(selectedSymptom), result.sections.algorithm, undefined, true]);
             }
             if (result.sections.differentials) {
-                layout.push(['DIFFERENTIALS:', result.sections.differentials, undefined, true]);
+                layout.push([NOTE_HEADERS.differentials, result.sections.differentials, undefined, true]);
             }
             if (result.sections.decisionMaking) {
-                layout.push(['DECISION MAKING:', result.sections.decisionMaking, undefined, true]);
+                layout.push([NOTE_HEADERS.decisionMaking, result.sections.decisionMaking, undefined, true]);
             }
-            layout.push(['ASSESSMENT:', result.sections.assessment, parsed.providerAssessment, false]);
-            layout.push(['PLAN:', result.sections.plan, parsed.providerPlan, false]);
+            layout.push([NOTE_HEADERS.assessment, result.sections.assessment, parsed.providerAssessment, false]);
+            layout.push([NOTE_HEADERS.plan, result.sections.plan, parsed.providerPlan, false]);
 
             // Every block is signed by its author; provider amendments are disclosed
             const providerLine = providerSig || 'Unknown Provider';

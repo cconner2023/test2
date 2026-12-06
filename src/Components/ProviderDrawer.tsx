@@ -68,6 +68,7 @@ export interface ImportedMedicNote {
   medicPlan: string
   medicPeState: PEState | null
   medicSymptomCode: string
+  medicChiefComplaint: string
   medicName: string
   medicSignature: string
   amended: boolean
@@ -97,6 +98,7 @@ function buildImportedMedicNote(parsed: ParsedNote, algorithmOptions: AlgorithmO
     medicPlan: parsed.planText || '',
     medicPeState: peState?.mode === 'template' && peState.blockKeys ? peState : null,
     medicSymptomCode: parsed.symptomCode,
+    medicChiefComplaint: assembled.sections.chiefComplaint ?? '',
     medicName: authorLabel, medicSignature: authorLabel,
     amended: parsed.flags.amended,
   }
@@ -828,7 +830,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             isOpen={templateDrawerOpen}
             onClose={() => setTemplateDrawerOpen(false)}
             title="Templates"
-            height="fit"
             maxHeight={60}
             backdrop="none"
             zIndex={1200}

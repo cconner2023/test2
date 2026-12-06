@@ -925,7 +925,22 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       map.flyTo({ center: [lng, lat], zoom: z != null ? toLibreZoom(z) : map.getZoom(), duration: motion(1200) });
     },
     fitBounds: (bbox: [number, number, number, number]) => {
-      mapRef.current?.fitBounds(bboxBounds(bbox), { padding: 40, maxZoom: toLibreZoom(15) });
+      const map = mapRef.current;
+      if (!map) return;
+      requestAnimationFrame(() => {
+        map.resize(PROGRAMMATIC);
+        const cam = map.cameraForBounds(bboxBounds(bbox), { padding: 40, maxZoom: toLibreZoom(15) });
+        if (cam?.center != null) {
+          map.flyTo({ center: cam.center, zoom: cam.zoom ?? map.getZoom(), duration: motion(800) });
+          return;
+        }
+        const [west, south, east, north] = bbox;
+        map.flyTo({
+          center: [(west + east) / 2, (south + north) / 2],
+          zoom: Math.max(map.getZoom(), toLibreZoom(14)),
+          duration: motion(800),
+        });
+      });
     },
     invalidateSize: () => {
       mapRef.current?.resize(PROGRAMMATIC);
@@ -1106,7 +1121,11 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           </button>
           <button
             type="button"
-            onClick={onOpenMyLocation ?? handleRecenterGps}
+            onClick={() => {
+              if (!onOpenMyLocation) { handleRecenterGps(); return; }
+              if (gpsPositionRef.current) setGpsSelected(true);
+              onOpenMyLocation();
+            }}
             style={{ width: THUMB, height: THUMB }}
             className={`shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${
               myLocationShared ? 'text-themegreen' : 'text-tertiary hover:text-primary'

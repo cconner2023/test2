@@ -13,6 +13,7 @@ import { useIsMobile } from '../../Hooks/useIsMobile'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useOffRosterAdd } from '../Messages/useOffRosterAdd'
 import { SharedMediaGrid } from '../Messages/SharedMediaGrid'
+import { AttachmentViewer } from '../Messages/AttachmentViewer'
 import { displayGroupName, type GroupInfo, type GroupMember } from '../../lib/signal/groupTypes'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
@@ -107,6 +108,7 @@ export function ConversationInfoPanel({
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDirect, setConfirmDirect] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<string | null>(null)
+  const [viewerMessageId, setViewerMessageId] = useState<string | null>(null)
   const isMobile = useIsMobile()
 
   const navRef = useRef<StackNav | null>(null)
@@ -213,6 +215,8 @@ export function ConversationInfoPanel({
     onJumpToMessage?.(messageId)
     onClose()
   }, [onJumpToMessage, onClose])
+
+  const viewerMessage = isOpen && viewerMessageId ? messages.find(m => m.id === viewerMessageId) ?? null : null
 
   const rootTitle = group ? 'Group Info' : (peer?.name ?? 'Info')
 
@@ -347,7 +351,7 @@ export function ConversationInfoPanel({
   }
 
   // ── Root view (governance / identity + shared media) ───────────────────────
-  const mediaSection = <SharedMediaGrid messages={messages} onSelect={jumpTo} />
+  const mediaSection = <SharedMediaGrid messages={messages} onSelect={setViewerMessageId} />
 
   const directIdentity = peer?.sub ? (
     <p className="px-4 pt-3 pb-1 text-[10pt] text-tertiary truncate">{peer.sub}</p>
@@ -515,14 +519,23 @@ export function ConversationInfoPanel({
   }
 
   return (
-    <PaneStack
-      isOpen={isOpen}
-      onClose={onClose}
-      initial={{ key: 'root' }}
-      screens={screens}
-      navRef={navRef}
-      maxHeight={60}
-      zIndex={1200}
-    />
+    <>
+      <PaneStack
+        isOpen={isOpen}
+        onClose={onClose}
+        initial={{ key: 'root' }}
+        screens={screens}
+        navRef={navRef}
+        maxHeight={60}
+        zIndex={1200}
+      />
+      {viewerMessage && (
+        <AttachmentViewer
+          message={viewerMessage}
+          onClose={() => setViewerMessageId(null)}
+          onShowInChat={onJumpToMessage ? () => { setViewerMessageId(null); jumpTo(viewerMessage.id) } : undefined}
+        />
+      )}
+    </>
   )
 }

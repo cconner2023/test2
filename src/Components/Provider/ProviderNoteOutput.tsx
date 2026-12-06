@@ -15,6 +15,7 @@ import { useNoteExportFlow, type NoteExportFlow } from '../NoteExportPane';
 import { formatDob, type PatientIdentification, type SF600Stamp } from '../../Utilities/SF600Export';
 import type { DD689Extras } from '../../Utilities/DD689Export';
 import { formatHistory, type NoteHistory } from '../../Utilities/noteHistory';
+import { NOTE_HEADERS } from '../../Utilities/noteHeaders';
 
 import type { ImportedMedicNote } from '../ProviderDrawer'
 
@@ -67,12 +68,17 @@ export function useProviderNoteOutput({
         // Histories ride the provider's SUBJECTIVE block: the provider confirmed them.
         const providerSubjective = [hpiNote, formatHistory(history)].filter(Boolean).join('\n');
 
+        if (medic?.medicChiefComplaint) {
+            sections.push(NOTE_HEADERS.chiefComplaint);
+            sections.push(medic.medicChiefComplaint);
+        }
+
         if (medic && !sameAuthor) {
             const layout: [string, string?, string?][] = [
-                ['SUBJECTIVE', medic.medicHpi || undefined, providerSubjective || undefined],
-                ['OBJECTIVE', medic.medicPe || undefined, peNote || undefined],
-                ['ASSESSMENT', medic.medicAssessment || undefined, assessmentNote || undefined],
-                ['PLAN', medic.medicPlan || undefined, planNote || undefined],
+                [NOTE_HEADERS.subjective, medic.medicHpi || undefined, providerSubjective || undefined],
+                [NOTE_HEADERS.objective, medic.medicPe || undefined, peNote || undefined],
+                [NOTE_HEADERS.assessment, medic.medicAssessment || undefined, assessmentNote || undefined],
+                [NOTE_HEADERS.plan, medic.medicPlan || undefined, planNote || undefined],
             ];
 
             // Every block is signed by its author; provider amendments are disclosed
@@ -99,15 +105,15 @@ export function useProviderNoteOutput({
                 sections.push(combined);
             };
             if (medic) {
-                addSection('SUBJECTIVE', medic.medicHpi, providerSubjective);
-                addSection('OBJECTIVE', medic.medicPe, peNote);
-                addSection('ASSESSMENT', medic.medicAssessment, assessmentNote);
-                addSection('PLAN', medic.medicPlan, planNote);
+                addSection(NOTE_HEADERS.subjective, medic.medicHpi, providerSubjective);
+                addSection(NOTE_HEADERS.objective, medic.medicPe, peNote);
+                addSection(NOTE_HEADERS.assessment, medic.medicAssessment, assessmentNote);
+                addSection(NOTE_HEADERS.plan, medic.medicPlan, planNote);
             } else {
-                addSection('SUBJECTIVE', undefined, providerSubjective);
-                addSection('OBJECTIVE', undefined, peNote);
-                addSection('ASSESSMENT', undefined, assessmentNote);
-                addSection('PLAN', undefined, planNote);
+                addSection(NOTE_HEADERS.subjective, undefined, providerSubjective);
+                addSection(NOTE_HEADERS.objective, undefined, peNote);
+                addSection(NOTE_HEADERS.assessment, undefined, assessmentNote);
+                addSection(NOTE_HEADERS.plan, undefined, planNote);
             }
             if (signature) { sections.push(signature); }
         }

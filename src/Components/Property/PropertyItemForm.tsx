@@ -3,6 +3,7 @@ import { X, Square, CheckSquare, Plus, Paperclip } from 'lucide-react'
 import { usePropertyPhotoUrl, commitPropertyPhoto } from '../../lib/propertyPhotoService'
 import { TextInput, TextArea, PickerInput, DatePickerInput } from '@/Components/primitives/FormInputs'
 import { ActionRow } from '@/Components/primitives/ActionRow'
+import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { isCustomPar, isLinContainer } from '../../Utilities/propertyAuthorized'
 import { useShallow } from 'zustand/react/shallow'
@@ -765,24 +766,14 @@ export const PropertyItemForm = forwardRef<PropertyItemFormHandle, PropertyItemF
 
             <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
             {photoData ? (
-              <div className="flex items-center gap-3 px-4 py-3 border-b border-primary/6 last:border-b-0">
-                <img src={photoData} alt="" className="w-11 h-11 rounded-lg object-cover border border-tertiary/15 shrink-0" />
-                <span className="flex-1 text-base md:text-sm text-primary truncate">Photo</span>
-                <button
-                  type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  className="text-[10pt] font-medium text-themeblue2 active:scale-95 transition-transform"
-                >
-                  Change
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setPhotoData(null); setPhotoTouched(true) }}
-                  className="text-[10pt] font-medium text-themeredred active:scale-95 transition-transform"
-                >
-                  Remove
-                </button>
-              </div>
+              <AttachedDocRow
+                name="Photo"
+                thumb={photoData}
+                onReplace={() => photoInputRef.current?.click()}
+                onRemove={() => { setPhotoData(null); setPhotoTouched(true) }}
+                removeLabel="Remove photo"
+                divider
+              />
             ) : (
               <ActionRow icon={Paperclip} label="Add photo" onClick={() => photoInputRef.current?.click()} divider />
             )}

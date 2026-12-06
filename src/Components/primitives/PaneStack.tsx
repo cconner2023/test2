@@ -117,7 +117,6 @@ export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 12
     <Sheet
       isOpen={isOpen}
       onClose={onClose}
-      height="fit"
       maxHeight={maxHeight}
       zIndex={zIndex}
       // A drag mid-drill shouldn't dismiss an in-flight form; Back owns reversal.

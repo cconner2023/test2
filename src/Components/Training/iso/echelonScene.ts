@@ -10,6 +10,7 @@ export const STEM_INSET = 0.14
 export const STEM_SPREAD = 0.72
 export const FOCUS_RECT_FRACTION = 0.4
 export const FOCUS_CELLS = 2.2
+export const FOCUS_SPAN_FRACTION = 0.18
 
 export const SELF_LEVEL = 0
 export const SUBORDINATE_LEVEL = -1
@@ -86,8 +87,8 @@ export function stemCell(count: number, rect: SceneRect): { w: number; h: number
 export function stemWindow(count: number, rect: SceneRect): { w: number; h: number } {
   const cell = stemCell(count, rect)
   return {
-    w: Math.min(rect.w * FOCUS_RECT_FRACTION, cell.w * FOCUS_CELLS),
-    h: Math.min(rect.h * FOCUS_RECT_FRACTION, cell.h * FOCUS_CELLS),
+    w: Math.min(rect.w * FOCUS_RECT_FRACTION, cell.w * FOCUS_CELLS, PAD_W * FOCUS_SPAN_FRACTION),
+    h: Math.min(rect.h * FOCUS_RECT_FRACTION, cell.h * FOCUS_CELLS, PAD_H * FOCUS_SPAN_FRACTION),
   }
 }
 
@@ -147,9 +148,7 @@ export function buildEchelonScene(input: {
 
   const sections: { id: string; name: string; members: ClinicMedic[] }[] = []
   const hq = medics.filter(m => !m.subClusterId || !knownIds.has(m.subClusterId))
-  if (hq.length > 0 || subClusters.length === 0) {
-    sections.push({ id: HQ_SUB_CLUSTER_ID, name: 'HQ', members: hq })
-  }
+  sections.push({ id: HQ_SUB_CLUSTER_ID, name: 'HQ', members: hq })
   for (const sc of subClusters) {
     sections.push({ id: sc.id, name: sc.name, members: medics.filter(m => m.subClusterId === sc.id) })
   }

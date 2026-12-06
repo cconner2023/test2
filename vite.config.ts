@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import type { ManifestOptions } from 'vite-plugin-pwa'
 import { writeFileSync, mkdirSync } from 'fs'
 import { createHash } from 'crypto'
 import { resolve } from 'path'
@@ -173,7 +174,7 @@ export default defineConfig({
           }
         ],
         shortcuts: []
-      },
+      } as Partial<ManifestOptions> & { gcm_sender_id: string },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mp3,pdf}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024, // 8 MiB

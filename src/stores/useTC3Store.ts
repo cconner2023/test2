@@ -38,6 +38,13 @@ import { AIRWAY_CODES, isAirwayMarker, isO2Marker } from '../Utilities/tc3Marker
 import { toLocalISOString } from '../Utilities/dates'
 import { migrateCardTriage, triageDefaultEvac } from '../Utilities/tc3Triage'
 import {
+  ampCuts,
+  clearedByCuts,
+  heirAmp,
+  isAmputation,
+  redundantAmps,
+} from '../Components/TC3/tc3Amputation'
+import {
   saveActiveCard,
   loadActiveCard,
   clearActiveCard,
@@ -249,7 +256,7 @@ export function normalizeCard(input: TC3Card): TC3Card {
     || (card.injuries?.length ?? 0) > 0
     || (card.procedures?.length ?? 0) > 0
     || fromFlags.length > 0
-  if (!legacy) return card
+  if (!legacy) return settleAmputations(card, '').card
 
   const markers = [...normalized, ...fromFlags]
   let next: TC3Card = {
@@ -282,7 +289,7 @@ export function normalizeCard(input: TC3Card): TC3Card {
     medications: card.medications.filter(med => !markers.some(m => m.id === med.id)),
   }
   for (const m of markers) next = syncMarkerToCard(next, m)
-  return next
+  return settleAmputations(next, '').card
 }
 
 /**
@@ -479,6 +486,24 @@ function removeMarkerFromCard(card: TC3Card, markerId: string): TC3Card {
   })
 }
 
+function settleAmputations(card: TC3Card, focusId: string): { card: TC3Card; focus: string } {
+  const drop = new Set<string>([
+    ...redundantAmps(card.markers),
+    ...clearedByCuts(card.markers, ampCuts(card.markers)),
+  ])
+  if (drop.size === 0) return { card, focus: focusId }
+
+  let focus = focusId
+  const loser = drop.has(focusId) ? card.markers.find(m => m.id === focusId) : null
+  if (loser && isAmputation(loser)) {
+    focus = heirAmp(card.markers, loser, drop)?.id ?? focusId
+  }
+
+  let next: TC3Card = { ...card, markers: card.markers.filter(m => !drop.has(m.id)) }
+  for (const id of drop) next = removeMarkerFromCard(next, id)
+  return { card: next, focus }
+}
+
 // ── Empty card ───────────────────────────────────────────────────────────
 
 export function createEmptyCard(): TC3Card {
@@ -594,7 +619,7 @@ interface TC3Actions {
   setMechanismOther: (description: string) => void
 
   // Unified markers
-  addMarker: (marker: Omit<TC3Marker, 'bodyRegion'> & { bodyRegion?: TC3Marker['bodyRegion'] }) => void
+  addMarker: (marker: Omit<TC3Marker, 'bodyRegion'> & { bodyRegion?: TC3Marker['bodyRegion'] }) => string
   updateMarker: (id: string, fields: Partial<TC3Marker>) => void
   removeMarker: (id: string) => void
 
@@ -731,6 +756,7 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
   // ── Unified markers ──────────────────────────────────────────────────
 
   addMarker: (marker) => {
+    let placedId = marker.id
     set((s) => {
       const fullMarker: TC3Marker = {
         ...marker,
@@ -740,9 +766,14 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
         ? { ...s.card.casualty, dateTimeOfTreatment: fullMarker.dateTime }
         : s.card.casualty
       const card = { ...s.card, markers: [...s.card.markers, fullMarker], casualty }
-      return { card: syncMarkerToCard(card, fullMarker) }
+      const synced = syncMarkerToCard(card, fullMarker)
+      if (!isAmputation(fullMarker)) return { card: synced }
+      const settled = settleAmputations(synced, fullMarker.id)
+      placedId = settled.focus
+      return { card: settled.card }
     })
     saveActiveCard(get().card)
+    return placedId
   },
 
   updateMarker: (id, fields) => {
@@ -755,6 +786,7 @@ export const useTC3Store = create<TC3Store>()((set, get) => ({
       if (updated.kind === 'intervention') {
         for (const dep of markers.filter(m => m.accessId === id)) card = syncMarkerToCard(card, dep)
       }
+      card = settleAmputations(card, id).card
       return { card }
     })
     saveActiveCard(get().card)

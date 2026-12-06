@@ -252,11 +252,11 @@ export const PropertyPanel = memo(function PropertyPanel({
   const saveReprint = useCallback(() => { downloadDA2062(); clearDA2062Preview() }, [downloadDA2062, clearDA2062Preview])
 
   const rosterLoaded = store.holders.size > 0
-  const visibleLocations = store.locations.filter(l => {
+  const visibleLocations = useMemo(() => store.locations.filter(l => {
     if (l.name === ROOT_LOCATION_NAME) return false
     if (rosterLoaded && l.holder_user_id && l.clinic_id === store.clinicId && !store.holders.has(l.holder_user_id)) return false
     return true
-  })
+  }), [store.locations, store.holders, store.clinicId, rosterLoaded])
   const hasData = visibleLocations.length > 0 || store.items.length > 0
   const firstLoad = store.isLoading && !hasData
   const physicalLocations = useMemo(() => visibleLocations.filter(l => !l.holder_user_id), [visibleLocations])
@@ -917,17 +917,14 @@ export const PropertyPanel = memo(function PropertyPanel({
     <PropertyLocationMap
       ref={mapRef}
       clinicId={store.clinicId}
-      clinicName={clinicName}
       locations={visibleLocations}
       items={displayItems}
       mineIds={mineIds}
       onCreateLocation={store.addLocation}
       onDeleteLocation={store.removeLocation}
       onEditItem={(id, updates) => store.editItem(id, updates)}
-      onUpdateLocation={(id, updates) => store.editLocation(id, updates)}
       onSelectItem={handleSelectItem}
       selectedItem={isMobile ? mobileItem : ((view === 'property-detail' || view === 'property-form') ? selectedItem : null)}
-      onCreateItem={() => handleAddItemAtLocation(null)}
       onSelectZone={(id) => {
         setSelectedLocationId(id)
         if (id) { setAuthorizedOpen(false); setShortageOpen(false) }
@@ -1652,7 +1649,6 @@ export const PropertyPanel = memo(function PropertyPanel({
             </div>
           ) : undefined
         }
-        height="fit"
         maxHeight={sheetOverMap ? MAP_SHEET_VH : sheetMorphActive ? 90 : formDrilled ? 85 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : shortageOpen ? 60 : da2062Preview || signOutOpen || importOpen ? 85 : recordStep ? 90 : 50}
         maxBodyHeight={sheetOverMap ? MAP_SHEET_BODY_PX : undefined}
         onHeightChange={setSheetLift}

@@ -313,7 +313,6 @@ export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZ
                     {shown.subtitle != null && <div className="truncate text-[9pt] text-tertiary mt-0.5">{shown.subtitle}</div>}
                 </div>
             ) : undefined}
-            height="fit"
             maxHeight={maxHeight}
             minHeight={minHeight}
             zIndex={zIndex}

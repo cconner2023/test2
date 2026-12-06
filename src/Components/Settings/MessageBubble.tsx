@@ -1,14 +1,13 @@
-import { useRef, useCallback, useState, useEffect, useMemo } from 'react'
-import { Check, CheckCheck, X, Reply, Forward, Trash2, Clock, Play, Pause, Copy, Download, CalendarPlus, ChevronRight, MoreHorizontal, ScanLine, Send } from 'lucide-react'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { useRef, useCallback, useState, useMemo } from 'react'
+import { Check, CheckCheck, X, Reply, Forward, Trash2, Clock, Play, Pause, CalendarPlus, ChevronRight, MoreHorizontal, ScanLine } from 'lucide-react'
 import { GESTURE_THRESHOLDS } from '../../Utilities/GestureUtils'
 import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
-import { downloadDecryptedAttachment } from '../../lib/signal/attachmentService'
 import { ReactionChips, hasReactions, type ReactionCode } from '../Messages/ReactionGlyphs'
 import { ThreadAffordance } from '../Messages/ThreadAffordance'
 import { IntakeRequestCard } from '../Messages/IntakeRequestCard'
 import { OncallCallCard } from '../Messages/OncallCallCard'
 import { FileAttachmentBubble } from '../Messages/FileAttachmentBubble'
+import { ImageLightbox } from '../Messages/ImageLightbox'
 import { OutsideMessageCard } from '../Messages/OutsideMessageCard'
 import { OutsideSessionCard } from '../Messages/OutsideSessionCard'
 import { OutsideEntityCard } from '../Messages/OutsideEntityCard'
@@ -18,11 +17,10 @@ import { formatAudioDuration } from '../../Utilities/voiceUtils'
 import { detectEncodedNote } from '../../Utilities/noteDecode'
 import { calendarArgsForMessage } from '../../Utilities/messageCalendar'
 import { useDecodeSharedNote } from '../../Hooks/useDecodeSharedNote'
+import { useDecryptedAttachment } from '../../Hooks/useDecryptedAttachment'
 import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { resolveSwipeActions, type SwipeBinding, type SwipeAction } from '../../Utilities/swipeActions'
-import { copyImage } from '../../Utilities/clipboardUtils'
-import { downloadBlob } from '../../Utilities/downloadUtils'
 export type { SwipeAction }
 
 /** Reveal-icon + tint for each non-disabled swipe binding (mobile swipe affordance). */
@@ -74,54 +72,6 @@ interface MessageBubbleProps {
 function formatTime(iso: string): string {
   const d = new Date(iso)
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-}
-
-/**
- * Lazy-load and decrypt an image or audio attachment into an object URL.
- * `gone` is set when the object no longer exists (21-day R2 lifecycle or sender
- * delete), so the bubble can say so instead of spinning or showing a dead control.
- */
-function useDecryptedAttachment(path: string | undefined, key: string | undefined, store: 'r2' | undefined) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [blob, setBlob] = useState<Blob | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [gone, setGone] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    if (!path || !key) return
-
-    let revoked = false
-    setLoading(true)
-    setGone(false)
-    setFailed(false)
-
-    downloadDecryptedAttachment(path, key, store).then(result => {
-      if (revoked) return
-      if (result.ok) {
-        const objectUrl = URL.createObjectURL(result.data)
-        setBlob(result.data)
-        setUrl(objectUrl)
-      } else if (result.error === 'not_found') {
-        setGone(true)
-      } else {
-        setFailed(true)
-      }
-    }).catch(() => { if (!revoked) setFailed(true) }).finally(() => {
-      if (!revoked) setLoading(false)
-    })
-
-    return () => {
-      revoked = true
-      setUrl(prev => { if (prev) URL.revokeObjectURL(prev); return null })
-      setBlob(null)
-    }
-  }, [path, key, store, attempt])
-
-  const retry = useCallback(() => setAttempt(n => n + 1), [])
-
-  return { url, blob, loading, gone, failed, retry }
 }
 
 /** Format seconds to m:ss display. */
@@ -930,61 +880,13 @@ export function MessageBubble({
         )}
       </div>
 
-      {/* Full-size image overlay */}
       {showFullImage && fullImageUrl && (
-        <div
-          className="fixed inset-0 z-[9999] bg-black/90 flex items-center justify-center"
-          onClick={() => setShowFullImage(false)}
-        >
-          <button
-            onClick={() => setShowFullImage(false)}
-            className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-primary/5 active:scale-95 transition-all"
-          >
-            <X size={18} className="text-themewhite" />
-          </button>
-          <img
-            src={fullImageUrl}
-            alt=""
-            className="max-w-full max-h-[85vh] object-contain rounded-lg px-4"
-            onClick={e => e.stopPropagation()}
-          />
-          <div
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-themewhite/95 rounded-full px-3 py-1.5 shadow-lg"
-            onClick={e => e.stopPropagation()}
-          >
-            <ActionButton
-              icon={Copy}
-              label="Copy image"
-              onClick={() => {
-                if (!fullImageBlob) return
-                const blob = fullImageBlob
-                const type = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/png'
-                void copyImage(type === blob.type ? blob : new Blob([blob], { type }))
-              }}
-            />
-            {onSendInApp && (
-              <ActionButton
-                icon={Send}
-                label="Send in app"
-                onClick={() => {
-                  if (!fullImageBlob) return
-                  const ext = (fullImageBlob.type.split('/')[1] || 'png').split('+')[0]
-                  const name = `image-${Date.now()}.${ext}`
-                  onSendInApp(new File([fullImageBlob], name, { type: fullImageBlob.type || 'image/png' }), name)
-                }}
-              />
-            )}
-            <ActionButton
-              icon={Download}
-              label="Save image"
-              onClick={() => {
-                if (!fullImageBlob) return
-                const ext = (fullImageBlob.type.split('/')[1] || 'png').split('+')[0]
-                downloadBlob(fullImageBlob, `image-${Date.now()}.${ext}`)
-              }}
-            />
-          </div>
-        </div>
+        <ImageLightbox
+          url={fullImageUrl}
+          blob={fullImageBlob}
+          onClose={() => setShowFullImage(false)}
+          onSendInApp={onSendInApp}
+        />
       )}
 
     </>

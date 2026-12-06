@@ -1302,7 +1302,6 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
           <Sheet
             isOpen={showDayDrawer && (dayDrawerView === 'detail' || dayDrawerView === 'edit' || dayDrawerView === 'create')}
             onClose={dayDrawerView === 'edit' ? handleDayDrawerEditCancel : dayDrawerView === 'create' ? handleDayDrawerCreateCancel : handleDayDrawerDetailBack}
-            height="fit"
             maxHeight={60}
             backdrop="block"
             zIndex={1200}
@@ -1451,7 +1450,6 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
             <Sheet
               isOpen
               onClose={handleCloseDispatchDetail}
-              height="fit"
               maxHeight={70}
               backdrop="block"
               zIndex={1200}

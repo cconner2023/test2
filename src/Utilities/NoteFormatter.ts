@@ -8,6 +8,7 @@ import type { UserTypes } from '../Data/User';
 import { screenerRegistry, getScreenerMaxScore, getScreenerScore, isQuestionScored, isScreenerGateOpen } from '../Data/SpecTesting';
 import { bitmaskToIndices } from './textCodec';
 import { formatHistory, type NoteHistory } from './noteHistory';
+import { NOTE_HEADERS, algorithmHeader } from './noteHeaders';
 
 // ---------------------------------------------------------------------------
 // Algorithm content
@@ -311,6 +312,7 @@ export interface NoteAssemblyOptions {
 
 export interface AssembledNote {
     sections: {
+        chiefComplaint?: string;
         algorithm?: string;
         assessment?: string;
         differentials?: string;
@@ -341,10 +343,16 @@ export function assembleNote(
     const fullNoteParts: string[] = [];
     const customNote = options.customNote.trim();
 
+    const chiefComplaint = selectedSymptom?.text?.trim();
+    if (chiefComplaint) {
+        fullNoteParts.push(NOTE_HEADERS.chiefComplaint);
+        fullNoteParts.push(chiefComplaint);
+    }
+
     // SUBJECTIVE (HPI, then histories)
     const history = formatHistory(options.history);
     if (customNote || history) {
-        fullNoteParts.push('SUBJECTIVE:');
+        fullNoteParts.push(NOTE_HEADERS.subjective);
         if (customNote) fullNoteParts.push(customNote);
         if (history) fullNoteParts.push(history);
     }
@@ -352,7 +360,7 @@ export function assembleNote(
     // OBJECTIVE (Physical Exam)
     const physicalExamNote = options.physicalExamNote?.trim();
     if (physicalExamNote) {
-        fullNoteParts.push('OBJECTIVE:');
+        fullNoteParts.push(NOTE_HEADERS.objective);
         fullNoteParts.push(physicalExamNote);
     }
 
@@ -373,10 +381,7 @@ export function assembleNote(
     if (options.includeAlgorithm) {
         algorithmContent = formatAlgorithmContent(algorithmOptions, cardStates);
         if (algorithmContent.trim()) {
-            const algorithmTitle = selectedSymptom?.icon && selectedSymptom?.text
-                ? `${selectedSymptom.icon}: ${selectedSymptom.text}`
-                : 'ALGORITHM';
-            assessmentParts.push(`${algorithmTitle}:`);
+            assessmentParts.push(algorithmHeader(selectedSymptom));
             assessmentParts.push(algorithmContent);
         }
     }
@@ -392,7 +397,7 @@ export function assembleNote(
             .map((dx, i) => `  ${i + 1}. ${dx}`)
             .join('\n');
         differentialsContent = numberedList;
-        assessmentParts.push('DIFFERENTIAL DIAGNOSES:');
+        assessmentParts.push(NOTE_HEADERS.differentials);
         assessmentParts.push(numberedList);
     }
 
@@ -403,20 +408,20 @@ export function assembleNote(
         );
         if (dmContent.trim()) {
             decisionMakingContent = dmContent;
-            assessmentParts.push('DECISION MAKING:');
+            assessmentParts.push(NOTE_HEADERS.decisionMaking);
             assessmentParts.push(dmContent);
         }
     }
 
     if (assessmentParts.length > 0) {
-        fullNoteParts.push('ASSESSMENT:');
+        fullNoteParts.push(NOTE_HEADERS.assessment);
         fullNoteParts.push(...assessmentParts);
     }
 
     // PLAN
     const planNote = options.planNote?.trim();
     if (planNote) {
-        fullNoteParts.push('PLAN:');
+        fullNoteParts.push(NOTE_HEADERS.plan);
         fullNoteParts.push(planNote);
     }
 
@@ -427,6 +432,7 @@ export function assembleNote(
 
     return {
         sections: {
+            chiefComplaint: chiefComplaint || undefined,
             algorithm: algorithmContent,
             assessment: assessmentNote || undefined,
             differentials: differentialsContent,

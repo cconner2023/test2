@@ -90,7 +90,6 @@ export function AdminMobileSheet({ isOpen, screenId, title, titleNode, actions, 
         <Sheet
             isOpen={isOpen}
             onClose={onClose}
-            height="fit"
             // 88, not 70: this sheet hosts the full user form, and with the
             // keyboard up a 70%-tall sheet left nothing to edit in.
             maxHeight={88}

@@ -164,3 +164,40 @@ export function geoForCut(geos: DetachGeo[], cut: AmpCut | null): DetachGeo | nu
   if (!cut) return null
   return geos.find((g) => g.cut.chain === cut.chain && g.cut.side === cut.side) ?? null
 }
+
+export function ampLimbKey(m: TC3Marker): string | null {
+  const limb = limbOf(m.bodyRegion || regionAtPoint(m.x, m.y))
+  return limb ? `${limb.chain}:${limb.side}` : null
+}
+
+export function ampFy(m: TC3Marker): number {
+  return fracAt(faceOfPct(m.x), m.x, m.y).fy
+}
+
+export function redundantAmps(markers: TC3Marker[]): string[] {
+  const best = new Map<string, TC3Marker>()
+  const placed: TC3Marker[] = []
+  for (const m of markers) {
+    if (!isAmputation(m)) continue
+    const key = ampLimbKey(m)
+    if (!key) continue
+    placed.push(m)
+    const prev = best.get(key)
+    if (!prev || ampFy(m) < ampFy(prev)) best.set(key, m)
+  }
+  const kept = new Set([...best.values()].map((m) => m.id))
+  return placed.filter((m) => !kept.has(m.id)).map((m) => m.id)
+}
+
+export function heirAmp(markers: TC3Marker[], m: TC3Marker, dropped: Set<string>): TC3Marker | null {
+  const key = ampLimbKey(m)
+  if (!key) return null
+  return markers.find(
+    (o) => !dropped.has(o.id) && isAmputation(o) && ampLimbKey(o) === key,
+  ) ?? null
+}
+
+export function clearedByCuts(markers: TC3Marker[], cuts: AmpCut[]): string[] {
+  if (cuts.length === 0) return []
+  return markers.filter((m) => m.kind !== 'injury' && cutForMarker(m, cuts)).map((m) => m.id)
+}

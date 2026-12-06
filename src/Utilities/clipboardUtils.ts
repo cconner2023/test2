@@ -88,6 +88,21 @@ export async function copyText(text: string, label?: string): Promise<boolean> {
     return true;
 }
 
+async function toPng(blob: Blob): Promise<Blob> {
+    if (blob.type === 'image/png') return blob;
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!png) throw new Error('png encode failed');
+    return png;
+}
+
 /**
  * Copy an image blob (QR codes, barcodes, rendered report cards) with the same
  * confirmation. Resolves false when the platform refuses image writes — iOS Safari
@@ -96,7 +111,7 @@ export async function copyText(text: string, label?: string): Promise<boolean> {
 export async function copyImage(blob: Blob, label = 'Image copied'): Promise<boolean> {
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false;
     try {
-        await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPng(blob) })]);
     } catch {
         return false;
     }

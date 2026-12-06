@@ -278,7 +278,7 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
       desktopZIndex={70}
     >
       {hasSwitcher && (
-        <div className="sticky top-0 z-10 px-4 pt-1 pb-1 border-b border-primary/6 bg-themewhite3">
+        <div className="sticky top-0 z-10 px-4 pt-1 pb-1 border-b border-primary/6 bg-themewhite3/15 backdrop-blur-[18px] backdrop-saturate-[1.3]">
           <UnderlineTabs tabs={casualtyTabs} value={allMode ? ALL_KEY : singleCard.id} onChange={pickCasualty} ariaLabel="Casualty" />
         </div>
       )}

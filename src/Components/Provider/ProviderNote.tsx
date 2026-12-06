@@ -134,6 +134,14 @@ export function ProviderNote({
     <div className="@container/note">
       <div className="flex flex-col gap-4 md:gap-3 @4xl/note:grid @4xl/note:grid-cols-2 @4xl/note:items-start @4xl/note:gap-8">
         <div className="flex flex-col gap-4 md:gap-3 min-w-0">
+          {importedMedicNote?.medicChiefComplaint && (
+            <div className="space-y-3 md:space-y-2">
+              <p className={SECTION_LABEL_CLASS}>Chief Complaint</p>
+              <div className={`${CARD_CLASS} px-4 py-3`}>
+                <div className="text-sm text-primary">{importedMedicNote.medicChiefComplaint}</div>
+              </div>
+            </div>
+          )}
           <div className="space-y-3 md:space-y-2">
             <SummarySection
               label="History of Present Illness" addLabel="Add HPI"

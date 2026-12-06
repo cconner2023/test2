@@ -100,7 +100,7 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
             </div>
 
             {isMobile ? (
-                <Sheet isOpen={open} onClose={() => setOpen(false)} titleNode={heading} title={current.q} actions={nav} height="fit">
+                <Sheet isOpen={open} onClose={() => setOpen(false)} titleNode={heading} title={current.q} actions={nav}>
                     {answer}
                 </Sheet>
             ) : (

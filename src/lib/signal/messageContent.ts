@@ -199,6 +199,7 @@ export interface SharedRefContent {
   label: string
   subLabel?: string
   featureId?: string
+  replyTo?: ReplyTo
 }
 
 export interface SharedBundleContent {
@@ -211,6 +212,7 @@ export interface SharedBundleContent {
   label: string
   subLabel?: string
   sourceCluster: string
+  replyTo?: ReplyTo
 }
 
 export interface OutsideMessageContent {
@@ -382,6 +384,7 @@ interface WireSharedRef {
   l: string
   s?: string
   f?: string
+  rt?: WireReplyTo
 }
 
 interface WireSharedBundle {
@@ -394,6 +397,7 @@ interface WireSharedBundle {
   s?: string
   sc: string
   st?: 'r2'
+  rt?: WireReplyTo
 }
 
 interface WireIntake {
@@ -453,6 +457,19 @@ type WireContent = WireText | WireImage | WireVoice | WireFile | WireCalendarEve
 function toWireReplyTo(replyTo?: ReplyTo): WireReplyTo | undefined {
   if (!replyTo) return undefined
   return { id: replyTo.messageId, p: replyTo.preview }
+}
+
+export function withReplyTo(content: MessageContent, replyTo?: ReplyTo): MessageContent {
+  if (!replyTo) return content
+  switch (content.type) {
+    case 'text': return { ...content, replyTo }
+    case 'image': return { ...content, replyTo }
+    case 'voice': return { ...content, replyTo }
+    case 'file': return { ...content, replyTo }
+    case 'shared_ref': return { ...content, replyTo }
+    case 'shared_bundle': return { ...content, replyTo }
+    default: return content
+  }
 }
 
 export function serializeContent(content: MessageContent): string {
@@ -559,6 +576,7 @@ export function serializeContent(content: MessageContent): string {
     }
     if (content.subLabel) wire.s = content.subLabel
     if (content.featureId) wire.f = content.featureId
+    if (content.replyTo) wire.rt = toWireReplyTo(content.replyTo)
     return JSON.stringify(wire)
   }
 
@@ -575,6 +593,7 @@ export function serializeContent(content: MessageContent): string {
     }
     if (content.subLabel) wire.s = content.subLabel
     if (content.store) wire.st = content.store
+    if (content.replyTo) wire.rt = toWireReplyTo(content.replyTo)
     return JSON.stringify(wire)
   }
 
@@ -821,7 +840,9 @@ export function parseMessageContent(raw: string): ParsedContent {
           label: wire.l,
           ...(wire.s && { subLabel: wire.s }),
           ...(wire.f && { featureId: wire.f }),
+          ...(replyTo && { replyTo }),
         } satisfies SharedRefContent,
+        replyTo,
       }
     }
 
@@ -839,7 +860,9 @@ export function parseMessageContent(raw: string): ParsedContent {
           ...(wire.s && { subLabel: wire.s }),
           sourceCluster: wire.sc,
           ...(wire.st === 'r2' && { store: 'r2' as const }),
+          ...(replyTo && { replyTo }),
         } satisfies SharedBundleContent,
+        replyTo,
       }
     }
 

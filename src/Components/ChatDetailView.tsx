@@ -10,6 +10,7 @@ import { MessageBubble } from './Settings/MessageBubble'
 import { DeletedRootBubble } from './Messages/ThreadAffordance'
 import { ThreadRootCard } from './Messages/ThreadRootCard'
 import { SharedMediaGrid } from './Messages/SharedMediaGrid'
+import { AttachmentViewer } from './Messages/AttachmentViewer'
 import { UserAvatar } from './Settings/UserAvatar'
 import { SharedObjectPicker } from './Messages/SharedObjectPicker'
 import { previewable } from './Messages/FileAttachmentBubble'
@@ -71,12 +72,12 @@ export interface ChatDetailViewProps {
   medics: ClinicMedic[]
   sendMessage: (id: string, text: string, threadId?: string) => Promise<boolean>
   /** `original` skips the 800px downscale (still re-encoded, so metadata is stripped). */
-  sendImage: (id: string, file: File, opts?: { original?: boolean }) => Promise<boolean>
+  sendImage: (id: string, file: File, opts?: { original?: boolean; threadId?: string }) => Promise<boolean>
   /** Send a structured-content message (e.g. a shared object reference). When
    * supplied, the composer's + button opens an attachment menu (photo + share
    * event / map). When omitted, + falls back to the direct photo picker. */
-  sendStructured?: (id: string, content: MessageContent, originId: string, preview: string) => Promise<boolean>
-  sendVoice?: (id: string, recording: VoiceRecordingResult) => Promise<boolean>
+  sendStructured?: (id: string, content: MessageContent, originId: string, preview: string, opts?: { threadId?: string }) => Promise<boolean>
+  sendVoice?: (id: string, recording: VoiceRecordingResult, opts?: { threadId?: string }) => Promise<boolean>
   editMessage: (id: string, msgId: string, text: string) => void
   deleteMessages: (id: string, msgIds: string[]) => void
   markAsRead: (id: string) => void
@@ -255,12 +256,13 @@ export function ChatDetailView({
 
   const [threadClosing, setThreadClosing] = useState(false)
   const [threadMediaOpen, setThreadMediaOpen] = useState(false)
+  const [viewerMessageId, setViewerMessageId] = useState<string | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const messages = conversations[conversationId] ?? []
 
   const {
     contextMenu, contextMsg,
-    handleLongPress, handleCopy, handleStartEdit, handleSaveImage, closeContextMenu,
+    handleLongPress, handleCopy, handleStartEdit, handleSaveImage, handleCopyImage, closeContextMenu,
     contextFile, prepareContextFile,
     editingMessageId, editText, setEditText, handleSaveEdit, handleCancelEdit,
     showForwardPicker, handleContextForward, handleForwardSelect, closeForwardPicker,
@@ -362,6 +364,11 @@ export function ChatDetailView({
   // arrival (history may still be loading); consumes only once it lands.
   useEffect(() => {
     if (!scrollToMessageId) return
+    const target = messages.find(m => m.id === scrollToMessageId)
+    if (target?.threadId && activeThreadId !== target.threadId) {
+      handleOpenThread(target.threadId)
+      return
+    }
     const container = scrollRef.current
     if (!container) return
     const el = container.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(scrollToMessageId)}"]`)
@@ -373,7 +380,7 @@ export function ChatDetailView({
     onScrollConsumed?.()
     const timer = setTimeout(() => setHighlightId(null), 1600)
     return () => clearTimeout(timer)
-  }, [scrollToMessageId, mainViewMessages.length, onScrollConsumed])
+  }, [scrollToMessageId, mainViewMessages.length, threadMessages.length, activeThreadId, handleOpenThread, messages, onScrollConsumed])
 
   // Mark as read + fetch history on open
   useEffect(() => {
@@ -388,6 +395,7 @@ export function ChatDetailView({
     setActiveThreadId(null)
     setThreadClosing(false)
     setThreadMediaOpen(false)
+    setViewerMessageId(null)
   }, [conversationId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCloseThread = useCallback(() => {
@@ -421,6 +429,8 @@ export function ChatDetailView({
       ?? <UserAvatar avatarId={null} firstName={rootAuthor} lastName={null} className={sizeClass} />
   }
 
+  const viewerMessage = viewerMessageId ? messages.find(m => m.id === viewerMessageId) ?? null : null
+
   const jumpInThread = useCallback((messageId: string) => {
     setThreadMediaOpen(false)
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
@@ -436,7 +446,7 @@ export function ChatDetailView({
       render: () => (
         <SharedMediaGrid
           messages={threadMessages}
-          onSelect={jumpInThread}
+          onSelect={setViewerMessageId}
           emptyLabel="No attachments in this thread"
         />
       ),
@@ -455,6 +465,8 @@ export function ChatDetailView({
     return () => registerThreadBack(null)
   }, [registerThreadBack, activeThreadId, handleCloseThread])
 
+  const composerThreadId = activeThreadId ?? replyingTo?.originId ?? replyingTo?.id ?? undefined
+
   const handleSend = useCallback(async () => {
     const trimmed = text.trim()
     if (sending) return
@@ -462,14 +474,14 @@ export function ChatDetailView({
     // text can't go out ahead of, or without, the item it was written for.
     if (fileUpload.task && !stagedContent) return
     if (!trimmed && !stagedContent) return
-    const threadId = activeThreadId ?? replyingTo?.originId ?? replyingTo?.id ?? undefined
+    const threadId = composerThreadId
 
     if (stagedContent && sendStructured) {
       const content = stagedContent
       const preview = content.type === 'image' ? 'Photo'
         : content.type === 'file' ? `File: ${content.name}`
         : content.label
-      const sent = await sendStructured(conversationId, content, crypto.randomUUID(), preview)
+      const sent = await sendStructured(conversationId, content, crypto.randomUUID(), preview, threadId ? { threadId } : undefined)
       if (!sent) {
         emitErrorToast('Couldn’t send', 'The message did not send. Try again.')
         return
@@ -477,6 +489,7 @@ export function ChatDetailView({
       // Sent: the object now belongs to the message, so release without deleting.
       releaseStaged(false)
       if (!trimmed) {
+        setReplyingTo(null)
         playSendSound()
         return
       }
@@ -491,7 +504,7 @@ export function ChatDetailView({
       setText(trimmed)
     }
     inputRef.current?.focus()
-  }, [text, sending, sendMessage, conversationId, activeThreadId, replyingTo, fileUpload.task, releaseStaged, stagedContent, sendStructured])
+  }, [text, sending, sendMessage, conversationId, composerThreadId, fileUpload.task, releaseStaged, stagedContent, sendStructured])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
@@ -553,9 +566,12 @@ export function ChatDetailView({
       stage({ kind: 'image', file: edited, original, preview: URL.createObjectURL(edited) })
       return
     }
-    const success = await sendImage(conversationId, edited, original ? { original: true } : undefined)
-    if (success) playSendSound()
-  }, [sendStructured, userId, stage, sendImage, conversationId])
+    const success = await sendImage(conversationId, edited, {
+      ...(original ? { original: true } : {}),
+      ...(composerThreadId ? { threadId: composerThreadId } : {}),
+    })
+    if (success) { setReplyingTo(null); playSendSound() }
+  }, [sendStructured, userId, stage, sendImage, conversationId, composerThreadId, setReplyingTo])
 
   const stageDoc = useCallback((file: File) => {
     if (!sendStructured || !userId) return
@@ -577,10 +593,10 @@ export function ChatDetailView({
   const handleSendVoice = useCallback(async () => {
     const result = await stopRecording()
     if (result && sendVoice) {
-      const success = await sendVoice(conversationId, result)
-      if (success) playSendSound()
+      const success = await sendVoice(conversationId, result, composerThreadId ? { threadId: composerThreadId } : undefined)
+      if (success) { setReplyingTo(null); playSendSound() }
     }
-  }, [stopRecording, sendVoice, conversationId])
+  }, [stopRecording, sendVoice, conversationId, composerThreadId, setReplyingTo])
 
   // Swipe-back gestures for mobile navigation
   const mainSwipeBack = useSwipeBack(onBack)
@@ -1053,6 +1069,9 @@ export function ChatDetailView({
           if (previewable(mime)) {
             fileItems.push({ key: 'file-open', label: 'Open', icon: ExternalLink, onAction: () => void handleFileOpen() })
           }
+          if (mime.startsWith('image/')) {
+            fileItems.push({ key: 'file-copy', label: 'Copy image', icon: Copy, onAction: () => void handleCopyImage() })
+          }
           if (typeof navigator.canShare === 'function') {
             fileItems.push({ key: 'file-share', label: 'Share', icon: Share2, onAction: () => void handleFileShare() })
           }
@@ -1063,6 +1082,7 @@ export function ChatDetailView({
           ...fileItems,
           { key: 'reply', label: 'Reply', icon: Reply, onAction: handleContextReply },
           ...(!isMedia ? [{ key: 'copy', label: 'Copy', icon: Copy, onAction: handleCopy }] : []),
+          ...(cardType === 'image' ? [{ key: 'copy-image', label: 'Copy image', icon: Copy, onAction: () => void handleCopyImage() }] : []),
           ...(contextMsg.content?.type === 'image' && handleSaveImage ? [{ key: 'save', label: 'Save', icon: Download, onAction: handleSaveImage }] : []),
           ...(menuDetectedDate ? [{ key: 'calendar', label: 'Add to calendar', icon: CalendarPlus, onAction: handleMenuAddToCalendar }] : []),
           ...(menuDecoded ? [{ key: 'decode', label: 'Decode note', icon: ScanLine, onAction: handleMenuDecode }] : []),
@@ -1115,6 +1135,15 @@ export function ChatDetailView({
             {renderInputArea()}
           </PanelFade>
         </div>
+      )}
+
+      {viewerMessage && (
+        <AttachmentViewer
+          message={viewerMessage}
+          onClose={() => setViewerMessageId(null)}
+          onShowInChat={() => { setViewerMessageId(null); jumpInThread(viewerMessage.id) }}
+          onSendInApp={sendFileInApp}
+        />
       )}
 
       <PaneStack

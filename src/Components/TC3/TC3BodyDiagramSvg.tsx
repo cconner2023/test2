@@ -78,15 +78,15 @@ function DetachedPart({ geo, fig, clipId }: { geo: DetachGeo; fig: FigureGeo; cl
   return (
     <g transform={`translate(${geo.dx.toFixed(1)} ${geo.dy.toFixed(1)})`} pointerEvents="none">
       <g clipPath={`url(#${clipId})`}>
-        <path d={fig.silhouette} transform={POTRACE} className="fill-zone-accent/6" />
-        <g transform={POTRACE} className="fill-zone-accent/25">
+        <path d={fig.silhouette} transform={POTRACE} className="fill-zone-accent/3" />
+        <g transform={POTRACE} className="fill-zone-accent/12">
           {fig.art.map((d, i) => <path key={i} d={d} />)}
         </g>
         <path
           d={fig.silhouette}
           transform={POTRACE}
           fill="none"
-          className="stroke-zone-accent/40"
+          className="stroke-zone-accent/22"
           strokeWidth={1}
           strokeDasharray={AMP_DASH}
           vectorEffect="non-scaling-stroke"
@@ -95,7 +95,7 @@ function DetachedPart({ geo, fig, clipId }: { geo: DetachGeo; fig: FigureGeo; cl
       <path
         d={ringArc(geo.a, geo.b, geo.cutY, false)}
         fill="none"
-        className="stroke-themeredred/45"
+        className="stroke-themeredred/28"
         strokeWidth={1}
         strokeDasharray={AMP_DASH}
         vectorEffect="non-scaling-stroke"

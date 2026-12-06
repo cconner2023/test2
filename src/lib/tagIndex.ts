@@ -5,14 +5,8 @@
 import type { LocationTag, ZoneRect } from '../Types/PropertyTypes'
 
 export interface TagIndex {
-  /** All tags by their own id */
-  byId: Map<string, LocationTag>
-  /** Tags grouped by target_id (the location/item they point to) */
-  byTarget: Map<string, LocationTag[]>
   /** Tags grouped by location_id (the canvas they live on) */
   byCanvas: Map<string, LocationTag[]>
-  /** Children location tags of a given target_id (location zones that live ON a canvas = location) */
-  childrenOf: Map<string, LocationTag[]>
   /** Parent location_id for a given target_id */
   parentOf: Map<string, string>
 }
@@ -22,35 +16,17 @@ export interface TagIndex {
  * The map comes from fetchAllLocationTags.
  */
 export function buildTagIndex(tagMap: Map<string, LocationTag[]>): TagIndex {
-  const byId = new Map<string, LocationTag>()
-  const byTarget = new Map<string, LocationTag[]>()
   const byCanvas = new Map<string, LocationTag[]>()
-  const childrenOf = new Map<string, LocationTag[]>()
   const parentOf = new Map<string, string>()
 
   for (const [locationId, tags] of tagMap) {
     byCanvas.set(locationId, tags)
     for (const tag of tags) {
-      byId.set(tag.id, tag)
-
-      // byTarget
-      const targetList = byTarget.get(tag.target_id) ?? []
-      targetList.push(tag)
-      byTarget.set(tag.target_id, targetList)
-
-      // childrenOf: location_id's children are the tags on that canvas
-      if (tag.target_type === 'location') {
-        const children = childrenOf.get(locationId) ?? []
-        children.push(tag)
-        childrenOf.set(locationId, children)
-
-        // parentOf: target_id's parent is the canvas (location_id) it sits on
-        parentOf.set(tag.target_id, locationId)
-      }
+      if (tag.target_type === 'location') parentOf.set(tag.target_id, locationId)
     }
   }
 
-  return { byId, byTarget, byCanvas, childrenOf, parentOf }
+  return { byCanvas, parentOf }
 }
 
 /**

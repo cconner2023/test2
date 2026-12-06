@@ -13,6 +13,7 @@ import { PaneStack } from '@/Components/primitives/PaneStack'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
+import { ActionRow } from '@/Components/primitives/ActionRow'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { TextInput, DatePickerInput } from '@/Components/primitives/FormInputs'
@@ -338,33 +339,24 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
             <TextInput value={odoIn} onChange={(v) => setOdoIn(v.replace(/[^\d]/g, ''))} inputMode="numeric" placeholder="Odometer in" />
           </>
         )}
-        {/* Picked-file / existing-doc chip (the attach trigger rides the footer, or
-            the row below it when the host asked for attachInBody). */}
         {docName && (
           <AttachedDocRow
             name={docName}
             onOpen={docViewable ? openDoc : undefined}
+            onReplace={attachInBody ? () => setScannerOpen(true) : undefined}
             onRemove={removeDoc}
+            removeLabel={`Remove ${docFormLabel}`}
             busy={busy}
           />
         )}
-        {/* Attach/replace as a FIELD of the form (attachInBody hosts) — the document
-            belongs to the record being edited, so a footer-less host keeps it in the
-            card rather than stranding it in chrome. */}
-        {attachInBody && (
-          <button
-            type="button"
+        {attachInBody && !docName && (
+          <ActionRow
+            icon={Paperclip}
+            label={`Scan ${docFormLabel}`}
             onClick={() => setScannerOpen(true)}
-            disabled={busy}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left active:opacity-70 transition-opacity disabled:opacity-40"
-          >
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-themeblue3/10 text-themeblue2">
-              {docName ? <FileText size={14} /> : <Paperclip size={14} />}
-            </div>
-            <span className="flex-1 min-w-0 text-sm font-medium text-themeblue2 truncate">
-              {docName ? `Replace ${docFormLabel}` : `Scan ${docFormLabel}`}
-            </span>
-          </button>
+            tone={busy ? 'disabled' : 'success'}
+            divider
+          />
         )}
       </div>
       {docError && <p className="px-4 pt-1 pb-2 text-[9pt] font-medium text-themered">{docError}</p>}

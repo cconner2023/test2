@@ -26,8 +26,9 @@ import type { DecryptedSignalMessage } from '../lib/signal/transportTypes'
 import type { MessageContent } from '../lib/signal/messageContent'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
 import type { SwipeAction } from '../Utilities/swipeActions'
-import { copyText } from '../Utilities/clipboardUtils'
+import { copyText, copyImage } from '../Utilities/clipboardUtils'
 import { downloadBlob } from '../Utilities/downloadUtils'
+import { emitErrorToast } from '../lib/errorFeedback'
 
 export interface PendingDelete {
   peerId: string
@@ -61,6 +62,7 @@ export interface ChatInteractionsResult {
   handleCopy: () => void
   handleStartEdit: () => void
   handleSaveImage: () => Promise<void>
+  handleCopyImage: () => Promise<void>
   /** Decrypted file for the file message under the context menu, once ready. */
   contextFile: File | null
   /** Decrypt it on demand when the menu's prepare has not finished. */
@@ -296,6 +298,33 @@ export function useChatInteractions({
     downloadBlob(result.data, `photo-${Date.now()}.jpg`)
   }, [contextMsg])
 
+  const handleCopyImage = useCallback(async () => {
+    if (!contextMsg) return
+    const content = contextMsg.content
+    setContextMenu(null)
+    let blob: Blob | null = null
+    if (content?.type === 'image') {
+      const prepared = preparedImageRef.current
+      if (prepared?.id === contextMsg.id) {
+        blob = prepared.blob
+      } else {
+        const { downloadDecryptedAttachment } = await import('../lib/signal/attachmentService')
+        const result = await downloadDecryptedAttachment(content.path, content.key, content.store)
+        if (result.ok) blob = result.data
+      }
+    } else if (content?.type === 'file' && content.mime.startsWith('image/')) {
+      blob = contextFile ?? await prepareContextFile()
+    }
+    if (!blob) {
+      emitErrorToast('Couldn’t copy image', 'The image could not be opened.')
+      return
+    }
+    const copied = await copyImage(blob)
+    if (!copied) {
+      emitErrorToast('Couldn’t copy image', 'This browser blocked the clipboard. Use Save instead.')
+    }
+  }, [contextMsg, contextFile, prepareContextFile])
+
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
 
   // ── Edit handlers ──
@@ -412,6 +441,7 @@ export function useChatInteractions({
     handleCopy,
     handleStartEdit,
     handleSaveImage,
+    handleCopyImage,
     contextFile,
     prepareContextFile,
     closeContextMenu,

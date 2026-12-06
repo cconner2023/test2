@@ -4,6 +4,7 @@
  * and SF600_2.pdf (continuation pages)
  */
 import { toWinAnsi, wrapText } from './pdfText'
+import { isNoteHeader } from './noteHeaders'
 import { historyLine, type NoteHistory } from './noteHistory'
 import { MONTHS_UPPER, toDateKey } from './dates'
 export { downloadPdfBytes } from './downloadUtils'
@@ -154,10 +155,6 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   const black = rgb(0, 0, 0)
 
-  // Lines that should render in bold
-  const BOLD_HEADERS = new Set(['SUBJECTIVE:', 'OBJECTIVE:', 'ASSESSMENT:', 'PLAN:'])
-  const isBoldLine = (line: string) => BOLD_HEADERS.has(line.trim())
-
   // Strip existing "Signed:" line — SF600 renders its own signature row
   const dateStamp = toDateKey(new Date()).replace(/-/g, '')
   const clean = (s: string) => toWinAnsi(s, font)
@@ -292,7 +289,7 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
       x,
       y,
       size: LAYOUT.fontSize,
-      font: isBoldLine(line) ? boldFont : font,
+      font: isNoteHeader(line) ? boldFont : font,
       color: black,
     })
   }

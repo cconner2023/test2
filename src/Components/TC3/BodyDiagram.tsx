@@ -173,16 +173,16 @@ export const BodyDiagram = memo(function BodyDiagram({
         accessId: access.id,
         route: access.code as MedRoute,
       }
-      addMarker(marker)
+      const placedId = addMarker(marker)
       setMenu(null)
-      setEditing(marker.id)
+      setEditing(placedId)
       return
     }
 
     const marker = markerFromItem(item, menu.x, menu.y, nowISO16())
-    addMarker(marker)
+    const placedId = addMarker(marker)
     setMenu(null)
-    setEditing(marker.id)
+    setEditing(placedId)
   }, [menu, markers, addMarker, updateMarker, setEditing, resolveAccess])
 
   const menuItems = useMemo<ContextMenuItem[]>(() => {

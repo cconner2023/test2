@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, useCallback, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { animated } from '@react-spring/web';
-import { X, ChevronUp, ChevronDown } from 'lucide-react';
+import { X } from 'lucide-react';
 import { HeaderPill, PillButton, DesktopChrome } from '@/Components/primitives/HeaderPill';
 import { HudLoader } from '@/Components/primitives/HudLoader';
 import { useLoadingMorph } from '@/Components/primitives/useLoadingMorph';
 import { DRAWER_TIMING } from '@/Utilities/constants';
 import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP } from '@/Components/primitives/BaseOverlay';
 import { Scrim } from '@/Components/primitives/Scrim';
+import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
 
-type SheetHeight = 'fit' | 'snap';
 type SheetBackdrop = 'dismiss' | 'block' | 'none';
 
 interface SheetProps {
@@ -17,12 +17,9 @@ interface SheetProps {
     onClose: () => void;
     children: ReactNode;
 
-    height?: SheetHeight;
     maxHeight?: number;
     maxBodyHeight?: number;
     minHeight?: number;
-    peekHeight?: number;
-    fullHeight?: number;
 
     title?: string;
     titleNode?: ReactNode;
@@ -46,12 +43,9 @@ export function Sheet({
     isOpen,
     onClose,
     children,
-    height = 'fit',
     maxHeight = 90,
     maxBodyHeight,
     minHeight: minHeightProp,
-    peekHeight = 40,
-    fullHeight = 92,
     title,
     titleNode,
     hideClose,
@@ -59,20 +53,17 @@ export function Sheet({
     rightContent,
     actions,
     footer,
-    backdrop = height === 'snap' ? 'block' : 'dismiss',
+    backdrop = 'dismiss',
     draggable = true,
-    zIndex = height === 'snap' ? 1200 : Z.SHEET,
+    zIndex = Z.SHEET,
     loading,
     hudSize = 88,
     onHeightChange,
 }: SheetProps) {
-    const isSnap = height === 'snap';
     const FLOAT_INSET = '0.625rem';
-    const FLOAT_BOTTOM = `max(${FLOAT_INSET}, calc(var(--sab, 0px) + 0.375rem))`;
     const cardRadius = '1.625rem';
     const cardSkin = 'bg-themewhite3/85 backdrop-blur-[18px] backdrop-saturate-[1.3] border border-primary/10';
     const cardShadow = '0 -20px 40px -20px rgba(0, 0, 0, 0.45), 0 4px 30px rgba(0, 0, 0, 0.12)';
-    const viewportCap = `100svh - 1.5rem - ${FLOAT_BOTTOM}`;
     const minHeight = minHeightProp ?? (backdrop === 'none' ? 0 : 33);
 
     const parentCeiling = useContext(OverlayStackContext);
@@ -82,6 +73,8 @@ export function Sheet({
     const [shown, setShown] = useState(false);
     const unmountTimer = useRef<number | null>(null);
 
+    const kbRaw = useKeyboardViewport(isMounted);
+
     useEffect(() => {
         if (unmountTimer.current) {
             clearTimeout(unmountTimer.current);
@@ -90,7 +83,6 @@ export function Sheet({
         if (isOpen) {
             setIsMounted(true);
             setShown(false);
-            setIsFull(false);
             setDragY(0);
             const t = window.setTimeout(() => setShown(true), DRAWER_TIMING.OPEN_DELAY);
             return () => window.clearTimeout(t);
@@ -130,72 +122,58 @@ export function Sheet({
         }, DRAWER_TIMING.TRANSITION);
     }, [onClose]);
 
-    const peek = Math.min(peekHeight, fullHeight);
-    const expanded = fullHeight;
-    const canToggle = isSnap && expanded > peek;
-    const [isFull, setIsFull] = useState(false);
-
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const lastTouchY = useRef(0);
-    const overscroll = useRef(0);
-    const OVERSCROLL_SNAP = 64;
-
-    const headerRef = useRef<HTMLDivElement>(null);
-    const [headerHeight, setHeaderHeight] = useState(0);
-    useEffect(() => {
-        if (!isSnap || !isMounted || !headerRef.current) return;
-        const el = headerRef.current;
-        const measure = () => setHeaderHeight(el.offsetHeight);
-        measure();
-        const ro = new ResizeObserver(measure);
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, [isSnap, isMounted, isOpen]);
-
-    const toggleExpanded = useCallback(() => {
-        if (!canToggle) return;
-        setIsFull(f => !f);
-    }, [canToggle]);
-
-    const applyOverscroll = useCallback((delta: number) => {
-        if (!canToggle) return;
-        const el = scrollRef.current;
-        if (!el) return;
-        const atTop = el.scrollTop <= 0;
-        const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-        if (!isFull && atBottom && delta < 0) {
-            overscroll.current += -delta;
-            if (overscroll.current > OVERSCROLL_SNAP) { setIsFull(true); overscroll.current = 0; }
-        } else if (isFull && atTop && delta > 0) {
-            overscroll.current += delta;
-            if (overscroll.current > OVERSCROLL_SNAP) { setIsFull(false); overscroll.current = 0; }
-        } else {
-            overscroll.current = 0;
-        }
-    }, [canToggle, isFull]);
-
     const [dragY, setDragY] = useState(0);
     const [isDragging, setIsDragging] = useState(false);
     const dragStartY = useRef(0);
-    const fitDraggable = !isSnap && draggable;
 
-    const opted = loading !== undefined && !isSnap;
-    const morphActive = opted;
+    const morphActive = loading !== undefined;
     const PUCK_W = 140;
     const PUCK_H = hudSize + 56;
 
     const wrapRef = useRef<HTMLDivElement>(null);
+    const cardRef = useRef<HTMLDivElement>(null);
     const morphContentRef = useRef<HTMLDivElement>(null);
     const [wrapW, setWrapW] = useState(0);
     const [fullH, setFullH] = useState(0);
     const isPuckRef = useRef(false);
+
+    const [kbFocused, setKbFocused] = useState(false);
+    useEffect(() => {
+        if (!isMounted) { setKbFocused(false); return; }
+        let raf = 0;
+        const read = () => {
+            const root = morphActive ? wrapRef.current : cardRef.current;
+            const el = document.activeElement;
+            setKbFocused(!!root && !!el && root.contains(el));
+        };
+        const check = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(read); };
+        read();
+        document.addEventListener('focusin', check);
+        document.addEventListener('focusout', check);
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener('focusin', check);
+            document.removeEventListener('focusout', check);
+        };
+    }, [isMounted, morphActive]);
+
+    const kb = kbFocused ? kbRaw : null;
+    const FLOAT_BOTTOM = kb
+        ? `calc(${FLOAT_INSET} + ${kb.bottom}px)`
+        : `max(${FLOAT_INSET}, calc(var(--sab, 0px) + 0.375rem))`;
+    const viewportCap = kb
+        ? `${kb.height}px - 1.5rem - ${FLOAT_INSET}`
+        : `100svh - 1.5rem - ${FLOAT_BOTTOM}`;
+    const heightCap = kb ? `calc(${viewportCap})` : `min(${maxHeight}svh, calc(${viewportCap}))`;
+
     useEffect(() => {
         if (!morphActive) return;
         const measure = () => {
             if (wrapRef.current) setWrapW(wrapRef.current.offsetWidth);
             if (morphContentRef.current && !isPuckRef.current) {
-                const capPx = Math.min((maxHeight / 100) * window.innerHeight, window.innerHeight - 24);
-                const floorPx = Math.min((minHeight / 100) * window.innerHeight, capPx);
+                const vh = kb?.height ?? window.innerHeight;
+                const capPx = kb ? vh - 34 : Math.min((maxHeight / 100) * vh, vh - 24);
+                const floorPx = Math.min((minHeight / 100) * vh, capPx);
                 setFullH(Math.min(Math.max(morphContentRef.current.scrollHeight, floorPx), capPx));
             }
         };
@@ -203,13 +181,12 @@ export function Sheet({
         const ro = new ResizeObserver(measure);
         if (morphContentRef.current) ro.observe(morphContentRef.current);
         return () => ro.disconnect();
-    }, [morphActive, maxHeight, minHeight, isMounted]);
+    }, [morphActive, maxHeight, minHeight, isMounted, kb]);
 
     const vesselH = fullH || (typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.42) : 320);
 
     const { isPuck, morph, hudFade, contentFade } = useLoadingMorph({
         loading,
-        enabled: !isSnap,
         shown,
         fullW: wrapW,
         fullH,
@@ -220,7 +197,6 @@ export function Sheet({
     });
     isPuckRef.current = isPuck;
 
-    const cardRef = useRef<HTMLDivElement>(null);
     const onHeightRef = useRef(onHeightChange);
     onHeightRef.current = onHeightChange;
     useEffect(() => {
@@ -236,43 +212,37 @@ export function Sheet({
     }, [shown, isMounted, morphActive]);
     useEffect(() => () => onHeightRef.current?.(0), []);
 
+    useEffect(() => {
+        if (!kb) return;
+        const root = morphActive ? wrapRef.current : cardRef.current;
+        const el = document.activeElement as HTMLElement | null;
+        if (!root || !el || !root.contains(el)) return;
+        const t = window.setTimeout(() => el.scrollIntoView({ block: 'nearest' }), DRAWER_TIMING.TRANSITION);
+        return () => window.clearTimeout(t);
+    }, [kb, morphActive]);
+
     const onTouchStart = useCallback((e: React.TouchEvent) => {
-        lastTouchY.current = e.touches[0].clientY;
-        overscroll.current = 0;
-        if (fitDraggable) {
-            const target = e.target as HTMLElement;
-            if (target.closest('[data-drag-zone]')) {
-                dragStartY.current = e.touches[0].clientY;
-                setIsDragging(true);
-            }
+        if (!draggable) return;
+        const target = e.target as HTMLElement;
+        if (target.closest('[data-drag-zone]')) {
+            dragStartY.current = e.touches[0].clientY;
+            setIsDragging(true);
         }
-    }, [fitDraggable]);
+    }, [draggable]);
     const onTouchMove = useCallback((e: React.TouchEvent) => {
-        const y = e.touches[0].clientY;
-        if (isSnap) {
-            applyOverscroll(y - lastTouchY.current);
-            lastTouchY.current = y;
-        } else if (isDragging) {
-            setDragY(Math.max(0, y - dragStartY.current));
-        }
-    }, [isSnap, isDragging, applyOverscroll]);
+        if (!isDragging) return;
+        setDragY(Math.max(0, e.touches[0].clientY - dragStartY.current));
+    }, [isDragging]);
     const onTouchEnd = useCallback(() => {
-        overscroll.current = 0;
-        if (!isSnap && isDragging) {
-            setIsDragging(false);
-            if (dragY > 80) handleClose();
-            else setDragY(0);
-        }
-    }, [isSnap, isDragging, dragY, handleClose]);
-    const onWheel = useCallback((e: React.WheelEvent) => {
-        if (isSnap) applyOverscroll(-e.deltaY);
-    }, [isSnap, applyOverscroll]);
+        if (!isDragging) return;
+        setIsDragging(false);
+        if (dragY > 80) handleClose();
+        else setDragY(0);
+    }, [isDragging, dragY, handleClose]);
 
     if (!isMounted && !isOpen) return null;
 
-    const heightDvh = isSnap ? (isFull ? expanded : peek) : undefined;
-
-    const followY = (fitDraggable ? dragY : 0) + travelOffset;
+    const followY = (draggable ? dragY : 0) + travelOffset;
     const translate = shown
         ? `translateY(${followY}px)`
         : `translateY(calc(100% + ${FLOAT_INSET} + var(--sab, 0px)))`;
@@ -342,7 +312,7 @@ export function Sheet({
                         zIndex: effectiveZ + 1,
                         left: FLOAT_INSET,
                         right: FLOAT_INSET,
-                        bottom: isPuck ? 'max(0.5rem, calc(var(--sab, 0px) + 0.5rem))' : FLOAT_BOTTOM,
+                        bottom: isPuck && !kb ? 'max(0.5rem, calc(var(--sab, 0px) + 0.5rem))' : FLOAT_BOTTOM,
                         transform: translate,
                     }}
                 >
@@ -361,7 +331,7 @@ export function Sheet({
                         <animated.div
                             ref={morphContentRef}
                             className="flex flex-col"
-                            style={{ opacity: contentFade.opacity, maxHeight: `min(${maxHeight}svh, calc(${viewportCap}))` }}
+                            style={{ opacity: contentFade.opacity, maxHeight: heightCap }}
                         >
                             {fitChrome}
                             {fitBody}
@@ -383,16 +353,15 @@ export function Sheet({
                 <div
                     ref={cardRef}
                     className={`fixed ${cardSkin} text-primary flex flex-col overflow-hidden ${
-                        holdTransition ? '' : 'transition-[transform,height] duration-300 ease-out'
+                        holdTransition ? '' : 'transition-[transform,height,bottom,max-height] duration-300 ease-out'
                     }`}
                     style={{
                         zIndex: effectiveZ + 1,
                         left: FLOAT_INSET,
                         right: FLOAT_INSET,
                         bottom: FLOAT_BOTTOM,
-                        height: isSnap ? `${heightDvh}dvh` : undefined,
-                        maxHeight: isSnap ? undefined : `min(${maxHeight}svh, calc(${viewportCap}))`,
-                        minHeight: isSnap ? undefined : `min(${minHeight}svh, ${maxHeight}svh, calc(${viewportCap}))`,
+                        maxHeight: heightCap,
+                        minHeight: `min(${minHeight}svh, ${maxHeight}svh, calc(${viewportCap}))`,
                         transform: translate,
                         borderRadius: cardRadius,
                         boxShadow: cardShadow,
@@ -401,68 +370,9 @@ export function Sheet({
                     aria-modal="true"
                     aria-label={title}
                 >
-                    {isSnap ? (
-                        <>
-                            <div
-                                ref={headerRef}
-                                className="absolute top-0 inset-x-0 z-10 backdrop-blur-[2px] bg-themewhite3/15"
-                            >
-                                <button
-                                    type="button"
-                                    onClick={toggleExpanded}
-                                    disabled={!canToggle}
-                                    aria-label={canToggle ? (isFull ? 'Minimize' : 'Expand') : undefined}
-                                    className="w-full flex items-center justify-center pt-3 pb-1 disabled:cursor-default"
-                                    style={{ touchAction: 'manipulation' }}
-                                >
-                                    {canToggle && (
-                                        isFull
-                                            ? <ChevronDown size={12} className="text-tertiary/50" />
-                                            : <ChevronUp size={12} className="text-tertiary/50" />
-                                    )}
-                                </button>
-                                <DesktopChrome>
-                                    <div className="px-4 pb-2">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                {leftContent && <div className="shrink-0">{leftContent}</div>}
-                                                {titleNode
-                                                    ? <div className="min-w-0 flex-1">{titleNode}</div>
-                                                    : <h2 className="truncate text-[13pt] font-semibold text-primary min-w-0">{title}</h2>}
-                                            </div>
-                                            <div className="flex items-center gap-2 shrink-0">
-                                                {rightContent}
-                                                {!hideClose && (
-                                                    <HeaderPill>
-                                                        {actions}
-                                                        <PillButton icon={X} onClick={handleClose} label="Close" />
-                                                    </HeaderPill>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </DesktopChrome>
-                            </div>
-                            <div
-                                ref={scrollRef}
-                                onTouchStart={onTouchStart}
-                                onTouchMove={onTouchMove}
-                                onTouchEnd={onTouchEnd}
-                                onWheel={onWheel}
-                                className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain isolate"
-                                style={{ paddingTop: headerHeight }}
-                            >
-                                {children}
-                            </div>
-                            {fitFooter}
-                        </>
-                    ) : (
-                        <>
-                            {fitChrome}
-                            {fitBody}
-                            {fitFooter}
-                        </>
-                    )}
+                    {fitChrome}
+                    {fitBody}
+                    {fitFooter}
                 </div>
             )}
         </OverlayStackContext.Provider>,

@@ -48,7 +48,7 @@ const initialModeFromState = (state: TextExpanderEditState | null): 'simple' | '
  * TextExpanderEditPopover — the shortcut/template authoring surface. ONE stack
  * (ContentStack: PaneStack Sheet on mobile, card morph on desktop Settings). Header
  * carries ⋯ (scope / type), template Add, and the Save check; the `[ ]` field insert
- * sits inside the text box. The `shortcut` root screen holds the abbreviation
+ * is the action footer — icon only. The `shortcut` root screen holds the abbreviation
  * + the content editor (simple FieldTextEditor, or — in template mode — the inline
  * template node list). Tapping a template node DRILLS into the shared template screens
  * (`tpl-node` / `tpl-list`) on the SAME stack, instead of stacking a second overlay
@@ -76,7 +76,7 @@ export const TextExpanderEditPopover = ({
 
     // Simple-mode field insert: an IN-CARD panel (not an overlay, not a drill). The
     // editor stays mounted (CSS-hidden) so its caret survives; commit rides the header
-    // check. The TYPE is chosen from the in-textarea `[ ]` menu (FieldInsertButton),
+    // check. The TYPE is chosen from the `[ ]` footer menu (FieldInsertButton),
     // so a set draft type IS the form stage — picking a type is the only way in.
     const fieldEditorRef = useRef<FieldEditorHandle>(null);
     const [insertDraft, setInsertDraft] = useState<InsertDraft>(emptyInsertDraft);
@@ -204,13 +204,16 @@ export const TextExpanderEditPopover = ({
 
     const screens = {
         shortcut: {
-            // Insert flow (simple mode): the in-textarea `[ ]` opens the field-type
+            // Insert flow (simple mode): the footer `[ ]` opens the field-type
             // menu; picking a type enters the FORM stage — the whole screen becomes
             // "Insert field", ellipsis suppressed, Save→Insert, editor CSS-hidden
             // (never unmounted, so the caret survives). Back cancels.
             title: insertFormStage ? 'Insert field' : titleText,
             onBack: insertFormStage ? () => closeInsert() : undefined,
             headerLeft: insertFormStage ? undefined : <OverlayHeaderMenu items={modifierItems} align="left" />,
+            footer: insertFormStage || mode !== 'simple' ? undefined : (
+                <FieldInsertButton type={insertDraft.type} onPick={pickInsertType} />
+            ),
             headerActions: insertFormStage ? (
                 insertValid && <PillButton icon={Check} iconSize={18} accent="success" label="Insert" onClick={commitInsert} />
             ) : (
@@ -232,10 +235,7 @@ export const TextExpanderEditPopover = ({
 
                     {mode === 'simple' ? (
                         <>
-                            <div className={`relative rounded-xl bg-themewhite2 pl-3 pr-12 py-2.5${insertFormStage ? ' hidden' : ''}`}>
-                                <div className="absolute right-1.5 bottom-1.5">
-                                    <FieldInsertButton type={insertDraft.type} onPick={pickInsertType} />
-                                </div>
+                            <div className={`rounded-xl bg-themewhite2 px-3 py-2.5${insertFormStage ? ' hidden' : ''}`}>
                                 <FieldTextEditor
                                     ref={fieldEditorRef}
                                     hidden={insertFormStage}

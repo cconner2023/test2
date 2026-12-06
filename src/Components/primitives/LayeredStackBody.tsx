@@ -45,7 +45,7 @@ export function LayeredStackBody({
       {searchPlaceholder && (
         // Sticky so it stays put while a long list scrolls under it (the host scroll
         // region owns the overflow). bg matches the Sheet/overlay card surface.
-        <div className="sticky top-0 z-10 px-4 pt-1 pb-1 border-b border-primary/6 bg-themewhite3">
+        <div className="sticky top-0 z-10 px-4 pt-1 pb-1 border-b border-primary/6 bg-themewhite3/15 backdrop-blur-[18px] backdrop-saturate-[1.3]">
           <SearchInput value={filter} onChange={setFilter} placeholder={searchPlaceholder} />
         </div>
       )}

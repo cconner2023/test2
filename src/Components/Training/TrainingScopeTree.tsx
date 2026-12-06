@@ -62,7 +62,7 @@ export function TrainingScopeTree({
     groupById.get(key)!.medics.push(m)
   }
   const grouped = subClusters.length > 0
-  const visibleGroups = grouped ? groups.filter(g => g.medics.length > 0) : groups
+  const visibleGroups = searching ? groups.filter(g => g.medics.length > 0) : groups
 
   const toggleGroup = (id: string) => {
     setCollapsedGroups(prev => {

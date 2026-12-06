@@ -188,6 +188,7 @@ export const WriteNotePage = ({
     // (template mode shows the cycle+Plus ActionPill at top-right and drops the
     // bottom focused-mode FAB).
     const symptomCode = selectedSymptom?.icon || 'A-1';
+    const chiefComplaint = selectedSymptom?.text?.trim() ?? '';
 
     // Route tagged algorithm list items (questionOptions.noteTag) into HPI/PE.
     // Opt-in per medic
@@ -582,6 +583,17 @@ export const WriteNotePage = ({
                     {/* Edit Page */}
                     <div className={`w-full px-4 pt-4 pb-8 ${currentPageId !== 'edit' ? 'hidden' : ''}`}>
                         <div className="space-y-4">
+                                {chiefComplaint && (
+                                    <div className="space-y-2">
+                                        <p className={SECTION_LABEL_CLASS}>Chief Complaint</p>
+                                        <div className={CARD_CLASS}>
+                                            <div className="px-4 py-3 text-sm text-primary">
+                                                {chiefComplaint}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* HPI */}
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>History of Present Illness</p>

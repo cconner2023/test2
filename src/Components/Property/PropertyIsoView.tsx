@@ -54,6 +54,8 @@ const PAD = 12
 const STEM_ALLOWANCE = 44
 const TAP_SLOP = 8
 const MINE_RGB = '59,130,246'
+const SHIFT_MAX_ZOOM = 2.5
+const SHIFT_MAX_SPAN = 1.25
 
 type Rect = { x: number; y: number; width: number; height: number }
 export type Cam = { x: number; y: number; s: number }
@@ -70,6 +72,8 @@ export interface IsoViewHandle {
   zoomBy: (factor: number) => void
   getCamera: () => Cam
   setCamera: (cam: Cam) => void
+  isUserAdjusted: () => boolean
+  canShift: (rect: Rect, opts?: IsoFrameOpts) => boolean
 }
 
 interface PropertyIsoViewProps {
@@ -178,6 +182,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const onScaleRef = useRef(onScaleChange)
   onScaleRef.current = onScaleChange
   const settledRef = useRef(true)
+  const userAdjustedRef = useRef(false)
   const animUntilRef = useRef(0)
   const appearRef = useRef(new Map<string, number>())
   const [palette, setPalette] = useState<Palette>(FALLBACK_PALETTE)
@@ -372,6 +377,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     if (!target) { q.resolve(false); return }
     lastFrameRef.current = { rect: q.rect, opts: q.opts }
     settledRef.current = false
+    userAdjustedRef.current = false
     camTRef.current = target
     waitersRef.current.push(q.resolve)
     if (q.opts.smooth === false || (!readyRef.current && visibleAtMountRef.current)) {
@@ -468,6 +474,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   }, [redraw])
 
   const panBy = useCallback((dxs: number, dys: number) => {
+    userAdjustedRef.current = true
     const c = camRef.current
     const { ca, sa, cp } = angles()
     const rx = -dxs / c.s
@@ -478,6 +485,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   }, [scheduleRedraw])
 
   const zoomAt = useCallback((px: number, py: number, factor: number) => {
+    userAdjustedRef.current = true
     const { w: W, h: H } = sizeRef.current
     const c = camRef.current
     const { ca, sa, cp } = angles()
@@ -514,9 +522,24 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       camTRef.current = { ...next }
       tRef.current = tTRef.current
       settledRef.current = true
+      userAdjustedRef.current = false
       redraw()
+      reportScaleSoon()
     },
-  }), [frame, cancelCamera, measure, zoomAt, reportScale, settleWaiters, redraw])
+    isUserAdjusted() {
+      return userAdjustedRef.current
+    },
+    canShift(rect: Rect, opts: IsoFrameOpts = {}) {
+      const { w: W, h: H } = measure()
+      if (!W || !H) return false
+      const target = computeTarget(rect, opts)
+      if (!target) return false
+      const c = camRef.current
+      const ratio = target.s / c.s
+      if (ratio > SHIFT_MAX_ZOOM || ratio < 1 / SHIFT_MAX_ZOOM) return false
+      return Math.hypot(target.x - c.x, target.y - c.y) * c.s <= Math.max(W, H) * SHIFT_MAX_SPAN
+    },
+  }), [frame, cancelCamera, measure, zoomAt, reportScale, reportScaleSoon, settleWaiters, redraw, computeTarget])
 
   useEffect(() => {
     const el = wrapRef.current

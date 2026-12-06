@@ -90,6 +90,7 @@ export interface TrainingIsoCanvasProps {
   selectedGroupId: string | null
   stemValue?: (stem: SceneStem) => StemValue
   buildingValue?: (building: SceneBuilding) => BuildingValue
+  sheetInset?: number
   callout: IsoCalloutLine[] | null
   ringPlan?: IsoRingPlan | null
   selectedRingKey?: string | null
@@ -171,6 +172,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   selectedGroupId,
   stemValue = defaultStemValue,
   buildingValue = defaultBuildingValue,
+  sheetInset = 0,
   callout,
   ringPlan,
   selectedRingKey,
@@ -205,8 +207,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   const [tick, setTick] = useState(0)
   const [palette, setPalette] = useState<Palette>(FALLBACK_PALETTE)
 
-  const live = useRef({ scene, level, insets, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan })
-  live.current = { scene, level, insets, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan }
+  const live = useRef({ scene, level, insets, sheetInset, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan })
+  live.current = { scene, level, insets, sheetInset, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan }
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -247,7 +249,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     return sc.stems.some(st => st.level === lv) ? STEM_ALLOWANCE : 0
   }, [])
 
-  const band = useCallback((): Band => {
+  const fitBand = useCallback((): Band => {
     const { w, h } = sizeRef.current
     const i = live.current.insets
     const top = i.top + headroom()
@@ -258,6 +260,13 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       b: Math.max(h - i.bottom, top + 40),
     }
   }, [headroom])
+
+  const band = useCallback((): Band => {
+    const full = fitBand()
+    const sheet = live.current.sheetInset
+    if (sheet <= 0) return full
+    return { ...full, b: Math.max(full.b - sheet, full.t + 40) }
+  }, [fitBand])
 
   const zOf = useCallback((index: number): number => levelZ(index, eTRef.current), [])
 
@@ -359,12 +368,12 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [memberCount, zOf])
 
   const scaleBounds = useCallback((): { min: number; max: number } => {
-    const view = band()
+    const view = fitBand()
     const min = fitFrame(overviewRect(), tRef.current, view).s
     const tight = tightestFrame()
     const max = tight ? fitFrame(tight, tRef.current, view).s * STEM_ZOOM_HEADROOM : min * 6
     return { min, max: Math.max(min, max) }
-  }, [band, overviewRect, tightestFrame])
+  }, [fitBand, overviewRect, tightestFrame])
 
   const clampS = useCallback((s: number): number => {
     const { min, max } = scaleBounds()
@@ -383,7 +392,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       if (Math.abs(tTRef.current - tRef.current) > 0.0005) {
         tRef.current += (tTRef.current - tRef.current) * k
         if (!dragRef.current?.moved) {
-          const fitted = fitFrame(focusRect(), tRef.current, band())
+          const fitted = fitFrame(focusRect(), tRef.current, fitBand())
           fitted.s = clampS(fitted.s)
           camTRef.current = fitted
           camRef.current = { ...fitted }
@@ -410,7 +419,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       rafRef.current = requestAnimationFrame(step)
     }
     rafRef.current = requestAnimationFrame(step)
-  }, [band, clampS, focusRect])
+  }, [fitBand, clampS, focusRect])
 
   useEffect(() => () => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
@@ -418,12 +427,12 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [])
 
   const refit = useCallback((snap: boolean) => {
-    const next = fitFrame(focusRect(), tRef.current, band())
+    const next = fitFrame(focusRect(), tRef.current, fitBand())
     next.s = clampS(next.s)
     camTRef.current = next
     if (snap) camRef.current = { ...next }
     kick()
-  }, [band, clampS, focusRect, kick])
+  }, [fitBand, clampS, focusRect, kick])
 
   useEffect(() => { stackRef.current = explode; eTRef.current = explode ? 1 : 0; kick() }, [explode, kick])
   useEffect(() => { stackRef.current = false }, [level])

@@ -47,7 +47,6 @@ export function SymptomInfoDrawer({
             isOpen={isVisible}
             onClose={onClose}
             title={selectedSymptom.text || 'Symptom Info'}
-            height="fit"
             maxHeight={90}
         >
             <div className="px-4 pb-6">

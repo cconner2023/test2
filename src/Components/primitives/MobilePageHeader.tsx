@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { DesktopChrome, PillButton } from '@/Components/primitives/HeaderPill'
-import { useShellCard } from '@/Components/primitives/ComponentCard'
+import { useShellCard, ShellGrabber, SHELL_ROW_H } from '@/Components/primitives/ComponentCard'
 
 export function ConversationTitlePill({ avatar, title, onClick }: {
     avatar: ReactNode
@@ -11,7 +11,7 @@ export function ConversationTitlePill({ avatar, title, onClick }: {
     const body = (
         <>
             <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 flex items-center justify-center">{avatar}</div>
-            <span className="text-[11pt] font-semibold text-primary truncate min-w-0">{title}</span>
+            <span className="text-[13pt] font-semibold text-primary truncate min-w-0">{title}</span>
         </>
     )
     const cls = 'max-w-full min-h-11 inline-flex items-center gap-2 overflow-hidden align-middle'
@@ -34,7 +34,7 @@ interface MobilePageHeaderProps {
 export function MobilePageHeader({ onBack, title, actions, className = '' }: MobilePageHeaderProps) {
     const card = useShellCard()
     const titleNode = typeof title === 'string'
-        ? <p className="text-sm font-medium text-primary truncate">{title}</p>
+        ? <p className="truncate text-[13pt] font-semibold text-primary">{title}</p>
         : title
     const row = (
         <DesktopChrome>
@@ -56,12 +56,9 @@ export function MobilePageHeader({ onBack, title, actions, className = '' }: Mob
         <div
             {...card.pullHandlers}
             className={`relative shrink-0 flex items-end gap-1 px-2.5 pb-1 cursor-grab ${className}`}
-            style={{ height: 48, touchAction: 'none' }}
+            style={{ height: SHELL_ROW_H, touchAction: 'none' }}
         >
-            <div
-                aria-hidden
-                className="absolute left-1/2 top-[5px] -ml-[19px] w-[38px] h-[5px] rounded-full bg-tertiary/25"
-            />
+            <ShellGrabber />
             {row}
         </div>
     )

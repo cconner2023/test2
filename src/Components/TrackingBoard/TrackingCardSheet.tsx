@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import { CardMorphSheet } from '@/Components/primitives/CardMorphSheet'
-import { DesktopChrome } from '@/Components/primitives/HeaderPill'
+import { MobilePageHeader } from '@/Components/primitives/MobilePageHeader'
 import { BrnSheetHead, accentFor, brnCardFace, type TrackingEntry } from './TrackingBoardPanel'
-import { useShellCard } from '@/Components/primitives/ComponentCard'
 
 interface TrackingCardSheetProps {
   entry: TrackingEntry | null
@@ -19,7 +18,6 @@ interface TrackingCardSheetProps {
 export function TrackingCardSheet({
   entry, open, onClose, headRight, footer, overlays, children, loading = false, zIndex = 1200,
 }: TrackingCardSheetProps) {
-  const card = useShellCard()
   return (
     <CardMorphSheet
       faceId={entry?.id ?? null}
@@ -31,41 +29,18 @@ export function TrackingCardSheet({
       loading={loading}
       zIndex={zIndex}
     >
-      {(content, hosted) => entry && (
+      {content => entry && (
         <>
-          <div className={`h-1 shrink-0 ${accentFor(entry).bg} ${content}`} />
-          {card && hosted ? (
-            <>
-              <div
-                {...card.pullHandlers}
-                className={`relative shrink-0 flex items-end gap-1 px-2.5 pb-1 cursor-grab ${content}`}
-                style={{ height: 48, touchAction: 'none' }}
-              >
-                <div
-                  aria-hidden
-                  className="absolute left-1/2 top-[5px] -ml-[19px] w-[38px] h-[5px] rounded-full bg-tertiary/25"
-                />
-                <DesktopChrome>
-                  <div className="flex-1 min-w-0 h-9 flex items-center pl-1.5">
-                    <BrnSheetHead entry={entry} only="title" />
-                  </div>
-                  {headRight && <div className="shrink-0 flex items-center">{headRight}</div>}
-                </DesktopChrome>
-              </div>
-              <div className={`relative shrink-0 px-4 pt-0.5 pb-2.5 ${content}`}>
-                <BrnSheetHead entry={entry} only="place" />
-              </div>
-            </>
-          ) : (
-            <div className={`relative shrink-0 px-4 pt-3 pb-2.5 ${content}`}>
-              <BrnSheetHead entry={entry} reserveRight={!!headRight} />
-              {headRight && (
-                <div className="absolute top-2 right-2 z-10">
-                  <DesktopChrome>{headRight}</DesktopChrome>
-                </div>
-              )}
-            </div>
-          )}
+          <div className={`relative shrink-0 ${content}`}>
+            <div aria-hidden className={`absolute inset-x-0 top-0 h-1 ${accentFor(entry).bg}`} />
+            <MobilePageHeader
+              title={<BrnSheetHead entry={entry} only="title" />}
+              actions={headRight}
+            />
+          </div>
+          <div className={`shrink-0 pl-3.5 pr-4 pt-0.5 pb-2.5 ${content}`}>
+            <BrnSheetHead entry={entry} only="place" />
+          </div>
           <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${content}`}>
             <div className="px-4 pt-1 pb-4">{children}</div>
           </div>

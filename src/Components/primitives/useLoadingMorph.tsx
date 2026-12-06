@@ -5,7 +5,7 @@ import { DRAWER_TIMING } from '@/Utilities/constants'
 type MorphPhase = 'enter' | 'collapse' | 'hud' | 'expand' | 'done'
 
 interface LoadingMorph {
-  /** Whether the consumer opted in (loading prop present + enabled). */
+  /** Whether the consumer opted in (loading prop present). */
   opted: boolean
   /** Current phase of the shared machine. */
   phase: MorphPhase
@@ -24,7 +24,6 @@ interface LoadingMorph {
 
 export function useLoadingMorph({
   loading,
-  enabled = true,
   shown = true,
   fullW,
   fullH,
@@ -36,8 +35,6 @@ export function useLoadingMorph({
 }: {
   /** The consumer's `loading` prop. `undefined` ⇒ not opted in ⇒ classic path only. */
   loading: boolean | undefined
-  /** Extra gate beyond `loading !== undefined` (e.g. Sheet: !isSnap). Default true. */
-  enabled?: boolean
   /** Whether the surface is currently shown/slid-in. Distinguishes a fresh open
    *  (play the vessel) from a re-load over a settled surface (collapse straight to
    *  the puck). Only consulted when hasVessel. */
@@ -56,7 +53,7 @@ export function useLoadingMorph({
   hasVessel: boolean
   config?: { tension: number; friction: number }
 }): LoadingMorph {
-  const opted = loading !== undefined && enabled
+  const opted = loading !== undefined
 
   // A no-vessel surface opened mid-load starts AT the puck (avoids a one-frame full
   // card before the effect flips it). A vessel surface starts at 'done' and lets the

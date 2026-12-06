@@ -1,43 +1,21 @@
-/**
- * CanvasEditOverlay — Draw, move, resize, and delete zones on a canvas.
- * Operates in the canvas's own 0..1 normalised coordinate space.
- * Zones are locations — drawing a zone creates a location with a name.
- */
-import { useState, useCallback, useRef, useMemo, useImperativeHandle, useEffect, memo } from 'react'
-// Icons removed — delete/duplicate now handled via toolbar
+import { useState, useCallback, useRef, useMemo, useImperativeHandle, memo } from 'react'
+import { Move } from 'lucide-react'
 import { traceCompositeOutline } from '../../lib/tagIndex'
 import type { LocationTag, ZoneRect } from '../../Types/PropertyTypes'
 
 export interface CanvasEditHandle {
   save: () => void
-  canSplit: boolean
-  canMerge: boolean
-  canDuplicate: boolean
-  canDelete: boolean
-  canRename: boolean
   split: () => void
   merge: () => void
   duplicate: () => void
   deleteSelected: () => void
-  renameSelected: () => void
-  /** Drop the zone selection — used when the parent hands the selection context
-   *  to item pins (item ↔ zone selection are mutually exclusive). */
   clearSelection: () => void
-  selectedCount: number
-  confirmName: (name: string) => void
-  cancelName: () => void
 }
 
 interface CanvasEditOverlayProps {
   tags: LocationTag[]
   canvasId: string
-  /** When true, dragging on empty canvas draws a new zone. When false, pointer events are ignored (pan handled by parent). */
   drawMode: boolean
-  /** When true, only resize handles are interactive (no move). */
-  resizeMode?: boolean
-  /** When true, dragging zones moves them. Required for touch — mouse moves implicitly. */
-  moveMode?: boolean
-  /** Canvas scale — edit overlay matches the view-mode canvas size */
   scale?: number
   onSave: (tags: (Omit<LocationTag, 'id'> & { id?: string })[], lineage: (string[] | null)[]) => void
   /** Called when an existing zone is deleted — triggers cascade delete of the location + children */
@@ -48,10 +26,6 @@ interface CanvasEditOverlayProps {
   onSelectionChange?: (count: number) => void
   /** Map of target_id → photo_data base64 URL for zone background images */
   photoMap?: Map<string, string>
-  /** When true, name prompt is rendered externally (by parent) instead of inline */
-  externalNamePrompt?: boolean
-  /** Called when naming state changes (for external prompt rendering) */
-  onNamingChange?: (naming: { index: number; existingLabel: string } | null) => void
   /**
    * Fires when a new zone rectangle is committed (canvas-local 0..1 coords). The
    * parent opens the name/parent/type sheet — the single consolidated add-zone
@@ -88,16 +62,12 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   tags,
   canvasId,
   drawMode,
-  resizeMode = false,
-  moveMode = false,
   scale = 1,
   onSave,
   onDeleteZone,
   editRef,
   onSelectionChange,
   photoMap,
-  externalNamePrompt = false,
-  onNamingChange,
   onDrawComplete,
 }: CanvasEditOverlayProps) {
   const [editTags, setEditTags] = useState<EditableTag[]>(() =>
@@ -118,15 +88,10 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   )
 
   const [dragAction, setDragAction] = useState<DragAction | null>(null)
-  // Name prompt shown after drawing a new zone
-  const [namingIndex, setNamingIndex] = useState<number | null>(null)
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set())
   const containerRef = useRef<HTMLDivElement>(null)
-  // Records an empty-canvas press (not on a zone/handle) while NOT drawing, so a
-  // stationary tap on blank canvas deselects — the "deselect" gesture that was
-  // missing in edit mode (you could stack zone selections but never clear them by
-  // tapping away, leaving you stuck holding two zones).
   const emptyDownRef = useRef<{ x: number; y: number } | null>(null)
+  const gripRef = useRef<{ idx: number; x: number; y: number; offsetX: number; offsetY: number } | null>(null)
 
   const toNorm = useCallback(
     (clientX: number, clientY: number) => {
@@ -145,7 +110,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       const next = new Set(prev)
       if (next.has(idx)) next.delete(idx)
       else next.add(idx)
-      // Defer parent notification to avoid setState-during-render
       queueMicrotask(() => onSelectionChange?.(next.size))
       return next
     })
@@ -158,12 +122,10 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
-      if (e.button !== 0 || namingIndex !== null) return
+      if (e.button !== 0) return
       const target = e.target as HTMLElement
       if (target.closest('[data-zone]') || target.closest('[data-handle]')) return
 
-      // Only draw when drawMode is active — otherwise let parent handle panning.
-      // Record the press so a stationary tap on empty canvas can deselect.
       if (!drawMode) {
         emptyDownRef.current = { x: e.clientX, y: e.clientY }
         return
@@ -173,11 +135,17 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       setDragAction({ type: 'draw', startX: nx, startY: ny, currentX: nx, currentY: ny })
       ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
     },
-    [toNorm, namingIndex, drawMode],
+    [toNorm, drawMode],
   )
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
+      const grip = gripRef.current
+      if (grip && !dragAction) {
+        if (Math.abs(e.clientX - grip.x) < 4 && Math.abs(e.clientY - grip.y) < 4) return
+        setDragAction({ type: 'move', tagIdx: grip.idx, offsetX: grip.offsetX, offsetY: grip.offsetY })
+        return
+      }
       if (!dragAction) return
       const { nx, ny } = toNorm(e.clientX, e.clientY)
 
@@ -235,7 +203,15 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   )
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    // Empty-canvas tap (no drag started) → clear the zone selection.
+    const grip = gripRef.current
+    if (grip) {
+      gripRef.current = null
+      if (!dragAction) {
+        handleToggleSelect(grip.idx)
+        return
+      }
+    }
+
     const ed = emptyDownRef.current
     if (ed) {
       emptyDownRef.current = null
@@ -253,10 +229,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       const h = Math.abs(dragAction.currentY - dragAction.startY)
 
       if (w >= MIN_ZONE_SIZE && h >= MIN_ZONE_SIZE) {
-        // Add-zone is ONE consolidated flow: a freshly drawn rect is always handed
-        // to the parent, which opens the name/parent/type sheet. Applies to BOTH
-        // the draw-first FAB flow and the edit-layout pencil tool — no inline
-        // naming, no divergent second add path.
         setDragAction(null)
         onDrawComplete?.({ x, y, width: w, height: h })
         return
@@ -264,51 +236,19 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     }
 
     setDragAction(null)
-  }, [dragAction, onDrawComplete, selectedIndices, clearSelection])
+  }, [dragAction, onDrawComplete, selectedIndices, clearSelection, handleToggleSelect])
 
-  // Track zone pointer-down to distinguish tap (select) from drag (move)
-  const zoneDownRef = useRef<{ idx: number; x: number; y: number; nx: number; ny: number } | null>(null)
+  const zoneDownRef = useRef<{ idx: number; x: number; y: number } | null>(null)
 
   const handleZonePointerDown = useCallback(
     (e: React.PointerEvent, idx: number) => {
       e.stopPropagation()
-      if (e.button !== 0 || namingIndex !== null) return
+      if (e.button !== 0) return
 
-      const { nx, ny } = toNorm(e.clientX, e.clientY)
-      zoneDownRef.current = { idx, x: e.clientX, y: e.clientY, nx, ny }
+      zoneDownRef.current = { idx, x: e.clientX, y: e.clientY }
       ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
     },
-    [toNorm, namingIndex],
-  )
-
-  const handleZonePointerMove = useCallback(
-    (e: React.PointerEvent) => {
-      const down = zoneDownRef.current
-      if (!down) return
-
-      // If we haven't started a drag yet, check threshold
-      if (!dragAction) {
-        const dx = Math.abs(e.clientX - down.x)
-        const dy = Math.abs(e.clientY - down.y)
-        const isTouch = e.pointerType === 'touch'
-        const threshold = isTouch ? 16 : 4
-        if (dx > threshold || dy > threshold) {
-          // In resize mode, suppress move — only handles resize
-          if (resizeMode) return
-          // Require explicit move mode for both touch and mouse
-          if (!moveMode) return
-          // Start move drag
-          const tag = editTags[down.idx]
-          setDragAction({
-            type: 'move',
-            tagIdx: down.idx,
-            offsetX: down.nx - tag.x,
-            offsetY: down.ny - tag.y,
-          })
-        }
-      }
-    },
-    [dragAction, editTags, resizeMode, moveMode],
+    [],
   )
 
   const handleZonePointerUp = useCallback(
@@ -317,7 +257,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       if (!down) return
       zoneDownRef.current = null
 
-      // If no drag was started, treat as a tap → toggle selection
       if (!dragAction) {
         const dx = Math.abs(e.clientX - down.x)
         const dy = Math.abs(e.clientY - down.y)
@@ -333,7 +272,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     (e: React.PointerEvent, idx: number, handle: ResizeHandle) => {
       e.stopPropagation()
       if (e.button !== 0) return
-      if (!resizeMode) return
       const tag = editTags[idx]
       setDragAction({
         type: 'resize',
@@ -343,10 +281,21 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       })
       ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
     },
-    [editTags, resizeMode],
+    [editTags],
   )
 
-  // Track which target_ids existed before editing (for cascade delete)
+  const handleGripPointerDown = useCallback(
+    (e: React.PointerEvent, idx: number) => {
+      e.stopPropagation()
+      if (e.button !== 0) return
+      const { nx, ny } = toNorm(e.clientX, e.clientY)
+      const tag = editTags[idx]
+      gripRef.current = { idx, x: e.clientX, y: e.clientY, offsetX: nx - tag.x, offsetY: ny - tag.y }
+      ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+    },
+    [editTags, toNorm],
+  )
+
   const existingTargetIds = useMemo(
     () => new Set(tags.map((t) => t.target_id)),
     [tags],
@@ -506,73 +455,14 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     onSelectionChange?.(0)
   }, [selectedIndices, editTags, existingTargetIds, onDeleteZone, onSelectionChange])
 
-  const handleRenameSelected = useCallback(() => {
-    if (selectedIndices.size !== 1) return
-    const idx = [...selectedIndices][0]
-    const tag = editTags[idx]
-    if (!tag) return
-    setNamingIndex(idx)
-  }, [selectedIndices, editTags])
-
-  // External name prompt: notify parent when naming state changes
-  useEffect(() => {
-    if (!externalNamePrompt || !onNamingChange) return
-    if (namingIndex !== null) {
-      onNamingChange({ index: namingIndex, existingLabel: editTags[namingIndex]?.label || '' })
-    } else {
-      onNamingChange(null)
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [namingIndex, externalNamePrompt, editTags])
-
-  const confirmNameExternal = useCallback((name: string) => {
-    if (namingIndex === null) return
-    const trimmed = name.trim()
-    if (!trimmed) {
-      if (!editTags[namingIndex]?.label) {
-        setEditTags((prev) => prev.filter((_, i) => i !== namingIndex))
-      }
-    } else {
-      setEditTags((prev) => {
-        const next = [...prev]
-        next[namingIndex] = { ...next[namingIndex], label: trimmed }
-        return next
-      })
-    }
-    setNamingIndex(null)
-  }, [namingIndex, editTags])
-
-  const cancelNameExternal = useCallback(() => {
-    if (namingIndex === null) return
-    if (!editTags[namingIndex]?.label) {
-      setEditTags((prev) => prev.filter((_, i) => i !== namingIndex))
-    }
-    setNamingIndex(null)
-  }, [namingIndex, editTags])
-
-  // Expose save + split/merge/duplicate/delete/rename to parent via imperative handle
-  const canSplit = selectedIndices.size === 1
-  const canMerge = selectedIndices.size >= 2
-  const canDuplicate = selectedIndices.size === 1
-  const canDelete = selectedIndices.size >= 1
-  const canRename = selectedIndices.size === 1
   useImperativeHandle(editRef, () => ({
     save: handleSave,
-    canSplit,
-    canMerge,
-    canDuplicate,
-    canDelete,
-    canRename,
     split: handleSplit,
     merge: handleMerge,
     duplicate: handleDuplicateSelected,
     deleteSelected: handleDeleteSelected,
-    renameSelected: handleRenameSelected,
     clearSelection,
-    selectedCount: selectedIndices.size,
-    confirmName: confirmNameExternal,
-    cancelName: cancelNameExternal,
-  }), [handleSave, canSplit, canMerge, canDuplicate, canDelete, canRename, handleSplit, handleMerge, handleDuplicateSelected, handleDeleteSelected, handleRenameSelected, clearSelection, selectedIndices.size, confirmNameExternal, cancelNameExternal])
+  }), [handleSave, handleSplit, handleMerge, handleDuplicateSelected, handleDeleteSelected, clearSelection])
 
   const drawPreview =
     dragAction?.type === 'draw'
@@ -597,7 +487,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-        {/* SVG defs for composite zone clip paths */}
         {editTags.some((t) => t.rects && t.rects.length > 0) && (
           <svg className="absolute" width="0" height="0">
             <defs>
@@ -614,7 +503,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
           </svg>
         )}
 
-        {/* Zones */}
         {editTags.map((tag, idx) => {
           const isComposite = tag.rects && tag.rects.length > 0
           const isSel = selectedIndices.has(idx)
@@ -627,7 +515,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
             className={[
               'absolute',
               isSel ? 'overflow-visible' : 'overflow-hidden',
-              drawMode ? 'pointer-events-none' : moveMode ? 'cursor-move' : resizeMode ? 'cursor-default' : 'cursor-pointer',
+              drawMode ? 'pointer-events-none' : 'cursor-pointer',
               isComposite
                 ? ''
                 : [
@@ -641,17 +529,13 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
               width: `${tag.width * 100}%`,
               height: `${tag.height * 100}%`,
               ...(isComposite ? { clipPath: `url(#ebb-${idx})` } : {}),
-              ...((moveMode || resizeMode) ? { touchAction: 'none' } : {}),
             }}
             onPointerDown={(e) => handleZonePointerDown(e, idx)}
-            onPointerMove={handleZonePointerMove}
             onPointerUp={handleZonePointerUp}
           >
-            {/* Zone background image */}
             {photo && !isComposite && (
               <img src={photo} alt={tag.label} className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${isSel ? 'opacity-[0.32]' : 'opacity-[0.16]'}`} draggable={false} />
             )}
-            {/* Composite SVG for merged zones */}
             {isComposite && (() => {
               const outline = traceCompositeOutline(tag.rects!)
               const clipId = `eclip-${idx}`
@@ -694,34 +578,40 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
               />
             ))}
 
-            {/* Resize handles — only on selected zones */}
             {isSel && (['nw', 'ne', 'sw', 'se'] as ResizeHandle[]).map((handle) => (
               <div
                 key={handle}
                 data-handle
                 className={[
-                  'absolute z-10 flex items-center justify-center',
-                  // 44px touch target, positioned so the visual dot stays at the corner
-                  'w-11 h-11',
-                  handle === 'nw' ? `-top-5 -left-5 ${resizeMode ? 'cursor-nw-resize' : 'cursor-default'}` : '',
-                  handle === 'ne' ? `-top-5 -right-5 ${resizeMode ? 'cursor-ne-resize' : 'cursor-default'}` : '',
-                  handle === 'sw' ? `-bottom-5 -left-5 ${resizeMode ? 'cursor-sw-resize' : 'cursor-default'}` : '',
-                  handle === 'se' ? `-bottom-5 -right-5 ${resizeMode ? 'cursor-se-resize' : 'cursor-default'}` : '',
+                  'absolute z-10 flex items-center justify-center w-11 h-11',
+                  handle === 'nw' ? '-top-5 -left-5 cursor-nw-resize' : '',
+                  handle === 'ne' ? '-top-5 -right-5 cursor-ne-resize' : '',
+                  handle === 'sw' ? '-bottom-5 -left-5 cursor-sw-resize' : '',
+                  handle === 'se' ? '-bottom-5 -right-5 cursor-se-resize' : '',
                 ].join(' ')}
                 style={{ touchAction: 'none' }}
                 onPointerDown={(e) => handleResizePointerDown(e, idx, handle)}
               >
-                <div className={[
-                  'w-3.5 h-3.5 rounded-full bg-white border-2 pointer-events-none',
-                  resizeMode ? 'border-themeyellow shadow-md' : 'border-themeblue3',
-                ].join(' ')} />
+                <div className="w-3.5 h-3.5 rounded-full bg-white border-2 border-themeyellow shadow-md pointer-events-none" />
               </div>
             ))}
+
+            {isSel && (
+              <div
+                data-handle
+                className="absolute z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center cursor-move"
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => handleGripPointerDown(e, idx)}
+              >
+                <div className="w-7 h-7 rounded-full bg-themeyellow text-white flex items-center justify-center shadow-md pointer-events-none">
+                  <Move size={14} />
+                </div>
+              </div>
+            )}
           </div>
           )
         })}
 
-        {/* Draw preview */}
         {drawPreview && drawPreview.w >= MIN_ZONE_SIZE && drawPreview.h >= MIN_ZONE_SIZE && (
           <div
             className="absolute border border-dashed border-zone-accent/70 bg-zone-accent/7 pointer-events-none"

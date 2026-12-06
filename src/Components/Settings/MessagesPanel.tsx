@@ -750,9 +750,9 @@ function ChatDetail({
   conversations: Record<string, DecryptedSignalMessage[]>
   medics: ClinicMedic[]
   sendMessage: (peerId: string, text: string, threadId?: string) => Promise<boolean>
-  sendImage: (peerId: string, file: File, opts?: { original?: boolean }) => Promise<boolean>
-  sendStructured: (peerId: string, content: MessageContent, originId: string, preview: string) => Promise<boolean>
-  sendVoice: (peerId: string, recording: any) => Promise<boolean>
+  sendImage: (peerId: string, file: File, opts?: { original?: boolean; threadId?: string }) => Promise<boolean>
+  sendStructured: (peerId: string, content: MessageContent, originId: string, preview: string, opts?: { threadId?: string }) => Promise<boolean>
+  sendVoice: (peerId: string, recording: any, opts?: { threadId?: string }) => Promise<boolean>
   sending: boolean
   markAsRead: (peerId: string) => void
   fetchHistory: (peerId: string) => Promise<void>
@@ -940,9 +940,9 @@ function GroupChatDetail({
   conversations: Record<string, DecryptedSignalMessage[]>
   medics: ClinicMedic[]
   sendGroupMessage: (groupId: string, text: string, threadId?: string) => Promise<boolean>
-  sendGroupImage: (groupId: string, file: File) => Promise<boolean>
-  sendGroupStructured: (groupId: string, content: MessageContent, originId: string, preview: string) => Promise<boolean>
-  sendGroupVoice: (groupId: string, recording: any) => Promise<boolean>
+  sendGroupImage: (groupId: string, file: File, opts?: { original?: boolean; threadId?: string }) => Promise<boolean>
+  sendGroupStructured: (groupId: string, content: MessageContent, originId: string, preview: string, opts?: { threadId?: string }) => Promise<boolean>
+  sendGroupVoice: (groupId: string, recording: any, opts?: { threadId?: string }) => Promise<boolean>
   sending: boolean
   markAsRead: (peerId: string) => void
   fetchGroupHistory: (groupId: string) => Promise<void>

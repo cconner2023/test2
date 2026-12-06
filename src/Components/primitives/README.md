@@ -115,7 +115,8 @@ it), so footer rows read as the last rows of the card.
 - `PaneSurface` / `PaneCard` (`PaneCard.tsx`) — the split-panel record / form / settings surface: lifted card over the main pane (desktop) / fit Sheet (mobile). Holds its content through the exit. **Default for a detail, create form or settings opened from a rail + main pane panel.** Use `PaneCard` alone when mobile needs a different surface (Admin's morphing sheet) or the panel is desktop-only (Calendar, Property, Map, Provider, TC3 detail cards). Never hand-roll the `absolute top-3 right-3 w-[360px]` box or wrap a detail in `SearchDropdownCard` (search results only). Placement / layering: `side`, `inset`, `zIndex`; `header={false}` + `selfScroll` when the body owns its chrome; `hidden` keeps a covered card mounted; `keepMounted` keeps a portal target alive. A non-card occupant of the same slot (a morph portal target) goes in `PaneSlot`.
   A desktop `PaneCard` with no enclosing pane host hosts its own children: a nested `PaneSurface` / `PaneStack` takes over the card (outer card hides, closing the nested view brings it back), never a second card clipped inside it.
 - `PaneStack` (`PaneStack.tsx`) — anything with a search box, drill or mode toggle: a `screens` map whose body morphs between screens (wizard, row→detail, picker search, an internal step/stage/mode state machine). PaneCard on desktop (or publishes into an enclosing pane host card), StackSheet on mobile. `OverlayStack` with a `cardHost` morphs into a host card or sheet instead; without one it renders `PaneStack`.
-- `Sheet` — bottom sheet (`fit`/`snap` modes), mobile-first.
+- `Sheet` — the bottom sheet: one fit-to-content mode, mobile-first. Height follows its
+  content up to `maxHeight`; a pinned `footer` rides above the iOS keyboard.
 - `ConfirmDialog` — the one centered dialog: destructive / confirm / notify (centred card over the app on desktop, fit Sheet on mobile). `icon` overrides the variant glyph; `children` renders a custom body between subtitle and buttons (e.g. `SignaturePad`). A non-confirm form wants `Sheet` or `PaneCard`, not a dialog.
 - `BaseDrawer` — the App-mounted draggable domain drawers (Calendar/Property/Messages/…). Not for ad-hoc surfaces.
 - `AnchoredMenu` — row / point-anchored action menu (see Menus). Not a form surface.
@@ -160,6 +161,23 @@ No → **morph** with `PaneStack` (or `OverlayStack` with a `cardHost`) — a de
     composers (`chat-input-bar` contract), the note editors that need `ExpandableInput`'s
     expander/template machinery, and the anon intake bundle (`Components/Public/*`, firewalled
     from main-app imports — it copies the styles instead). Everywhere else, use the primitive.
+12. **Edit in the card.** A record edits in place in its `PaneCard` — header carries
+    Back / Save / Close. View mode shows exactly one `OverlayHeaderMenu` ellipsis with Edit
+    first. Never a second surface opened to edit what is already on screen.
+13. **No card inside a pane or sheet.** The pane/sheet IS the card: rows read flush on their
+    own `border-t`, with no nested chrome, shadow or radius. Keep a bare `<div>` only where a
+    `.map()` needs a container inside a `space-y` parent. `SectionCard` belongs to page and
+    main bodies, not inside `PaneCard` / `Sheet`.
+14. **Animate out as well as in.** `useOverlay` + the `surface-motion` classes; hold the
+    content through the exit with `useHeldWhileOpen` so a closing surface doesn't blank its
+    body mid-flight. An overlay that unmounts on close reads as a crash.
+15. **Floating-control lift caps at 55svh.** A control riding above a sheet (map zoom column,
+    island FAB) raises by `min(sheet height, 55svh)` of the FULL viewport — `--rest-bottom` is
+    measured from the fixed viewport bottom, so the lift is viewport-space, not a fraction of
+    the map shell. `SHEET_LIFT_TRANSFORM` owns the clamp. Past the cap a taller sheet simply
+    covers the control; never lift it further.
+16. **No counts or "All …" titles in list headers.** The header names the list, it doesn't
+    tally it.
 
 ## Adding a primitive
 
