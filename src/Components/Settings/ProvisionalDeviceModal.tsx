@@ -1,14 +1,3 @@
-/**
- * ProvisionalDeviceModal — the install surface for browser tabs.
- *
- * Appears when deviceRole === 'provisional' (browser tab, not an installed PWA).
- * Replaces the standalone InstallPrompt. History lives in the Vault regardless of
- * device, so this only pitches install, conditionally rendering —
- *   • desktop / Android (beforeinstallprompt captured) → one-tap Install button
- *   • iOS                                              → Add-to-Home-Screen hint
- *   • neither                                          → generic PWA-install copy
- * Dismissible once per session (sessionStorage).
- */
 
 import { useState, useCallback } from 'react'
 import { Download, Share } from 'lucide-react'
@@ -28,7 +17,7 @@ export function ProvisionalDeviceModal() {
 
   const dismiss = useCallback(() => {
     setDismissed(true)
-    try { sessionStorage.setItem(DISMISS_KEY, '1') } catch { /* ignore */ }
+    try { sessionStorage.setItem(DISMISS_KEY, '1') } catch { }
   }, [])
 
   const isOpen = deviceRole === 'provisional' && !dismissed

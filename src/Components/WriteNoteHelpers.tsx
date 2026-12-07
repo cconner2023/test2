@@ -251,6 +251,7 @@ export const NoteHPIEditor = ({
             <TextExpanderSuggestion
                 suggestions={expanderSuggestions}
                 selectedIndex={expanderIndex}
+                anchorRef={inputRef}
                 onDismiss={dismissExpander}
                 onAccept={(expander) => {
                     const result = acceptExpander(expander);

@@ -14,8 +14,6 @@ export interface MainSettingsPanelProps {
     onAvatarClick: () => void;
     onProfileClick: () => void;
     isConnected?: boolean;
-    /** Desktop rail: the currently-selected center panel slug — highlights the
-     *  matching menu row. Undefined on mobile (no persistent selection). */
     activeId?: string;
 }
 
@@ -32,7 +30,6 @@ export const MainSettingsPanel = ({
     const { currentAvatar, customImage, isCustom, isInitials } = useAvatar();
     const { profile } = useAuth();
 
-    // Separate top row items (no header before them) from card sections
     const topItems: Extract<SettingsItem, { type: 'option' }>[] = [];
     const cardSections: { label: string; items: Extract<SettingsItem, { type: 'option' }>[] }[] = [];
 
@@ -51,7 +48,6 @@ export const MainSettingsPanel = ({
     return (
         <div className="h-full overflow-y-auto">
             <div className="px-5 pb-4 space-y-5 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
-                {/* Profile card */}
                 <SectionCard>
                     <div
                         onClick={onProfileClick}
@@ -82,7 +78,6 @@ export const MainSettingsPanel = ({
                     </div>
                 </SectionCard>
 
-                {/* Top row items (before first header, if any) */}
                 {topItems.length > 0 && (
                     <SectionCard>
                         {topItems.map((item) => (
@@ -119,7 +114,6 @@ export const MainSettingsPanel = ({
                     </SectionCard>
                 )}
 
-                {/* Card sections — card header + card body with list rows */}
                 {cardSections.map((section) => (
                     <div key={section.label}>
                         <SectionHeader>{section.label}</SectionHeader>

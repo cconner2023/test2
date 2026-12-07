@@ -606,6 +606,26 @@ describe('Provider Note encoding', () => {
             expect(parsed!.providerPlan).toBe('Ibuprofen 800mg TID x5 days. Return if worsens or new symptoms.');
         });
 
+        it('preserves a provider-typed chief complaint', () => {
+            const encoded = encodeProviderNote({
+                chiefComplaint: 'Suture removal',
+                hpiNote: 'Lac repaired 10 days ago, no drainage',
+                peNote: '', assessmentNote: '', planNote: '',
+            });
+            const parsed = parseNoteEncoding(encoded);
+            expect(parsed!.providerChiefComplaint).toBe('Suture removal');
+            expect(parsed!.providerHpi).toBe('Lac repaired 10 days ago, no drainage');
+        });
+
+        it('omits the complaint segment when blank', () => {
+            const encoded = encodeProviderNote({
+                chiefComplaint: '   ',
+                hpiNote: '', peNote: '', assessmentNote: '', planNote: '',
+            });
+            expect(encoded).toBe('PRV');
+            expect(parseNoteEncoding(encoded)!.providerChiefComplaint).toBeUndefined();
+        });
+
         it('preserves provider user profile', () => {
             const encoded = encodeProviderNote({
                 hpiNote: 'Test HPI',

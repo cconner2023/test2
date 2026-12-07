@@ -1,22 +1,3 @@
-/**
- * LoRa Mesh — core mesh router.
- *
- * Processes incoming LoRa frames, creates witness records, and forwards
- * or delivers messages. This is the "brain" of the mesh node.
- *
- * Forwarding flow (handleIncoming):
- *   1. Decode frame from raw bytes
- *   2. Dedup check via witness store
- *   3. Drop if hop count exceeds maxHops
- *   4. Record witness (prevHop → nextHop)
- *   5. Deliver locally if addressed to us, or forward to next hop
- *
- * Outbound flow (sendToMesh):
- *   1. Look up route to destination
- *   2. Construct frame with sequence, timestamp, path
- *   3. Segment if payload too large
- *   4. Encode and send via BLE adapter
- */
 
 import { ok, err, type Result } from '../result'
 import { createLogger } from '../../Utilities/Logger'
@@ -62,25 +43,21 @@ import type { MeshAdapter } from './types'
 
 const logger = createLogger('MeshRouter')
 
-/** Pending confirmation tracker with timeout. */
 interface PendingConfirmation {
   messageId: string
-  sentAt: number        // Date.now()
+  sentAt: number
   recipientHex: string
 }
 
-/** Pending segmented frame reassembly. */
 interface PendingReassembly {
   segments: Map<number, Uint8Array>
   total: number
   firstSeen: number
 }
 
-/** How long to wait for confirmation before giving up (ms). */
-const CONFIRMATION_TIMEOUT = 48 * 60 * 60 * 1000 // 48 hours
+const CONFIRMATION_TIMEOUT = 48 * 60 * 60 * 1000
 
-/** How long to wait for all segments of a frame (ms). */
-const REASSEMBLY_TIMEOUT = 5 * 60 * 1000 // 5 minutes
+const REASSEMBLY_TIMEOUT = 5 * 60 * 1000
 
 export class MeshRouter {
   private localNode: LoRaNodeId
@@ -89,13 +66,10 @@ export class MeshRouter {
   private running = false
   private sequence = 0
 
-  // Pending confirmations keyed by messageId hex
   private pendingConfirmations = new Map<string, PendingConfirmation>()
 
-  // Pending reassembly keyed by messageId hex
   private pendingReassembly = new Map<string, PendingReassembly>()
 
-  // HMAC key for signing frames (derived lazily)
   private signingKey: CryptoKey | null = null
 
   constructor(
@@ -108,7 +82,6 @@ export class MeshRouter {
     this.onMessageReceived = onMessageReceived
   }
 
-  // ---- Lifecycle ----
 
   start(): void {
     if (this.running) return
@@ -124,17 +97,13 @@ export class MeshRouter {
     logger.info('MeshRouter stopped')
   }
 
-  // ---- Incoming Frame Processing ----
 
-  /** Process a raw frame received from BLE. */
   async handleIncoming(rawBytes: Uint8Array): Promise<void> {
     if (!this.running) return
 
-    // Try to decode as data frame first
     const frame = decodeFrame(rawBytes)
     if (!frame) return
 
-    // Handle based on type
     if (frame.type === 0x02) {
       const conf = decodeConfirmation(rawBytes)
       if (conf) await this.handleConfirmation(conf)
@@ -142,7 +111,6 @@ export class MeshRouter {
     }
 
     if (frame.type === 0x03) {
-      // KillSwitch — mark witness as confirmed, stop forwarding
       const msgIdHex = shortIdToHex(frame.messageId.subarray(0, 8)) +
         shortIdToHex(frame.messageId.subarray(8, 16))
       const pending = this.pendingConfirmations.get(msgIdHex)
@@ -150,16 +118,13 @@ export class MeshRouter {
       return
     }
 
-    // Data frame (0x01)
     const msgIdHex = bytesToHex(frame.messageId)
 
-    // Dedup check
     if (await hasWitnessed(msgIdHex)) {
       logger.info(`Dedup: already witnessed ${msgIdHex.substring(0, 8)}…`)
       return
     }
 
-    // TTL check
     if (frame.hopCount >= frame.maxHops) {
       logger.info(`TTL exceeded for ${msgIdHex.substring(0, 8)}… (hops=${frame.hopCount})`)
       return
@@ -168,16 +133,13 @@ export class MeshRouter {
     const senderHex = shortIdToHex(frame.senderId)
     const recipientHex = shortIdToHex(frame.recipientId)
 
-    // Determine prevHop: last entry in path, or sender if no path
     const prevHopBytes = frame.pathLength > 0
       ? frame.path.slice((frame.pathLength - 1) * LORA_PATH_ENTRY, frame.pathLength * LORA_PATH_ENTRY)
       : frame.senderId
     const prevHopHex = shortIdToHex(prevHopBytes)
 
-    // Is this addressed to us?
     const isForUs = recipientHex === this.localNode.shortIdHex
 
-    // Handle segmented frames
     if (frame.segmentInfo !== 0) {
       const segIndex = (frame.segmentInfo >> 4) & 0x0f
       const segTotal = frame.segmentInfo & 0x0f
@@ -192,17 +154,14 @@ export class MeshRouter {
 
       const reassembled = reassemblePayload(pending.segments, pending.total)
       if (!reassembled) {
-        // Still waiting for more segments — record partial witness
         return
       }
 
-      // Complete — replace payload and clear segmentInfo
       frame.payload = reassembled
       frame.segmentInfo = 0
       this.pendingReassembly.delete(msgIdHex)
     }
 
-    // Record witness
     const witness: WitnessRecord = {
       messageId: msgIdHex,
       senderId: senderHex,
@@ -216,29 +175,23 @@ export class MeshRouter {
     }
     await saveWitness(witness)
 
-    // Learn route from the path
     await this.learnRoute(frame)
 
     if (isForUs) {
-      // Deliver locally
       logger.info(`Delivering message ${msgIdHex.substring(0, 8)}… from ${senderHex.substring(0, 8)}…`)
       this.onMessageReceived(frame)
 
-      // Send confirmation back
       await this.sendConfirmation(frame)
     } else {
-      // Forward: increment hop count, append self to path, re-encode
       await this.forwardFrame(frame)
     }
   }
 
-  // ---- Confirmation Handling ----
 
   async handleConfirmation(conf: ConfirmationFrame): Promise<void> {
     const msgIdHex = bytesToHex(conf.messageId)
     const recipientHex = shortIdToHex(conf.recipientId)
 
-    // Is this confirmation for us?
     if (recipientHex === this.localNode.shortIdHex) {
       logger.info(`Confirmation received for ${msgIdHex.substring(0, 8)}…`)
       this.pendingConfirmations.delete(msgIdHex)
@@ -246,20 +199,13 @@ export class MeshRouter {
       return
     }
 
-    // Not for us — propagate along reverse path
-    // (confirmation routing follows learned routes back to sender)
     if (this.adapter.isConnected()) {
       const encoded = encodeConfirmation(conf)
       await this.adapter.send(encoded)
     }
   }
 
-  // ---- Outbound ----
 
-  /**
-   * Send a payload to a destination via the mesh.
-   * Returns the messageId as a hex string.
-   */
   async sendToMesh(
     recipientShortId: string,
     payload: Uint8Array,
@@ -273,18 +219,14 @@ export class MeshRouter {
     const now = Math.floor(Date.now() / 1000)
     const seq = this.sequence++
 
-    // Look up route
     const route = await getBestRoute(recipientShortId)
-    const maxHops = route ? LORA_MAX_HOPS : 3 // Discovery uses smaller TTL
+    const maxHops = route ? LORA_MAX_HOPS : 3
 
-    // Parse recipient short ID
     const recipientBytes = hexToBytes(recipientShortId)
 
-    // Calculate available payload space
-    const pathLen = 0 // Outbound starts with empty path
+    const pathLen = 0
     const availablePayload = LORA_MAX_PAYLOAD - LORA_HEADER_FIXED - (pathLen * LORA_PATH_ENTRY) - LORA_SIGNATURE
 
-    // Segment if needed
     const segments = segmentPayload(payload, availablePayload)
 
     for (let i = 0; i < segments.length; i++) {
@@ -307,11 +249,9 @@ export class MeshRouter {
         signature: new Uint8Array(LORA_SIGNATURE),
       }
 
-      // Sign the frame
       const encoded = encodeFrame(frame)
       if (this.signingKey) {
         const sig = await this.computeFrameSignature(encoded)
-        // Replace last 8 bytes with real signature
         encoded.set(sig, encoded.length - LORA_SIGNATURE)
       }
 
@@ -319,14 +259,12 @@ export class MeshRouter {
       if (!sendResult.ok) return err(sendResult.error)
     }
 
-    // Track pending confirmation
     this.pendingConfirmations.set(msgIdHex, {
       messageId: msgIdHex,
       sentAt: Date.now(),
       recipientHex: recipientShortId,
     })
 
-    // Record outbound witness
     await saveWitness({
       messageId: msgIdHex,
       senderId: this.localNode.shortIdHex,
@@ -343,9 +281,7 @@ export class MeshRouter {
     return ok(msgIdHex)
   }
 
-  // ---- Maintenance ----
 
-  /** Run periodic cleanup on witnesses and routes. */
   async pruneStaleData(): Promise<void> {
     await pruneExpiredWitnesses()
     await pruneExpiredRoutes()
@@ -355,15 +291,12 @@ export class MeshRouter {
     this.pruneConfirmationTimeouts()
   }
 
-  // ---- Internal ----
 
   private async forwardFrame(frame: LoRaFrame): Promise<void> {
     if (!this.adapter.isConnected()) return
 
-    // Increment hop count
     frame.hopCount++
 
-    // Append self to path
     const newPath = new Uint8Array(frame.path.length + LORA_PATH_ENTRY)
     newPath.set(frame.path)
     newPath.set(this.localNode.shortId, frame.path.length)
@@ -372,7 +305,6 @@ export class MeshRouter {
 
     const encoded = encodeFrame(frame)
 
-    // Re-sign
     if (this.signingKey) {
       const sig = await this.computeFrameSignature(encoded)
       encoded.set(sig, encoded.length - LORA_SIGNATURE)
@@ -392,7 +324,7 @@ export class MeshRouter {
       version: 0x01,
       type: 0x02,
       messageId: originalFrame.messageId,
-      recipientId: originalFrame.senderId,  // confirm back to original sender
+      recipientId: originalFrame.senderId,
       senderId: this.localNode.shortId,
       timestamp: Math.floor(Date.now() / 1000),
       signature: new Uint8Array(LORA_SIGNATURE),
@@ -408,7 +340,6 @@ export class MeshRouter {
     await this.adapter.send(encoded)
   }
 
-  /** Learn routes from an incoming frame's path field. */
   private async learnRoute(frame: LoRaFrame): Promise<void> {
     if (frame.pathLength === 0) return
 
@@ -416,21 +347,18 @@ export class MeshRouter {
     const now = Math.floor(Date.now() / 1000)
     const pathHops: string[] = []
 
-    // Extract all hop IDs from path
     for (let i = 0; i < frame.pathLength; i++) {
       const hop = frame.path.slice(i * LORA_PATH_ENTRY, (i + 1) * LORA_PATH_ENTRY)
       pathHops.push(shortIdToHex(hop))
     }
 
-    // We can now reach the sender via the first hop in the path
-    // (reverse the path for the return route)
     const reversePath = [senderHex, ...pathHops.reverse(), this.localNode.shortIdHex]
 
     const entry: RouteEntry = {
       destinationId: senderHex,
-      nextHop: pathHops[pathHops.length - 1] ?? senderHex, // last reversed = first original hop
+      nextHop: pathHops[pathHops.length - 1] ?? senderHex,
       fullPath: reversePath,
-      priority: Math.max(0, 128 - frame.hopCount * 10), // fewer hops = higher priority
+      priority: Math.max(0, 128 - frame.hopCount * 10),
       lastSuccess: now,
       ttl: now + (ROUTE_TTL_DAYS * 24 * 60 * 60),
     }
@@ -440,7 +368,6 @@ export class MeshRouter {
 
   private async deriveSigningKey(): Promise<void> {
     try {
-      // Derive HMAC key from the user's ID
       const keyMaterial = new TextEncoder().encode(this.localNode.userId + ':lora-mesh-hmac')
       this.signingKey = await crypto.subtle.importKey(
         'raw',
@@ -456,7 +383,6 @@ export class MeshRouter {
 
   private async computeFrameSignature(encoded: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
     if (!this.signingKey) return new Uint8Array(LORA_SIGNATURE)
-    // Sign everything except the last 8 bytes (signature field)
     const toSign = encoded.subarray(0, encoded.length - LORA_SIGNATURE)
     const sig = await crypto.subtle.sign('HMAC', this.signingKey, toSign)
     return new Uint8Array(sig).slice(0, LORA_SIGNATURE)

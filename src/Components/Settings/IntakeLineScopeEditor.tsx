@@ -6,36 +6,12 @@ import type { SubCluster } from '../../lib/subClusterService'
 interface Props {
   initial: IntakeLineScope
   subClusters: SubCluster[]
-  /** Lifted so the parent overlay's footer button can submit the edited scope. */
   onChange: (scope: IntakeLineScope) => void
 }
 
-/**
- * Routing editor for one intake line — the body of the mint and "Edit routing"
- * overlays.
- *
- * One list, no mode selector. A mode chip made "whole cluster" a separate concept
- * from the sub-unit list, which then had to be kept in sync by hand; here the two
- * are the same statement — tick every row and the line is cluster-wide, and that
- * is what gets stored. There is still no implicit "unset means everyone": a fresh
- * line starts with nothing ticked, because a cluster runs several lines and a
- * silent default is how a new SD line ends up ringing the battalion.
- *
- * HQ/unassigned leads the list. Members sitting in no sub-unit (and loaned-in
- * members, who land in HQ here) are unreachable by any sub-unit tick, so without
- * a row of their own they could only be reached cluster-wide.
- *
- * A sub-unit with nobody in it is a legal target, NOT an error. Supervisors key
- * lines to a structure they are still building toward, so an empty sub-unit is a
- * no-op from the outside and a warning on this side; the caller renders the reach
- * count. Dangling ids (the sub-unit was deleted after the line was scoped) survive
- * the same way — carried in the selection, shown as a count, never silently dropped.
- */
 export function IntakeLineScopeEditor({ initial, subClusters, onChange }: Props) {
   const rows = [{ id: HQ_SCOPE_ID, name: 'HQ / unassigned' }, ...subClusters]
 
-  // 'cluster' arrives with an empty id list, so expand it back into a full tick
-  // set — the stored shape and the rendered shape are not the same thing.
   const [selected, setSelected] = useState<string[]>(() =>
     initial.scopeMode === 'cluster' ? rows.map((r) => r.id) : initial.subClusters,
   )
@@ -47,8 +23,6 @@ export function IntakeLineScopeEditor({ initial, subClusters, onChange }: Props)
   const emit = (next: string[]) => {
     setSelected(next)
     const complete = rows.length > 0 && rows.every((r) => next.includes(r.id))
-    // scope_members rides through untouched — this surface edits sub-units only,
-    // and dropping the named-individual roster here would silently narrow a line.
     onChange(
       complete
         ? { scopeMode: 'cluster', subClusters: [], members: initial.members }

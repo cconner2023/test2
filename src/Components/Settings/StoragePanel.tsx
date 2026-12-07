@@ -47,7 +47,6 @@ function StorageCard({ preview, icon, label, tagline, action, indicator }: Stora
     )
 }
 
-/** Busy stand-in for a row action button — same 36px footprint, skeleton pulse. */
 function BusySlot() {
     return <Skeleton className="w-9 h-9 rounded-full shrink-0" />
 }
@@ -95,11 +94,8 @@ export function StoragePanel() {
     return (
         <>
         <SettingsPage className="h-full" split={false}>
-            {/* TileGrid's breakpoints, but gap-3: these are separate cards, not
-                rows of one card, and TileGrid's gap-1 would pack them on phones. */}
             <div className="@container/tiles">
             <div className="grid gap-3 @lg/tiles:grid-cols-2 @3xl/tiles:grid-cols-3">
-            {/* Sync Queue */}
             <StorageCard
                 preview={
                     !stats ? (
@@ -139,7 +135,6 @@ export function StoragePanel() {
                 ) : undefined}
             />
 
-            {/* Calendar */}
             <StorageCard
                 preview={
                     <div className="flex items-end gap-1 px-4 w-full pb-3 pt-2">
@@ -161,7 +156,6 @@ export function StoragePanel() {
                 indicator={(stats?.calendar.pendingVaultSends ?? 0) > 0}
             />
 
-            {/* Property */}
             <StorageCard
                 preview={
                     <div className="flex-1 px-6 space-y-2 w-full">
@@ -183,7 +177,6 @@ export function StoragePanel() {
                 indicator={(stats?.property.discrepancies ?? 0) > 0}
             />
 
-            {/* Map Cache */}
             <StorageCard
                 preview={
                     <div className="grid grid-cols-5 gap-1 px-4">
@@ -215,7 +208,6 @@ export function StoragePanel() {
                 ) : undefined}
             />
 
-            {/* Messages */}
             <StorageCard
                 preview={
                     <div className="flex flex-col gap-1.5 px-6 w-full">
@@ -237,7 +229,6 @@ export function StoragePanel() {
                 indicator={(stats?.messages.outboundPending ?? 0) > 0}
             />
 
-            {/* Error Log */}
             <StorageCard
                 preview={
                     issueCount === 0 ? (

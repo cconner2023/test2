@@ -39,12 +39,6 @@ type OrderSetPopover =
     | { mode: 'edit'; orderSet: PlanOrderSet; isClinic: boolean }
     | { mode: 'new' };
 
-/** Plan content: order sets + plan tags.
- *
- *  Header (published to the container): Add [New order set, New tag, Multiselect]
- *  and ⋯ [cluster, share, export, import]. Tapping a row lifts it with its item
- *  menu. Editors are PaneStack — a Sheet on mobile; `cardHost` (desktop Settings)
- *  morphs them into the subpage card's slot. */
 export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const { profile, updateProfile, syncProfileField } = useUserProfile();
     const transfer = useNoteBlocksTransfer();
@@ -57,8 +51,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const clinicPlanOrderSets = clinicContent.planOrderSets;
     const clinicId = editingClinicId;
 
-    // Normalize per-key — older saved shapes can omit a category (e.g. followUp),
-    // and a missing key would throw "not iterable" when spread below.
     const planOrderTags = useMemo<PlanOrderTags>(() => {
         const p = profile.planOrderTags;
         return {
@@ -72,7 +64,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const planInstructionTags = profile.planInstructionTags ?? [];
     const planOrderSets = profile.planOrderSets ?? [];
 
-    // Merged display lists — every viewer sees personal + clinic, with provenance
     const activePlanOrderTags = useMemo<PlanOrderTags>(() => {
         const c = clinicPlanOrderTags;
         return {
@@ -111,7 +102,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
         };
     }, [clinicPlanOrderTags, clinicPlanInstructionTags]);
 
-    // ── Persistence ────────────────────────────────────────────────
 
     const writePersonal = useCallback((updates: Partial<UserTypes>) => {
         updateProfile(updates);
@@ -162,8 +152,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
             return { ...os, presets: nextPresets };
         });
 
-    // Batch add — appends every novel tag in one mutateTags pass (one write /
-    // one sync), skipping blanks, in-batch dupes, and any already present.
     const addTags = useCallback((scope: Scope, key: PlanBlockKey, tags: string[]) => {
         const clean = [...new Set(tags.map(t => t.trim()).filter(Boolean))];
         if (clean.length === 0) return;
@@ -193,9 +181,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
         }
     }, [mutateTags, clinicPlanOrderSets, planOrderSets, writeClinic, writePersonal]);
 
-    // Batch delete — resolve each tag's scope, then commit ONE write per scope
-    // (tags + instructions + order-set cascade folded together) instead of the
-    // 2·N writes/syncs a per-item loop would fire.
     const deleteMany = useCallback((items: Array<{ key: PlanBlockKey; tag: string }>, setIds: Set<string>) => {
         if (items.length === 0 && setIds.size === 0) return;
         const personalByKey = new Map<PlanBlockKey, Set<string>>();
@@ -257,7 +242,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
         }
     }, [clinicPlanOrderSets, planOrderSets, writeClinic, writePersonal]);
 
-    // ── Popover state ──────────────────────────────────────────────
     const [tagPopover, setTagPopover] = useState<TagPopover | null>(null);
     const [orderSetPopover, setOrderSetPopover] = useState<OrderSetPopover | null>(null);
     const [viewSet, setViewSet] = useState<PlanOrderSet | null>(null);
@@ -287,7 +271,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
         onDelete: () => deleteTag(isClinicTag(key, tag) ? 'clinic' : 'personal', key, tag),
     }), [canEditTag, isClinicTag, transfer, deleteTag]);
 
-    // ── Multiselect (sets + tags together) ─────────────────────────
     const [selectMode, setSelectMode] = useState(false);
     const [selectedSets, setSelectedSets] = useState<Set<string>>(new Set());
     const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
@@ -303,7 +286,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const hasEditable = activePlanOrderSets.some(canEditSet)
         || ALL_KEYS.some(key => (key === 'instructions' ? activePlanInstructionTags : activePlanOrderTags[key] ?? []).some(t => canEditTag(key, t)));
 
-    // ── Container header: Add + ⋯ (cluster picker + Share/Export/Import) ──
     const clusterItem = useClusterEditItem({ selectedClinicId: editingClinicId, onSelect: setEditingClinicId });
     const { items: transferItems, overlays: transferOverlays } = useNoteBlocksTransferItems({
         baseName: 'order sets',
@@ -332,7 +314,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
 
     return (
         <>
-            {/* The pane body owns its scroll (the desktop subpage card is `fill`). */}
             <div className="h-full overflow-y-auto overscroll-contain">
             <div className="px-3 pb-2 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
                 <SearchInput
@@ -426,7 +407,6 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     );
 };
 
-/** Read-only order set: its tags grouped by category. Item actions ride the ⋯. */
 function OrderSetView({ orderSet, onClose, items, cardHost }: {
     orderSet: PlanOrderSet | null;
     onClose: () => void;
@@ -469,17 +449,12 @@ function OrderSetView({ orderSet, onClose, items, cardHost }: {
     );
 }
 
-/** Build a single-tag note-blocks payload — instructions land in their own list,
- *  every other category goes under planOrderTags keyed by category. */
 function tagToData(key: PlanBlockKey, tag: string): { planOrderTags?: PlanOrderTags; planInstructionTags?: string[] } {
     if (key === 'instructions') return { planInstructionTags: [tag] };
     return { planOrderTags: { ...EMPTY_TAGS, [key]: [tag] } };
 }
 
-// ── Tag edit / new popover ─────────────────────────────────────────
 
-/** Dispense count on a medication tag — the default handed out when the tag is
- *  used in a note. Blank means the tag carries no quantity at all. */
 function QtyInput({ value, onChange, onEnter }: {
     value: string;
     onChange: (v: string) => void;
@@ -501,8 +476,6 @@ function QtyInput({ value, onChange, onEnter }: {
     );
 }
 
-/** Directions on a medication tag ("1 tab PO q8h PRN pain") — rendered into the
- *  note after the dispense count. Sits on its own line under the label row. */
 function SigInput({ value, onChange, onEnter }: {
     value: string;
     onChange: (v: string) => void;
@@ -532,9 +505,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
     onRename: (scope: Scope, key: PlanBlockKey, original: string, next: string) => void;
     cardHost?: CardMorphHost;
 }) {
-    // New mode builds an array (one row per tag); edit mode is a single row.
-    // Med rows carry a quantity and sig alongside the label — all three are
-    // composed into one tag string on save, so `values` holds labels only.
     const [values, setValues] = useState<string[]>(['']);
     const [qtys, setQtys] = useState<string[]>(['']);
     const [sigs, setSigs] = useState<string[]>(['']);
@@ -563,7 +533,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
         }
     }, [state]);
 
-    // Focus a freshly-appended row once it renders.
     useEffect(() => {
         const idx = focusIdxRef.current;
         if (idx == null) return;
@@ -575,12 +544,9 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
     const isEdit = state?.mode === 'edit';
     const original = isEdit ? (state as Extract<TagPopover, { mode: 'edit' }>).original : '';
 
-    // The category being authored — fixed when editing, picked from the header menu on new.
     const targetKey = isEdit ? (state as Extract<TagPopover, { mode: 'edit' }>).key : category;
     const isMedCategory = targetKey === 'meds';
 
-    // Trimmed, de-duped, blank-free — the array Save commits. Med rows fold their
-    // quantity and sig in here, so everything downstream still sees plain tag strings.
     const cleaned = useMemo(() => {
         const composed = values.map((v, i) => {
             const label = v.trim();
@@ -632,8 +598,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
         : `New ${CATEGORY_META[category].label}`;
     const editTitle = isEdit ? `Edit ${editMeta?.label ?? ''} tag` : newTitle;
 
-    // Modifiers (category + scope) → header ellipsis; only on new (category/scope
-    // are fixed when editing). Save → header check.
     const modifierItems: ContextMenuItem[] = [];
     if (!isEdit) {
         modifierItems.push({
@@ -661,9 +625,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
         }
     }
 
-    // Multi-add: the dashed EmptyState add-row under the latest row appends a row
-    // for the next tag. Rendered only once that row has content (no dimmed dead-end,
-    // no stacked blanks); the array grows one non-empty row at a time.
     const body = isEdit ? (
             <div className="px-3 py-2 space-y-1.5">
             <div className="flex items-center gap-2">
@@ -699,8 +660,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
                             onKeyDown={(e) => {
                                 if (e.key !== 'Enter') return;
                                 e.preventDefault();
-                                // Enter builds the list: a filled last row spawns the
-                                // next; otherwise it commits.
                                 if (i === values.length - 1 && val.trim()) addRow();
                                 else handleSave();
                             }}
@@ -730,7 +689,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
             </div>
         );
 
-    // Save rides the header and renders only when usable; modifiers ride the ⋯.
     return (
         <ContentStack
             isOpen={isOpen}
@@ -749,7 +707,6 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
     );
 }
 
-// ── Order set edit / new popover ───────────────────────────────────
 
 function OrderSetEditPopover({
     state, onClose, allOrderTags, allInstructionTags, isSupervisorRole, hasClinic,
@@ -834,7 +791,6 @@ function OrderSetEditPopover({
 
     const osTitle = isEdit ? 'Edit order set' : 'New order set';
 
-    // Scope modifier → header ellipsis (new + supervisor only). Save → header check.
     const modifierItems: ContextMenuItem[] = [];
     if (!isEdit && supervisorScopeAvailable) {
         modifierItems.push({
@@ -888,7 +844,6 @@ function OrderSetEditPopover({
         </div>
     );
 
-    // The search is local to the body: picking a tag resets the filter.
     return (
         <ContentStack
             isOpen={isOpen}
@@ -907,8 +862,6 @@ function OrderSetEditPopover({
     );
 }
 
-/** Search row owned by the body, for editors whose filter must be clearable from
- *  inside (see OrderSetEditPopover). `pinned` sticks with it. */
 function LocalSearch({ placeholder, pinned, children }: {
     placeholder: string;
     pinned?: ReactNode;

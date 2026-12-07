@@ -23,7 +23,6 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { resolveSwipeActions, type SwipeBinding, type SwipeAction } from '../../Utilities/swipeActions'
 export type { SwipeAction }
 
-/** Reveal-icon + tint for each non-disabled swipe binding (mobile swipe affordance). */
 const SWIPE_ICON: Record<Exclude<SwipeBinding, 'off'>, { icon: LucideIcon; danger?: boolean }> = {
   reply: { icon: Reply },
   forward: { icon: Forward },
@@ -42,29 +41,16 @@ interface MessageBubbleProps {
   onEditTextChange?: (text: string) => void
   onSaveEdit?: () => void
   onCancelEdit?: () => void
-  /** Number of thread replies if this message is a thread root. */
   threadReplyCount?: number
-  /** ISO timestamp of the most recent reply in this thread (for the "last reply Xm" label). */
   threadLastReplyAt?: string
-  /** Callback when user taps to open a thread (reply header or reply count badge). */
   onOpenThread?: (rootMessageId: string) => void
-  /** Sender name to display above non-own bubbles in group chats. */
   senderName?: string
-  /** When false, embedded action cards (intake request) render read-only.
-   * Set by the dev's AdminDrawer system view. */
   intakeActionable?: boolean
-  /** Conversation key (peer or group id) — lets the detected-date affordance
-   * record where to return after the calendar event is saved/cancelled. */
   conversationId?: string
-  /** True when conversationId is a group id. */
   conversationIsGroup?: boolean
-  /** Conversation display name, for the header when we hop back. */
   conversationPeerName?: string | null
-  /** Briefly ring this bubble — set when we return the user to it from calendar. */
   highlighted?: boolean
-  /** Toggle an emoji reaction on this message. When set, the reaction chip row renders. */
   onReact?: (message: DecryptedSignalMessage, emoji: ReactionCode) => void
-  /** Current user id — highlights the user's own reaction chips. */
   myUserId?: string
   onSendInApp?: (file: File, label: string) => void
 }
@@ -74,7 +60,6 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
-/** Format seconds to m:ss display. */
 const SWIPE_THRESHOLD = 80
 const SWIPE_MAX = 120
 const TRUNCATE_THRESHOLD = 280
@@ -112,9 +97,6 @@ export function MessageBubble({
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressFiredRef = useRef(false)
   const rowRef = useRef<HTMLDivElement>(null)
-  // Bubble snapshot (rect + static HTML clone) captured at touch-start, so a
-  // swipe bound to `menu` can lift the same pixel-perfect clone the long-press
-  // path uses, even though the live bubble is mid-translate when the swipe ends.
   const snapRef = useRef<{ rect?: DOMRect; html?: string }>({})
   const leftIconRef = useRef<HTMLDivElement>(null)
   const rightIconRef = useRef<HTMLDivElement>(null)
@@ -129,11 +111,6 @@ export function MessageBubble({
   const requestNewCalendarEvent = useNavigationStore(s => s.requestNewCalendarEvent)
   const isDevRole = useAuthStore(s => s.isDevRole)
 
-  // Unified shared-object descriptor — both live deep-links (shared_ref) and
-  // frozen bundles (shared_bundle) render as ONE text+chevron bubble: a type
-  // header, the name, and an optional detail line. No icon, no thumbnail. Tapping
-  // opens the lifted-row menu (same as long-press) where the type-appropriate
-  // Open / Add actions live (see ChatDetailView).
   const sharedObject = (() => {
     const c = message.content
     if (c?.type === 'shared_ref') {
@@ -150,9 +127,6 @@ export function MessageBubble({
     return null
   })()
 
-  // Detect a schedulable date in text content — drives the floating "add to
-  // calendar" affordance. Dev-gated for now. Runs on already-decrypted local
-  // plaintext only.
   const detectedDate = useMemo(() => {
     if (!isDevRole) return null
     if (message.content && message.content.type !== 'text') return null
@@ -172,9 +146,6 @@ export function MessageBubble({
     )
   }, [detectedDate, message.plaintext, message.id, requestNewCalendarEvent, conversationId, conversationIsGroup, conversationPeerName])
 
-  // Detect a shared encoded note (enc:/9L:/TC3|/plain) in the message text —
-  // drives the "decode" affordance. Cheap sync scan; the actual decrypt+parse
-  // happens on tap in useDecodeSharedNote, on-device only (no wire/PHI exposure).
   const decodedNote = useMemo(() => {
     if (message.content && message.content.type !== 'text') return null
     return detectEncodedNote(message.plaintext ?? '')
@@ -185,8 +156,6 @@ export function MessageBubble({
     if (decodedNote) decodeSharedNote(decodedNote.token)
   }, [decodedNote, decodeSharedNote])
 
-  // Inline message affordances (add-to-calendar, decode-note) — share one color
-  // and slot. Rendered as a single cluster on the ellipsis side of the bubble.
   const affordances: { key: string; icon: LucideIcon; title: string; onClick: (e: React.MouseEvent) => void }[] = []
   if (detectedDate && !isEditing) {
     affordances.push({ key: 'calendar', icon: CalendarPlus, title: `Add to calendar — ${detectedDate.date.toLocaleDateString()}`, onClick: handleAddToCalendar })
@@ -218,10 +187,6 @@ export function MessageBubble({
 
   const swipeEnabled = !isEditing
 
-  // ── Per-direction swipe bindings (user preference, cross-device) ──
-  // ltr = "swipe right" (dx > 0); rtl = "swipe left" (dx < 0). A `delete` binding
-  // is only meaningful on a message the user can actually delete (own message);
-  // on any other bubble it degrades to disabled so the swipe just rubber-bands.
   const swipePrefs = useAuthStore(s => s.profile?.swipeActions)
   const resolved = resolveSwipeActions(swipePrefs)
   const gate = (b: SwipeBinding): SwipeBinding => (b === 'delete' && !isOwn ? 'off' : b)
@@ -230,12 +195,8 @@ export function MessageBubble({
   const ltrEnabled = swipeEnabled && ltrBinding !== 'off'
   const rtlEnabled = swipeEnabled && rtlBinding !== 'off'
 
-  // request-accepted is an invisible signal — don't render
   if (message.messageType === 'request-accepted') return null
 
-  // Outside event-intake: the anon-authored intake-request lands as a system
-  // message with structured IntakeRequestContent. Render the dedicated card —
-  // visible to all supervisors-of-clinic; mint/rotate/kill UI stays dev-gated.
   if (message.content?.type === 'intake_request') {
     return (
       <IntakeRequestCard
@@ -249,7 +210,6 @@ export function MessageBubble({
     )
   }
 
-  // Resolved outside→on-call card: connected / missed / declined / voicemail.
   if (message.content?.type === 'oncall_call') {
     return (
       <OncallCallCard
@@ -261,7 +221,6 @@ export function MessageBubble({
     )
   }
 
-  // Outside→cluster one-way message card: sealed text note from an outside party.
   if (message.content?.type === 'outside_message') {
     return (
       <OutsideMessageCard
@@ -273,7 +232,6 @@ export function MessageBubble({
     )
   }
 
-  // Outside-session reply-lane card: live status + reply history + composer.
   if (message.content?.type === 'outside_session') {
     return (
       <OutsideSessionCard
@@ -284,10 +242,8 @@ export function MessageBubble({
       />
     )
   }
-  // Out-of-band session updates fold onto the card — never a standalone bubble.
   if (message.content?.type === 'outside_session_update') return null
 
-  // Outbound outside-entity 1:1 card: medic-emailed secure channel + thread + composer.
   if (message.content?.type === 'outside_entity') {
     return (
       <OutsideEntityCard
@@ -298,11 +254,6 @@ export function MessageBubble({
     )
   }
 
-  // System text notices (operator → user / clinic broadcasts) render as normal
-  // chat bubbles — sender-name header (group) or conversation chrome name (1:1)
-  // plus the message body — so they read like any other message. The dedicated
-  // intake / outside-message / on-call cards are handled by the content-type
-  // branches above; only plain `text` system messages reach the normal path here.
 
   const imageContent = message.content?.type === 'image' ? message.content : null
   const isImage = !!imageContent
@@ -321,7 +272,6 @@ export function MessageBubble({
     voiceContent?.store,
   )
 
-  // ── Direct DOM touch handling ──
 
   const snapTo = useCallback((x: number) => {
     const el = rowRef.current
@@ -355,9 +305,6 @@ export function MessageBubble({
     reset(rightIconRef)
   }, [])
 
-  // Snapshot the bubble's rect + a static HTML clone so the context menu can lift
-  // a pixel-perfect copy of it. Capture BEFORE the press-scale is applied so the
-  // rect and markup are at rest. Strip the tapped classes defensively.
   const captureBubble = useCallback((): { rect?: DOMRect; html?: string } => {
     const el = rowRef.current
     if (!el) return {}
@@ -367,12 +314,8 @@ export function MessageBubble({
     }
   }, [])
 
-  // Tap a shared-object bubble → open the lifted-row menu (reuses the long-press
-  // pipeline) so Open / Add ride the menu instead of bespoke in-bubble buttons.
   const handleOpenMenu = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    // A long-press already opened the menu; swallow the trailing click so it
-    // doesn't re-open on top of the lifted clone.
     if (longPressFiredRef.current) return
     const snap = captureBubble()
     const r = snap.rect ?? (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -382,7 +325,6 @@ export function MessageBubble({
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     const t = e.touches[0]
 
-    // Yield to swipe-back: don't capture touches starting in the left edge zone
     if (t.clientX < GESTURE_THRESHOLDS.EDGE_ZONE) return
 
     const snap = captureBubble()
@@ -391,7 +333,6 @@ export function MessageBubble({
     longPressFiredRef.current = false
     setTapped(true)
 
-    // Start long-press timer for context menu
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current)
     longPressTimerRef.current = setTimeout(() => {
       longPressFiredRef.current = true
@@ -407,7 +348,6 @@ export function MessageBubble({
     const dx = t.clientX - state.startX
     const dy = t.clientY - state.startY
 
-    // Cancel long-press if finger moves beyond threshold
     if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current)
@@ -424,7 +364,6 @@ export function MessageBubble({
     }
     if (!state.swiping) return
 
-    // Full swipe only in an enabled direction; a disabled direction rubber-bands.
     let offset: number
     if (dx > 0) {
       offset = ltrEnabled ? Math.min(SWIPE_MAX, dx) : Math.min(12, dx * 0.1)
@@ -440,9 +379,6 @@ export function MessageBubble({
     updateIcons(offset)
   }, [swipeEnabled, ltrEnabled, rtlEnabled, updateIcons])
 
-  // Run a resolved swipe binding. Immediate actions (reply/forward/delete) fire
-  // through onSwipeAction; `menu` lifts the captured clone into the context menu
-  // (reusing the long-press pipeline); `off` is a no-op.
   const fireSwipe = useCallback((binding: SwipeBinding) => {
     if (binding === 'off') return
     if (binding === 'menu') {
@@ -462,7 +398,6 @@ export function MessageBubble({
       longPressTimerRef.current = null
     }
 
-    // If long-press already fired, skip swipe handling
     if (longPressFiredRef.current) { touchRef.current = null; return }
 
     const state = touchRef.current
@@ -489,15 +424,12 @@ export function MessageBubble({
     resetIcons()
   }, [snapTo, resetIcons])
 
-  // Desktop right-click + mobile long-press
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
     const snap = captureBubble()
     onLongPress?.(message, e.clientX, e.clientY, snap.rect, snap.html)
   }, [message, onLongPress, captureBubble])
 
-  // Hover-only ellipses (desktop) — anchors the context menu to its own rect
-  // so the menu lands beside the message even without a pointer event.
   const handleEllipsesClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -513,7 +445,6 @@ export function MessageBubble({
     if (imageFailed) retryImage()
   }, [fullImageUrl, imageFailed, retryImage])
 
-  // ── Render content ────────────────────────────────────────────────────
 
   const renderContent = () => {
     if (sharedObject) {
@@ -736,10 +667,7 @@ export function MessageBubble({
 
   return (
     <>
-      {/* Full-width layout container — group enables hover-only ellipsis on desktop.
-          Extra bottom room when reaction badges overhang the bubble's bottom edge. */}
       <div className={`group flex ${isOwn ? 'justify-end' : 'justify-start'} items-center px-1 ${onReact && hasReactions(message.reactions) ? 'mt-4 mb-1.5' : 'mb-1.5'}`}>
-        {/* Hover ellipses (desktop only) — left of own bubble */}
         {isOwn && onLongPress && (
           <button
             onClick={handleEllipsesClick}
@@ -751,18 +679,12 @@ export function MessageBubble({
           </button>
         )}
 
-        {/* Inline affordances (calendar / decode) — ride on the ellipsis side
-            (own → left). Calendar surfaces on a schedulable date (dev-gated);
-            decode on a shared encoded note. */}
         {isOwn && renderAffordances('left')}
 
-        {/* Bubble wrapper — icons sit behind, bubble slides over them. */}
         <div
           className="relative max-w-[65%]"
           style={{ touchAction: 'pan-y' }}
         >
-          {/* Left reveal icon — behind the bubble's left edge, parallaxes out on a
-              swipe-right (dx>0). Shows the ltr ("swipe right") binding's icon. */}
           {ltrEnabled && (() => {
             const meta = SWIPE_ICON[ltrBinding]
             const Icon = meta.icon
@@ -776,8 +698,6 @@ export function MessageBubble({
               </div>
             )
           })()}
-          {/* Right reveal icon — behind the bubble's right edge, scales in on a
-              swipe-left (dx<0). Shows the rtl ("swipe left") binding's icon. */}
           {rtlEnabled && (() => {
             const meta = SWIPE_ICON[rtlBinding]
             const Icon = meta.icon
@@ -792,7 +712,6 @@ export function MessageBubble({
             )
           })()}
 
-          {/* Slidable bubble — translates on swipe, sits above icons */}
           <div
             ref={rowRef}
             onTouchStart={handleTouchStart}
@@ -808,9 +727,6 @@ export function MessageBubble({
                          ${highlighted ? 'ring-2 ring-themeblue3/60 ring-offset-1' : ''}
                          ${tapped ? 'scale-[0.92] brightness-90' : ''} transition-all duration-150 ease-out`}
             >
-              {/* In-bubble header — avatar + sender name, separator line, then body.
-                  Group chats only (senderName present); 1:1 conversations skip the header
-                  since the peer is already identified by the conversation chrome. */}
               {!isOwn && senderName && (
                 <div className={`flex items-center gap-1.5 ${isImage && !isVoice ? 'px-1 pt-1' : ''} pb-1.5 mb-1.5 border-b border-current/10`}>
                   {avatar && <div className="shrink-0">{avatar}</div>}
@@ -829,7 +745,6 @@ export function MessageBubble({
                 {isOwn && message.messageType !== 'request' && message.status === 'delivered' && (
                   <span className="flex items-center gap-0.5">
                     <CheckCheck size={10} className="opacity-60" />
-                    {/* Group messages: show how many members have received it. */}
                     {message.groupId && (message.deliveredTo?.length ?? 0) > 0 && (
                       <span className="text-[8pt] leading-none opacity-60">{message.deliveredTo!.length}</span>
                     )}
@@ -840,7 +755,6 @@ export function MessageBubble({
                 )}
               </div>
 
-              {/* Circular emoji reaction badges — straddle the bubble's bottom corner. */}
               {onReact && (
                 <ReactionChips
                   reactions={message.reactions}
@@ -850,11 +764,6 @@ export function MessageBubble({
               )}
             </div>
 
-            {/* Thread affordance — Slack-style flush link row (NOT a pill): branch
-                icon + blue "N replies" link + muted last-reply time + trailing
-                chevron. Replies are hidden from the main view, so this is the only
-                in-conversation entry point to the thread. Chevron is always shown
-                (not hover-gated) — iOS Safari has no hover. */}
             <ThreadAffordance
               count={threadReplyCount ?? 0}
               lastReplyAt={threadLastReplyAt}
@@ -864,10 +773,8 @@ export function MessageBubble({
           </div>
         </div>
 
-        {/* Inline affordances for peer bubbles — right side, beside the ellipses. */}
         {!isOwn && renderAffordances('right')}
 
-        {/* Hover ellipses (desktop only) — right of peer bubble */}
         {!isOwn && onLongPress && (
           <button
             onClick={handleEllipsesClick}

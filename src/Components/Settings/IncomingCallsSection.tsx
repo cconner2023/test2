@@ -6,20 +6,9 @@ import { useUserProfile } from '../../Hooks/useUserProfile'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { fetchSelfOnCall } from '../../lib/oncallService'
 
-/**
- * Per-user incoming-call switch. Off = silenced (soft block): incoming
- * medic↔medic calls are auto-declined on this device and the caller drops into
- * the voicemail path (greeting playback + leave-a-voice-note), handled by
- * useCall / CallOverlay. Persisted on profiles.allow_calls (synced like
- * `theme`/`swipeActions`).
- *
- * Clinic on-call presence (clinics.oncall) is a HARD override — while on-call you
- * always ring, so the toggle is replaced by a static on-call indicator (you can't
- * silence yourself while on duty).
- */
 export function IncomingCallsSection() {
   const { profile, updateProfile, syncProfileField } = useUserProfile()
-  const allow = profile?.allowCalls !== false // default true
+  const allow = profile?.allowCalls !== false
 
   const userId = useAuthStore((s) => s.user?.id ?? null)
   const clinicId = useAuthStore((s) => s.clinicId)
@@ -36,8 +25,8 @@ export function IncomingCallsSection() {
 
   const toggle = () => {
     const next = !allow
-    updateProfile({ allowCalls: next })       // instant local (memory + localStorage)
-    syncProfileField({ allow_calls: next })    // cross-device push
+    updateProfile({ allowCalls: next })
+    syncProfileField({ allow_calls: next })
   }
 
   return (

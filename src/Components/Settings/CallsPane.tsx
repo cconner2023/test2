@@ -7,20 +7,16 @@ import type { CallHistoryEntry } from '../../Hooks/useCallHistory'
 
 interface CallsPaneProps {
   entries: CallHistoryEntry[]
-  /** Tap a row → redial the peer. */
   onRedial: (entry: CallHistoryEntry) => void
-  /** Optional name filter (shares the pane's search box). */
   searchQuery?: string
 }
 
-/** mm:ss for a connected-call duration. */
 function fmtDuration(sec: number): string {
   const m = Math.floor(sec / 60)
   const s = Math.floor(sec % 60)
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-/** Today → time; this year → "Mon 3"; else with year. */
 function fmtWhen(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
@@ -70,7 +66,6 @@ function CallRow({ entry, onRedial }: { entry: CallHistoryEntry; onRedial: (e: C
   )
 }
 
-/** The "Calls" lens — call history list; tapping a row redials the peer. */
 export function CallsPane({ entries, onRedial, searchQuery }: CallsPaneProps) {
   const filtered = useMemo(() => {
     const q = searchQuery?.trim().toLowerCase()

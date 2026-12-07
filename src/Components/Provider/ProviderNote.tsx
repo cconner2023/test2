@@ -7,9 +7,10 @@ import { NoteHistorySection } from '../NoteHistorySection';
 import type { NoteHistory, HistoryKey } from '../../Utilities/noteHistory';
 
 /** The four editable provider-note sections — the pane-editor routing key. */
-export type ProviderSection = 'hpi' | 'pe' | 'assessment' | 'plan';
+export type ProviderSection = 'cc' | 'hpi' | 'pe' | 'assessment' | 'plan';
 
 interface ProviderNoteProps {
+  chiefComplaint: string;
   hpiNote: string;
   assessmentNote: string;
   planNote: string;
@@ -78,32 +79,33 @@ export function MedicSectionFrame({ note, card = true, children }: {
  * its editor in the pane (desktop) / sheet (mobile).
  */
 function SummarySection({
-  label, value, addLabel, medic, medicField, onOpenMedic, onOpen,
+  label, value, addLabel, medic, medicField, onOpenMedic, onOpen, readOnly = false,
 }: {
   label: string;
   value: string;
   addLabel: string;
-  medic: ImportedMedicNote | null;
-  medicField: MedicField;
+  medic?: ImportedMedicNote | null;
+  medicField?: MedicField;
   onOpenMedic?: (field: MedicField) => void;
   onOpen: () => void;
+  readOnly?: boolean;
 }) {
   return (
     <div className="space-y-3 md:space-y-2">
       <p className={SECTION_LABEL_CLASS}>{label}</p>
-      {medic && (
+      {medic && medicField && (
         <MedicContextCard note={medic} field={medicField} onEdit={onOpenMedic ? () => onOpenMedic(medicField) : undefined} />
       )}
       {value ? (
         <div
-          onClick={onOpen}
-          className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
+          onClick={readOnly ? undefined : onOpen}
+          className={`${CARD_CLASS}${readOnly ? '' : ' cursor-pointer active:scale-[0.99] transition-all'}`}
         >
           <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
             {value}
           </div>
         </div>
-      ) : (
+      ) : readOnly ? null : (
         <EmptyState
           title={addLabel}
           action={{ icon: Plus, label: addLabel, onClick: () => onOpen() }}
@@ -117,6 +119,7 @@ export function ProviderNote({
   hpiNote,
   assessmentNote,
   planNote,
+  chiefComplaint,
   history,
   setHistory,
   onOpenHistory,
@@ -134,14 +137,12 @@ export function ProviderNote({
     <div className="@container/note">
       <div className="flex flex-col gap-4 md:gap-3 @4xl/note:grid @4xl/note:grid-cols-2 @4xl/note:items-start @4xl/note:gap-8">
         <div className="flex flex-col gap-4 md:gap-3 min-w-0">
-          {importedMedicNote?.medicChiefComplaint && (
-            <div className="space-y-3 md:space-y-2">
-              <p className={SECTION_LABEL_CLASS}>Chief Complaint</p>
-              <div className={`${CARD_CLASS} px-4 py-3`}>
-                <div className="text-sm text-primary">{importedMedicNote.medicChiefComplaint}</div>
-              </div>
-            </div>
-          )}
+          <SummarySection
+            label="Chief Complaint" addLabel="Add chief complaint"
+            value={importedMedicNote?.medicChiefComplaint || chiefComplaint}
+            readOnly={!!importedMedicNote?.medicChiefComplaint}
+            onOpen={() => open('cc')}
+          />
           <div className="space-y-3 md:space-y-2">
             <SummarySection
               label="History of Present Illness" addLabel="Add HPI"

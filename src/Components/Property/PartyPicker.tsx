@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, UserPlus } from 'lucide-react'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
@@ -53,7 +53,7 @@ export function PartyPicker({
   const label = partyLabel(value)
   const externalSub = externalPlaceholder.replace(/…$/, '')
 
-  const search: SearchLevelSpec = {
+  const search = useMemo<SearchLevelSpec>(() => ({
     title,
     placeholder: allowExternal ? `${searchPlaceholder.replace(/…$/, '')} or type a name…` : searchPlaceholder,
     emptyText: 'No members match.',
@@ -88,7 +88,7 @@ export function PartyPicker({
           },
         }
       : {}),
-  }
+  }), [title, allowExternal, searchPlaceholder, externalSub, members, value, selectedId, onChange])
 
   return (
     <div className="block border-b border-primary/6 last:border-b-0">

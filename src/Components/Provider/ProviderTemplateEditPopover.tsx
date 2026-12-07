@@ -299,11 +299,13 @@ function RowTextarea({
             <div className="px-4 pt-2.5 text-[9pt] font-semibold text-tertiary uppercase tracking-wider">
                 {label}
             </div>
-            <TextSectionEditor
-                value={value}
-                onChange={onChange}
-                placeholder={placeholder ?? ''}
-            />
+            <div className="px-4">
+                <TextSectionEditor
+                    value={value}
+                    onChange={onChange}
+                    placeholder={placeholder ?? ''}
+                />
+            </div>
         </div>
     );
 }

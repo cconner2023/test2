@@ -5,7 +5,7 @@ import { clinicMemberName } from '../Settings/Supervisor/supervisorHelpers'
 import { buildEchelonScene, type ChildRosterRow, type EchelonScene, type SceneBuilding, type SceneStem } from './iso/echelonScene'
 import type { BuildingValue, IsoCalloutLine, StemValue } from './iso/TrainingIsoCanvas'
 import { paneSoldierOf, TRAINING_STOP_TITLES, type PaneScreen, type TrainingStop } from './trainingScreens'
-import type { TreeSelection } from './trainingSubject'
+import { subjectClinicId, type TreeSelection } from './trainingSubject'
 import type { SupervisorScope } from './useSupervisorScope'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -127,22 +127,23 @@ export function useTrainingCanvas(input: {
     return { v, label: stop === 'alg' ? String(Math.round(total)) : pct(v), hot }
   }, [scene.stems, stemValue, stop, childSummaryById])
 
-  const focusSoldierId = useMemo(() => {
+  const focusSoldier = useMemo<{ id: string; clinicId: string | null } | null>(() => {
     const paneSoldier = pane ? paneSoldierOf(pane) : null
-    if (paneSoldier) return paneSoldier.id
-    if (subject.type === 'soldier') return subject.soldierId
-    if (subject.type === 'child-soldier') return subject.soldier.id
+    if (paneSoldier) return { id: paneSoldier.id, clinicId: subjectClinicId(subject) }
+    if (subject.type === 'soldier') return { id: subject.soldierId, clinicId: null }
+    if (subject.type === 'child-soldier') return { id: subject.soldier.id, clinicId: subject.clinicId }
     return null
   }, [pane, subject])
 
   const selectedStemId = useMemo(() => {
-    if (!focusSoldierId) return null
-    return scene.stems.find(s => s.refId === focusSoldierId)?.id ?? null
-  }, [focusSoldierId, scene.stems])
+    if (!focusSoldier) return null
+    const onLayer = scene.stems.find(s => s.refId === focusSoldier.id && s.clinicId === focusSoldier.clinicId)
+    return (onLayer ?? scene.stems.find(s => s.refId === focusSoldier.id))?.id ?? null
+  }, [focusSoldier, scene.stems])
 
   const selectedBuildingId = useMemo(() => {
-    if (subject.type === 'sub-cluster') return `sec:${subject.subClusterId}`
     if (selectedStemId) return scene.stems.find(s => s.id === selectedStemId)?.buildingId ?? null
+    if (subject.type === 'sub-cluster') return `sec:${subject.subClusterId}`
     return null
   }, [subject, selectedStemId, scene.stems])
 

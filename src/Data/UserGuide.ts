@@ -46,7 +46,7 @@ export interface GuideChapter {
     sections: GuideSection[];
 }
 
-export const USER_GUIDE_VERSION = '2.9.0';
+export const USER_GUIDE_VERSION = '2.9.1';
 
 export const UserGuide: GuideChapter[] = [
     {
@@ -619,6 +619,15 @@ export const UserGuide: GuideChapter[] = [
                         ]
                     },
                     { kind: 'note', text: 'On a phone you can swipe a card for the same options. The swipe options are configurable in the board settings.' },
+                    { kind: 'sub', text: 'Drag a casualty (desktop grid)' },
+                    {
+                        kind: 'steps', items: [
+                            'Drag the tinted cell that marks where the casualty is now.',
+                            'Drop it in another column to move them there.',
+                            'Drop it on a station column heading instead to send them en route to that station.',
+                        ]
+                    },
+                    { kind: 'note', text: 'A dragged move holds for a few seconds behind an Undo option on the casualty before it is written. Tap anywhere else to accept it, or drop the casualty back where they started to cancel.' },
                     { kind: 'note', text: 'The board is end-to-end encrypted and built to work across units in the field.' },
                 ],
                 subsections: [
@@ -918,42 +927,38 @@ export const UserGuide: GuideChapter[] = [
                 summary: 'Month, day, and troops views; creating, editing, and deleting events.',
                 blocks: [
                     { kind: 'image', src: 'calendar-month.png', srcMobile: 'calendar-month-mobile.png', alt: 'Calendar month view', caption: 'The month view.', side: 'right' },
-                    { kind: 'p', text: ['The calendar carries your cluster\'s schedule: coverage, ranges, duty locations, appointments, training. The bar across the bottom (the island) switches between Month, Day, and Troops to Task, and carries the round ', { btn: 'plus' }, ' button.'] },
+                    { kind: 'p', text: ['The calendar carries your cluster\'s schedule: coverage, ranges, duty locations, appointments, training. The bar across the bottom (the island) switches between Month, Day, and Troops to Task. On a phone it also carries the round ', { btn: 'plus' }, ' (Add event) button; on desktop Add event sits in the header.'] },
                     { kind: 'sub', text: 'Create an event' },
                     { kind: 'steps', items: [
-                        ['Tap the round ', { btn: 'plus' }, ' (Add event) on the island, then New Event. Long-pressing a day gives you a quick Add Event with that date already set.'],
+                        ['Tap ', { btn: 'plus' }, ' (Add event): the round button on the island on a phone, the header pill on desktop. The form opens straight away. Long-pressing a day gives you a quick Add Event with that date already set.'],
                         'Enter an Event title. It is required.',
                         'Pick a Category: Training, Duty, Range, Appointment, Mission, MEDEVAC, Leave, or Other.',
+                        'With sub-units defined, a Sub-unit picker appears. It defaults to yours; HQ / Common puts the event in front of every sub-unit.',
                         'Set the time: toggle All day, or set Start and End date and time.',
                         'Optional: a color swatch, a Location (which links a map overlay), Description / OPORD notes, Equipment from the property book, and Personnel.',
                         ['Tap the ', { btn: 'check' }, ' check pill in the header. The event syncs to everyone in your cluster.'],
                     ] },
-                    { kind: 'note', text: 'Belong to more than one cluster and a Cluster picker appears, so you choose which schedule it lands on.' },
+                    { kind: 'note', text: 'Loaned to another cluster and a Cluster picker appears while you create, so you choose which schedule it lands on. An edit never shows it: an event keeps the cluster it was made in.' },
                     { kind: 'note', text: 'Pick MEDEVAC as the category to attach a 9-line to the event.' },
                     { kind: 'sub', text: 'Edit, move, or delete' },
                     { kind: 'steps', items: [
                         'Tap the event to open it.',
-                        ['Tap the ', { btn: 'more-horizontal' }, ' (More) menu for Edit, Move, Share to chat, Add to phone calendar, and Delete.'],
+                        ['Tap the ', { btn: 'more-horizontal' }, ' (More) menu for Edit, Move, Share to chat, Add to phone calendar, CONOP PDF, and Delete. CONOP PDF appears only when the event has a map overlay or feature linked to it.'],
                         'Edit reopens the form, now with a Status row: Pending, Active, Done, or Cancelled. Change what you need and Save.',
                         'Move puts you in move-mode: tap a day in the month view to relocate it.',
                         'Delete asks you to confirm. It removes the event for every cluster member.',
                     ] },
+                    { kind: 'note', text: 'A vehicle out on dispatch shows an all day entry on the day its dispatch expires. Tapping it opens the dispatch, not an event, and the calendar cannot edit or delete it. See "Vehicles, PMCS & dispatch".' },
                 ],
                 subsections: [
                     {
                         id: 'calendar-views',
-                        title: 'Views & layout options',
+                        title: 'Views',
                         blocks: [
                             { kind: 'list', items: [
-                                'Month: the whole month, colored by category.',
-                                'Day: one day, or a three-day span, or a flat Summary read-out.',
-                                'Troops to Task: the day\'s positions with personnel matched to them.',
-                            ] },
-                            { kind: 'p', text: ['The ', { btn: 'sliders' }, ' sliders icon on the island opens View options. They change with the view you are in:'] },
-                            { kind: 'list', items: [
-                                'Month: show or hide weekends.',
-                                'Day: Single day, Triple day, or Summary.',
-                                'Troops to Task: time cells of Hourly, 20-minute, or Daily.',
+                                'Month: the whole month including weekends, colored by category.',
+                                'Day: a flat Summary read-out of one day.',
+                                'Troops to Task: one column per day, with each person\'s events sitting as day blocks in their lane.',
                             ] },
                         ],
                     },
@@ -961,19 +966,31 @@ export const UserGuide: GuideChapter[] = [
                         id: 'calendar-import/export',
                         title: 'Importing / exporting a schedule',
                         blocks: [
-                            { kind: 'p', text: ['Both live under ', { btn: 'plus' }, ' → Data.'] },
+                            { kind: 'p', text: ['Both live under the header ', { btn: 'more-horizontal' }, ' (More) menu → Data.'] },
                             { kind: 'sub', text: 'Import' },
                             { kind: 'steps', items: [
-                                ['Tap ', { btn: 'plus' }, ' → Data → Import CSV.'],
+                                ['Tap ', { btn: 'more-horizontal' }, ' → Data → Import CSV.'],
                                 'Drop a CSV, or tap to browse. Download template gives you the exact columns.',
                                 'Check the preview table (Title, Date, Time, Category) and any skipped rows.',
                                 'Tap "Import N events".',
                             ] },
                             { kind: 'sub', text: 'Export' },
                             { kind: 'steps', items: [
-                                ['Tap ', { btn: 'plus' }, ' → Data.'],
-                                'Export .ics for the whole calendar, or Export Troops-to-Task .csv for the day\'s assignments.',
+                                ['Tap ', { btn: 'more-horizontal' }, ' → Data.'],
+                                'Export .ics for the whole calendar, or Export Troops-to-Task .csv for a person by day matrix. The CSV covers every day that carries an event, not just the day you are on.',
                             ] },
+                        ],
+                    },
+                    {
+                        id: 'calendar-settings',
+                        title: 'Settings & filters',
+                        blocks: [
+                            { kind: 'p', text: ['The header ', { btn: 'more-horizontal' }, ' (More) menu → Settings opens Calendar Settings.'] },
+                            { kind: 'list', items: [
+                                'Supervisors set the cluster default color for each category there.',
+                                'On a phone the cluster, sub-unit, and personnel filters live there too.',
+                            ] },
+                            { kind: 'note', text: 'On desktop those filters sit in the left rail under the mini month, so Settings carries only the category colors.' },
                         ],
                     },
                 ],
@@ -984,11 +1001,11 @@ export const UserGuide: GuideChapter[] = [
                 summary: 'Personnel lanes across a multi-day timeline.',
                 blocks: [
                     { kind: 'image', src: 'troops-to-task.png', srcMobile: 'troops-to-task-mobile.png', alt: 'Troops to Task view', caption: 'Matching people to the day.', side: 'right' },
-                    { kind: 'p', text: 'Troops to Task gives every person in your cluster a lane across the timeline, with their events stacked in it. Events with nobody assigned sit in an Unassigned row at the bottom.' },
+                    { kind: 'p', text: 'Troops to Task gives every person in your cluster a lane across the timeline, with their events stacked in it. Each column is one day, so an event fills the days it runs across. Events with nobody assigned sit in an Unassigned row at the bottom.' },
                     { kind: 'steps', items: [
                         'Switch to Troops to Task on the island.',
                         'Scroll sideways to move through days, or tap the date to jump.',
-                        'Tap an event to open it. Long-press for the action menu.',
+                        'Tap an event to open it. Right-click an event on desktop for the action menu.',
                     ] },
                     { kind: 'note', text: 'With sub-units defined, people group under collapsible headers. A collapsed group rolls its members\' events into one summary lane.' },
                 ],

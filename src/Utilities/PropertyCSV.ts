@@ -131,7 +131,7 @@ export function parsePropertyCSV(file: File): Promise<ParseResult> {
 }
 
 function parseCSVText(text: string): ParseResult {
-  const lines = splitCSVLines(text)
+  const lines = splitCSVLines(text.replace(/\r\n?/g, '\n'))
   if (lines.length === 0) return { rows: [], errors: ['File is empty'] }
 
   // Build a header-name → column-index map from the first line, so column order

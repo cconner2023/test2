@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useContext, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { animated } from '@react-spring/web';
 import { X } from 'lucide-react';
@@ -6,9 +6,11 @@ import { HeaderPill, PillButton, DesktopChrome } from '@/Components/primitives/H
 import { HudLoader } from '@/Components/primitives/HudLoader';
 import { useLoadingMorph } from '@/Components/primitives/useLoadingMorph';
 import { DRAWER_TIMING } from '@/Utilities/constants';
-import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP } from '@/Components/primitives/BaseOverlay';
+import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP, SHEET_FLOAT } from '@/Components/primitives/BaseOverlay';
 import { Scrim } from '@/Components/primitives/Scrim';
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
+import { useShellCard } from '@/Components/primitives/ComponentCard';
+import { SHELL_HOST_ID } from '@/stores/useShellStore';
 
 type SheetBackdrop = 'dismiss' | 'block' | 'none';
 
@@ -60,14 +62,20 @@ export function Sheet({
     hudSize = 88,
     onHeightChange,
 }: SheetProps) {
-    const FLOAT_INSET = '0.625rem';
-    const cardRadius = '1.625rem';
-    const cardSkin = 'bg-themewhite3/85 backdrop-blur-[18px] backdrop-saturate-[1.3] border border-primary/10';
-    const cardShadow = '0 -20px 40px -20px rgba(0, 0, 0, 0.45), 0 4px 30px rgba(0, 0, 0, 0.12)';
+    const FLOAT_INSET = SHEET_FLOAT.INSET;
+    const cardRadius = SHEET_FLOAT.RADIUS;
+    const cardSkin = SHEET_FLOAT.SKIN;
+    const cardShadow = SHEET_FLOAT.SHADOW;
     const minHeight = minHeightProp ?? (backdrop === 'none' ? 0 : 33);
 
     const parentCeiling = useContext(OverlayStackContext);
     const effectiveZ = Math.max(zIndex, parentCeiling);
+
+    const inShellCard = !!useShellCard();
+    const [hostEl, setHostEl] = useState<HTMLElement | null>(null);
+    useLayoutEffect(() => {
+        setHostEl(inShellCard ? document.getElementById(SHELL_HOST_ID) : null);
+    }, [inShellCard]);
 
     const [isMounted, setIsMounted] = useState(false);
     const [shown, setShown] = useState(false);
@@ -166,15 +174,19 @@ export function Sheet({
         : `100svh - 1.5rem - ${FLOAT_BOTTOM}`;
     const heightCap = kb ? `calc(${viewportCap})` : `min(${maxHeight}svh, calc(${viewportCap}))`;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!morphActive) return;
         const measure = () => {
             if (wrapRef.current) setWrapW(wrapRef.current.offsetWidth);
-            if (morphContentRef.current && !isPuckRef.current) {
+            const el = morphContentRef.current;
+            if (el && !isPuckRef.current) {
                 const vh = kb?.height ?? window.innerHeight;
-                const capPx = kb ? vh - 34 : Math.min((maxHeight / 100) * vh, vh - 24);
+                const resolved = parseFloat(getComputedStyle(el).maxHeight);
+                const capPx = Number.isFinite(resolved)
+                    ? resolved
+                    : kb ? vh - 34 : Math.min((maxHeight / 100) * vh, vh - 24);
                 const floorPx = Math.min((minHeight / 100) * vh, capPx);
-                setFullH(Math.min(Math.max(morphContentRef.current.scrollHeight, floorPx), capPx));
+                setFullH(Math.min(Math.max(el.scrollHeight, floorPx), capPx));
             }
         };
         measure();
@@ -307,7 +319,7 @@ export function Sheet({
             {morphActive ? (
                 <div
                     ref={wrapRef}
-                    className={`fixed flex justify-center ${travelDragging ? 'transition-[bottom]' : 'transition-[transform,bottom]'} duration-300 ease-out`}
+                    className={`fixed flex justify-center pointer-events-auto ${travelDragging ? 'transition-[bottom]' : 'transition-[transform,bottom]'} duration-300 ease-out`}
                     style={{
                         zIndex: effectiveZ + 1,
                         left: FLOAT_INSET,
@@ -321,7 +333,7 @@ export function Sheet({
                         style={{
                             width: morph.width,
                             height: morph.height,
-                            borderRadius: isPuck ? '1.5rem' : cardRadius,
+                            borderRadius: isPuck ? SHEET_FLOAT.PUCK_RADIUS : cardRadius,
                             boxShadow: cardShadow,
                         }}
                         role="dialog"
@@ -352,7 +364,7 @@ export function Sheet({
             ) : (
                 <div
                     ref={cardRef}
-                    className={`fixed ${cardSkin} text-primary flex flex-col overflow-hidden ${
+                    className={`fixed ${cardSkin} text-primary flex flex-col overflow-hidden pointer-events-auto ${
                         holdTransition ? '' : 'transition-[transform,height,bottom,max-height] duration-300 ease-out'
                     }`}
                     style={{
@@ -376,6 +388,6 @@ export function Sheet({
                 </div>
             )}
         </OverlayStackContext.Provider>,
-        document.body,
+        hostEl ?? document.body,
     );
 }

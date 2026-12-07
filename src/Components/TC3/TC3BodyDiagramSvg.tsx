@@ -16,16 +16,15 @@ const FIG_W = Math.max(...FIGURES.map(f => f.maxX - f.minX))
 const FIG_H = Math.max(...FIGURES.map(f => f.maxY - f.minY))
 const GUTTER = 186
 const TOP_PAD = 24
-const FEET_GAP = 46
-const SWITCH_ROOM = 32
+const SWITCH_ROOM = 48
+const FEET_GAP = 30
 const BOTTOM_PAD = 16
 const SW = FIG_W + GUTTER * 2
-const SH = TOP_PAD + FIG_H + FEET_GAP + SWITCH_ROOM + BOTTOM_PAD
+const SH = TOP_PAD + SWITCH_ROOM + FIG_H + FEET_GAP + BOTTOM_PAD
 const CX = SW / 2
-const FEET_Y = TOP_PAD + FIG_H
-const SWITCH_Y = FEET_Y + FEET_GAP
+const FEET_Y = TOP_PAD + SWITCH_ROOM + FIG_H
+const SWITCH_Y = TOP_PAD + SWITCH_ROOM / 2
 const MAX_SCALE = 0.92
-const COL_OFF = FIG_W / 2 + 10
 const NUM_ROW = 36
 const NUM_GUTTER = 24
 const RING_EVERY = 6
@@ -35,6 +34,8 @@ const CHAR_W = 6.35
 const CHIP_PAD = 9
 const CHIP_GAP = 5
 const CHIP_MIN_W = 78
+const LABEL_ROOM = CHIP_MIN_W + 14
+const FIT_MIN = 0.55
 const PIN_R = 5.2
 const PIN_COMPACT_R = 4.2
 
@@ -595,23 +596,27 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
   const cosF = Math.cos(Math.PI * f)
   const face: Face = cosF >= 0 ? 0 : 1
   const fig = FIGURES[face]
-  const sx = Math.max(0.03, Math.abs(cosF)) * Math.cos(YAW)
   const settled = Math.abs(cosF) > 0.98
   const vis = Math.min(1, Math.abs(cosF) * 1.6)
 
+  const k = box.w > 0 ? box.w / SW : 0
+  const fs = k > 0
+    ? Math.max(FIT_MIN, Math.min(1, (box.w - LABEL_ROOM * 2) / (FIG_W * k)))
+    : 1
+  const colOff = (FIG_W / 2) * fs + 10
+  const sx = Math.max(0.03, Math.abs(cosF)) * Math.cos(YAW) * fs
+
   const figW = fig.maxX - fig.minX
   const figH = fig.maxY - fig.minY
-  const figTransform = `translate(${CX} ${FEET_Y}) scale(${sx} 1) translate(${-fig.cx} ${-fig.maxY})`
+  const figTransform = `translate(${CX} ${FEET_Y}) scale(${sx} ${fs}) translate(${-fig.cx} ${-fig.maxY})`
 
   const rows = useMemo(() => figureRows(), [])
 
   const cuts = useMemo(() => ampCuts(markers), [markers])
   const detached = useMemo(() => detachGeoFor(face, cuts, rows), [face, cuts, rows])
 
-  const k = box.w > 0 ? box.w / SW : 0
-
   const labels = useMemo(() => {
-    const chipW = Math.max(CHIP_MIN_W, (SW / 2 - COL_OFF) * k - 12)
+    const chipW = Math.max(CHIP_MIN_W, (SW / 2 - colOff) * k - 12)
     const items = markers.map(m => {
       const tq = isTQ(m)
       const far = faceOf(m) !== face && !tq
@@ -620,7 +625,7 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
       const vx = px0 + (off?.dx ?? 0)
       const vy = py0 + (off?.dy ?? 0)
       const x = CX + (vx - fig.cx) * sx
-      const y = FEET_Y + (vy - fig.maxY)
+      const y = FEET_Y + (vy - fig.maxY) * fs
       const side: 1 | -1 = x >= CX ? 1 : -1
       const el = tq ? elapsedMin(m.dateTime, now) : null
       const edge = far && rows ? bodyEdge(rows[face], vx, vy, side) : null
@@ -643,7 +648,7 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
       }
     }
     return items.sort((a, b) => Number(b.far) - Number(a.far))
-  }, [markers, face, fig, sx, now, rows, k, detached, cuts])
+  }, [markers, face, fig, sx, fs, now, rows, k, colOff, detached, cuts])
 
   const handleBodyClick = useCallback((e: React.MouseEvent<SVGPathElement>) => {
     e.stopPropagation()
@@ -679,17 +684,25 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
   const hvDead = !!hv && !!cutForPoint((hv.x / VB_W) * 100, (hv.y / VB_H) * 100, cuts)
   const section = hv && !hvDead && rows ? crossSection(rows[face], hv.x, hv.y) : null
   const hoverRegion = hv ? regionText(hv.x, hv.y) : ''
-  const hvStage = hv && !hvDead ? [CX + (hv.x - fig.cx) * sx, FEET_Y + (hv.y - fig.maxY)] as const : null
+  const hvStage = hv && !hvDead ? [CX + (hv.x - fig.cx) * sx, FEET_Y + (hv.y - fig.maxY) * fs] as const : null
 
   return (
     <div
-      className={`relative overflow-hidden select-none ${fill ? 'h-full' : 'h-[460px] md:h-[520px]'}`}
+      className={`relative select-none ${
+        fill ? 'h-full overflow-y-auto overflow-x-hidden' : 'h-[460px] md:h-[520px] overflow-hidden'
+      }`}
       onClick={() => { if (editingMarker) onEditMarker?.(null) }}
     >
-      <div className="absolute inset-0 flex items-center justify-center">
+      <div
+        className={
+          fill
+            ? 'min-h-full flex justify-center items-start'
+            : 'absolute inset-0 flex justify-center items-center'
+        }
+      >
         <div
           ref={boxRef}
-          className="relative max-w-full max-h-full"
+          className={`relative max-w-full ${fill ? '' : 'max-h-full'}`}
           style={{ width: SW * MAX_SCALE, height: 'auto', aspectRatio: `${SW} / ${SH}` }}
         >
           <div
@@ -801,7 +814,7 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
               const dim = it.far
                 ? (editingMarker && !sel ? 0.2 : 0.38)
                 : (editingMarker && !sel ? 0.4 : 1) * (it.dead && !sel ? 0.45 : 1)
-              const colX = (CX + it.side * COL_OFF) * k
+              const colX = (CX + it.side * colOff) * k
               const bend = colX - it.side * 18 * k
               const px = it.x * k
               const py = it.yPx
@@ -855,7 +868,7 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
               const dim = it.far
                 ? (editingMarker && !sel ? 0.2 : 0.38)
                 : (editingMarker && !sel ? 0.4 : 1) * (it.dead && !sel ? 0.45 : 1)
-              const colX = (CX + it.side * COL_OFF) * k
+              const colX = (CX + it.side * colOff) * k
               return (
                 <button
                   key={it.m.id}

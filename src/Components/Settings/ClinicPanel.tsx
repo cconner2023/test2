@@ -34,8 +34,6 @@ import {
   type ColocatedClinic,
 } from '../../lib/supervisorService'
 import { getAssociatedClinicCode } from '../../lib/clinicAssociationService'
-// listLocations is an authenticated read of the canonical post taxonomy;
-// it lives in adminService for now but is safe for any signed-in caller.
 import { listLocations, type AdminLocation } from '../../lib/adminService'
 import { invalidate } from '../../stores/useInvalidationStore'
 import { ClusterRosterSection, type ExtraRosterGroup } from '../ClusterRosterSection'
@@ -62,9 +60,7 @@ import { FieldLabel } from '@/Components/primitives/FieldCell'
 import { copyText, copyImage } from '../../Utilities/clipboardUtils'
 import { downloadBlob } from '../../Utilities/downloadUtils'
 
-/** Roster bucket that isn't a sub-unit — tenure, not structure. */
 const LOANED_IN_GROUP = '__loaned_in__'
-/** Stable empty identities so the roster props don't churn per render. */
 const NO_SUB_UNITS: SubCluster[] = []
 const memberSubUnitId = (m: { subClusterId?: string | null }) => m.subClusterId
 
@@ -72,10 +68,7 @@ const memberSubUnitId = (m: { subClusterId?: string | null }) => m.subClusterId
 interface ClinicPanelProps {
   addingMember: boolean
   onAddingMemberChange: (v: boolean) => void
-  /** Desktop: routes a subordinate-cluster drill to the Settings PaneCard
-   *  instead of the local bottom Sheet. Undefined on mobile → Sheet is used. */
   onOpenChild?: (child: { id: string; name: string }) => void
-  /** Desktop: highlights the child whose roster is open in the PaneCard. */
   activeChildId?: string | null
 }
 
@@ -86,13 +79,8 @@ export function ClinicPanel({
   activeChildId,
 }: ClinicPanelProps) {
   const { user, clinicId: assignedClinicId, surrogateClinicIds, supervisingClinicId, profile, isSupervisorRole } = useAuth()
-  // The supervisor toggle picks which clinic this panel administers. For
-  // single-clinic users it stays equal to the assigned clinic. All clinic-
-  // scoped reads, writes, and labels below resolve through `clinicId` and
-  // `clinicName` so the toggle just flips the pointer.
   const clinicId = supervisingClinicId ?? assignedClinicId
   const isSurrogateContext = !!clinicId && surrogateClinicIds.includes(clinicId)
-  // Unit name (admin-owned) — what the edit popover shows read-only.
   const clinicUnitName = clinicId && surrogateClinicIds.includes(clinicId)
     ? (profile.surrogateClinics?.find((c) => c.id === clinicId)?.name ?? null)
     : (profile.clinicName ?? null)
@@ -112,20 +100,12 @@ export function ClinicPanel({
     clearResult,
   } = useBarcodeScanner()
 
-  // QR canvas
 
-  // No cluster switcher lives here. A supervisor holding loans gets one Settings
-  // menu row per cluster, and picking a row sets supervisingClinicId before this
-  // panel opens — the menu is the switch, so a second one inside the panel would
-  // be a competing affordance over the same pointer.
-
-  // Clinic identity edit popover — reached from the card's ellipsis menu.
-  const clinicCardRef = useRef<HTMLDivElement>(null)
+const clinicCardRef = useRef<HTMLDivElement>(null)
   const [clinicEditAnchor, setClinicEditAnchor] = useState<DOMRect | null>(null)
   const [clusterMenuRect, setClusterMenuRect] = useState<DOMRect | null>(null)
   const [qrViewOpen, setQrViewOpen] = useState(false)
 
-  // Share QR — hidden high-res canvas drives navigator.share / clipboard.write
   const shareCanvasElRef = useRef<HTMLCanvasElement | null>(null)
   const shareBlobRef = useRef<Blob | null>(null)
   const shareCanvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -142,7 +122,6 @@ export function ClinicPanel({
       })
       canvas.toBlob((blob) => { if (shareCanvasElRef.current === canvas) shareBlobRef.current = blob }, 'image/png')
     } catch {
-      // QR render failure is non-critical
     }
   }, [activeCode])
 
@@ -161,7 +140,6 @@ export function ClinicPanel({
       try {
         if (await copyImage(blob, 'QR image copied')) return
       } catch {
-        // clipboard image not supported — fall through to download
       }
       downloadBlob(blob, filename)
     }
@@ -172,7 +150,6 @@ export function ClinicPanel({
     canvas.toBlob((blob) => { if (blob) void shareInviteBlob(blob) }, 'image/png')
   }, [])
 
-  // Clinic details
   const [clinicUics, setClinicUics] = useState<string[]>([])
   const [clinicLocation, setClinicLocation] = useState<string | null>(null)
   const [clinicLocationId, setClinicLocationId] = useState<string | null>(null)
@@ -188,15 +165,8 @@ export function ClinicPanel({
 
   const [error, setError] = useState<string | null>(null)
 
-  // Members. Assigned roster comes from useClinicMedics (RPC-backed); the
-  // loaned-in list is a separate query against profile_clinic_loans so that
-  // every active loan to this clinic shows up, not just the oldest one
-  // dual-written into profiles.surrogate_clinic_id.
   const { medics, loading: medicsLoading, refresh: refreshMedics } = useClinicMedics()
   const { medics: loanedInRaw } = useClinicLoans(clinicId)
-  // Sub-cluster (platoon/squad) management — own primary clinic only. The
-  // create/rename/delete RPCs target the caller's primary clinic, so this is
-  // hidden in a surrogate (loaned) context. See v2/supervisor sub-cluster drawer.
   const { subClusters } = useSubClusters()
   const assignedMembers = useMemo(
     () => medics.filter((m) => !m.clinicId || m.clinicId === clinicId),
@@ -207,15 +177,7 @@ export function ClinicPanel({
     [loanedInRaw, clinicId],
   )
 
-  // On-call presence used to hang off these roster rows as a per-member toggle, but
-  // duty only ever fires through a LINE — the push fan intersects clinics.oncall
-  // with the line's routing scope, so a flat cluster toggle could not say who it
-  // actually put on duty for what. It now lives on each line (LineOncallRow inside
-  // IntakeMintSection's cards, and the member-facing list in messaging settings).
-  // This roster manages membership.
 
-  // Roster row — tap the identity area to open the edit popover; the ellipsis
-  // carries the same edit plus the removal that used to need a swipe.
   const renderMemberRow = (member: ClinicMedic, subtitle: string) => {
     return (
       <div
@@ -242,11 +204,6 @@ export function ClinicPanel({
     )
   }
 
-  // ─── Roster wiring (ClusterRosterSection) ─────────────────────────────
-  // Sub-unit create/rename/delete RPCs target the caller's PRIMARY clinic, so
-  // they're unavailable while operating as a surrogate (loaned) cluster — and
-  // the sub-units we hold would belong to the wrong clinic, so we drop the
-  // grouping entirely rather than mis-bucket the roster.
   const canManageSubUnits = !!clinicId && isSupervisorRole && !isSurrogateContext
 
   const loanedInGroup = useMemo<ExtraRosterGroup<ClinicMedic>[]>(
@@ -254,15 +211,12 @@ export function ClinicPanel({
     [loanedInMembers],
   )
 
-  /** Roster row. The Loaned-in bucket owns its own header, so those rows carry
-   *  no redundant "Loaned in" chip. */
   const renderRosterRow = useCallback((member: ClinicMedic, groupId: string) => (
     groupId === LOANED_IN_GROUP
       ? renderMemberRow(member, [member.credential, member.clinicName ? clusterLabelParts(member.clinicId, member.clinicName).primary : null].filter(Boolean).join(' · '))
       : renderMemberRow(member, member.credential || '')
   ), [renderMemberRow])
 
-  // Associated clinic popover
   const [assocPopover, setAssocPopover] = useState<
     | { mode: 'info'; clinic: { clinicId: string; clinicName: string; uics: string[]; location: string | null } }
     | { mode: 'add' }
@@ -273,18 +227,14 @@ export function ClinicPanel({
   const [assocCode, setAssocCode] = useState<string | null>(null)
   const [assocCodeLoading, setAssocCodeLoading] = useState(false)
 
-  // Member popover (tap-to-edit roster row)
   const [memberPopover, setMemberPopover] = useState<{ memberId: string } | null>(null)
   const [memberMenu, setMemberMenu] = useState<{ rect: DOMRect; member: ClinicMedic } | null>(null)
   const [assocMenu, setAssocMenu] = useState<{ rect: DOMRect; clinic: NearbyClinic } | null>(null)
 
-  // Removal target from the roster ellipsis. Loaned-in → end the loan from
-  // this clinic; otherwise remove from the cluster (mirrors MemberEditPopover).
   const [removeMemberTarget, setRemoveMemberTarget] = useState<ClinicMedic | null>(null)
   const [removingMember, setRemovingMember] = useState(false)
   const [removeMemberError, setRemoveMemberError] = useState<string | null>(null)
 
-  // Join section
   const [joinCode, setJoinCode] = useState('')
   const [joinFeedback, setJoinFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null)
   const joinFeedbackTimer = useRef<ReturnType<typeof setTimeout>>(null)
@@ -292,7 +242,6 @@ export function ClinicPanel({
   const videoRef = useRef<HTMLVideoElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // ─── Data Loading ──────────────────────────────────────────────────
 
   useEffect(() => {
     if (!clinicId) return
@@ -311,7 +260,6 @@ export function ClinicPanel({
     joinFeedbackTimer.current = setTimeout(() => setJoinFeedback(null), 4_000)
   }, [])
 
-  // ─── QR Rendering ─────────────────────────────────────────────────
 
   const qrCanvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
     if (!canvas || !activeCode) return
@@ -324,18 +272,15 @@ export function ClinicPanel({
         paddingheight: 2,
       })
     } catch {
-      // QR render failure is non-critical
     }
   }, [activeCode])
 
-  // ─── Callbacks ────────────────────────────────────────────────────
 
   const handleCopy = useCallback(() => {
     if (!activeCode) return
     void copyText(activeCode, 'Invite code copied')
   }, [activeCode])
 
-  // ─── Associated clinic popover handlers (immediate save) ──────────
 
   const closeAssocPopover = useCallback(() => {
     if (scanning) {
@@ -390,7 +335,6 @@ export function ClinicPanel({
     if (clinicId) {
       const d = await getClinicDetails(clinicId)
       setClinicAssociatedIds(d.associatedClinicIds)
-      // Drop the freshly-associated cluster from the co-located suggestions.
       listColocatedClinics(clinicId).then((r) => setColocated(r.success ? r.clinics : []))
     }
     refreshMedics()
@@ -442,7 +386,6 @@ export function ClinicPanel({
     [redeemAssocCode, showJoinFeedback],
   )
 
-  // Auto-redeem on successful scan
   useEffect(() => {
     if (!scanResult) return
     setScanning(false)
@@ -484,9 +427,7 @@ export function ClinicPanel({
     refreshMedics()
   }, [removeMemberTarget, clinicId, refreshMedics])
 
-  // ─── Member popover wiring (state lives in MemberEditPopover) ─────
 
-  // Add and Edit share one pane/sheet slot — opening one closes the other.
   const openMemberPopover = useCallback((memberId: string) => {
     onAddingMemberChange(false)
     setMemberPopover({ memberId })
@@ -510,15 +451,12 @@ export function ClinicPanel({
     }
   }, [memberPopover, medics])
 
-  // ─── Add Member wiring ────────────────────────────────────────────
 
-  // PaneStack: Sheet on mobile, the Settings pane-host card on desktop.
   const openAddMemberPopover = useCallback(() => {
     setMemberPopover(null)
     onAddingMemberChange(true)
   }, [onAddingMemberChange])
 
-  /** Second entry in the roster's ellipsis menu, alongside "New sub-unit". */
   const rosterAddActions = useMemo<ContextMenuItem[]>(
     () => [{ key: 'add-member', label: 'Add member', icon: Plus, onAction: openAddMemberPopover }],
     [openAddMemberPopover],
@@ -528,17 +466,13 @@ export function ClinicPanel({
     onAddingMemberChange(false)
   }, [onAddingMemberChange])
 
-  // ─── Computed Values ──────────────────────────────────────────────
 
-  // Derive associated clinics from the medics data (the working path)
-  // clinicName = display label (nickname for linked clusters); unitName = admin unit name.
   interface NearbyClinic { clinicId: string; clinicName: string; unitName: string | null; count: number; uics: string[]; location: string | null }
   const [nearbyDetails, setNearbyDetails] = useState<Map<string, { name: string | null; uics: string[]; location: string | null }>>(new Map())
 
   const clusterDirectory = useClusterDirectoryVersion()
   const nearbyClinicMap = useMemo(() => {
     const map = new Map<string, NearbyClinic>()
-    // Populate from medics (gives us names + counts)
     for (const m of medics) {
       if (m.clinicId && m.clinicId !== clinicId && m.clinicName) {
         const entry = map.get(m.clinicId)
@@ -558,7 +492,6 @@ export function ClinicPanel({
         }
       }
     }
-    // Ensure every clinic in associated_clinic_ids appears, even with 0 medics
     for (const id of clinicAssociatedIds) {
       if (id !== clinicId && !map.has(id)) {
         const details = nearbyDetails.get(id)
@@ -576,7 +509,6 @@ export function ClinicPanel({
     return [...map.values()]
   }, [medics, clinicId, clinicAssociatedIds, nearbyDetails, clusterDirectory])
 
-  // Fetch UIC/location for each associated clinic
   useEffect(() => {
     const ids = nearbyClinicMap.map((c) => c.clinicId).filter((id) => !nearbyDetails.has(id))
     if (ids.length === 0) return
@@ -594,11 +526,6 @@ export function ClinicPanel({
     })
   }, [nearbyClinicMap]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ─── Co-located clusters (same post, not yet associated) ──────────
-  // After a supervisor moves their cluster's location, surface the other
-  // clusters at that post as a non-blocking suggestion. Associating still
-  // goes through the invite-code exchange — co-location is discovery, not
-  // consent — so the banner just routes into that flow.
   const [colocated, setColocated] = useState<ColocatedClinic[]>([])
   const [colocatedDismissedLoc, setColocatedDismissedLoc] = useState<string | null>(null)
 
@@ -608,11 +535,9 @@ export function ClinicPanel({
       return
     }
     let cancelled = false
-    // A dismissal is scoped to the location it was dismissed at, so a later
-    // move to a new post re-surfaces the banner.
     try {
       setColocatedDismissedLoc(localStorage.getItem(`beacon:colocatedDismiss:${clinicId}`))
-    } catch { /* storage unavailable (private mode) — treat as not dismissed */ }
+    } catch { }
     listColocatedClinics(clinicId).then((r) => {
       if (cancelled) return
       setColocated(r.success ? r.clinics : [])
@@ -624,14 +549,13 @@ export function ClinicPanel({
     if (!clinicId || !clinicLocationId) return
     try {
       localStorage.setItem(`beacon:colocatedDismiss:${clinicId}`, clinicLocationId)
-    } catch { /* ignore */ }
+    } catch { }
     setColocatedDismissedLoc(clinicLocationId)
   }, [clinicId, clinicLocationId])
 
   const showColocatedBanner =
     colocated.length > 0 && !!clinicLocationId && colocatedDismissedLoc !== clinicLocationId
 
-  /** Everything the cluster card does, behind its one ellipsis. */
   const clusterMenuItems = useMemo<ContextMenuItem[]>(() => {
     const items: ContextMenuItem[] = []
     if (isSupervisorRole) {
@@ -812,10 +736,6 @@ export function ClinicPanel({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Two columns once the page is wide: identity, outside contact and
-          associations in the aside; the roster and subordinate clusters, which
-          grow with headcount, in the main column. The order-* classes keep the
-          phone sequence (cluster, contact, roster, subordinates, associated). */}
       <SettingsPage className="flex-1 min-h-0" split={isSupervisorRole && !!clinicId}>
         {(hookError || error) && (
           <SettingsSpan>
@@ -827,7 +747,6 @@ export function ClinicPanel({
         )}
 
         <SettingsColumn>
-        {/* ── Clinic ───────────────────────────────────────────────── */}
         <section className="order-1">
           <PageSectionHeader>Cluster</PageSectionHeader>
           <div className="relative"><SectionCard ref={clinicCardRef}>
@@ -842,9 +761,6 @@ export function ClinicPanel({
                   {clinicLabelParts.secondary && (
                     <p className="text-[10pt] text-tertiary mt-0.5 truncate">{clinicLabelParts.secondary}</p>
                   )}
-                  {/* No headcount here — the Roster below IS the answer, and
-                      count indicators are out per USR. Supervisors get the
-                      cluster's UIC/location line just beneath instead. */}
                   {!isSupervisorRole && (
                     <p className="text-[10pt] text-tertiary mt-0.5">{profile.uic || 'No UIC'}</p>
                   )}
@@ -865,19 +781,16 @@ export function ClinicPanel({
               </div>
             </div>
             </SectionCard>
-            {/* Hidden high-res QR canvas — source for navigator.share / clipboard.write. */}
             {activeCode && <canvas ref={shareCanvasRef} style={{ display: 'none' }} />}
           </div>
         </section>
 
-        {/* ── Outside contact (event intake + allow calls/messaging, dev-wrapped) ── */}
         {clinicId && (
           <div className="order-2">
             <IntakeMintSection clinicId={clinicId} />
           </div>
         )}
 
-        {/* ── Associated ─────────────────────────────────────────── */}
         <section className="order-5">
           <PageSectionHeader trailing={showColocatedBanner ? <span className="w-1.5 h-1.5 rounded-full bg-themered" /> : undefined}>
             Associated
@@ -952,14 +865,6 @@ export function ClinicPanel({
 
         <SettingsColumn>
 
-        {/* ── Roster (supervisor-gated) ────────────────────────────────────
-             ONE section: sub-unit groups (whose ⋯ renames/deletes the sub-unit
-             itself) plus a Loaned-in bucket. Replaces the old separate
-             "Sub-units" manager card + flat "Users" list — the roster showed
-             the groups while the thing that manages them lived elsewhere.
-             In a surrogate (loaned) context the sub-unit RPCs target the
-             caller's OWN primary clinic, so we pass no sub-units and no
-             mutators: the roster degrades to a flat, unmanaged list. */}
         {isSupervisorRole && clinicId && (
           <div className="order-3">
           <ClusterRosterSection
@@ -994,11 +899,6 @@ export function ClinicPanel({
           </div>
         )}
 
-        {/* ── Subordinate Clusters (echelon children) — roster mgmt. Renders for the
-             operating-as clinic (home OR a loan cluster you supervise); the child RPC
-             is subtree-authorized via auth_supervisor_scope_ids, not own-clinic bound,
-             and SubordinateClustersManager renders nothing when there are no children
-             (or the clinic is out of server scope). ── */}
         {isSupervisorRole && clinicId && (
           <div className="order-4 empty:hidden">
           <SubordinateClustersManager
@@ -1065,7 +965,6 @@ export function ClinicPanel({
         onClose={() => setMemberMenu(null)}
       />
 
-      {/* Clinic identity edit popover — shared with SupervisorDrawer */}
       <ClinicIdentityEditPopover
         isOpen={!!clinicEditAnchor}
         clinicId={clinicId}
@@ -1082,7 +981,6 @@ export function ClinicPanel({
         }}
       />
 
-      {/* Add member — PaneStack (Sheet on mobile, Settings pane-host card on desktop) */}
       <AddMemberPopover
         surface="pane"
         isOpen={addingMember}
@@ -1091,7 +989,6 @@ export function ClinicPanel({
         onAdded={refreshMedics}
       />
 
-      {/* Member edit — PaneStack (Sheet on mobile, Settings pane-host card on desktop) */}
       <MemberEditPopover
         surface="pane"
         isOpen={!!memberPopover}
@@ -1111,7 +1008,6 @@ export function ClinicPanel({
         onChanged={refreshMedics}
       />
 
-      {/* Associated clinic popover — info (with delete) or add (code/scan/upload) */}
       <PaneStack
         isOpen={!!assocPopover}
         onClose={dismissAssocPopover}
@@ -1131,8 +1027,6 @@ export function ClinicPanel({
         onCancel={() => setConfirmDisassociate(null)}
       />
 
-      {/* Removal confirmation (Users roster). Loaned-in members end the
-          loan; everyone else is removed from the cluster. */}
       <ConfirmDialog
         visible={!!removeMemberTarget}
         title={removeMemberTarget?.isLoanedIn ? 'End loan?' : 'Remove from cluster?'}

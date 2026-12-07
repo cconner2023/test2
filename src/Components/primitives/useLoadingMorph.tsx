@@ -77,7 +77,7 @@ export function useLoadingMorph({
     height: targetH,
     // The vessel (shape 1) snaps to full size and rides in on the CSS slide — only
     // collapse → puck and puck → sheet actually animate their size.
-    immediate: phase === 'enter',
+    immediate: phase === 'enter' || phase === 'done',
     config,
     onRest: () => {
       if (phaseRef.current === 'collapse') setPhase('hud')

@@ -1,3 +1,5 @@
+import { SELF_LEVEL, SUBORDINATE_LEVEL } from './iso/echelonScene'
+
 export type TreeSelection =
   | { type: 'cluster' }
   | { type: 'sub-cluster'; subClusterId: string; name: string }
@@ -32,4 +34,8 @@ export function subjectClinicId(subject: TreeSelection): string | null {
 
 export function isChildSubject(subject: TreeSelection): boolean {
   return subject.type === 'child-cluster' || subject.type === 'child-soldier'
+}
+
+export function subjectLevel(subject: TreeSelection): number {
+  return isChildSubject(subject) ? SUBORDINATE_LEVEL : SELF_LEVEL
 }

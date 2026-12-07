@@ -162,12 +162,17 @@ export function CardMorphSheet({
   useEffect(() => {
     if (stage !== 'open') return
     const vv = window.visualViewport
+    const ownsFocus = () => {
+      const el = shellRef.current
+      const a = document.activeElement
+      return !!el && !!a && el.contains(a)
+    }
     const fit = () => {
       const el = shellRef.current
       if (!el) return
       el.style.transition = 'none'
       if (!host) { place(el, full()); return }
-      if (!keyboardUp()) { exitKeyboard(el); return }
+      if (!keyboardUp() || !ownsFocus()) { exitKeyboard(el); return }
       if (!el.dataset.kb) {
         el.dataset.kb = '1'
         el.style.position = 'fixed'

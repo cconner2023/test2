@@ -7,19 +7,10 @@ import { HINT } from './TemplateBuilder';
 import type { FieldInfo } from '../../Utilities/templateParser';
 import { ListGroupLabel } from '@/Components/primitives/Section';
 
-/**
- * Insert-field UI for the simple shortcut editor. NO overlay. The TYPE is chosen from
- * the `[ ]` trigger (FieldInsertButton): it opens a lifted menu of
- * the field types. Picking a type reveals the in-card <InsertFieldForm> (label /
- * options) while the mounted-but-CSS-hidden editor preserves the caret; commit rides
- * the host header's Insert check.
- */
 
 export type FieldType = 'variable' | 'dropdown';
 
 export type InsertDraft = {
-    /** null when no insert is in progress — picking a type in the footer menu is
-     *  what starts one, so this doubles as the form-stage flag. */
     type: FieldType | null;
     label: string;
     options: string;
@@ -28,7 +19,6 @@ export type InsertDraft = {
 
 export const emptyInsertDraft: InsertDraft = { type: null, label: '', options: '', defaultValue: '' };
 
-/** Build the FieldInfo (and trimmed label) from a draft, or null when incomplete. */
 export function buildFieldInfo(d: InsertDraft): { label: string; field: FieldInfo } | null {
     if (!d.type) return null;
     const label = d.label.trim();
@@ -43,9 +33,6 @@ export function buildFieldInfo(d: InsertDraft): { label: string; field: FieldInf
     };
 }
 
-/** The `[ ]` trigger, options in a lifted menu. Its mousedown guard keeps the editor's
- *  caret alive while the menu opens. `type` marks the row a draft is already on, so
- *  re-picking switches type in place. */
 export function FieldInsertButton({
     type, onPick,
 }: {
@@ -92,8 +79,6 @@ export function FieldInsertButton({
     );
 }
 
-/** In-card form body (label + dropdown extras). Type is chosen in the footer, so this
- *  only renders once draft.type is set. */
 export function InsertFieldForm({
     draft, onChange,
 }: {

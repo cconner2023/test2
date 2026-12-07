@@ -2,7 +2,7 @@
 // Tests encodePEState / decodePEState / renderPEStateToText directly from PEState.
 
 import { describe, it, expect } from 'vitest';
-import { encodePEState, decodePEState, renderPEStateToText } from '../peCodec';
+import { encodePEState, decodePEState, renderPEStateToText, peStateHasContent } from '../peCodec';
 import { MASTER_BLOCK_LIBRARY, getBlocksForFocusedExam } from '../../Data/PhysicalExamData';
 import type { PEState, PEItemState } from '../../Types/PETypes';
 
@@ -463,5 +463,31 @@ describe('renderPEStateToText', () => {
         const state = makeState({ additional: 'Extra note here.' });
         const text = renderPEStateToText(state);
         expect(text).toContain('Additional Findings: Extra note here.');
+    });
+});
+
+describe('peStateHasContent', () => {
+    it('is false for a block selection with nothing examined', () => {
+        const keys = getBlocksForFocusedExam('A', 'A-1').blocks.map(b => b.key);
+        expect(peStateHasContent(makeState({ mode: 'template', blockKeys: keys }))).toBe(false);
+    });
+
+    it('is false for null', () => {
+        expect(peStateHasContent(null)).toBe(false);
+    });
+
+    it('is true once a block is examined', () => {
+        const keys = getBlocksForFocusedExam('A', 'A-1').blocks.map(b => b.key);
+        const state = makeState({
+            mode: 'template',
+            blockKeys: keys,
+            items: { [keys[0]]: normalItem(keys[0]) },
+        });
+        expect(peStateHasContent(state)).toBe(true);
+    });
+
+    it('is true for vitals or additional findings alone', () => {
+        expect(peStateHasContent(makeState({ vitals: { hr: '72' } }))).toBe(true);
+        expect(peStateHasContent(makeState({ additional: 'Ambulatory' }))).toBe(true);
     });
 });

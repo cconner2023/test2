@@ -111,7 +111,6 @@ export const NotificationSettingsPanel = () => {
         {success && <ErrorDisplay type="success" message={success} />}
         {(error || pushError) && <ErrorDisplay type="error" message={error || pushError || ''} />}
 
-        {/* Not supported */}
         {!isSupported && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-tertiary/5">
             <Info size={16} className="text-tertiary" />
@@ -121,11 +120,9 @@ export const NotificationSettingsPanel = () => {
           </div>
         )}
 
-        {/* ── Notifications Block ─────────────────────────────────── */}
         {isSupported && isAuthenticated && (
           <SectionCard className={`transition-all ${loading ? 'opacity-50 pointer-events-none' : ''}`}>
 
-            {/* Master toggle — the device subscription on/off */}
             <SettingsToggleRow
               icon={Bell}
               label="Push Notifications"
@@ -136,7 +133,6 @@ export const NotificationSettingsPanel = () => {
               onChange={isSubscribed ? handleUnsubscribe : handleSubscribe}
             />
 
-            {/* Per-category toggles — only when subscribed */}
             {isSubscribed && (
               <>
                 <SettingsToggleRow

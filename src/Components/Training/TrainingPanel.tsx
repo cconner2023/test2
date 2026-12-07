@@ -87,9 +87,9 @@ import {
   type SupervisorStop,
   type TrainingStop,
 } from './trainingScreens'
-import { subjectKey, type TreeSelection } from './trainingSubject'
+import { subjectKey, subjectLevel, type TreeSelection } from './trainingSubject'
 import { TrainingIsoCanvas, type TrainingIsoCanvasHandle } from './iso/TrainingIsoCanvas'
-import type { SceneBuilding, SceneGroup, SceneStem } from './iso/echelonScene'
+import { SELF_LEVEL, type SceneBuilding, type SceneGroup, type SceneStem } from './iso/echelonScene'
 
 const STOP_ICONS: Record<TrainingStop, ReactNode> = {
   lib: <GraduationCap className="w-5 h-5" />,
@@ -141,7 +141,7 @@ export function TrainingPanel({
   const [exportOpen, setExportOpen] = useState(false)
   const [railSearch, setRailSearch] = useState('')
   const [explode, setExplode] = useState(false)
-  const [level, setLevel] = useState(0)
+  const [level, setLevel] = useState(SELF_LEVEL)
   const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetHeight, setSheetHeight] = useState(0)
@@ -175,6 +175,8 @@ export function TrainingPanel({
   const handleClose = useCallback(() => {
     if (stop === 'lib') resetMedevacReq()
     setSubject({ type: 'cluster' })
+    setLevel(SELF_LEVEL)
+    setExplode(false)
     setCenterStack([])
     setPaneStack([])
     setSheetOpen(false)
@@ -201,11 +203,17 @@ export function TrainingPanel({
     setPaneStack([])
   }, [])
 
-  const selectSubject = useCallback((selection: TreeSelection) => {
+  const focusSubject = useCallback((selection: TreeSelection) => {
     setSubject(selection)
+    setLevel(subjectLevel(selection))
+    setExplode(false)
+  }, [])
+
+  const selectSubject = useCallback((selection: TreeSelection) => {
+    focusSubject(selection)
     setCenterStack(isSupervisorStop(stop) ? [{ kind: 'list', stop }] : [])
     setPaneStack([])
-  }, [stop])
+  }, [focusSubject, stop])
 
   const handleSelectStop = useCallback((id: string) => {
     const next = id as TrainingStop
@@ -236,14 +244,14 @@ export function TrainingPanel({
     const self = scope.currentUserId && scope.medics.some(m => m.id === scope.currentUserId)
       ? { type: 'soldier' as const, soldierId: scope.currentUserId }
       : { type: 'cluster' as const }
-    setSubject(self)
+    focusSubject(self)
     goSupervisorStop(next, [])
-  }, [scope.isSupervisor, scope.currentUserId, scope.medics, goSupervisorStop])
+  }, [scope.isSupervisor, scope.currentUserId, scope.medics, focusSubject, goSupervisorStop])
 
   const openUnitCoverage = useCallback(() => {
-    setSubject({ type: 'cluster' })
+    focusSubject({ type: 'cluster' })
     goSupervisorStop('trn', [])
-  }, [goSupervisorStop])
+  }, [focusSubject, goSupervisorStop])
 
   const openTaskCoverage = useCallback((taskId: string) => {
     let task: FlatTask | null = null
@@ -257,9 +265,9 @@ export function TrainingPanel({
   }, [scope.testableTaskMap, goSupervisorStop])
 
   const openPersonnel = useCallback((soldierId: string) => {
-    setSubject({ type: 'soldier', soldierId })
+    focusSubject({ type: 'soldier', soldierId })
     goSupervisorStop('trn', [])
-  }, [goSupervisorStop])
+  }, [focusSubject, goSupervisorStop])
 
   const openKbScreen = useCallback((next: KbScreen) => { setKbStack(kbScreenPath(next)) }, [])
 
@@ -368,8 +376,6 @@ export function TrainingPanel({
   useEffect(() => { setRailSearch('') }, [stop])
 
   const handleSelectStem = useCallback((stem: SceneStem) => {
-    setLevel(stem.level)
-    setExplode(false)
     if (stem.child && stem.clinicId) {
       const row = (canvasModel.childRosters[stem.clinicId] ?? []).find(r => r.id === stem.refId)
       selectSubject({
@@ -390,8 +396,6 @@ export function TrainingPanel({
   }, [canvasModel.childRosters, selectSubject])
 
   const handleSelectBuilding = useCallback((building: SceneBuilding) => {
-    setLevel(building.level)
-    setExplode(false)
     if (building.clinicId) {
       const child = scope.childClusters.find(c => c.clinicId === building.clinicId)
       if (child) selectSubject({ type: 'child-cluster', clinicId: child.clinicId, name: child.clinicName })
@@ -406,11 +410,9 @@ export function TrainingPanel({
   }, [scope.childClusters, selectSubject, subject])
 
   const handleSelectGroup = useCallback((group: SceneGroup) => {
-    setExplode(false)
-    if (!group.clinicId) { selectSubject({ type: 'cluster' }); setLevel(0); return }
+    if (!group.clinicId) { selectSubject({ type: 'cluster' }); return }
     const child = scope.childClusters.find(c => c.clinicId === group.clinicId)
     if (!child) return
-    setLevel(group.level)
     selectSubject({ type: 'child-cluster', clinicId: child.clinicId, name: child.clinicName })
   }, [scope.childClusters, selectSubject])
 
@@ -867,6 +869,9 @@ export function TrainingPanel({
   )
 
   const canvasSheetInset = !drill || drillCapped ? Math.round(sheetHeight) : 0
+  const isoInsets = isMobile
+    ? { left: 60, right: 16, top: 16, bottom: 16 }
+    : { left: 60, right: 72 + (drill ? drillWidth + 12 : 0), top: 24, bottom: 96 }
 
   const canvas = (
     <TrainingIsoCanvas
@@ -874,9 +879,7 @@ export function TrainingPanel({
       scene={canvasModel.scene}
       level={level}
       explode={explode}
-      insets={isMobile
-        ? { left: 60, right: 16, top: 16, bottom: 16 }
-        : { left: 60, right: 72, top: 24, bottom: 96 }}
+      insets={isoInsets}
       sheetInset={isMobile ? canvasSheetInset : 0}
       selectedBuildingId={canvasModel.selectedBuildingId}
       selectedStemId={canvasModel.selectedStemId}
@@ -884,7 +887,7 @@ export function TrainingPanel({
       stemValue={canvasModel.stemValue}
       buildingValue={canvasModel.buildingValue}
       callout={canvasModel.callout}
-      fitKey={`${level}:${explode}:${subjectKey(subject)}:${stop}:${canvasSheetInset}`}
+      fitKey={`${level}:${explode}:${subjectKey(subject)}:${canvasModel.selectedGroupId ?? ''}:${canvasModel.selectedBuildingId ?? ''}:${canvasModel.selectedStemId ?? ''}:${stop}:${canvasSheetInset}:${isoInsets.right}`}
       onSelectStem={handleSelectStem}
       onSelectBuilding={handleSelectBuilding}
       onSelectGroup={handleSelectGroup}

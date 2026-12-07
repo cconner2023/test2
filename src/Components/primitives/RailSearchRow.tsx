@@ -18,7 +18,8 @@ import { SearchCancelButton } from '@/Components/primitives/SearchDropdown'
  * a click-outside that must not fire on the results.
  *
  * The other two search styles are NavTop's desktop pill and the mobile
- * collapsing bar (MobileSearchBar / ColumnA) — don't add a fourth.
+ * global overlay (MobileGlobalSearch, with MobileSearchPill where a panel
+ * covers it) — don't add a fourth.
  */
 export function RailSearchRow({
     value,

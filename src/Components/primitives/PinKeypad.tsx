@@ -28,7 +28,6 @@ export const PinKeypad = ({
   const justSubmitted = useRef(false)
   const shakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Detect error after submission → shake and clear digits
   useEffect(() => {
     if (!justSubmitted.current || !error) return
     justSubmitted.current = false
@@ -46,7 +45,6 @@ export const PinKeypad = ({
     if (shakeTimer.current) clearTimeout(shakeTimer.current)
   }, [])
 
-  // Reset when label changes (view transition in setup panel)
   const prevLabel = useRef(label)
   useEffect(() => {
     if (label !== prevLabel.current) {
@@ -57,7 +55,6 @@ export const PinKeypad = ({
     prevLabel.current = label
   }, [label])
 
-  // Clear visual error when parent clears error prop
   useEffect(() => {
     if (!error) setShowError(false)
   }, [error])
@@ -81,15 +78,18 @@ export const PinKeypad = ({
     setDigits(prev => prev.slice(0, -1))
   }, [disabled])
 
-  // Keyboard support
   useEffect(() => {
+    if (disabled) return
     const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const tag = t?.tagName
+      if (t?.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (e.key >= '0' && e.key <= '9') handleDigitPress(e.key)
       else if (e.key === 'Backspace') handleBackspace()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleDigitPress, handleBackspace])
+  }, [disabled, handleDigitPress, handleBackspace])
 
   const displayText = lockoutMessage ?? (showError ? error : null) ?? label
   const isError = !lockoutMessage && showError && !!error
@@ -103,12 +103,10 @@ export const PinKeypad = ({
 
   return (
     <div className="flex flex-col items-center w-full">
-      {/* Label / error / lockout */}
       <p className={`text-sm text-center mb-2 ${isError ? 'text-themeredred' : 'text-tertiary'}`}>
         {displayText}
       </p>
 
-      {/* Dot indicators */}
       <div className={`flex gap-4 mb-8 ${shaking ? 'animate-shake' : ''}`}>
         {[0, 1, 2, 3].map(i => (
           <div
@@ -122,10 +120,8 @@ export const PinKeypad = ({
         ))}
       </div>
 
-      {/* Extra content slot (e.g. password form for permanent lock) */}
       {extraContent}
 
-      {/* Numeric keypad */}
       <div className="grid grid-cols-3 gap-3 w-full">
         {keys.flat().map((key, idx) => {
           if (key === '') return <div key={idx} />

@@ -13,32 +13,15 @@ import {
 } from '../../lib/oncallService'
 
 interface Props {
-  /** The line whose scope the roster is read through. */
   credentialId: string
-  /** Row label — "On-call" inside a line card, the line's name in the member list. */
   label: string
-  /** Server counts for the closed row. The sheet keeps its own once opened. */
   memberCount: number
   oncallCount: number
   divided?: boolean
   indent?: boolean
-  /** Refetch the parent's counts after a presence change. */
   onChanged?: () => void
 }
 
-/**
- * Duty roster FOR ONE LINE.
- *
- * Presence itself is cluster-wide and shared (clinics.oncall, mutual toggle, sticky
- * — GATE 3), but it only ever fires through a line: the push fan intersects the
- * roster with the line's routing scope before ringing anyone. So the roster is
- * never shown flat. The row reports "N of M", and the sheet lists only the members
- * this line addresses.
- *
- * Membership-gated on purpose. The surrounding line card is supervisor-only because
- * it carries the passcode; duty is not a supervisor decision, so the sheet reads and
- * writes through RPCs that ask for cluster membership and nothing more.
- */
 export function LineOncallRow({
   credentialId, label, memberCount, oncallCount, divided, indent, onChanged,
 }: Props) {
@@ -49,8 +32,6 @@ export function LineOncallRow({
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Server counts lead until the sheet has been opened; after that the sheet's own
-  // roster is the fresher truth (the parent refetch may not have landed yet).
   const shownOn = roster ? roster.oncallIds.length : oncallCount
   const shownTotal = roster ? roster.memberIds.length : memberCount
 
@@ -60,7 +41,6 @@ export function LineOncallRow({
     else setError(res.error)
   }, [credentialId])
 
-  // Drop a stale roster when the row is pointed at a different line.
   useEffect(() => { setRoster(null) }, [credentialId])
 
   const open = useCallback(() => {
@@ -80,7 +60,7 @@ export function LineOncallRow({
         : [...prev.oncallIds, memberId],
     }))
     const res = await toggleOncallPresence(roster.clinicId, memberId, !isOn)
-    if (!res.ok) await load()   // revert to server truth
+    if (!res.ok) await load()
     else onChanged?.()
     setPending(null)
   }, [roster, pending, load, onChanged])

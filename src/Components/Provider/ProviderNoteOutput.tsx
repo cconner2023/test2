@@ -19,7 +19,15 @@ import { NOTE_HEADERS } from '../../Utilities/noteHeaders';
 
 import type { ImportedMedicNote } from '../ProviderDrawer'
 
+export function providerNoteTitle(
+    importedMedicNote: ImportedMedicNote | null | undefined,
+    chiefComplaint: string,
+): string {
+    return importedMedicNote?.medicChiefComplaint || chiefComplaint.trim();
+}
+
 export interface ProviderNoteInputs {
+    chiefComplaint: string;
     hpiNote: string;
     peNote: string;
     assessmentNote: string;
@@ -37,6 +45,7 @@ export interface ProviderNoteInputs {
  * pane folds in as its own screens.
  */
 export function useProviderNoteOutput({
+    chiefComplaint,
     hpiNote,
     peNote,
     assessmentNote,
@@ -60,6 +69,7 @@ export function useProviderNoteOutput({
     const formClinicName = useClusterLabel(useAuthStore(s => s.clinicId), profile.clinicName);
 
     const medicSignature = importedMedicNote?.medicSignature || '';
+    const noteTitle = providerNoteTitle(importedMedicNote, chiefComplaint) || 'Provider Note';
 
     const previewNote = useMemo(() => {
         const sections: string[] = [];
@@ -68,9 +78,10 @@ export function useProviderNoteOutput({
         // Histories ride the provider's SUBJECTIVE block: the provider confirmed them.
         const providerSubjective = [hpiNote, formatHistory(history)].filter(Boolean).join('\n');
 
-        if (medic?.medicChiefComplaint) {
+        const complaint = medic?.medicChiefComplaint || chiefComplaint.trim();
+        if (complaint) {
             sections.push(NOTE_HEADERS.chiefComplaint);
-            sections.push(medic.medicChiefComplaint);
+            sections.push(complaint);
         }
 
         if (medic && !sameAuthor) {
@@ -119,10 +130,10 @@ export function useProviderNoteOutput({
         }
 
         return sections.join('\n');
-    }, [hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, signature, medicSignature]);
+    }, [chiefComplaint, hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, signature, medicSignature]);
 
     function handleShare() {
-        shareNote({ encodedText: encodedValue, symptomText: 'Provider Note' }, isMobile);
+        shareNote({ encodedText: encodedValue, symptomText: noteTitle }, isMobile);
     }
 
     function doExportSF600(patient: PatientIdentification, stamp: SF600Stamp) {
@@ -146,7 +157,7 @@ export function useProviderNoteOutput({
             encodedValue,
             dispositionType: '',
             dispositionText: '',
-            symptomText: 'Provider Note',
+            symptomText: noteTitle,
             clinicName: formClinicName || '',
             authorLine: signature || undefined,
             patient,

@@ -23,19 +23,15 @@ export const expansionPreview = (e: TextExpander): string => {
 
 interface TextExpanderManagerProps {
     expanders: TextExpander[];
-    /** Tap a row → the panel lifts it and drops its item menu. */
     onCardTap: (expander: TextExpander, el: HTMLElement) => void;
     filter: string;
     clinicAbbrSet?: Set<string>;
     isSupervisorRole?: boolean;
-    /** Multiselect (driven by the panel header's Add menu); keyed by abbr. */
     selectMode?: boolean;
     selected?: Set<string>;
     onToggleSelect?: (expander: TextExpander) => void;
 }
 
-/** Shortcut / template list. Add / Multiselect live on the container header; item
- *  actions ride the tapped row. */
 export const TextExpanderManager = ({
     expanders,
     onCardTap,

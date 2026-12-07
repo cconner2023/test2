@@ -38,7 +38,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         events, personnelFilter, togglePersonnelFilter, togglePersonnelGroup, clearPersonnelFilter,
         monthLabel, viewMode, rosterSearchQuery, setRosterSearchQuery,
         selectedDate, setSelectedDate,
-        hideWeekends,
     } = useCalendarStore(useShallow(s => ({
         events: s.events,
         personnelFilter: s.personnelFilter,
@@ -51,7 +50,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         setRosterSearchQuery: s.setRosterSearchQuery,
         selectedDate: s.selectedDate,
         setSelectedDate: s.setSelectedDate,
-        hideWeekends: s.hideWeekends,
     })))
 
     const [scrollNonce, setScrollNonce] = useState(1)
@@ -214,9 +212,9 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 extraRow: isMobile && viewMode === 'month' ? (
                     <div
                         className="grid"
-                        style={{ gridTemplateColumns: `repeat(${hideWeekends ? 5 : 7}, minmax(0, 1fr))` }}
+                        style={{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}
                     >
-                        {(hideWeekends ? ['M', 'T', 'W', 'T', 'F'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S']).map((label, i) => (
+                        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((label, i) => (
                             <div key={i} className="text-center text-[9pt] font-semibold text-tertiary py-1 uppercase">
                                 {label}
                             </div>

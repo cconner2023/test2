@@ -9,11 +9,6 @@ import { SelectBox } from './contentPrimitives';
 
 const ALL_KEYS: PlanBlockKey[] = [...PLAN_ORDER_CATEGORIES, 'instructions'];
 
-// Separator is an escaped NUL, not a literal one. It used to be typed straight
-// into the template literal, which made the whole file read as BINARY to grep
-// and diff tools and hid the delimiter from anyone reading the line. NUL stays
-// the right separator: no block key or tag can contain one, so the composite
-// key cannot collide.
 export const tagSelKey = (key: PlanBlockKey, tag: string) => `${key}\u0000${tag}`;
 
 export const CATEGORY_META: Record<PlanBlockKey, { label: string; icon: LucideIcon; color: string; bg: string }> = {
@@ -31,16 +26,12 @@ interface PlanTagManagerProps {
     clinicTagSets: Record<string, Set<string>>;
     isSupervisorRole?: boolean;
     filter?: string;
-    /** Tap a tag → the panel lifts the row and drops its item menu. */
     onTapTag: (key: PlanBlockKey, tag: string, el: HTMLElement) => void;
-    /** Multiselect (driven by the panel header's Add menu); keys via tagSelKey. */
     selectMode?: boolean;
     selected?: Set<string>;
     onToggleSelect?: (key: PlanBlockKey, tag: string) => void;
 }
 
-/** Plan tag list, grouped by category. Add / Multiselect live on the container
- *  header; item actions ride the tapped row. */
 export const PlanTagManager = ({
     orderTags, instructionTags, clinicTagSets, isSupervisorRole, filter = '', onTapTag,
     selectMode = false, selected, onToggleSelect,

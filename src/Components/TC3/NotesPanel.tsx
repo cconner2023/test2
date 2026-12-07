@@ -65,7 +65,7 @@ export const NotesPanel = memo(function NotesPanel() {
         onClose={() => setEditing(false)}
         title="Notes"
         preview={
-          <div className="px-2 py-2">
+          <div className="px-4 py-2">
             <ExpandableInput
               value={notes}
               onChange={setNotes}
@@ -73,7 +73,7 @@ export const NotesPanel = memo(function NotesPanel() {
               multiline
               hideClear
               placeholder="e.g. handoff at 1430, mechanism details…"
-              className="w-full min-h-[10rem] bg-transparent px-2 py-2 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6"
+              className="w-full min-h-[10rem] bg-transparent py-2 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6"
             />
           </div>
         }

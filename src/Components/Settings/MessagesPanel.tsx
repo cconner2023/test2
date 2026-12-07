@@ -61,7 +61,6 @@ import { serverNowIso } from '../../lib/serverClock'
 
 export type MessagesView = 'messages' | 'messages-chat' | 'messages-group-chat'
 
-/** Messaging surface lens — conversations (Chat) vs call history (Calls). */
 export type MessagingLens = 'chat' | 'calls'
 
 const HQ_GROUP_ID = '__hq__'
@@ -69,9 +68,6 @@ const HQ_GROUP_ID = '__hq__'
 export interface MessagesPanelHandle {
   openNew: () => void
   showGroupInfo: () => void
-  /** Open the 1:1 info card for an outbound outside-contact conversation. The
-   *  desktop drawer header has no other route to it — a signal 1:1 reaches its
-   *  info card from the mobile header only. */
   showOutsideInfo: () => void
 }
 
@@ -86,20 +82,13 @@ interface MessagesPanelProps {
   onSearchClear: () => void
   onSearchChange: (value: string) => void
   onOpenSettings?: () => void
-  /** Active lens — 'chat' (conversations) or 'calls' (call history). */
   lens?: MessagingLens
-  /** Switch the active lens (desktop sidebar toggle). */
   onLensChange?: (lens: MessagingLens) => void
-  /** Scroll to + highlight this message in the open conversation (calendar round-trip). */
   scrollToMessageId?: string | null
-  /** Called once the scroll target has landed, so the drawer can clear it. */
   onScrollConsumed?: () => void
-  /** Register a thread-back closer with the owning drawer so its back handler
-   * pops an open thread before leaving the conversation. */
   registerThreadBack?: (closer: (() => boolean) | null) => void
 }
 
-// ── Long-press preview types + wrapper ────────────────────────────────────
 
 type PreviewTarget = {
   key: string
@@ -128,7 +117,6 @@ function MobileConversationSheet({ open, faceId, onClose, children }: {
   )
 }
 
-/** Wraps a list item with long-press detection for non-swipeable rows (mobile). */
 function LongPressRow({ children, onLongPress: onLongPressCb, onClick, faceKey }: {
   children: React.ReactNode
   onLongPress: (rect: DOMRect) => void
@@ -156,12 +144,7 @@ function LongPressRow({ children, onLongPress: onLongPressCb, onClick, faceKey }
       data-conv-face={faceKey}
       {...longPressHandlers}
       onClick={handleClick}
-      // Right-click also opens the menu (matches the chat-bubble + desktop path).
-      // Without this, narrow/touch-emulated desktop viewports — which render this
-      // mobile branch — have no way to open the menu with a mouse.
       onContextMenu={e => { e.preventDefault(); if (rowRef.current) onLongPressCb(rowRef.current.getBoundingClientRect()) }}
-      // iOS Safari: suppress the native long-press selection/callout that fires a
-      // touchcancel and kills the long-press timer. touch-action keeps scroll.
       style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', touchAction: 'manipulation' }}
       className={`select-none transition-opacity duration-100 ${isPressing ? 'opacity-60' : ''}`}
     >
@@ -170,7 +153,6 @@ function LongPressRow({ children, onLongPress: onLongPressCb, onClick, faceKey }
   )
 }
 
-/** Build the lifted-row context-menu items — varies by whether a conversation exists. */
 function buildMenuItems(
   target: PreviewTarget,
   handlers: { onOpen: () => void; onTogglePin: () => void; onDelete: () => void },
@@ -187,7 +169,6 @@ function buildMenuItems(
   return items
 }
 
-// ── Conversation Pane (shared across mobile + desktop) ───────────────────
 
 type ConversationEntry = {
   key: string
@@ -235,9 +216,6 @@ function ConversationPane({
   const pinnedKeys = useMemo(() => new Set(pinnedKeysArr), [pinnedKeysArr])
   const togglePinConversation = useMessagingStore(s => s.togglePinConversation)
   const [liftedMenu, setLiftedMenu] = useState<{ rect: DOMRect; row: ReactNode; items: ContextMenuItem[] } | null>(null)
-  // Collapsed roster groups (sub-cluster ids / HQ bucket / `clinic:<name>`).
-  // Own-cluster sub-groups default expanded; nearby clinics default collapsed
-  // (seeded once below) to keep the list quiet when there are many associations.
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const toggleGroupCollapse = useCallback((id: string) => {
     setCollapsedGroups(prev => {
@@ -247,8 +225,6 @@ function ConversationPane({
       return next
     })
   }, [])
-  // Seed each nearby clinic collapsed the first time it appears. Tracked via a
-  // ref so a user's later expand isn't undone when the clinic list re-emits.
   const seededCollapseRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     const unseeded = nearbyClinicNames
@@ -263,13 +239,10 @@ function ConversationPane({
     })
   }, [nearbyClinicNames])
   const [pendingDelete, setPendingDelete] = useState<PreviewTarget | null>(null)
-  // Skeleton only while the roster is genuinely empty; cached contacts/groups render
-  // straight away and a background refresh never blanks them.
   const firstLoad = !!loading && medics.length === 0 && Object.keys(groups).length === 0
 
   const closeMenu = useCallback(() => setLiftedMenu(null), [])
 
-  // Build the menu items for a target, wired to this pane's open/pin/delete handlers.
   const menuItemsFor = useCallback((target: PreviewTarget): ContextMenuItem[] => buildMenuItems(target, {
     onOpen: () => {
       if (target.type === 'group' && target.group) onSelectGroup(target.group)
@@ -279,13 +252,10 @@ function ConversationPane({
     onDelete: () => setPendingDelete(target),
   }), [onSelectGroup, onSelectPeer, togglePinConversation])
 
-  // Open the lifted-row context menu, cloning the pressed row for the float.
   const openMenu = useCallback((rect: DOMRect, row: ReactNode, target: PreviewTarget) => {
     setLiftedMenu({ rect, row, items: menuItemsFor(target) })
   }, [menuItemsFor])
 
-  // A start-new contact row (no conversation yet). Mobile gets long-press → the
-  // lifted-row menu; desktop opens the chat on click. Shared by every roster group.
   const renderContactRow = useCallback((medic: ClinicMedic) => {
     const item = <ContactListItem medic={medic} unreadCount={0} unavailable={unavailableIds.has(medic.id)} unavailableReason={unavailableIds.get(medic.id)} onClick={() => {}} />
     const target: PreviewTarget = { key: medic.id, type: 'contact', medic, hasConversation: false, isPinned: false }
@@ -310,8 +280,6 @@ function ConversationPane({
     )
   }, [isMobile, unavailableIds, onSelectPeer, openMenu])
 
-  // A collapsible roster group — header (chevron + name + count) that toggles
-  // collapse, with the contact rows beneath. Mirrors the calendar cluster tree.
   const renderRosterGroup = useCallback((id: string, name: string, groupMedics: ClinicMedic[]) => {
     if (groupMedics.length === 0) return null
     const collapsed = collapsedGroups.has(id)
@@ -330,7 +298,6 @@ function ConversationPane({
     )
   }, [collapsedGroups, toggleGroupCollapse, renderContactRow])
 
-  // Self-notes entry
   const selfMedic: ClinicMedic | null = userId
     ? { id: userId, firstName: null, lastName: 'Notes', middleInitial: null, rank: null, credential: null, avatarId: currentAvatar.id }
     : null
@@ -338,25 +305,21 @@ function ConversationPane({
   const sortedGroups = Object.values(groups).filter(g => !g.systemType)
     .sort((a, b) => displayGroupName(a.name).localeCompare(displayGroupName(b.name)))
 
-  // IDs of contacts that have an active conversation (shown in Recent) — hide from Contacts
   const activeConversationIds = useMemo(() => {
     const ids = new Set<string>()
     for (const [key, msgs] of Object.entries(conversations)) {
-      if (key === userId || groups[key]) continue // skip self-notes and groups
+      if (key === userId || groups[key]) continue
       const hasVisible = msgs.some(m => m.messageType !== 'request-accepted' && !m.threadId)
       if (hasVisible) ids.add(key)
     }
     return ids
   }, [conversations, userId, groups])
 
-  // Build recent conversations list
   const recentEntries = useMemo(() => {
     const entries: ConversationEntry[] = []
     const medicMap = new Map(medics.map(m => [m.id, m]))
     for (const [key, msgs] of Object.entries(conversations)) {
       if (key === userId) continue
-      // Thread replies count as activity for sort/preview (a fresh reply bumps the
-      // conversation up the list), even though they stay hidden in the main view.
       const lastMsg = lastActivityMessage(msgs)
       if (!lastMsg) continue
       const lastTime = lastMsg.createdAt
@@ -379,10 +342,6 @@ function ConversationPane({
     return entries
   }, [conversations, medics, groups, userId, pinnedKeys])
 
-  // Own-clinic roster grouped by sub-cluster (platoon/squad) — mirrors the
-  // calendar/supervisor cluster tree. Start-new contacts only (exclude self +
-  // anyone already in Recent). Null/stale sub-cluster ids fall to HQ/Unassigned.
-  // Flat list when the clinic defines no sub-clusters.
   const ownFiltered = useMemo(
     () => ownClinicMedics.filter(m => m.id !== userId && !activeConversationIds.has(m.id)),
     [ownClinicMedics, userId, activeConversationIds],
@@ -402,7 +361,6 @@ function ConversationPane({
   }, [ownFiltered, subClusters])
   const ownGrouped = subClusters.length > 0
 
-  // Search
   const searchResults = useMemo(() => {
     if (!searchQuery.trim()) return null
     const q = searchQuery.toLowerCase()
@@ -418,7 +376,6 @@ function ConversationPane({
     )
     const matchedGroups = Object.values(groups).filter(g => !g.systemType && displayGroupName(g.name).toLowerCase().includes(q))
 
-    // Message content search — deduplicate against name matches
     const alreadyMatched = new Set<string>([
       ...matchedMedics.map(m => m.id),
       ...matchedGroups.map(g => g.groupId),
@@ -438,7 +395,7 @@ function ConversationPane({
             group: groups[key],
             matchedText: msg.plaintext,
           })
-          break // first match per conversation
+          break
         }
       }
     }
@@ -458,7 +415,6 @@ function ConversationPane({
     <div className="flex flex-col">
       {!signalReady && <ErrorDisplay type="sync" strip message="Setting up encryption…" />}
       <div className="pt-1 pb-28 md:pb-10">
-        {/* Search results */}
         {searchResults ? (
           <div>
             {searchResults.groups.length > 0 && (
@@ -533,12 +489,9 @@ function ConversationPane({
           </div>
         ) : (
           <>
-            {/* Conversations section */}
             {selfMedic && (() => {
               const selfTarget: PreviewTarget = { key: userId!, type: 'contact', medic: selfMedic, hasConversation: !!conversations[userId!]?.length, isPinned: false }
               const selfItem = <ContactListItem medic={selfMedic} lastMessage={activityPreview(lastActivityMessage(conversations[userId!]))} unreadCount={0} onClick={() => {}} />
-              // Inline row carries the ellipsis (only when there's a menu worth
-              // opening); the lifted clone stays plain.
               const selfRow = selfTarget.hasConversation
                 ? <ContactListItem medic={selfMedic} lastMessage={activityPreview(lastActivityMessage(conversations[userId!]))} unreadCount={0} onClick={() => {}} onMore={(rect) => openMenu(rect, selfItem, selfTarget)} />
                 : selfItem
@@ -577,7 +530,6 @@ function ConversationPane({
                     else if (entry.type === 'contact' && entry.medic) onSelectPeer(entry.medic)
                   }
 
-                  // onMore set = the inline row (with ellipsis); unset = the lifted clone.
                   const renderItem = (onMore?: (rect: DOMRect) => void) => entry.type === 'group' && entry.group ? (
                     <GroupListItem
                       group={entry.group}
@@ -630,9 +582,6 @@ function ConversationPane({
             <div>
               <div className="mx-3 my-2 border-b border-primary/10" />
 
-              {/* My Cluster — own clinic, grouped by sub-cluster into collapsible
-                  groups (HQ/Unassigned bucket for null/stale sub-cluster ids).
-                  Flat list when the clinic defines no sub-clusters. */}
               {ownFiltered.length > 0 && (
                 <>
                   <ListGroupLabel>My Cluster</ListGroupLabel>
@@ -642,7 +591,6 @@ function ConversationPane({
                 </>
               )}
 
-              {/* Nearby clinics — each cluster a collapsible group. */}
               {nearbyClinicNames.map(clinicName => {
                 const filtered = nearbyByClinic[clinicName].filter(m => !activeConversationIds.has(m.id))
                 if (filtered.length === 0) return null
@@ -650,7 +598,6 @@ function ConversationPane({
               })}
             </div>
 
-            {/* Groups section (exclude those already in Recent conversations) */}
             {(() => {
               const filtered = sortedGroups.filter(g => {
                 const msgs = conversations[g.groupId]
@@ -689,7 +636,6 @@ function ConversationPane({
         )}
       </div>
 
-      {/* iOS-style lifted-row context menu (long-press on mobile, right-click on desktop) */}
       <AnchoredMenu
         isOpen={!!liftedMenu}
         anchorRect={liftedMenu?.rect ?? null}
@@ -714,9 +660,6 @@ function ConversationPane({
   )
 }
 
-// ── (Recipient selection lives in the shared RecipientPicker / useMessageRoster) ──
-
-// ── Chat Detail (1:1) — thin wrapper over ChatDetailView ──────────────────
 
 function ChatDetail({
   peerId,
@@ -803,7 +746,6 @@ function ChatDetail({
     <UserAvatar avatarId={peerAvatarId} firstName={peerFirstName} lastName={peerLastName} avatarBlob={peer?.avatarBlob} userId={peerId} className={className} />
   )
 
-  // Signal layout: info opens from the name capsule, not a separate button.
   const mobileHeader = (
     <MobilePageHeader
       className="md:hidden"
@@ -822,8 +764,6 @@ function ChatDetail({
     />
   )
 
-  // Thread: same bar, named for whoever opened the thread, and no call pills —
-  // a call is to the person, not to one of their threads.
   const threadHeader = ({ onBack: popThread, sender, avatar }: { onBack: () => void; sender: string; avatar: ReactNode }) => (
     <MobilePageHeader
       className="md:hidden"
@@ -863,11 +803,6 @@ function ChatDetail({
         status: requestStatus,
         peerName,
         onAccept: () => acceptRequest(peerId),
-        // Decline silently tears down the conversation on our side: writes a
-        // conversation tombstone, hard-deletes server rows, fans a sync to our
-        // own devices, and (via per-originId tombstones) prevents backup or
-        // realtime echoes from resurrecting the request. Peer is not notified
-        // at the conversation level — matches Discord "ignore request" semantics.
         onDecline: () => {
           deleteConversation(peerId)
           onBack?.()
@@ -903,7 +838,6 @@ function ChatDetail({
   )
 }
 
-// ── Group Chat Detail — thin wrapper over ChatDetailView ──────────────────
 
 function GroupChatDetail({
   groupId,
@@ -967,7 +901,6 @@ function GroupChatDetail({
   const { user } = useAuth()
   const userId = user?.id ?? ''
   const [membersCache, setMembersCache] = useState<GroupMember[]>([])
-  // Local scroll target so the info panel can jump the thread to a media message.
   const [mediaJumpId, setMediaJumpId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -1110,7 +1043,6 @@ function GroupChatDetail({
   )
 }
 
-// ── Exported Panel ─────────────────────────────────────────────────────────
 
 export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelProps>(function MessagesPanel({ view, selectedPeerId, selectedGroupId, onSelectPeer, onSelectGroup, onBack, searchQuery, onSearchClear, onSearchChange, onOpenSettings, lens = 'chat', onLensChange, scrollToMessageId, onScrollConsumed, registerThreadBack }, ref) {
   const messagesCtx = useMessagesContext()
@@ -1120,47 +1052,28 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   const [showNewMsg, setShowNewMsg] = useState(false)
   const [showGroupInfo, setShowGroupInfo] = useState(false)
   const [showOutsideInfo, setShowOutsideInfo] = useState(false)
-  // Leaving the conversation (including the delete that navigates away while the
-  // card is open) must not leave the next one opening straight into its info card.
   useEffect(() => { setShowOutsideInfo(false) }, [selectedPeerId])
-  // Outbound outside-contact compose — email a secure 1:1 invite.
   const outboundClinicId = useAuthStore(s => s.clinicId)
-  // The recipient always sees the cluster name as the sender ("from"). We no longer
-  // let the medic type a free label — from_label is always the clinic/cluster name.
   const clusterName = ((useAuthStore(s => s.profile.clinicName) ?? '').trim()) || 'Medical section'
   const [outEmail, setOutEmail] = useState('')
   const [outError, setOutError] = useState<string | null>(null)
   const resetOutbound = useCallback(() => { setOutEmail(''); setOutError(null) }, [])
-  // Unsent outbound conversation. Nothing exists server-side until the first send.
   const [outDraft, setOutDraft] = useState<ClinicMedic | null>(null)
   const selectedPeerRef = useRef(selectedPeerId)
   selectedPeerRef.current = selectedPeerId
   useEffect(() => {
     if (outDraft && selectedPeerId !== outDraft.id) setOutDraft(null)
   }, [outDraft, selectedPeerId])
-  // Military recipients are refused outright — flagged as the medic types so Send
-  // never arms on an address the service and the edge fn will both reject.
   const outMil = isMilEmail(outEmail)
-  // The cluster's "Allow outbound contact" master (credential.outbound_enabled)
-  // is the sole gate on the compose entry point — it must hold before the entry
-  // point renders, otherwise the send fails server-side. Seeded from the
-  // messaging-settings warm cache and re-read each time the composer opens, so a
-  // supervisor flipping the toggle takes effect on the next open.
-  // Outbound is medic-initiated and not line-routed, so ANY line permitting it
-  // opens the compose surface for the cluster — same rule create_outside_entity
-  // applies server-side.
   const outboundAllowed = useOutboundAllowed(showNewMsg)
-  // Live nav of the new-message morph stack — handlers push/reset screens on it.
   const stackNavRef = useRef<StackNav | null>(null)
 
   useImperativeHandle(ref, () => ({
-    // The card resets to contacts mode on close, so opening it is just the flag.
     openNew: () => setShowNewMsg(true),
     showGroupInfo: () => setShowGroupInfo(true),
     showOutsideInfo: () => setShowOutsideInfo(true),
   }), [])
 
-  // Store subscriptions — before early return so hook order is always stable
   const rawConversations = useMessagingStore(s => s.conversations)
   const unreadCounts = useMessagingStore(s => s.unreadCounts)
   const groups = useMessagingStore(s => s.groups)
@@ -1168,69 +1081,23 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   const isDevRole = useAuthStore(s => s.isDevRole)
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
 
-  // Dev users see system traffic in the AdminDrawer, never in personal
-  // Messages — strip it here so the conversation list, search, and any
-  // ChatDetailView path consuming `conversations` are all consistent. Non-devs
-  // never receive `messageType='system'` (the trigger blocks them from
-  // authoring it), but they can have the synthetic SYSTEM peer as a chat — for
-  // them, leave the data untouched.
   const conversations = useMemo(() => {
     if (!isDevRole) return rawConversations
     const out: Record<string, typeof rawConversations[string]> = {}
     for (const [key, msgs] of Object.entries(rawConversations)) {
-      // The dev's own conversation WITH System (key === SYSTEM_USER_ID) is
-      // personal, not operator-console traffic: System-direct notices the dev
-      // RECEIVES, outside-origin cards, and the dev's own replies all bucket
-      // here. It is already excluded from the admin console
-      // (useAdminSystemConversations skips the SYSTEM peer), so keep it whole —
-      // otherwise it renders nowhere for a dev.
       if (key === SYSTEM_USER_ID) { out[key] = msgs; continue }
-      // Strip operator↔user system traffic (it lives in the AdminDrawer), but
-      // KEEP outside-origin cards (intake requests, outside→cluster chat, on-call
-      // call records): a dev triages their own cluster's intake/chat/call traffic
-      // here in normal Messages (they arrive in the cluster on-call/system group).
       const filtered = msgs.filter(m => !isSystemMessage(m) || isOutsideOriginCard(m))
       if (filtered.length > 0) out[key] = filtered
     }
     return out
   }, [rawConversations, isDevRole])
 
-  // peerProfiles is the cluster-agnostic profile cache: hydrated from IDB,
-  // populated by email-lookup/QR success and by MessagesContext's reactive
-  // sender-resolver effect on inbound envelopes. Cluster medics + peerProfiles
-  // together cover every user we can name. Replaces the older extraMedics +
-  // useOrphanedProfiles dance.
   const peerProfiles = useMessagingStore(s => s.peerProfiles)
 
-  // Peer profiles that earned a row: everyone outside the cluster roster we can
-  // both name and have actual traffic with. Split out of allMedics because the
-  // recipient picker feeds them to useMessageRoster as extraPeers.
   const peerExtras = useMemo(() => {
-    // The synthetic SYSTEM peer is kept for everyone (devs included): when a dev
-    // is the RECIPIENT of System-direct traffic it must resolve to "System" in
-    // the conversation list / chat header. The `extras` gate below still only
-    // surfaces it when there's an actual System conversation (messages > 0) or
-    // it's the open peer, so it never pollutes an empty contact list/autocomplete
-    // — outbound operator↔user threads bucket under the USER's id, not SYSTEM.
     const peerList = Object.values(peerProfiles)
     if (peerList.length === 0) return []
     const have = new Set(medics.map(m => m.id))
-    // Outside-cluster peer profiles haunt the contact list forever otherwise:
-    // email/QR/code lookup writes the profile to IDB (so name/avatar can
-    // resolve later), but with zero messages we should hide the row from
-    // contact + conversation lists. Keep the profile in IDB — cheap, and lets
-    // it resurface instantly if a message arrives. Exception: the currently
-    // selected peer must remain in allMedics so name resolution works for a
-    // freshly-added contact whose chat is open but has no messages yet.
-    //
-    // Gate on a VISIBLE message, not raw length: a deleted conversation can
-    // leave behind only a `request-accepted` marker (or threaded replies),
-    // which is invisible in Recent (recentEntries/activeConversationIds use the
-    // same filter). Keying extras on raw length re-admitted such a peer into
-    // allMedics, where it rendered as a bare "My Cluster" contact (foreign/null
-    // clinicId, useClinicGroupedMedics) with NO delete affordance (contact rows
-    // build hasConversation:false) — an un-removable phantom. Mirror the visible
-    // filter so a marker-only conversation drops the peer entirely.
     const hasVisibleMessage = (msgs: DecryptedSignalMessage[] | undefined) =>
       !!msgs?.some(m => m.messageType !== 'request-accepted' && !m.threadId)
     return peerList.filter(m =>
@@ -1246,20 +1113,14 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     return extras.length === 0 ? medics : [...medics, ...extras]
   }, [medics, peerExtras, outDraft])
 
-  // Batch-check which contacts have active devices
   const medicIds = useMemo(() => allMedics.map(m => m.id), [allMedics])
   const unavailableIds = usePeerAvailability(medicIds)
 
-  // Calls lens — call history + tap-to-redial.
   const callHistory = useCallHistory(allMedics)
   const handleRedial = useCallback((entry: CallHistoryEntry) => {
     callActions?.startCall({ userId: entry.peerId, displayName: getDisplayName(entry.peer) })
   }, [callActions])
 
-  // New Message / New Group IS the shared recipient card (useContactPicker) —
-  // the same roster, rows, group builder and off-roster drill the share-to-chat
-  // picker renders. This host only decides what a pick MEANS (open the
-  // conversation) and adds the one screen that is its own: outbound email.
   const handlePick = useCallback((target: ContactPickerTarget) => {
     setShowNewMsg(false)
     if (target.kind === 'group') onSelectGroup(target.group)
@@ -1283,17 +1144,11 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       : {}),
   })
 
-  // Outbound outside-contact CHANNEL RECORDS, keyed by entity_id. These carry the
-  // channel key and drive routing. They deliberately outlive their messages — an
-  // emptied thread is still a live channel — so they cannot be derived from
-  // `conversations` and are read from their own store instead.
   const [outsideChannels, setOutsideChannels] = useState<Record<string, OutsideEntityChannel>>({})
   const refreshOutsideChannels = useCallback(async () => {
     const list = await getAllOutsideEntityChannels().catch(() => [])
     setOutsideChannels(Object.fromEntries(list.map(c => [c.entity_id, c])))
   }, [])
-  // One-shot on mount: lift keys out of any pre-migration card, THEN read the store,
-  // so a channel opened before the upgrade doesn't go dark mid-life.
   useEffect(() => {
     void migrateLegacyChannelKeys(useMessagingStore.getState().conversations)
       .catch(() => 0)
@@ -1301,16 +1156,12 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshOutsideChannels])
 
-  // Kill switch wrapper: re-read the store afterwards rather than optimistically
-  // dropping the record, because deleteConversation ABORTS when the server revoke
-  // fails — in that case the channel is still live and must stay in the list.
   const ctxDeleteConversation = messagesCtx?.deleteConversation
   const deleteOutsideConversation = useCallback((key: string) => {
     if (!ctxDeleteConversation) return
     void Promise.resolve(ctxDeleteConversation(key)).then(refreshOutsideChannels)
   }, [ctxDeleteConversation, refreshOutsideChannels])
 
-  // Email screen opens a local draft conversation; no channel, no invite yet.
   const handleOpenOutbound = useCallback(() => {
     const email = outEmail.trim().toLowerCase()
     if (!email.includes('@')) return
@@ -1328,9 +1179,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     onSelectPeer(draft)
   }, [outEmail, clusterName, resetOutbound, picker, onSelectPeer])
 
-  // First send mints the channel + emails the invite. Memoized per draft so the
-  // text half of an attachment+text send reuses the same channel.
-  // The channel KEY goes to outsideEntityChannelStore, not the card.
   const draftMintRef = useRef(new Map<string, Promise<{ channel: OutsideEntityChannel } | { error: string }>>())
   const mintDraft = useCallback((draftId: string, email: string) => {
     const existing = draftMintRef.current.get(draftId)
@@ -1341,10 +1189,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       if (!res.ok) return { error: res.error ?? 'Could not send.' }
       const { content, channel } = res.data
       setOutsideChannels(prev => ({ ...prev, [channel.entity_id]: channel }))
-      // Anchor card — channel metadata only, no key. Hidden from the thread.
-      // List row shows the recipient email; header shows the cluster name.
       const profile = fileOutsideEntityAnchor(content, currentUserId, clusterName)
-      // Backed out mid-mint: keep the channel, don't yank them back.
       if (selectedPeerRef.current === draftId) onSelectPeer(profile)
       setOutDraft(null)
       return { channel }
@@ -1354,7 +1199,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     return run
   }, [outboundClinicId, currentUserId, clusterName, onSelectPeer])
 
-  // Optimistic bubble under the draft key, moved to the entity_id once minted.
   const handleDraftSend = useCallback(async (draftId: string, email: string, payload: DraftPayload): Promise<string | null> => {
     if (!currentUserId) return 'Could not send.'
     const store = useMessagingStore.getState()
@@ -1401,7 +1245,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     return null
   }, [currentUserId, mintDraft])
 
-  // Fade transition for the right content area when view changes.
   const prevViewRef = useRef(view)
   const [contentSpring, contentApi] = useSpring(() => ({ opacity: 1, config: { tension: 300, friction: 26 } }))
 
@@ -1440,7 +1283,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       ? (sendingMap[selectedGroupId] ?? false)
       : false
 
-  // Determine main content based on view
   let mainContent: React.ReactNode
 
   if (view === 'messages-group-chat' && selectedGroupId && groups[selectedGroupId]) {
@@ -1477,11 +1319,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       />
     )
   } else if (view === 'messages-chat' && selectedPeerId) {
-    // Outbound outside-contact (email) channels render as an ordinary conversation
-    // — same ChatDetailView, only the composer's transport is swapped, because the
-    // channel isn't a Signal peer. Detected by the CHANNEL RECORD, not by a control
-    // message: messages are deletable and the channel must survive an emptied
-    // thread, so a message can no longer be the routing signal.
     const outsideChannel = outsideChannels[selectedPeerId]
     const draftOpen = outDraft?.id === selectedPeerId
     const peer = allMedics.find(m => m.id === selectedPeerId)
@@ -1541,7 +1378,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
       />
     )
   } else {
-    // Default: desktop shows empty state (pane is the sidebar), mobile shows pane as main content
     mainContent = (
       <div className="hidden md:flex items-center justify-center h-full">
         <div className="text-center">
@@ -1566,7 +1402,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     onSearchClear,
   }
 
-  // Chat lens → conversations; Calls lens → call history (tap to redial).
   const renderPane = () =>
     lens === 'calls'
       ? <CallsPane entries={callHistory} onRedial={handleRedial} searchQuery={searchQuery} />
@@ -1574,7 +1409,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
 
   return (
     <div className="flex h-full relative">
-      {/* Conversation pane: full-width on mobile default view, w-80 sidebar on desktop */}
       {isMobile && (
         <div className="w-full h-full overflow-y-auto overscroll-y-contain pt-2">
           {renderPane()}
@@ -1611,7 +1445,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
         </div>
       </DesktopRail>
 
-      {/* Main content area (chat detail on both, empty state on desktop) */}
       {isMobile ? (
         <MobileConversationSheet
           open={view !== 'messages' && !!(selectedGroupId ?? selectedPeerId)}
@@ -1631,19 +1464,14 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
         </div>
       )}
 
-      {/* New Message / New Group / Add-contact — one card that morphs between
-          screens (drill-down primitive) instead of a boolean/ternary machine. */}
       <PaneStack
         isOpen={showNewMsg}
         onClose={() => { setShowNewMsg(false); picker.reset(); resetOutbound() }}
         initial={{ key: 'main' }}
         navRef={stackNavRef}
         screens={{
-          // Root (contact/group list + the New Group builder) and the off-roster
-          // add drill both come from the shared recipient card.
           ...picker.screens,
 
-          // Outbound outside-contact compose (dev-gated) — email a secure 1:1 invite.
           outbound: {
             title: 'Email Contact',
             onBack: (nav) => { resetOutbound(); nav.pop() },

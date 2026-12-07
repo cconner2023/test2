@@ -1,11 +1,9 @@
-/* Modal tokens: bg-themewhite rounded-2xl shadow-2xl border-tertiary/10. Ref: UpdateNotification */
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Trash2, X } from 'lucide-react'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { clearDiag, formatDiag, getDiagEntries, subscribeDiag } from '../../lib/diagLog'
 
-/** Full on-device error log (lib/diagLog) — the iOS console substitute. */
 export function ErrorLogSheet({ onClose }: { onClose: () => void }) {
     const [, setTick] = useState(0)
     const [copied, setCopied] = useState(false)
@@ -17,7 +15,7 @@ export function ErrorLogSheet({ onClose }: { onClose: () => void }) {
             await navigator.clipboard.writeText(formatDiag())
             setCopied(true)
             setTimeout(() => setCopied(false), 1500)
-        } catch { /* clipboard unavailable — text is selectable */ }
+        } catch { }
     }
 
     return createPortal(

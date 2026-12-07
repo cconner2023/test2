@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSpring, useTransition, animated } from '@react-spring/web'
 import type { ReactNode, RefObject } from 'react'
@@ -11,6 +11,7 @@ import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
 import { Scrim } from '@/Components/primitives/Scrim'
 import { FooterPill, FooterSlotReset } from '@/Components/primitives/FooterPill'
 import { useOverlay } from '@/Hooks/useOverlay'
+import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport'
 import { MenuItemButton, contextMenuItemVariant, type ContextMenuItem, type MenuCardRow, type SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 
 interface AnchoredMenuProps {
@@ -55,6 +56,7 @@ interface AnchoredMenuProps {
   rootSearch?: SearchLevelSpec
   rootContent?: { node: ReactNode; height: number; width?: number }
   centered?: boolean
+  modal?: boolean
 }
 
 export function PopoverHeader({ title, titleNode, onClose, onBack, headerLeft, headerActions, hideClose }: { title: string; titleNode?: ReactNode; onClose: () => void; onBack?: () => void; headerLeft?: ReactNode; headerActions?: ReactNode; hideClose?: boolean }) {
@@ -108,9 +110,10 @@ const rowsH = (n: number) => Math.min(n * ROW_H, ROWS_MAX_H)
 
 // Searchable-level geometry (a drill-in `search` level: back header + filter + cards)
 const SEARCH_W = 300      // wider card so label/sub cards breathe (vs 216 for plain rows)
-const SEARCHBAR_H = 46    // filter field row
-const SEARCH_BODY_H = 240 // FIXED scroll-body height — constant so typing never resizes/re-places the card
-const SEARCH_LEVEL_H = BACK_HEADER_H + SEARCHBAR_H + SEARCH_BODY_H
+const SEARCHBAR_H = 46
+const SEARCH_BODY_H = 240
+const SEARCH_SCROLL_H = SEARCHBAR_H + SEARCH_BODY_H
+const SEARCH_MIN_SCROLL_H = 150
 const ACTION_ROW_H = 48
 
 /** One drill level: a plain menu (root or a pushed submenu) OR a searchable card list. */
@@ -136,7 +139,7 @@ export function MenuListRow({ item, onSelect }: { item: ContextMenuItem; onSelec
   const variant = contextMenuItemVariant(item)
   const isDisabled = variant === 'disabled'
   const isDanger = variant === 'danger'
-  const toneCx = isDisabled ? 'text-tertiary' : isDanger ? 'text-themeredred' : 'text-primary'
+  const toneCx = isDisabled ? 'text-tertiary' : isDanger ? 'text-themeredred' : item.tone ?? 'text-primary'
   const Icon = item.icon
   const rowCx = `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors ${
     item.selected ? 'bg-themeblue3/8' : ''
@@ -235,7 +238,7 @@ function MenuPersonnelListRow({ row, onSelect }: { row: MenuCardRow; onSelect: (
  * its shadow carries the elevation. A transparent catcher still dismisses on an
  * outside press and swallows that press so it can't hit the row beneath.
  */
-export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, rootContent, centered = false }: AnchoredMenuProps) {
+export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, rootContent, centered = false, modal = true }: AnchoredMenuProps) {
   // Stays mounted through the exit so the menu (and scrim / lifted clone) animate
   // OUT the same way they came in, rather than blinking away on close.
   const { mounted, open: visible } = useOverlay(isOpen)
@@ -250,6 +253,9 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   // Map → overlays → features). Each pushed level shows a Back chevron (PopoverHeader)
   // so the user pops one level instead of being trapped until the whole menu dismisses.
   const [stack, setStack] = useState<Level[]>([])
+  const kb = useKeyboardViewport(isOpen)
+  const kbUp = !!kb
+  const hasRect = useRef(false)
   // Shared filter query for the active search level. Reset on every push/pop.
   const [query, setQuery] = useState('')
   const menuRef = useRef<HTMLDivElement>(null)
@@ -266,6 +272,9 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
     : { kind: 'menu', key: 'root', items, reactRow: showReactRow, sectionHeader: showHeader }
   const current: Level = stack[stack.length - 1] ?? ROOT
   const activeItems = current.kind === 'menu' ? current.items : items
+  const searchSpec = current.kind === 'search' ? current.spec : null
+  const searchRows = useMemo(() => searchSpec?.rows(query) ?? [], [searchSpec, query])
+  const searchActions = useMemo(() => searchSpec?.actions?.(query) ?? [], [searchSpec, query])
 
   const pushMenu = (title: string, sub: ContextMenuItem[]) =>
     setStack((s) => [...s, { kind: 'menu', key: `m:${s.length}:${title}`, title, items: sub, reactRow: false, sectionHeader: false }])
@@ -274,6 +283,18 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   const back = () => setStack((s) => s.slice(0, -1))
   // Reset the filter whenever drill depth changes (enter/leave a search level).
   useEffect(() => { setQuery('') }, [stack.length])
+
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    if (modal || !isOpen) return
+    const away = (ev: PointerEvent) => {
+      if (menuRef.current?.contains(ev.target as Node)) return
+      closeRef.current()
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [modal, isOpen])
 
   const [contentH, setContentH] = useState<number>()
   const roRef = useRef<ResizeObserver | null>(null)
@@ -323,7 +344,13 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   // iOS keyboard collapse re-pins the menu instead of freezing a stale snapshot.
   useEffect(() => {
     if (!isOpen || !anchorRef) return
-    const measure = () => { const el = anchorRef.current; if (el) setLiveRect(el.getBoundingClientRect()) }
+    const measure = () => {
+      const el = anchorRef.current
+      if (!el) return
+      hasRect.current = true
+      setLiveRect(el.getBoundingClientRect())
+    }
+    if (kbUp) { if (!hasRect.current) measure(); return }
     measure()
     const vvp = window.visualViewport
     window.addEventListener('resize', measure, { passive: true })
@@ -336,13 +363,17 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
       vvp?.removeEventListener('resize', measure)
       vvp?.removeEventListener('scroll', measure)
     }
-  }, [isOpen, anchorRef])
+  }, [isOpen, anchorRef, kbUp])
+
+  useEffect(() => { if (!isOpen) hasRect.current = false }, [isOpen])
 
   const anchorRect = centered ? appCentreRect() : anchorRef ? liveRect : (anchorRectProp ?? heldRect)
   if (!mounted || !anchorRect) return null
 
   const vw = window.innerWidth
-  const vh = window.innerHeight
+  const vTop = kb ? kb.top : 0
+  const vBot = kb ? kb.top + kb.height : window.innerHeight
+  const band = vBot - vTop
 
   const hasClone = !!row
 
@@ -350,13 +381,15 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   // need room); plain menus keep the tight 216 width. Constant across the flow so a
   // drill never jumps the width.
   const hasSearch = !!rootSearch || items.some((i) => i.search)
-  const specFooterH = (spec: SearchLevelSpec) => (spec.actions?.(query) ?? []).length * ACTION_ROW_H
+  const searchScrollH = (footerH: number) =>
+    Math.max(SEARCH_MIN_SCROLL_H, Math.min(SEARCH_SCROLL_H, band - 2 * SAFE - GAP - BACK_HEADER_H - footerH))
+  const searchLevelH = (footerH: number) => BACK_HEADER_H + searchScrollH(footerH) + footerH
   const listW = rootContent?.width ?? (hasSearch ? SEARCH_W : LIST_W)
   const menuH = isList
     ? (current.kind === 'content'
         ? rootContent?.height ?? 0
         : current.kind === 'search'
-        ? SEARCH_LEVEL_H + specFooterH(current.spec)
+        ? searchLevelH(searchActions.length * ACTION_ROW_H)
         : rowsH(activeItems.length) + (showReactRow ? STRIP_H : 0) + (showHeader ? HEADER_H : 0) + (!atRoot ? BACK_HEADER_H : 0) + LIST_PAD)
     : MENU_H
   // Pill submenus prepend a Back chevron tile — reserve its width.
@@ -377,7 +410,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   // Search levels are a fixed height regardless of result count (the body scrolls),
   // so a single constant bounds them for placement.
   const searchMaxH = hasSearch
-    ? SEARCH_LEVEL_H + (rootSearch?.actions || items.some((i) => i.search?.actions) ? ACTION_ROW_H : 0)
+    ? searchLevelH(rootSearch?.actions || items.some((i) => i.search?.actions) ? ACTION_ROW_H : 0)
     : 0
   const stableH = isList ? (rootContent ? rootContent.height : Math.max(rootListH, submenuMaxH, searchMaxH)) : MENU_H
 
@@ -386,30 +419,30 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   let menuTop: number
   let openUp = false
   if (centered) {
-    menuTop = Math.max(SAFE, anchorRect.top - stableH / 2)
+    menuTop = Math.max(vTop + SAFE, anchorRect.top - stableH / 2)
   } else if (hasClone) {
     // Peek: pop the row up by a baseline so it visibly detaches; lift further if
     // needed for the menu to clear the bottom edge. Never let the row top cross
     // the safe area, and never lift more than the room above allows. Size the lift
     // for the tallest state so a drill-down never re-lifts the row.
-    const bottomNeed = (anchorRect.bottom + GAP + stableH + SAFE) - vh
+    const bottomNeed = (anchorRect.bottom + GAP + stableH + SAFE) - vBot
     const desiredLift = Math.max(BASE_LIFT, bottomNeed)
-    const maxLift = Math.max(0, anchorRect.top - SAFE)
+    const maxLift = Math.max(0, anchorRect.top - vTop - SAFE)
     lift = Math.min(desiredLift, maxLift)
     menuTop = anchorRect.bottom - lift + GAP
   } else {
     // Dropdown: drop below the anchor, flip above when there isn't room. Decide with
     // the tallest state so the direction is chosen once and holds across drill-downs.
-    const spaceBelow = vh - anchorRect.bottom
+    const spaceBelow = vBot - anchorRect.bottom
     openUp = direction === 'auto'
-      ? spaceBelow < stableH + GAP + SAFE && anchorRect.top > spaceBelow
+      ? spaceBelow < stableH + GAP + SAFE && anchorRect.top - vTop > spaceBelow
       : direction === 'up'
     // Anchor the edge that stays put: top edge when dropping down, bottom edge when
     // flipping up (`anchorRect.top - GAP` fixed, live menuH grows the card upward).
     menuTop = openUp ? anchorRect.top - GAP - menuH : anchorRect.bottom + GAP
     // Clamp against the stable height so a shorter submenu doesn't get pulled to a
     // new offset — since the direction already guarantees the tallest state fits.
-    menuTop = Math.max(SAFE, Math.min(menuTop, vh - stableH - SAFE))
+    menuTop = Math.max(vTop + SAFE, Math.min(menuTop, vBot - stableH - SAFE))
   }
 
   const rawLeft = centered ? anchorRect.left - menuW / 2 : align === 'right' ? anchorRect.right - menuW : anchorRect.left
@@ -420,10 +453,11 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   // Entrance: a clone-peek menu settles DOWN beneath the lifted row; a clone-less
   // menu RISES UP into place (echoes the lifted feel) instead of dropping flat.
   const menuHidden = hasClone ? 'scale(0.92) translateY(-8px)' : 'scale(0.96) translateY(12px)'
-  // Enter springs in after a beat (lets the clone lift first); exit eases straight
-  // back out with no delay so it finishes inside useOverlay's unmount window.
+  const enterCurve = hasClone
+    ? 'transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1) 70ms, opacity 200ms ease-out 70ms'
+    : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out'
   const menuTransition = visible
-    ? 'transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1) 70ms, opacity 200ms ease-out 70ms, box-shadow 260ms ease-out'
+    ? `${enterCurve}, box-shadow 260ms ease-out`
     : 'transform 200ms ease-in, opacity 180ms ease-in, box-shadow 200ms ease-in'
 
   const renderRow = (item: ContextMenuItem) =>
@@ -467,29 +501,26 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   const renderLevel = (lvl: Level) => {
     if (lvl.kind === 'content') return <div>{lvl.node}</div>
     if (lvl.kind === 'search') {
-      const rows = lvl.spec.rows(query)
-      const levelActions = lvl.spec.actions?.(query) ?? []
+      const isCurrent = lvl.key === current.key
+      const rows = isCurrent ? searchRows : lvl.spec.rows(query)
+      const levelActions = isCurrent ? searchActions : lvl.spec.actions?.(query) ?? []
+      const scrollH = searchScrollH(levelActions.length * ACTION_ROW_H)
       return (
         <div>
           <PopoverHeader title={lvl.spec.title} onBack={lvl.key === 'root' ? undefined : back} onClose={onClose} />
-          <div className="border-b border-tertiary/10 px-2 py-1.5">
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder={lvl.spec.placeholder ?? 'Filter…'}
-              className="!bg-transparent !border-transparent !shadow-none text-[10pt]"
-            />
-          </div>
-          {/* Drill-in search levels keep a FIXED body (constant height so typing
-              never re-places a deeply-anchored card). A ROOT search — the whole
-              surface is the picker — instead FITS its content up to the same cap,
-              then scrolls, so it hugs like every other AnchoredMenu list and rides
-              the shared height-spring morph. */}
           <div
             ref={scrollSelectedIntoView}
             className="relative overflow-y-auto overscroll-contain"
-            style={lvl.key === 'root' ? { maxHeight: SEARCH_BODY_H } : { height: SEARCH_BODY_H }}
+            style={lvl.key === 'root' ? { maxHeight: scrollH } : { height: scrollH }}
           >
+            <div className="border-b border-tertiary/10 px-2 py-1.5" style={{ height: SEARCHBAR_H }}>
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder={lvl.spec.placeholder ?? 'Filter…'}
+                className="!bg-transparent !border-transparent !shadow-none text-[10pt]"
+              />
+            </div>
             {rows.length === 0 ? (
               <p className="text-[10pt] text-tertiary text-center py-10">{lvl.spec.emptyText ?? 'No results'}</p>
             ) : lvl.spec.rowVariant === 'personnel' ? (
@@ -556,7 +587,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   return createPortal(
     // A closing menu no longer catches input — taps reach the page while it exits.
     <FooterSlotReset>
-    <div className="fixed inset-0" style={{ zIndex: 9998, pointerEvents: isOpen ? undefined : 'none' }}>
+    <div className="fixed inset-0" style={{ zIndex: 9998, pointerEvents: isOpen && modal ? undefined : 'none' }}>
       {/* Peek only: light tint+blur behind the lifted row. Clone-less menus get no
           scrim. Scrim is visual only (interactive={false}); the catcher below owns
           dismissal for both, because this menu closes on PRESS (mousedown/touchstart)
@@ -570,11 +601,13 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
           transition="opacity 200ms ease-out"
         />
       )}
-      <div
-        className="absolute inset-0"
-        onMouseDown={onClose}
-        onTouchStart={onClose}
-      />
+      {modal && (
+        <div
+          className="absolute inset-0"
+          onMouseDown={onClose}
+          onTouchStart={onClose}
+        />
+      )}
 
       {/* Lifted row clone (peek only) */}
       {hasClone && (
@@ -613,7 +646,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
             // edge planted (anchorRect.top − GAP) so the card grows/shrinks upward as
             // the height springs between levels — no jump at the anchored edge.
             top: openUp
-              ? heightSpring.height.to((h) => Math.max(SAFE, anchorRect.top - GAP - h))
+              ? heightSpring.height.to((h) => Math.max(vTop + SAFE, anchorRect.top - GAP - h))
               : menuTop,
             width: menuW,
             height: heightSpring.height,
@@ -624,6 +657,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
             opacity: visible ? 1 : 0,
             transformOrigin: menuOrigin,
             transition: menuTransition,
+            pointerEvents: modal ? undefined : 'auto',
           }}
         >
           {/* Invisible sizer — the settling level, measured so the height spring has a
@@ -644,6 +678,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
           ref={menuRef}
           style={{
             position: 'absolute',
+            pointerEvents: modal ? undefined : 'auto',
             left: menuLeft,
             top: menuTop,
             transform: visible ? 'scale(1) translateY(0)' : menuHidden,

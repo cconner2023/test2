@@ -6,7 +6,6 @@ interface GroupListItemProps {
   lastMessage?: string
   unreadCount?: number
   onClick: () => void
-  /** Ellipsis → the row's context menu (rect = the row). */
   onMore?: (rect: DOMRect) => void
 }
 

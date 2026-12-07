@@ -136,7 +136,7 @@ function parseInitialText(
     // Build PEBlock views for ALL master blocks (full findings) to maximize parse matching
     const viewBlocks: PEBlock[] = MASTER_BLOCKS.map(b => toViewBlock(b, b.findings));
 
-    const lines = text.split('\n');
+    const lines = text.split(/\r?\n/);
     let inAdditional = false;
     let inVitals = false;
     const unmatchedLines: string[] = [];

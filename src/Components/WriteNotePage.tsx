@@ -203,8 +203,8 @@ export const WriteNotePage = ({
     );
 
     const [selectedBlockKeys, setSelectedBlockKeys] = useState<string[]>(() => {
-        if (restore) return restore.peState?.blockKeys ?? [];
-        if (draft) return draft.peState?.blockKeys ?? [];
+        const seeded = restore?.peState?.blockKeys ?? draft?.peState?.blockKeys;
+        if (seeded?.length) return seeded;
         const cat = (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter;
         const templateKeys = getBlocksForFocusedExam(cat, symptomCode).blocks.map(b => b.key);
         return [...new Set([...templateKeys, ...algoRouting.peBlockKeys])];

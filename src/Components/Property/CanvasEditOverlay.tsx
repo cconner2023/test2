@@ -564,26 +564,12 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
             >
               {tag.label || 'Unnamed'}
             </span>
-            {isSel && !isComposite && (['tl', 'tr', 'br', 'bl'] as const).map((c) => (
-              <span
-                key={c}
-                className={[
-                  'absolute pointer-events-none border-themeyellow',
-                  c === 'tl' ? 'top-0 left-0 border-t-[2.4px] border-l-[2.4px]' : '',
-                  c === 'tr' ? 'top-0 right-0 border-t-[2.4px] border-r-[2.4px]' : '',
-                  c === 'br' ? 'bottom-0 right-0 border-b-[2.4px] border-r-[2.4px]' : '',
-                  c === 'bl' ? 'bottom-0 left-0 border-b-[2.4px] border-l-[2.4px]' : '',
-                ].join(' ')}
-                style={{ width: 'calc(min(100cqw, 100cqh) * 0.18)', height: 'calc(min(100cqw, 100cqh) * 0.18)' }}
-              />
-            ))}
-
             {isSel && (['nw', 'ne', 'sw', 'se'] as ResizeHandle[]).map((handle) => (
               <div
                 key={handle}
                 data-handle
                 className={[
-                  'absolute z-10 flex items-center justify-center w-11 h-11',
+                  'absolute z-10 w-11 h-11',
                   handle === 'nw' ? '-top-5 -left-5 cursor-nw-resize' : '',
                   handle === 'ne' ? '-top-5 -right-5 cursor-ne-resize' : '',
                   handle === 'sw' ? '-bottom-5 -left-5 cursor-sw-resize' : '',
@@ -592,7 +578,20 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
                 style={{ touchAction: 'none' }}
                 onPointerDown={(e) => handleResizePointerDown(e, idx, handle)}
               >
-                <div className="w-3.5 h-3.5 rounded-full bg-white border-2 border-themeyellow shadow-md pointer-events-none" />
+                <span
+                  className={[
+                    'absolute border-themeyellow pointer-events-none',
+                    handle === 'nw' ? 'top-5 left-5 border-t-[3px] border-l-[3px] rounded-tl-[2px]' : '',
+                    handle === 'ne' ? 'top-5 right-5 border-t-[3px] border-r-[3px] rounded-tr-[2px]' : '',
+                    handle === 'sw' ? 'bottom-5 left-5 border-b-[3px] border-l-[3px] rounded-bl-[2px]' : '',
+                    handle === 'se' ? 'bottom-5 right-5 border-b-[3px] border-r-[3px] rounded-br-[2px]' : '',
+                  ].join(' ')}
+                  style={{
+                    width: 'min(16px, max(7px, min(45cqw, 45cqh)))',
+                    height: 'min(16px, max(7px, min(45cqw, 45cqh)))',
+                    filter: 'drop-shadow(0 0 1.5px rgba(0,0,0,0.55))',
+                  }}
+                />
               </div>
             ))}
 

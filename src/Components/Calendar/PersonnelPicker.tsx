@@ -30,7 +30,7 @@ export function PersonnelPicker({ medics, selectedIds, onChange }: PersonnelPick
     [medics, selectedSet],
   )
 
-  const search: SearchLevelSpec = {
+  const search = useMemo<SearchLevelSpec>(() => ({
     title: 'Personnel',
     placeholder: 'Search personnel…',
     emptyText: 'No personnel match',
@@ -54,7 +54,7 @@ export function PersonnelPicker({ medics, selectedIds, onChange }: PersonnelPick
       if (selectedSet.has(row.id)) onChange(selectedIds.filter(x => x !== row.id))
       else onChange([...selectedIds, row.id])
     },
-  }
+  }), [medics, selectedSet, selectedIds, onChange])
 
   return (
     <div className="block border-b border-primary/6 last:border-b-0">

@@ -10,43 +10,18 @@ import {
   type SwipeBinding,
 } from '../../Utilities/swipeActions'
 
-/**
- * Messaging-settings picker for chat-message swipe bindings — Outlook-mobile
- * style. Each direction shows the CURRENT action plus a small live example of
- * the reveal (coloured panel + icon on the swipe side); the corner action
- * primitive (OverlayActionMenu — overlay ActionPill + AnchoredMenu) collapses to
- * an ellipsis riding the card's top edge and opens the list to pick a new one.
- *
- * Each selectable action is single-use across the two directions: an action
- * already bound to one direction is dropped from the OTHER direction's menu, so
- * 'More' (or reply/forward) never appears twice. `off` is the exception — both
- * directions may be off. The current binding is always offered for its own
- * direction so it can render as selected.
- *
- * The card itself is generic (`SwipeBindingPicker`) — Tracking Board reuses it
- * with its own pool/display. Messaging persistence rides the profiles row exactly like `theme`: updateProfile patches
- * the in-memory/localStorage cache for an instant local apply, syncProfileField
- * fire-and-forget pushes swipe_actions to Supabase for cross-device sync.
- */
 
-/** How a binding renders in the picker (and, for consumers, in the swipe reveal). */
 export interface SwipeBindingDisplay {
   label: string
   icon: LucideIcon
-  /** Tailwind bg class for the revealed example panel. `null` = no panel (off). */
   panel: string | null
 }
 
-/** Any two-direction binding pair (messaging's SwipeActions, tracking's, …). */
 export interface SwipePair<B extends string> {
   ltr: B
   rtl: B
 }
 
-// The pool offered by the messaging picker. Single-use actions (reply / forward /
-// delete / menu) dedupe across directions; `off` is multi-use. `delete` is
-// per-message gated downstream — MessageBubble resolves it to `off` on messages
-// the user can't delete (non-own), so binding it here is always safe.
 const POOL: SwipeBinding[] = ['reply', 'forward', 'delete', 'menu', 'off']
 
 const DISPLAY: Record<SwipeBinding, SwipeBindingDisplay> = {
@@ -58,12 +33,10 @@ const DISPLAY: Record<SwipeBinding, SwipeBindingDisplay> = {
 }
 
 const DIRECTIONS: { key: 'ltr' | 'rtl'; label: string; side: 'left' | 'right' }[] = [
-  // ltr = "swipe right" → reveal sits on the LEFT; rtl = "swipe left" → RIGHT.
   { key: 'ltr', label: 'Swipe right', side: 'left' },
   { key: 'rtl', label: 'Swipe left', side: 'right' },
 ]
 
-/** Outlook-style example: a row with the revealed action panel on `side`. */
 function ExampleRow({ d, side }: { d: SwipeBindingDisplay; side: 'left' | 'right' }) {
   const Icon = d.icon
   const panel = d.panel && (
@@ -102,8 +75,6 @@ function DirectionRow<B extends string>({ dir, label, side, value, pool, display
   const d = display[current] ?? display[off]
   const other = dir === 'ltr' ? 'rtl' : 'ltr'
 
-  // Available actions: anything not already used by the other direction, plus
-  // `off` (multi-use) and the current binding itself (so it shows as selected).
   const items: ContextMenuItem[] = pool
     .filter((b) => b === off || b === current || value[other] !== b)
     .map((b) => ({
@@ -115,8 +86,6 @@ function DirectionRow<B extends string>({ dir, label, side, value, pool, display
     }))
 
   return (
-    // SectionCard clips (overflow-hidden), so the overlay pill rides a sibling
-    // under a relative wrapper or its top half is cut off.
     <div className="relative">
       <SectionCard className="p-3">
         <div className="mb-2.5 min-w-0">
@@ -131,11 +100,6 @@ function DirectionRow<B extends string>({ dir, label, side, value, pool, display
   )
 }
 
-/**
- * Generic two-direction swipe-binding picker — the Messaging settings card,
- * parameterized by pool/display so other surfaces (Tracking Board) reuse it.
- * `off` names the multi-use "None" binding. Caller owns persistence.
- */
 export function SwipeBindingPicker<B extends string>({ value, pool, display, off, onChange, title = 'Swipe actions' }: {
   value: SwipePair<B>
   pool: readonly B[]
@@ -174,8 +138,8 @@ export function SwipeActionsSection() {
   const swipe = resolveSwipeActions(profile?.swipeActions)
 
   const change = (next: SwipeActions) => {
-    updateProfile({ swipeActions: next })   // instant local (memory + localStorage)
-    syncProfileField({ swipe_actions: next }) // cross-device push
+    updateProfile({ swipeActions: next })
+    syncProfileField({ swipe_actions: next })
   }
 
   return <SwipeBindingPicker value={swipe} pool={POOL} display={DISPLAY} off="off" onChange={change} />

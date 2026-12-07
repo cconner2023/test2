@@ -1,10 +1,3 @@
-/**
- * CallOverlay — Full-screen call UI (audio & video).
- *
- * Renders above all drawers at Z.CALL (publishes its own OverlayStackContext ceiling).
- * Audio mode: avatar initial, peer name, timer, controls.
- * Video mode: remote video full-area, local PiP overlay, controls overlaid.
- */
 
 import { useState, useEffect, useRef, useContext } from 'react'
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react'
@@ -67,7 +60,6 @@ export function CallOverlay() {
   const resetCall = useCallStore((s) => s.reset)
   const actions = useCallActions()
 
-  // Elapsed timer
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     if (status !== 'connected' || !connectedAt) {
@@ -88,15 +80,12 @@ export function CallOverlay() {
   const isActive = status === 'connected' || status === 'connecting'
   const isVideo = callMode === 'video'
 
-  // Full-screen call surface: floor above any ancestor overlay, then publish our
-  // own ceiling so in-call dialogs (e.g. voicemail/confirm) stack above us.
   const parentCeiling = useContext(OverlayStackContext)
   const callZ = Math.max(Z.CALL, parentCeiling)
 
   return (
     <OverlayStackContext.Provider value={callZ + STACK_BUMP}>
     <div className="fixed inset-0 bg-black/95 flex flex-col items-center justify-between py-20 px-6" style={{ zIndex: callZ }}>
-      {/* Video: remote stream full-area background */}
       {isVideo && isActive && (
         <div className="absolute inset-0 z-0">
           <VideoElement
@@ -106,7 +95,6 @@ export function CallOverlay() {
         </div>
       )}
 
-      {/* Video: local PiP overlay (bottom-right, above controls) */}
       {isVideo && isActive && (
         <div className="absolute top-4 right-4 z-10 w-28 h-40 rounded-xl overflow-hidden bg-tertiary/80 shadow-lg border border-white/10">
           {isVideoOff ? (
@@ -123,9 +111,7 @@ export function CallOverlay() {
         </div>
       )}
 
-      {/* Peer info — overlaid at top for video, normal for audio */}
       <div className={`flex flex-col items-center gap-3 ${isVideo && isActive ? 'z-10' : ''}`}>
-        {/* Avatar — hidden during active video call */}
         {!(isVideo && isActive) && (
           <div className="w-20 h-20 rounded-full bg-tertiary/80 flex items-center justify-center">
             <span className="text-2xl font-semibold text-white">
@@ -141,13 +127,11 @@ export function CallOverlay() {
         </p>
       </div>
 
-      {/* Controls */}
       <div className={`flex items-center gap-6 ${isVideo && isActive ? 'z-10' : ''}`}>
         {canLeaveVoicemail ? (
           <CallVoicemailControls peerId={peer.userId} onClose={resetCall} />
         ) : (
         <>
-        {/* Mute toggle — visible during active call */}
         {isActive && (
           <button
             onClick={() => actions?.toggleMute()}
@@ -162,7 +146,6 @@ export function CallOverlay() {
           </button>
         )}
 
-        {/* Camera toggle — visible during active video call */}
         {isActive && isVideo && (
           <button
             onClick={() => actions?.toggleVideo()}
@@ -177,7 +160,6 @@ export function CallOverlay() {
           </button>
         )}
 
-        {/* Accept — incoming ringing only */}
         {isIncoming && isRinging && (
           <button
             onClick={() => actions?.acceptCall()}
@@ -192,7 +174,6 @@ export function CallOverlay() {
           </button>
         )}
 
-        {/* Decline / Hangup — always available when not ended */}
         {!isEnded && (
           <button
             onClick={() => {

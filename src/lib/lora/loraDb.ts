@@ -1,16 +1,3 @@
-/**
- * LoRa Mesh — IndexedDB persistence for witness records and route cache.
- *
- * Database: adtmc-lora-mesh (v1)
- * Stores:
- *   witnesses — keyed by messageId, tracks frames seen/relayed
- *   routes    — keyed by destinationId, learned paths to peers
- *
- * Follows the same patterns as messageStore.ts and outboundQueue.ts:
- * - Singleton IDB instance via `idb` library
- * - Encrypt-at-rest for witness records via encryptString/decryptString
- * - Graceful error handling with logger.warn
- */
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../../Utilities/Logger'
@@ -27,22 +14,21 @@ import {
 
 const logger = createLogger('LoRaDB')
 
-// ---- Database Schema ----
 
 interface LoRaDB extends DBSchema {
   witnesses: {
-    key: string // messageId
+    key: string
     value: WitnessRecord
     indexes: {
-      'by-confirmed': number  // 0 or 1
-      'by-created': number    // createdAt timestamp for TTL pruning
+      'by-confirmed': number
+      'by-created': number
     }
   }
   routes: {
-    key: string // destinationId
+    key: string
     value: RouteEntry
     indexes: {
-      'by-ttl': number        // ttl timestamp for expiration pruning
+      'by-ttl': number
     }
   }
 }
@@ -52,18 +38,15 @@ const DB_VERSION = 1
 
 const { getDb } = createIdbSingleton<LoRaDB>(DB_NAME, DB_VERSION, {
   upgrade(db) {
-    // Witnesses store
     const witnesses = db.createObjectStore('witnesses', { keyPath: 'messageId' })
     witnesses.createIndex('by-confirmed', 'confirmed')
     witnesses.createIndex('by-created', 'createdAt')
 
-    // Routes store
     const routes = db.createObjectStore('routes', { keyPath: 'destinationId' })
     routes.createIndex('by-ttl', 'ttl')
   },
 })
 
-// ---- Encrypt-at-rest helpers ----
 
 async function encryptWitness(record: WitnessRecord): Promise<WitnessRecord> {
   const encrypted = { ...record }
@@ -83,9 +66,7 @@ async function decryptWitness(record: WitnessRecord): Promise<WitnessRecord> {
   return decrypted
 }
 
-// ---- Witness Operations ----
 
-/** Save a witness record (encrypted at rest). */
 export async function saveWitness(record: WitnessRecord): Promise<void> {
   try {
     const db = await getDb()
@@ -96,7 +77,6 @@ export async function saveWitness(record: WitnessRecord): Promise<void> {
   }
 }
 
-/** Retrieve a witness record by messageId (decrypted). */
 export async function getWitness(messageId: string): Promise<WitnessRecord | null> {
   try {
     const db = await getDb()
@@ -109,7 +89,6 @@ export async function getWitness(messageId: string): Promise<WitnessRecord | nul
   }
 }
 
-/** Fast dedup check — only tests existence, no decryption. */
 export async function hasWitnessed(messageId: string): Promise<boolean> {
   try {
     const db = await getDb()
@@ -121,7 +100,6 @@ export async function hasWitnessed(messageId: string): Promise<boolean> {
   }
 }
 
-/** Remove expired witness records. Returns count of pruned entries. */
 export async function pruneExpiredWitnesses(): Promise<number> {
   try {
     const db = await getDb()
@@ -153,7 +131,6 @@ export async function pruneExpiredWitnesses(): Promise<number> {
   }
 }
 
-/** Count total witness records (for budget enforcement). */
 export async function countWitnesses(): Promise<number> {
   try {
     const db = await getDb()
@@ -164,7 +141,6 @@ export async function countWitnesses(): Promise<number> {
   }
 }
 
-/** Enforce budget: if over MAX_WITNESS_RECORDS, prune oldest first. */
 export async function enforceWitnessBudget(): Promise<number> {
   try {
     const count = await countWitnesses()
@@ -192,7 +168,6 @@ export async function enforceWitnessBudget(): Promise<number> {
   }
 }
 
-/** Wipe all witness records. */
 export async function clearWitnesses(): Promise<void> {
   try {
     const db = await getDb()
@@ -203,7 +178,6 @@ export async function clearWitnesses(): Promise<void> {
   }
 }
 
-/** Count total route entries (for mesh stats). */
 export async function countRoutes(): Promise<number> {
   try {
     const db = await getDb()
@@ -214,9 +188,7 @@ export async function countRoutes(): Promise<number> {
   }
 }
 
-// ---- Route Operations ----
 
-/** Save a route entry. */
 export async function saveRoute(entry: RouteEntry): Promise<void> {
   try {
     const db = await getDb()
@@ -226,7 +198,6 @@ export async function saveRoute(entry: RouteEntry): Promise<void> {
   }
 }
 
-/** Retrieve a route by destinationId. */
 export async function getRoute(destinationId: string): Promise<RouteEntry | null> {
   try {
     const db = await getDb()
@@ -237,14 +208,10 @@ export async function getRoute(destinationId: string): Promise<RouteEntry | null
   }
 }
 
-/** Get the highest-priority route for a destination. */
 export async function getBestRoute(destinationId: string): Promise<RouteEntry | null> {
-  // Currently keyed by destinationId (one entry per destination).
-  // getBestRoute exists so we can add multi-path routing later.
   return getRoute(destinationId)
 }
 
-/** Remove expired route entries. Returns count of pruned entries. */
 export async function pruneExpiredRoutes(): Promise<number> {
   try {
     const db = await getDb()
@@ -252,7 +219,6 @@ export async function pruneExpiredRoutes(): Promise<number> {
 
     const tx = db.transaction('routes', 'readwrite')
     const index = tx.store.index('by-ttl')
-    // All entries with TTL < now are expired
     const range = IDBKeyRange.upperBound(now)
     let cursor = await index.openCursor(range)
     let pruned = 0
@@ -272,7 +238,6 @@ export async function pruneExpiredRoutes(): Promise<number> {
   }
 }
 
-/** Update a route on successful delivery: bump priority and lastSuccess. */
 export async function updateRouteSuccess(destinationId: string): Promise<void> {
   try {
     const db = await getDb()
@@ -288,14 +253,12 @@ export async function updateRouteSuccess(destinationId: string): Promise<void> {
   }
 }
 
-/** Enforce budget: remove lowest-priority routes if over limit. */
 export async function enforceRouteBudget(): Promise<number> {
   try {
     const db = await getDb()
     const all = await db.getAll('routes')
     if (all.length <= MAX_ROUTE_ENTRIES) return 0
 
-    // Sort by priority ascending (remove lowest first)
     all.sort((a, b) => a.priority - b.priority)
     const toRemove = all.slice(0, all.length - MAX_ROUTE_ENTRIES)
 
@@ -313,7 +276,6 @@ export async function enforceRouteBudget(): Promise<number> {
   }
 }
 
-/** Wipe all route entries. */
 export async function clearRoutes(): Promise<void> {
   try {
     const db = await getDb()
@@ -324,9 +286,7 @@ export async function clearRoutes(): Promise<void> {
   }
 }
 
-// ---- Full Cleanup ----
 
-/** Wipe all LoRa mesh data. Called on sign-out. */
 export async function clearLoraDb(): Promise<void> {
   await clearWitnesses()
   await clearRoutes()

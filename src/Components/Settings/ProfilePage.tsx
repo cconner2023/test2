@@ -47,11 +47,7 @@ export const ProfilePage = ({
     const userEmail = useAuthStore(s => s.user?.email ?? '');
     const deviceRole = useAuthStore(s => s.deviceRole);
 
-    // Sign out / delete dialogs
     const [showSignOut, setShowSignOut] = useState(false);
-    // Self-service leave-cluster: confirm + in-flight + error surfaces. Lives here
-    // (account actions, above Sign Out) rather than the Settings Clusters section —
-    // leaving is something you do to your own account, not cluster management.
     const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
     const [leaving, setLeaving] = useState(false);
     const [leaveError, setLeaveError] = useState<string | null>(null);
@@ -61,9 +57,6 @@ export const ProfilePage = ({
         const res = await leaveOwnCluster();
         setLeaving(false);
         setShowLeaveConfirm(false);
-        // Success needs no toast — the "Leave Cluster" row disappears (clinicId now
-        // null) and the between-assignments banner appears (feedback is the change
-        // itself). Only a failure (e.g. sole-supervisor orphan guard) surfaces.
         if (!res.success) setLeaveError(res.error || 'Could not leave the cluster.');
     }, []);
 
@@ -72,15 +65,13 @@ export const ProfilePage = ({
     const [deleteError, setDeleteError] = useState('');
     const hasPinEnabled = isPinEnabled();
 
-    // ID QR (small, inline on user card)
     const idQrCanvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
         if (!canvas || !user?.id) return
         try {
             bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: user.id, scale: 3, paddingwidth: 2, paddingheight: 2 })
-        } catch { /* non-critical */ }
+        } catch { }
     }, [user?.id])
 
-    // Share QR popover
     const shareCanvasElRef = useRef<HTMLCanvasElement | null>(null)
     const shareBlobRef = useRef<Blob | null>(null)
     const sharePopoverCanvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
@@ -90,7 +81,7 @@ export const ProfilePage = ({
         try {
             bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: user.id, scale: 8, paddingwidth: 4, paddingheight: 4 })
             canvas.toBlob((blob) => { if (shareCanvasElRef.current === canvas) shareBlobRef.current = blob }, 'image/png')
-        } catch { /* non-critical */ }
+        } catch { }
     }, [user?.id])
 
     const toolbarRef = useRef<HTMLDivElement>(null)
@@ -127,8 +118,6 @@ export const ProfilePage = ({
         void copyText(user.id, 'ID copied')
     }, [user?.id])
 
-    // Profile change-request popover — anchored to its own row in the Account
-    // Actions card (it's an account action like email/password, not a card affordance)
     const profileRowRef = useRef<HTMLButtonElement>(null)
     const [profileEdit, setProfileEdit] = useState<{ anchor: DOMRect } | null>(null)
     const [pFirstName, setPFirstName] = useState('')
@@ -205,9 +194,6 @@ export const ProfilePage = ({
         else setProfileError(result.error || 'Failed to submit request')
     }
 
-    // Self-service email change — direct edit gated behind a confirm dialog that
-    // echoes the typed address. No verification email is possible (no BAA), so
-    // the confirm is the only typo guard.
     const emailRowRef = useRef<HTMLButtonElement>(null)
     const [emailAnchor, setEmailAnchor] = useState<DOMRect | null>(null)
     const [newEmail, setNewEmail] = useState('')
@@ -247,9 +233,6 @@ export const ProfilePage = ({
         else setEmailError(result.error || 'Failed to change email')
     }, [newEmail, closeEmailEdit])
 
-    // Self-service password reset — anchored overlay mirroring the email change.
-    // Current password is re-verified via signInWithPassword before updateUser;
-    // the confirm field is the only typo guard (no verification email — no BAA).
     const pwRowRef = useRef<HTMLButtonElement>(null)
     const [pwAnchor, setPwAnchor] = useState<DOMRect | null>(null)
     const [currentPw, setCurrentPw] = useState('')
@@ -296,17 +279,10 @@ export const ProfilePage = ({
             return
         }
 
-        // Preserve the personal vault across the password change. We still hold the
-        // OLD password here, so re-wrap the blob under the new password — otherwise
-        // the next login derives a key that can't decrypt the old blob and trips the
-        // destructive wipe. Best-effort: a failure here only falls back to that wipe.
         if (user?.id) {
             await reEncryptVaultKeys(user.id, currentPw, newPw).catch(() => {})
         }
 
-        // Keep the offline verifier in step with the account. Only signIn and
-        // PasswordLockScreen wrote this hash, so skipping it here leaves the device
-        // accepting the previous password offline until the next online sign-in.
         await storePasswordHash(newPw).catch(() => {})
 
         setPwSubmitting(false)
@@ -314,7 +290,6 @@ export const ProfilePage = ({
         setCurrentPw(''); setNewPw(''); setConfirmPw('')
     }, [pwValid, userEmail, currentPw, newPw, user?.id])
 
-    // Identity card display strings
     const displayName = profile.lastName
         ? `${profile.rank ? profile.rank + ' ' : ''}${profile.firstName || ''} ${profile.lastName}`
         : 'Set Up Profile';
@@ -329,7 +304,6 @@ export const ProfilePage = ({
             ? `UIC: ${profile.uic}`
             : null;
 
-    // Delete account flow handlers
     const handleDeleteConfirm = async () => {
         if (hasPinEnabled) {
             setShowDeleteDialog(false);
@@ -369,7 +343,6 @@ export const ProfilePage = ({
         <div className="relative flex flex-col h-full">
             <SettingsPage className="flex-1 min-h-0" split={false}>
                 <SettingsColumn>
-                {/* User Card */}
                 <section className="order-1">
                     <PageSectionHeader>Profile</PageSectionHeader>
                     <div className="relative">
@@ -432,11 +405,6 @@ export const ProfilePage = ({
                     )}
                     </div>
 
-                    {/* Account actions — every action a user can take on their own
-                        account (edit request, credentials, sign out, cluster exit,
-                        delete). Deliberately NOT its own section: these belong to
-                        the identity card above them, so they share the "Profile"
-                        heading rather than introducing a second header. */}
                     {deletePhase === 'pin' ? (
                         <SectionCard className="mt-3">
                             <div className="px-4 py-5 flex flex-col items-center">
@@ -497,10 +465,6 @@ export const ProfilePage = ({
                                 />
                             </SectionCard>
 
-                            {/* The two one-way doors, held off in their own card. Sign Out
-                                is recoverable — you log back in; these are not, so they do
-                                not sit a row's height under a control people tap often.
-                                The gap is the guard: a mis-tap lands on nothing. */}
                             <SectionCard className="mt-4">
                                 {clinicId && (
                                     <SettingsRow
@@ -510,8 +474,6 @@ export const ProfilePage = ({
                                         onClick={() => setShowLeaveConfirm(true)}
                                     />
                                 )}
-                                {/* Quieter than the row above on purpose — the most
-                                    destructive action should be the least eye-catching. */}
                                 <SettingsRow
                                     icon={Trash2}
                                     tone="danger-quiet"
@@ -526,7 +488,6 @@ export const ProfilePage = ({
                 </SettingsColumn>
             </SettingsPage>
 
-            {/* Leave Cluster Confirm + failure notice */}
             <ConfirmDialog
                 visible={showLeaveConfirm}
                 title={`Leave ${clinicLabelText || 'this cluster'}?`}
@@ -547,7 +508,6 @@ export const ProfilePage = ({
                 onCancel={() => setLeaveError(null)}
             />
 
-            {/* Sign Out Confirm Dialog */}
             <ConfirmDialog
                 visible={showSignOut}
                 title="Sign Out"
@@ -558,7 +518,6 @@ export const ProfilePage = ({
                 onCancel={() => setShowSignOut(false)}
             />
 
-            {/* Delete Account Confirm Dialog */}
             <ConfirmDialog
                 visible={showDeleteDialog}
                 title="Delete Account"
@@ -570,7 +529,6 @@ export const ProfilePage = ({
                 onCancel={() => setShowDeleteDialog(false)}
             />
 
-            {/* Share ID QR popover */}
             <PaneSurface
                 isOpen={!!sharePopoverAnchor}
                 onClose={() => setSharePopoverAnchor(null)}
@@ -590,7 +548,6 @@ export const ProfilePage = ({
                 )}
             </PaneSurface>
 
-            {/* Profile change-request popover — flat row stack matching cert overlay */}
             <PaneSurface
                 isOpen={!!profileEdit}
                 onClose={closeProfileEdit}
@@ -692,7 +649,6 @@ export const ProfilePage = ({
                 ) : null}
             </PaneSurface>
 
-            {/* Email change popover — direct self-service, confirm-gated */}
             <PaneSurface
                 isOpen={!!emailAnchor}
                 onClose={closeEmailEdit}
@@ -741,7 +697,6 @@ export const ProfilePage = ({
                 onCancel={() => setShowEmailConfirm(false)}
             />
 
-            {/* Password reset popover — self-service, re-verifies current password */}
             <PaneSurface
                 isOpen={!!pwAnchor}
                 onClose={closePwEdit}

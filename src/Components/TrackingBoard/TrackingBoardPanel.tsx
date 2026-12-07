@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
 import { ArrowRightLeft, ArrowRight, CircleCheck, Trash2, Ban, Pencil, Navigation, MapPinCheck, MapPin, X, ArrowUp, Plus, Copy } from 'lucide-react'
 import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
@@ -6,7 +7,7 @@ import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
 import { PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
 import { BrnPinInput, BRN_PATTERN } from '@/Components/DomainInputs'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { AnchoredMenu, MenuListRow } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { SwipeActionRow, type SwipeSide } from '@/Components/primitives/SwipeActionRow'
@@ -101,69 +102,419 @@ interface ListProps {
 const BRN_COL_WIDTH = 140
 const CELL_MIN_WIDTH = 110
 const ROW_HEIGHT = 36
+const DRAG_LIFT_PX = 4
+const GRID_UNDO_MS = 2500
+const EDGE_SCROLL_ZONE = 56
+const EDGE_SCROLL_MAX = 18
+const UNDO_ROW_H = 40
+const UNDO_CARD_W = 132
+const RAIL_HIGHLIGHT: Accent = { bg: 'bg-themeblue3', border: 'border-themeblue3', text: 'text-themeblue3' }
+const undoAccent = (to: TrackingTarget): Accent => (to ? accentForTarget(to) : RAIL_HIGHLIGHT)
 
-export function TrackingGrid({ entries, activeId, onSelect }: ListProps) {
+interface GridColumn {
+  key: string
+  label: string
+  here: (e: TrackingEntry) => boolean
+  target: TrackingTarget
+  station: LinkedFeatureRef | null
+}
+
+type GridVerb = 'move' | 'transit'
+
+interface GridDrop {
+  key: string
+  verb: GridVerb
+  zone: 'head' | 'body'
+}
+
+interface GridPending {
+  entry: TrackingEntry
+  col: GridColumn
+  verb: GridVerb
+  at: number
+  rect: DOMRect | null
+}
+
+interface GridDragState {
+  entry: TrackingEntry
+  dx: number
+  dy: number
+  w: number
+  h: number
+  over: GridDrop | null
+}
+
+function GridUndoRow({ ms, accent, onUndo }: { ms: number; accent: Accent; onUndo: () => void }) {
+  const [run, setRun] = useState(false)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setRun(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
+  return (
+    <div className="relative">
+      <MenuListRow
+        item={{ key: 'undo', label: 'Undo', tone: accent.text, onAction: onUndo }}
+        onSelect={it => it.onAction?.()}
+      />
+      <span className="absolute bottom-0 inset-x-0 h-[3px] bg-primary/5">
+        <span
+          className={`block h-full ${accent.bg}`}
+          style={{ width: run ? '100%' : '0%', transition: `width ${ms}ms linear` }}
+        />
+      </span>
+    </div>
+  )
+}
+
+const cellRect = (id: string, colKey: string) =>
+  document.querySelector<HTMLElement>(`[data-brn-row="${CSS.escape(id)}"] [data-drop-col="${CSS.escape(colKey)}"]`)?.getBoundingClientRect() ?? null
+
+function dropAt(x: number, y: number): GridDrop | null {
+  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drop-col]')
+  if (!el) return null
+  const key = el.dataset.dropCol
+  if (!key) return null
+  return {
+    key,
+    verb: el.dataset.dropVerb === 'transit' ? 'transit' : 'move',
+    zone: el.dataset.dropZone === 'head' ? 'head' : 'body',
+  }
+}
+
+function useGridMoveDrag(
+  columns: GridColumn[],
+  scrollRef: RefObject<HTMLDivElement | null>,
+  onMove: CardActions['onMove'],
+  onTransit: CardActions['onTransit'],
+) {
+  const [drag, setDrag] = useState<GridDragState | null>(null)
+  const [pending, setPending] = useState<GridPending | null>(null)
+  const grab = useRef<{ entry: TrackingEntry; x0: number; y0: number; dx: number; dy: number; w: number; h: number; lifted: boolean } | null>(null)
+  const swallow = useRef(false)
+  const cols = useRef(columns)
+  cols.current = columns
+  const write = useRef({ onMove, onTransit })
+  write.current = { onMove, onTransit }
+  const live = useRef<GridPending | null>(null)
+  const timer = useRef<number | null>(null)
+  const raf = useRef<number | null>(null)
+  const pointer = useRef({ x: 0, y: 0 })
+  const ghostRef = useRef<HTMLDivElement | null>(null)
+  const ghostPos = useRef({ x: 0, y: 0 })
+
+  const commit = (p: GridPending | null) => {
+    if (!p) return
+    if (p.verb === 'transit' && p.col.station) write.current.onTransit(p.entry, p.col.station, p.at)
+    else write.current.onMove(p.entry, p.col.target, p.at)
+  }
+
+  useEffect(() => () => {
+    if (timer.current != null) clearTimeout(timer.current)
+    if (raf.current != null) cancelAnimationFrame(raf.current)
+    const p = live.current
+    live.current = null
+    if (!p) return
+    if (p.verb === 'transit' && p.col.station) write.current.onTransit(p.entry, p.col.station, p.at)
+    else write.current.onMove(p.entry, p.col.target, p.at)
+  }, [])
+
+  const undo = () => {
+    if (timer.current != null) { clearTimeout(timer.current); timer.current = null }
+    live.current = null
+    setPending(null)
+  }
+
+  const flush = () => {
+    if (timer.current != null) { clearTimeout(timer.current); timer.current = null }
+    const p = live.current
+    live.current = null
+    commit(p)
+    setPending(null)
+  }
+
+  const arm = (next: GridPending) => {
+    if (timer.current != null) { clearTimeout(timer.current); timer.current = null }
+    commit(live.current)
+    live.current = next
+    setPending(next)
+    timer.current = window.setTimeout(() => {
+      timer.current = null
+      const p = live.current
+      live.current = null
+      commit(p)
+      setPending(null)
+    }, GRID_UNDO_MS)
+  }
+
+  const homeKey = (e: TrackingEntry) => (isComplete(e) ? COMPLETE : placeKey(positionOf(e)))
+
+  const valid = (e: TrackingEntry, d: GridDrop | null): GridColumn | null => {
+    if (!d) return null
+    const col = cols.current.find(c => c.key === d.key)
+    if (!col) return null
+    const p = live.current
+    const at = p && p.entry.id === e.id && p.verb === 'move' ? p.col.key : homeKey(e)
+    if (d.verb === 'move') return col.key === at ? null : col
+    if (!col.station || isComplete(e) || col.key === at) return null
+    if (e.transit && samePlace(col.station, e.transit.to)) return null
+    return col
+  }
+
+  const stop = () => {
+    grab.current = null
+    if (raf.current != null) { cancelAnimationFrame(raf.current); raf.current = null }
+    setDrag(null)
+  }
+
+  const track = (over: GridDrop | null) => setDrag(prev => {
+    if (!prev) return prev
+    if (prev.over?.key === over?.key && prev.over?.verb === over?.verb && prev.over?.zone === over?.zone) return prev
+    return { ...prev, over }
+  })
+
+  const edgeScroll = () => {
+    if (raf.current != null) return
+    const step = () => {
+      const sc = scrollRef.current
+      if (!sc || !grab.current?.lifted) { raf.current = null; return }
+      const r = sc.getBoundingClientRect()
+      const near = pointer.current.x - r.left
+      const far = r.right - pointer.current.x
+      let d = 0
+      if (near < EDGE_SCROLL_ZONE) d = -Math.ceil(((EDGE_SCROLL_ZONE - near) / EDGE_SCROLL_ZONE) * EDGE_SCROLL_MAX)
+      else if (far < EDGE_SCROLL_ZONE) d = Math.ceil(((EDGE_SCROLL_ZONE - far) / EDGE_SCROLL_ZONE) * EDGE_SCROLL_MAX)
+      if (d !== 0) {
+        sc.scrollLeft += d
+        track(dropAt(pointer.current.x, pointer.current.y))
+      }
+      raf.current = requestAnimationFrame(step)
+    }
+    raf.current = requestAnimationFrame(step)
+  }
+
+  const cell = (entry: TrackingEntry, source: boolean) => ({
+    onPointerDown: (ev: ReactPointerEvent<HTMLElement>) => {
+      swallow.current = false
+      if (!source || ev.pointerType === 'touch' || ev.button !== 0) return
+      const r = ev.currentTarget.getBoundingClientRect()
+      grab.current = {
+        entry, x0: ev.clientX, y0: ev.clientY,
+        dx: ev.clientX - r.left, dy: ev.clientY - r.top,
+        w: r.width, h: r.height, lifted: false,
+      }
+      try { ev.currentTarget.setPointerCapture(ev.pointerId) } catch { }
+    },
+    onPointerMove: (ev: ReactPointerEvent<HTMLElement>) => {
+      const g = grab.current
+      if (!g) return
+      pointer.current = { x: ev.clientX, y: ev.clientY }
+      ghostPos.current = { x: ev.clientX - g.dx, y: ev.clientY - g.dy }
+      const over = dropAt(ev.clientX, ev.clientY)
+      if (!g.lifted) {
+        if (Math.abs(ev.clientX - g.x0) < DRAG_LIFT_PX && Math.abs(ev.clientY - g.y0) < DRAG_LIFT_PX) return
+        g.lifted = true
+        swallow.current = true
+        setDrag({ entry: g.entry, dx: g.dx, dy: g.dy, w: g.w, h: g.h, over })
+        edgeScroll()
+        return
+      }
+      const el = ghostRef.current
+      if (el) el.style.transform = `translate3d(${ghostPos.current.x}px, ${ghostPos.current.y}px, 0)`
+      track(over)
+      edgeScroll()
+    },
+    onPointerUp: (ev: ReactPointerEvent<HTMLElement>) => {
+      const g = grab.current
+      stop()
+      if (!g?.lifted) return
+      const d = dropAt(ev.clientX, ev.clientY)
+      const col = valid(g.entry, d)
+      if (!col || !d) return
+      if (live.current?.entry.id === g.entry.id && col.key === homeKey(g.entry)) { undo(); return }
+      const seat = d.verb === 'transit' ? homeKey(g.entry) : col.key
+      arm({ entry: g.entry, col, verb: d.verb, at: Date.now(), rect: cellRect(g.entry.id, seat) })
+    },
+    onPointerCancel: stop,
+  })
+
+  const hover = drag ? valid(drag.entry, drag.over) : null
+  const hoverVerb = hover && drag?.over ? drag.over.verb : null
+
+  const placeOf = (e: TrackingEntry): GridColumn | null => {
+    if (drag?.entry.id === e.id && hover && hoverVerb === 'move') return hover
+    if (pending?.entry.id === e.id && pending.verb === 'move') return pending.col
+    return null
+  }
+
+  const transitOf = (e: TrackingEntry): LinkedFeatureRef | null => {
+    if (drag?.entry.id === e.id && hover && hoverVerb === 'transit') return hover.station
+    if (pending?.entry.id === e.id && pending.verb === 'transit') return pending.col.station
+    return null
+  }
+
+  const ghostTint = drag ? (hover && hoverVerb === 'move' ? tintForTarget(hover.target) : tintFor(drag.entry)) : null
+
+  const ghost = drag && ghostTint
+    ? createPortal(
+      <div
+        ref={ghostRef}
+        className="fixed left-0 top-0 pointer-events-none"
+        style={{
+          width: drag.w,
+          height: drag.h,
+          transform: `translate3d(${ghostPos.current.x}px, ${ghostPos.current.y}px, 0)`,
+          zIndex: 10000,
+        }}
+      >
+        <div className={`h-full w-full flex items-center px-2 rounded-lg shadow-lg ${ghostTint.shell} ${hover ? '' : 'opacity-40'}`}>
+          <span className={`text-[9pt] font-mono font-semibold truncate ${ghostTint.foot}`}>
+            {hoverVerb === 'transit' && hover ? `${drag.entry.brnLabel} → ${hover.label}` : drag.entry.brnLabel}
+          </span>
+        </div>
+      </div>,
+      document.body,
+    )
+    : null
+
+  const undoMenu = (
+    <AnchoredMenu
+      isOpen={!!pending}
+      anchorRect={pending?.rect ?? null}
+      items={[]}
+      rootContent={{
+        height: UNDO_ROW_H,
+        width: UNDO_CARD_W,
+        node: pending && (
+          <GridUndoRow
+            key={pending.at}
+            ms={GRID_UNDO_MS}
+            accent={undoAccent(pending.col.target)}
+            onUndo={undo}
+          />
+        ),
+      }}
+      onClose={flush}
+      layout="list"
+      modal={false}
+    />
+  )
+
+  return {
+    cell,
+    placeOf,
+    transitOf,
+    stampOf: (e: TrackingEntry) => (pending?.entry.id === e.id ? pending.at : null),
+    dropHot: (key: string) => !!hover && hover.key === key && drag?.over?.zone === 'head',
+    swallowClick: () => { const s = swallow.current; swallow.current = false; return s },
+    draggedId: drag?.entry.id ?? null,
+    ghost,
+    undoMenu,
+  }
+}
+
+interface GridProps extends ListProps {
+  onMove: CardActions['onMove']
+  onTransit: CardActions['onTransit']
+  onDelete: CardActions['onDelete']
+}
+
+export function TrackingGrid({ entries, activeId, onSelect, onMove, onTransit, onDelete }: GridProps) {
   const { net, viewerId } = useBoardScope()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete }, () => null)
   // Pending leads, stations along the patient flow (Role I → Role III), Complete last.
-  const columns: { key: string; label: string; here: (e: TrackingEntry) => boolean }[] = [
-    { key: 'pending', label: 'Pending', here: isPending },
+  const columns: GridColumn[] = [
+    { key: 'pending', label: 'Pending', here: isPending, target: null, station: null },
     ...boardLayout(net, viewerId).flatMap(g => groupPlaces(g)).map(pl => ({
-      key: placeKey(pl.pos), label: pl.label, here: (e: TrackingEntry) => samePlace(positionOf(e), pl.pos),
+      key: placeKey(pl.pos),
+      label: pl.label,
+      here: (e: TrackingEntry) => samePlace(positionOf(e), pl.pos),
+      target: pl.pos,
+      station: pl.pos,
     })),
-    { key: COMPLETE, label: 'Complete', here: isComplete },
+    { key: COMPLETE, label: 'Complete', here: isComplete, target: COMPLETE, station: null },
   ]
+  const dnd = useGridMoveDrag(columns, scrollRef, onMove, onTransit)
   const cols = `${BRN_COL_WIDTH}px repeat(${columns.length}, minmax(${CELL_MIN_WIDTH}px, 1fr))`
   return (
-    <div className="h-full overflow-auto bg-themewhite">
-      <div className="min-w-max pb-8">
-        {/* Column header — sticky, like the T2T time header */}
-        <div className="sticky top-0 z-10 grid bg-themewhite border-b border-primary/10" style={{ gridTemplateColumns: cols }}>
-          <div className="sticky left-0 z-20 flex items-center px-2 py-1.5 border-r border-primary/10 bg-themewhite">
-            <span className="text-[9pt] font-semibold uppercase tracking-wider text-tertiary">BRN</span>
-          </div>
-          {columns.map(c => (
-            <div key={c.key} className="flex items-center px-2 py-1.5 border-l border-l-primary/5">
-              <span className="text-[8.5pt] font-semibold uppercase tracking-wider text-tertiary truncate">{c.label}</span>
+    <div className="relative h-full">
+      <div ref={scrollRef} className="h-full overflow-auto bg-themewhite">
+        <div className="min-w-max pb-8">
+          {/* Column header — sticky, like the T2T time header */}
+          <div className="sticky top-0 z-10 grid bg-themewhite border-b border-primary/10" style={{ gridTemplateColumns: cols }}>
+            <div className="sticky left-0 z-20 flex items-center px-2 py-1.5 border-r border-primary/10 bg-themewhite">
+              <span className="text-[9pt] font-semibold uppercase tracking-wider text-tertiary">BRN</span>
             </div>
-          ))}
-        </div>
-
-        {/* BRN rows — the current place's whole cell is the marker */}
-        {entries.map(e => {
-          const active = activeId === e.id
-          const tint = tintFor(e)
-          const row = rowTintFor(e)
-          return (
-            <button
-              key={e.id}
-              type="button"
-              data-brn-row={e.id}
-              onClick={() => onSelect(e)}
-              className="grid w-full text-left border-b border-primary/5"
-              style={{ gridTemplateColumns: cols, height: ROW_HEIGHT }}
-            >
-              <div className="sticky left-0 z-[5] flex items-center gap-2 px-2 border-r border-primary/10 bg-themewhite">
-                {active && <span className={`absolute inset-0 ${row}`} />}
-                <span className="relative text-[10pt] font-mono font-medium text-primary truncate flex-1">{e.brnLabel}</span>
+            {columns.map(c => (
+              <div
+                key={c.key}
+                data-drop-col={c.key}
+                data-drop-verb={c.station ? 'transit' : 'move'}
+                data-drop-zone="head"
+                className={`flex items-center px-2 py-1.5 border-l border-l-primary/5 ${
+                  dnd.dropHot(c.key) ? 'ring-2 ring-themeblue3 ring-inset bg-themeblue3/5' : ''
+                }`}
+              >
+                <span className="text-[8.5pt] font-semibold uppercase tracking-wider text-tertiary truncate">{c.label}</span>
               </div>
-              {/* Current cell wears the place tint — same shell + text as the cards */}
-              {columns.map(c => {
-                const here = c.here(e)
-                return (
-                  <div
-                    key={c.key}
-                    className={`flex items-center px-2 border-l border-l-primary/5 ${here ? tint.shell : active ? row : ''}`}
-                  >
-                    {here && (e.transit
-                      ? <span className={`text-[9pt] font-semibold truncate ${tint.foot}`}>→ {destinationLabel(net, e.transit.to)}</span>
-                      : <span className={`text-[9pt] font-mono font-semibold truncate ${tint.foot}`}>{fmtDateTime(sinceAt(e))}</span>)}
-                  </div>
-                )
-              })}
-            </button>
-          )
-        })}
+            ))}
+          </div>
+
+          {/* BRN rows — the current place's whole cell is the marker */}
+          {entries.map(e => {
+            const active = activeId === e.id
+            const placed = dnd.placeOf(e)
+            const lifting = dnd.draggedId === e.id
+            const slot = lifting && !!placed
+            const transit = placed ? null : dnd.transitOf(e) ?? e.transit?.to ?? null
+            const stamp = dnd.stampOf(e)
+            const tint = placed ? tintForTarget(placed.target) : tintFor(e)
+            const row = placed ? rowTintForTarget(placed.target) : rowTintFor(e)
+            return (
+              <button
+                key={e.id}
+                type="button"
+                data-brn-row={e.id}
+                onClick={() => { if (!dnd.swallowClick()) onSelect(e) }}
+                onContextMenu={ev => {
+                  ev.preventDefault()
+                  cardMenu.setMenu({ entry: e, rect: new DOMRect(ev.clientX, ev.clientY, 0, 0), mode: 'all' })
+                }}
+                className="grid w-full text-left border-b border-primary/5 select-none"
+                style={{ gridTemplateColumns: cols, height: ROW_HEIGHT }}
+              >
+                <div className="sticky left-0 z-[5] flex items-center gap-2 px-2 border-r border-primary/10 bg-themewhite">
+                  {active && <span className={`absolute inset-0 ${row}`} />}
+                  <span className="relative text-[10pt] font-mono font-medium text-primary truncate flex-1">{e.brnLabel}</span>
+                </div>
+                {/* Current cell wears the place tint — same shell + text as the cards */}
+                {columns.map(c => {
+                  const here = placed ? placed.key === c.key : c.here(e)
+                  return (
+                    <div
+                      key={c.key}
+                      data-drop-col={c.key}
+                      data-drop-verb="move"
+                      data-drop-zone="body"
+                      {...dnd.cell(e, here)}
+                      className={`flex items-center px-2 border-l border-l-primary/5 ${
+                        here ? `${tint.shell} ${slot ? 'ring-1 ring-inset ring-primary/20' : ''} ${lifting ? 'cursor-grabbing' : 'cursor-grab'}` : active ? row : ''
+                      }`}
+                    >
+                      {here && !slot && (transit
+                        ? <span className={`text-[9pt] font-semibold truncate ${tint.foot}`}>→ {destinationLabel(net, transit)}</span>
+                        : <span className={`text-[9pt] font-mono font-semibold truncate ${tint.foot}`}>{fmtDateTime(stamp ?? sinceAt(e))}</span>)}
+                    </div>
+                  )
+                })}
+              </button>
+            )
+          })}
+        </div>
       </div>
+      {dnd.undoMenu}
+      {dnd.ghost}
+      {cardMenu.surfaces}
     </div>
   )
 }
@@ -261,9 +612,9 @@ export const brnCardFace = (id: string) =>
 interface CardActions {
   onSelect: (entry: TrackingEntry) => void
   /** Move a BRN to a station its origin's chain shows, Pending (null) or Complete. */
-  onMove: (entry: TrackingEntry, to: TrackingTarget) => void
+  onMove: (entry: TrackingEntry, to: TrackingTarget, at?: number) => void
   /** Set / clear (null) the "leaving → destination station" marker. */
-  onTransit: (entry: TrackingEntry, to: LinkedFeatureRef | null) => void
+  onTransit: (entry: TrackingEntry, to: LinkedFeatureRef | null, at?: number) => void
   /** Remove the BRN from the board — called after the ConfirmDialog. */
   onDelete: (entry: TrackingEntry) => void
 }
@@ -294,12 +645,12 @@ const STATION_TINTS: CardTint[] = [
   { shell: 'bg-themepurple/25', foot: 'text-primary' },
   { shell: 'bg-themered/30', foot: 'text-primary' },
 ]
-export function tintFor(e: TrackingEntry): CardTint {
-  if (isComplete(e)) return COMPLETE_TINT
-  const p = positionOf(e)
-  if (!p) return PENDING_TINT
-  return STATION_TINTS[tintIndex(p.feature_id)]
+export function tintForTarget(to: TrackingTarget): CardTint {
+  if (to === COMPLETE) return COMPLETE_TINT
+  if (!to) return PENDING_TINT
+  return STATION_TINTS[tintIndex(to.feature_id)]
 }
+export const tintFor = (e: TrackingEntry): CardTint => tintForTarget(isComplete(e) ? COMPLETE : positionOf(e))
 
 const PENDING_ROW = 'bg-themegray1/15'
 const COMPLETE_ROW = 'bg-themegreen/15'
@@ -310,12 +661,12 @@ const STATION_ROWS = [
   'bg-themepurple/15',
   'bg-themered/15',
 ]
-export function rowTintFor(e: TrackingEntry): string {
-  if (isComplete(e)) return COMPLETE_ROW
-  const p = positionOf(e)
-  if (!p) return PENDING_ROW
-  return STATION_ROWS[tintIndex(p.feature_id)]
+export function rowTintForTarget(to: TrackingTarget): string {
+  if (to === COMPLETE) return COMPLETE_ROW
+  if (!to) return PENDING_ROW
+  return STATION_ROWS[tintIndex(to.feature_id)]
 }
+export const rowTintFor = (e: TrackingEntry): string => rowTintForTarget(isComplete(e) ? COMPLETE : positionOf(e))
 
 // Hash of the place id — stable on every device and board, no lookup, and a
 // place added later gets a color too.
@@ -325,21 +676,22 @@ function tintIndex(featureId: string) {
   return Math.abs(h) % STATION_TINTS.length
 }
 
-interface Accent { bg: string; border: string }
-const PENDING_ACCENT: Accent = { bg: 'bg-themegray1', border: 'border-themegray1' }
-const COMPLETE_ACCENT: Accent = { bg: 'bg-themegreen', border: 'border-themegreen' }
+interface Accent { bg: string; border: string; text: string }
+const PENDING_ACCENT: Accent = { bg: 'bg-themegray1', border: 'border-themegray1', text: 'text-themegray1' }
+const COMPLETE_ACCENT: Accent = { bg: 'bg-themegreen', border: 'border-themegreen', text: 'text-themegreen' }
 const STATION_ACCENTS: Accent[] = [
-  { bg: 'bg-themeblue1', border: 'border-themeblue1' },
-  { bg: 'bg-themeyellow', border: 'border-themeyellow' },
-  { bg: 'bg-themeblue2', border: 'border-themeblue2' },
-  { bg: 'bg-themepurple', border: 'border-themepurple' },
-  { bg: 'bg-themered', border: 'border-themered' },
+  { bg: 'bg-themeblue1', border: 'border-themeblue1', text: 'text-themeblue1' },
+  { bg: 'bg-themeyellow', border: 'border-themeyellow', text: 'text-themeyellow' },
+  { bg: 'bg-themeblue2', border: 'border-themeblue2', text: 'text-themeblue2' },
+  { bg: 'bg-themepurple', border: 'border-themepurple', text: 'text-themepurple' },
+  { bg: 'bg-themered', border: 'border-themered', text: 'text-themered' },
 ]
-export function accentFor(e: TrackingEntry): Accent {
-  if (isComplete(e)) return COMPLETE_ACCENT
-  const p = positionOf(e)
-  return p ? STATION_ACCENTS[tintIndex(p.feature_id)] : PENDING_ACCENT
+export function accentForTarget(to: TrackingTarget): Accent {
+  if (to === COMPLETE) return COMPLETE_ACCENT
+  if (!to) return PENDING_ACCENT
+  return STATION_ACCENTS[tintIndex(to.feature_id)]
 }
+export const accentFor = (e: TrackingEntry): Accent => accentForTarget(isComplete(e) ? COMPLETE : positionOf(e))
 
 /** Footer parts: location (→ destination while in transit) · since / en-route stamp. */
 function useBrnFoot(entry: TrackingEntry) {

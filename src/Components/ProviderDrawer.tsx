@@ -23,7 +23,7 @@ import { useBarcodeImport } from '../Hooks/useBarcodeImport'
 import { useProviderEncoded } from '../Hooks/useProviderEncoded'
 import { ProviderNote, MedicContextCard, MedicSectionFrame, type ProviderSection } from './Provider/ProviderNote'
 import { MEDIC_FIELD_TITLES, MEDIC_FIELD_KEYS, medicFieldText, type MedicField } from './Provider/medicFields'
-import { ProviderNoteOutput, useProviderNoteOutput } from './Provider/ProviderNoteOutput'
+import { ProviderNoteOutput, providerNoteTitle, useProviderNoteOutput } from './Provider/ProviderNoteOutput'
 import { ProviderTemplateTree } from './Provider/ProviderTemplateTree'
 import { TemplateDetailBody } from './Provider/ProviderTemplateDetail'
 import { TextSectionEditor } from './Provider/ProviderPaneSections'
@@ -46,7 +46,7 @@ import { useUserProfile } from '../Hooks/useUserProfile'
 import { getMasterBlockByKey } from '../Data/PhysicalExamData'
 import { parseNoteEncoding, findAlgorithmByCode, findSymptomByCode, reconstructCardStates, amendMedicBarcode, type ParsedNote, type MedicAmendment } from '../Utilities/noteParser'
 import type { AlgorithmOptions } from '../Types/AlgorithmTypes'
-import { decodePEState } from '../Utilities/peCodec'
+import { decodePEState, peStateHasContent } from '../Utilities/peCodec'
 import { assembleNote, formatSignature } from '../Utilities/NoteFormatter'
 import { EMPTY_HISTORY, type NoteHistory } from '../Utilities/noteHistory'
 import { historyPaneScreen } from './NoteHistorySection'
@@ -96,7 +96,7 @@ function buildImportedMedicNote(parsed: ParsedNote, algorithmOptions: AlgorithmO
     medicAssessment: assembled.sections.assessmentSection ?? '',
     medicAssessmentNarrative: parsed.flags.includeAssessment ? parsed.assessmentText : '',
     medicPlan: parsed.planText || '',
-    medicPeState: peState?.mode === 'template' && peState.blockKeys ? peState : null,
+    medicPeState: peState?.mode === 'template' && peState.blockKeys && peStateHasContent(peState) ? peState : null,
     medicSymptomCode: parsed.symptomCode,
     medicChiefComplaint: assembled.sections.chiefComplaint ?? '',
     medicName: authorLabel, medicSignature: authorLabel,
@@ -110,6 +110,7 @@ interface ProviderDrawerProps {
 }
 
 export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
+  const [chiefComplaint, setChiefComplaint] = useState('')
   const [hpiNote, setHpiNote] = useState('')
   const [peNote, setPeNote] = useState('')
   const [peState, setPeState] = useState<PEState | null>(null)
@@ -262,6 +263,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     if (!parsed) throw new Error('Could not decode note.')
 
     if (parsed.symptomCode === 'PRV') {
+      if (parsed.providerChiefComplaint) setChiefComplaint(parsed.providerChiefComplaint)
       if (parsed.providerHpi) setHpiNote(parsed.providerHpi)
       if (parsed.providerPe) setPeNote(parsed.providerPe)
       let restored: PEState | null = null
@@ -368,6 +370,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setTemplateSearch('')
     setPaneScreen(null)
     setTemplateEditState(null)
+    setChiefComplaint('')
     setHpiNote('')
     setPeNote('')
     setPeState(null)
@@ -386,7 +389,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   }, [onClose, barcodeImport.reset])
 
   const encodedValue = useProviderEncoded({
-    hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
+    chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
   })
   const authUserId = useAuthStore(s => s.user?.id)
   const savedNotes = useSavedNotesStore(s => s.notes)
@@ -418,16 +421,16 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       kind: 'provider',
       encodedText: encodedValue,
       symptomIcon: symptom?.icon || '',
-      symptomText: symptom?.text || 'Provider Note',
+      symptomText: symptom?.text || chiefComplaint.trim() || 'Provider Note',
       dispositionType: '',
       dispositionText: '',
     })
     if (id) savedIdRef.current = id
     return !!id
-  }, [encodedValue, medicBarcode, saveNote, authUserId])
+  }, [encodedValue, medicBarcode, saveNote, authUserId, chiefComplaint])
 
   const { previewNote, exportOptions, exportFlow } = useProviderNoteOutput({
-    hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, encodedValue,
+    chiefComplaint, hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, encodedValue,
   })
 
   const outputOpen = paneScreen?.key === 'output'
@@ -585,6 +588,18 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         ? <TemplateDetailBody template={selectedTemplate} expanders={profile.textExpanders ?? []} orderSets={profile.planOrderSets} />
         : null,
     },
+    's-cc': {
+      title: 'Chief Complaint',
+      headerActions: doneHeaderAction,
+      render: () => (
+        <TextSectionEditor
+          value={chiefComplaint}
+          onChange={setChiefComplaint}
+          placeholder="Chief complaint"
+          multiline={false}
+        />
+      ),
+    },
     's-hpi': {
       title: 'History of Present Illness',
       headerActions: doneHeaderAction,
@@ -627,10 +642,12 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     { key: 'import', label: 'Import Medic Note', icon: ScanLine, onAction: handleExpandImport },
   ], [handleExpandImport])
 
+  const headerTitle = providerNoteTitle(importedMedicNote, chiefComplaint) || 'Blank Note'
+
   const headerConfig = useMemo(() => {
     if (isMobile) {
       return {
-        title: 'Blank Note',
+        title: headerTitle,
         rightContent: (
           <HeaderPill>
             <HeaderMenuPill items={mobileHeaderItems} />
@@ -640,17 +657,18 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       }
     }
     return {
-      title: 'Blank Note',
+      title: headerTitle,
       rightContent: desktopHeaderRight,
       hideDefaultClose: true,
     }
-  }, [isMobile, desktopHeaderRight, mobileHeaderItems])
+  }, [isMobile, desktopHeaderRight, mobileHeaderItems, headerTitle])
 
   const providerNote = (
     <ProviderNote
       onOpenSection={openSection}
       onOpenMedic={openMedic}
       peCenter={peCenter}
+      chiefComplaint={chiefComplaint}
       hpiNote={hpiNote}
       assessmentNote={assessmentNote}
       planNote={planNote}

@@ -89,10 +89,10 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
 
     const deleteEntry = (entry: TrackingEntry) => removeEntry(entry.id)
 
-    const moveEntry = (entry: TrackingEntry, to: TrackingTarget) =>
-        updateEntry(entry.id, d => moveData(d, to, Date.now()))
-    const transitEntry = (entry: TrackingEntry, to: LinkedFeatureRef | null) =>
-        updateEntry(entry.id, d => transitData(d, to, me, Date.now()))
+    const moveEntry = (entry: TrackingEntry, to: TrackingTarget, at = Date.now()) =>
+        updateEntry(entry.id, d => moveData(d, to, at))
+    const transitEntry = (entry: TrackingEntry, to: LinkedFeatureRef | null, at = Date.now()) =>
+        updateEntry(entry.id, d => transitData(d, to, me, at))
 
     const runAction = async (apply: () => Promise<void> | void, closeAfter = false) => {
         setBusy(true)
@@ -439,7 +439,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                     </DesktopRail>
 
                     <div className="relative flex-1 min-w-0 bg-themewhite">
-                        <TrackingGrid entries={entries} now={now} activeId={activeId} onSelect={openEntry} />
+                        <TrackingGrid entries={entries} now={now} activeId={activeId} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
                         {paneCard}
                         {checkInSurface}
                         {settingsSurface}

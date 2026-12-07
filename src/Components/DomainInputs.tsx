@@ -8,10 +8,6 @@
  */
 import { useState, type KeyboardEvent } from 'react'
 
-/** Paired systolic / diastolic entry. Stores a single 'sys/dia' string (diastolic
- *  may be 'p' for palpable). Same transparent / border-bottom family as TextInput —
- *  NOT a pill. Default renders a full labelled field row; pass `bare` to render only
- *  the inputs for embedding in a custom layout (e.g. VitalSignsCalculator cells). */
 export const BloodPressureInput = ({
   value,
   onChange,
@@ -45,7 +41,7 @@ export const BloodPressureInput = ({
       value={sys}
       onChange={(e) => onChange(`${e.target.value}/${dia}`)}
       placeholder={placeholderSys}
-      className={inputClassName ?? 'w-14 text-right bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
+      className={inputClassName ? `${inputClassName} max-md:text-base!` : 'w-14 text-right bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
     />
   )
   const diaInput = (
@@ -55,12 +51,11 @@ export const BloodPressureInput = ({
       value={dia}
       onChange={(e) => onChange(`${sys}/${e.target.value}`)}
       placeholder={placeholderDia}
-      className={inputClassName ?? 'w-14 text-right bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
+      className={inputClassName ? `${inputClassName} max-md:text-base!` : 'w-14 text-right bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
     />
   )
   const sep = <span className={separatorClassName ?? 'text-tertiary px-0.5 shrink-0'}>/</span>
 
-  // Bare: just the inputs, caller owns the wrapper/label (dense embeds).
   if (bare) {
     return (
       <div className={containerClassName ?? 'flex items-center gap-1'}>
@@ -69,7 +64,6 @@ export const BloodPressureInput = ({
     )
   }
 
-  // Default: full field row matching the TextInput family (border-bottom, no pill).
   return (
     <label className="block border-b border-primary/6 last:border-b-0">
       <div className="flex items-center gap-3 px-4 py-3">

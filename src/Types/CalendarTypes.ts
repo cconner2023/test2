@@ -9,6 +9,7 @@ import type { TrackingData } from './TrackingTypes'
 import { toDateKey, toLocalISOString } from '../Utilities/dates'
 
 export { toDateKey, toLocalISOString, militaryToHHMM, hhmmToMilitary } from '../Utilities/dates'
+export type { LinkedFeatureRef, StructuredLocation } from './MissionTypes'
 
 /** Tracking Board record (hidden from every calendar surface). */
 export const isTrackingEvent = (e: Pick<CalendarEvent, 'tracking_data'>): boolean => !!e.tracking_data

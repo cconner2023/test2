@@ -20,7 +20,6 @@ function saveTokenLocally(email: string, token: string) {
     localStorage.setItem(LOCAL_STORAGE_TOKEN_KEY, token)
     localStorage.setItem(LOCAL_STORAGE_EMAIL_KEY, email)
   } catch {
-    // localStorage may be unavailable in some contexts
   }
 }
 
@@ -30,34 +29,23 @@ function getSavedToken(): { email: string; token: string } | null {
     const email = localStorage.getItem(LOCAL_STORAGE_EMAIL_KEY)
     if (token && email) return { email, token }
   } catch {
-    // localStorage may be unavailable
   }
   return null
 }
 
 interface AccountRequestFormProps {
   onBack?: () => void
-  /** Whatever the user already typed on the sign-in card, so they type it once. */
   initialEmail?: string
-  /** Hand the address back to the sign-in card when it turns out to already have
-   *  an account — the recovery is one tap, not a retype. */
   onSignIn?: (email: string) => void
 }
 
-/* Two steps. Step 1: identity, UIC, justification, consent; a chevron advances.
- * Step 2: every PASSWORD_RULES entry as a live checklist above the password
- * fields, then submit. Password fields never appear on step 1. Duplicate
- * addresses are reported only by submitAccountRequest, never looked up early. */
 
-/** "first name", "first name and last name", "first name, last name and component" */
 function joinLabels(labels: string[]): string {
   if (labels.length <= 1) return labels[0] ?? ''
   return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`
 }
 
 export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: AccountRequestFormProps) => {
-  // An unfinished request from an earlier visit outranks the handed-in email —
-  // it is the more specific thing the user already did.
   const [seed] = useState(() => readRequestDraft())
 
   const [email, setEmail] = useState(seed?.email || initialEmail)
@@ -65,10 +53,7 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
   const [lastName, setLastName] = useState(seed?.lastName ?? '')
   const [middleInitial, setMiddleInitial] = useState(seed?.middleInitial ?? '')
   const [credential, setCredential] = useState(seed?.credential ?? '')
-  // Army platform, Army-majority userbase — the picker starts on USA rather than
-  // empty, which also lets the dependent Rank picker render from the first paint.
   const [component, setComponent] = useState(seed?.component || 'USA')
-  // Once the user picks a component themselves, a .mil domain no longer overrides it.
   const componentTouched = useRef(!!seed?.component)
   const [rank, setRank] = useState(seed?.rank ?? '')
   const [uic, setUic] = useState(seed?.uic ?? '')
@@ -88,8 +73,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
   const [isDuplicateError, setIsDuplicateError] = useState(false)
   const [isAccountExistsError, setIsAccountExistsError] = useState(false)
   const [showEmailConfirm, setShowEmailConfirm] = useState(false)
-  // Cluster the UIC resolved to when the server provisioned the account outright.
-  // Null means this submission went to the review queue like always.
   const [autoApprovedClinic, setAutoApprovedClinic] = useState<string | null>(null)
   const [requestStatus, setRequestStatus] = useState<AccountRequest | null>(null)
 
@@ -123,8 +106,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
     }
   }
 
-  // Persist everything but the secrets, so a backgrounded tab or an accidental
-  // back-swipe costs nothing. Debounced because this runs on every keystroke.
   useEffect(() => {
     if (submitted) return
     const t = window.setTimeout(() => {
@@ -133,11 +114,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
     return () => window.clearTimeout(t)
   }, [email, firstName, lastName, middleInitial, credential, component, rank, uic, notes, submitted])
 
-  /**
-   * Fill what the address already tells us — DoD local parts carry a name and DoD
-   * domains carry a component. Only ever fills fields the user left blank, and
-   * every fill is announced so a bad guess is visible rather than submitted.
-   */
   const applyEmailDerived = (raw: string) => {
     const derived = parseNameFromEmail(raw)
     const filled: string[] = []
@@ -146,8 +122,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
     if (derived.lastName && !lastName) { setLastName(derived.lastName); filled.push('last name') }
     if (derived.middleInitial && !middleInitial) { setMiddleInitial(derived.middleInitial); filled.push('middle initial') }
 
-    // A sister-service domain corrects the USA default, but only while the user
-    // hasn't set the component themselves.
     const fromDomain = componentFromEmail(raw)
     if (fromDomain && fromDomain !== component && !componentTouched.current) {
       setComponent(fromDomain)
@@ -160,17 +134,11 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
     }
   }
 
-  // A carried-over email from the sign-in card is worth deriving from immediately —
-  // the user never touches the field, so there is no blur to wait for.
   useEffect(() => {
     if (!seed && initialEmail.includes('@')) applyEmailDerived(initialEmail)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // No pre-submit availability lookup: sending a typed .mil address off-domain
-  // before any user action reads as a phishing kit's email-validation step to
-  // DoD web filters, and the lookup doubled as an account-enumeration oracle.
-  // submit_account_request rejects duplicates server-side instead.
   const handleEmailBlur = () => {
     const trimmed = email.trim()
     if (!trimmed.includes('@')) return
@@ -215,7 +183,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
     e.preventDefault()
     setError(null)
 
-    // Enter on the identity step advances rather than submitting.
     if (step === 'identity') {
       if (canContinue) goStep('password', 1)
       return
@@ -225,8 +192,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
     if (pwError) { setError(pwError); return }
     if (password !== confirmPassword) { setError('Passwords do not match'); return }
 
-    // Catch email typos before an account gets baked with a wrong address —
-    // surface the typed email for a final visual check.
     setShowEmailConfirm(true)
   }
 
@@ -325,8 +290,6 @@ export const AccountRequestForm = ({ onBack, initialEmail = '', onSignIn }: Acco
             </div>
           </div>
 
-          {/* An approved account is one tap from being used, so the address rides
-              back to the sign-in card rather than being retyped. */}
           {requestStatus.status === 'approved' && onSignIn ? (
             <button
               onClick={() => onSignIn(requestStatus.email || email.trim())}

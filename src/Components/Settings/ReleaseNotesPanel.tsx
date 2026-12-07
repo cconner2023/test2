@@ -31,7 +31,6 @@ const ReleaseNoteItem = ({ note }: { note: ReleaseNoteTypes }) => {
     const openUserGuideDrawer = useNavigationStore((s) => s.setShowUserGuideDrawer);
     const openUserGuide = (sectionId: string) => openUserGuideDrawer(true, sectionId);
 
-    // A note is tappable when it points at an existing User Guide section/subsection.
     const hasSection = !!note.sectionId && !!UserGuideAnchorsById[note.sectionId];
 
     if (!hasSection) {
@@ -73,7 +72,6 @@ const VersionStatusCard = () => {
         setChecking(true);
         setJustChecked(false);
         checkForUpdate();
-        // SW update check is fire-and-forget; give it a moment then show feedback
         setTimeout(() => {
             setChecking(false);
             setJustChecked(true);
@@ -173,7 +171,6 @@ const FeatureVotesCard = ({ onOpen }: { onOpen: () => void }) => {
 export const ReleaseNotesPanel = ({ onOpenFeatureVotes }: ReleaseNotesPanelProps = {}) => {
     const isSupervisor = useAuthStore((s) => s.isSupervisorRole);
 
-    // Role-scope: hide supervisor notes from users who can't access the feature.
     const visibleNotes = ReleaseNotes.filter((note) => {
         if (note.tier === 'supervisor') return isSupervisor;
         return true;
@@ -201,7 +198,6 @@ export const ReleaseNotesPanel = ({ onOpenFeatureVotes }: ReleaseNotesPanelProps
                     </div>
                 )}
             </SettingsColumn>
-            {/* The version cards keep their own tighter spacing as one group. */}
             <SettingsColumn>
                 <div className="order-3 space-y-5">
                 {versions.map((version, versionIndex) => {

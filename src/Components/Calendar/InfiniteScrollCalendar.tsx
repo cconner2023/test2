@@ -4,7 +4,6 @@ import type { CalendarEvent } from '../../Types/CalendarTypes'
 import { STATUS_META, toDateKey } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { useLongPressDrag } from '../../Hooks/useLongPressDrag'
-import { useCalendarStore } from '../../stores/useCalendarStore'
 import { menuPressHandlers, type MenuPressState } from './menuPress'
 
 interface InfiniteScrollCalendarProps {
@@ -36,8 +35,6 @@ interface DayData {
   year: number
 }
 
-// ── helpers ─────────────────────────────────────────────────────────
-
 function getMonday(d: Date): Date {
   const date = new Date(d)
   const day = date.getDay()
@@ -47,10 +44,10 @@ function getMonday(d: Date): Date {
   return date
 }
 
-function generateWeeks(centerDate: Date, countBefore: number, countAfter: number, hideWeekends: boolean): WeekData[] {
+function generateWeeks(centerDate: Date, countBefore: number, countAfter: number): WeekData[] {
   const monday = getMonday(centerDate)
   const weeks: WeekData[] = []
-  const dayCount = hideWeekends ? 5 : 7
+  const dayCount = 7
 
   for (let w = -countBefore; w <= countAfter; w++) {
     const weekStart = new Date(monday)
@@ -78,8 +75,6 @@ function generateWeeks(centerDate: Date, countBefore: number, countAfter: number
 function isMultiDay(event: CalendarEvent): boolean {
   return event.start_time.slice(0, 10) !== event.end_time.slice(0, 10)
 }
-
-// ── multi-day spanning layout ────────────────────────────────────────
 
 interface MultiDaySegment {
   event: CalendarEvent
@@ -131,8 +126,6 @@ function computeMultiDaySegments(week: WeekData, multiDayEvents: CalendarEvent[]
 
 const LANE_HEIGHT = 20
 
-// ── components ──────────────────────────────────────────────────────
-
 interface EventPillProps {
   event: CalendarEvent
   eventId: string
@@ -140,8 +133,6 @@ interface EventPillProps {
   onMenu?: (eventId: string, rect: DOMRect, html: string) => void
   pressRef: React.MutableRefObject<MenuPressState | null>
   isDragging: boolean
-  /** Desktop mouse drag-to-reschedule. Touch long-press is reserved for the
-   *  lifted menu (its Move action handles touch rescheduling instead). */
   onPointerDown?: (e: React.PointerEvent) => void
 }
 
@@ -168,8 +159,6 @@ function EventPill({ event, eventId, onTap, onMenu, pressRef, isDragging, onPoin
   )
 }
 
-// ── main ────────────────────────────────────────────────────────────
-
 export function InfiniteScrollCalendar({
   events,
   selectedDate,
@@ -183,21 +172,13 @@ export function InfiniteScrollCalendar({
   scrollNonce,
 }: InfiniteScrollCalendarProps) {
   const { resolve: resolveCategoryColor } = useCategoryColors()
-  const hideWeekends = useCalendarStore(s => s.hideWeekends)
   const scrollRef = useRef<HTMLDivElement>(null)
   const weekRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const dayLongPressRef = useRef<MenuPressState | null>(null)
   const eventPressRef = useRef<MenuPressState | null>(null)
-  const [weeks, setWeeks] = useState(() => generateWeeks(new Date(), WEEKS_BUFFER, WEEKS_BUFFER, hideWeekends))
+  const [weeks, setWeeks] = useState(() => generateWeeks(new Date(), WEEKS_BUFFER, WEEKS_BUFFER))
   const [rowMinHeight, setRowMinHeight] = useState(88)
 
-  // Regenerate weeks when hideWeekends toggles, anchored on the currently selected date
-  useEffect(() => {
-    setWeeks(generateWeeks(selectedDate, WEEKS_BUFFER, WEEKS_BUFFER, hideWeekends))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hideWeekends])
-
-  // Dynamically size rows so ~5 weeks fill the visible area
   useEffect(() => {
     const container = scrollRef.current
     if (!container) return
@@ -257,7 +238,6 @@ export function InfiniteScrollCalendar({
     return map
   }, [events])
 
-  // Read live DOM measurements — no stale closure values
   const scrollToDate = useCallback((dateKey: string) => {
     const targetWeek = weeks.find(w => w.days.some(d => d.dateKey === dateKey))
     if (targetWeek) {
@@ -265,7 +245,6 @@ export function InfiniteScrollCalendar({
       if (el && scrollRef.current) {
         const containerHeight = scrollRef.current.clientHeight
         const rowHeight = el.offsetHeight
-        // Measure actual spacer/header overlay height from the DOM
         const isMobileView = window.innerWidth < 768
         const spacer = isMobileView ? (scrollRef.current.firstElementChild as HTMLElement) : null
         const headerHeight = spacer?.offsetHeight ?? 0
@@ -275,12 +254,10 @@ export function InfiniteScrollCalendar({
       }
     } else {
       const targetDate = new Date(dateKey + 'T00:00:00')
-      setWeeks(generateWeeks(targetDate, WEEKS_BUFFER, WEEKS_BUFFER, hideWeekends))
+      setWeeks(generateWeeks(targetDate, WEEKS_BUFFER, WEEKS_BUFFER))
     }
-  }, [weeks, hideWeekends])
+  }, [weeks])
 
-  // Scroll on mount — delayed so ResizeObserver can update rowMinHeight,
-  // React re-renders rows with correct heights, and DOM measurements are stable.
   const mountScrollDoneRef = useRef(false)
   const [scrollReady, setScrollReady] = useState(false)
   useEffect(() => {
@@ -288,21 +265,18 @@ export function InfiniteScrollCalendar({
     const timer = setTimeout(() => {
       scrollToDate(scrollTargetDate)
       mountScrollDoneRef.current = true
-      // Reveal after scroll position is set
       requestAnimationFrame(() => setScrollReady(true))
     }, 300)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Scroll when target date or nonce changes AFTER initial mount scroll
   useEffect(() => {
     if (!scrollTargetDate || !mountScrollDoneRef.current) return
     requestAnimationFrame(() => scrollToDate(scrollTargetDate))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollTargetDate, scrollNonce])
 
-  // Detect visible month for header
   useEffect(() => {
     const container = scrollRef.current
     if (!container) return
@@ -332,7 +306,6 @@ export function InfiniteScrollCalendar({
     return () => observer.disconnect()
   }, [weeks, onMonthChange])
 
-  // Load more weeks when approaching edges
   const handleScroll = useCallback(() => {
     if (dragState.isDragging) return
     const container = scrollRef.current
@@ -345,7 +318,7 @@ export function InfiniteScrollCalendar({
       const firstWeek = weeks[0]
       const firstDate = new Date(firstWeek.days[0].date)
       firstDate.setDate(firstDate.getDate() - 7 * WEEKS_BUFFER)
-      const newWeeks = generateWeeks(firstDate, 0, WEEKS_BUFFER - 1, hideWeekends)
+      const newWeeks = generateWeeks(firstDate, 0, WEEKS_BUFFER - 1)
       setWeeks(prev => [...newWeeks, ...prev])
       requestAnimationFrame(() => {
         container.scrollTop += weekHeight * newWeeks.length
@@ -356,10 +329,10 @@ export function InfiniteScrollCalendar({
       const lastWeek = weeks[weeks.length - 1]
       const lastDate = new Date(lastWeek.days[lastWeek.days.length - 1].date)
       lastDate.setDate(lastDate.getDate() + 1)
-      const newWeeks = generateWeeks(lastDate, 0, WEEKS_BUFFER - 1, hideWeekends)
+      const newWeeks = generateWeeks(lastDate, 0, WEEKS_BUFFER - 1)
       setWeeks(prev => [...prev, ...newWeeks])
     }
-  }, [weeks, dragState.isDragging, hideWeekends])
+  }, [weeks, dragState.isDragging])
 
   const setWeekRef = useCallback((key: string, el: HTMLDivElement | null) => {
     if (el) weekRefs.current.set(key, el)
@@ -368,20 +341,15 @@ export function InfiniteScrollCalendar({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Scrollable weeks */}
       <div
         ref={scrollRef}
         className={`flex-1 relative transition-opacity duration-300 ${scrollReady ? 'opacity-100' : 'opacity-0'} ${dragState.isDragging ? 'overflow-hidden' : 'overflow-y-auto'}`}
         onScroll={handleScroll}
       >
-        {/* Spacer for mobile floating header (header row + day-of-week row) */}
         <div className="h-[calc(var(--sat,0px)+5rem)] md:hidden shrink-0" />
         {weeks.map((week) => {
           const weekMultiDay = multiDayByWeek.get(week.key) ?? []
-          const DAY_NUM_HEIGHT = 30 // py-1 (4) + h-6 (24) + mb-0.5 (2)
-          // Reserve lanes per-column: only the bars that actually cover this day
-          // push its single-day pills down. A week-wide count would leave empty
-          // gaps above days not under a multi-day bar.
+          const DAY_NUM_HEIGHT = 30
           const lanesForCol = (col: number) => {
             let max = -1
             for (const seg of weekMultiDay) {
@@ -397,7 +365,6 @@ export function InfiniteScrollCalendar({
               data-week-key={week.key}
               className="relative"
             >
-              {/* Multi-day bars — absolutely positioned over day cells */}
               {weekMultiDay.map(seg => {
                 const isDrag = dragState.draggedEventId === seg.event.id
                 const sm = STATUS_META[seg.event.status]
@@ -482,7 +449,6 @@ export function InfiniteScrollCalendar({
                         )}
                       </div>
 
-                      {/* Spacer for multi-day lanes so single-day pills sit below */}
                       {laneCount > 0 && <div style={{ height: laneCount * LANE_HEIGHT }} />}
 
                       <div className="w-full space-y-0.5 overflow-hidden">
@@ -511,7 +477,6 @@ export function InfiniteScrollCalendar({
         })}
       </div>
 
-      {/* Drag ghost */}
       {dragState.isDragging && ghostEvent && createPortal(
         <div
           className={`fixed pointer-events-none z-[9999] px-2 py-1 rounded shadow-lg text-[9pt] font-medium text-primary flex items-center gap-1.5 opacity-90 -translate-x-1/2 -translate-y-full bg-themewhite border border-primary/10`}

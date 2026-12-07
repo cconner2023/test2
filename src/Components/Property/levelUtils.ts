@@ -149,17 +149,9 @@ export function computeExplodeOffsets(
   return map
 }
 
-/** Short stack label for a floor: 3 → "3F", -1 → "B1", 0 → first letter of name. */
-export function levelShortLabel(loc: LocalPropertyLocation): string {
-  const ord = loc.ordinal ?? 0
-  if (ord > 0) return `${ord}F`
-  if (ord < 0) return `B${-ord}`
-  return (loc.name || '?').trim().charAt(0).toUpperCase() || '?'
-}
-
 /** Next ordinal for a new floor added to a container (one above the current top). */
 export function nextFloorOrdinal(levels: LocalPropertyLocation[]): number {
-  if (levels.length === 0) return 1
+  if (levels.length === 0) return 2
   const max = Math.max(...levels.map((l) => l.ordinal ?? 0))
   return max + 1
 }

@@ -1,6 +1,6 @@
 import type { TC3Card, TriageCategory } from '../../Types/TC3Types'
 import type { CardTint } from '@/Components/primitives/TintedCard'
-import { evacCode, triageLadderRank } from '../../Utilities/tc3Triage'
+import { triageLadderRank } from '../../Utilities/tc3Triage'
 
 export const bandOf = (card: TC3Card): TriageCategory => card.triage
 
@@ -38,11 +38,9 @@ export function buildCasualtyStops(ordered: TC3Card[]): CasualtyStop[] {
     const band = bandOf(c)
     const meta = BAND_META[band] ?? BAND_META['']
     counts[band] = (counts[band] ?? 0) + 1
-    const evac = evacCode(c.evacuation.priority)
-    const triagePart = `${arrival.get(c.id) ?? '?'}${meta.code}${counts[band]}`
     return {
       id: c.id,
-      label: evac ? `${triagePart} · ${evac}` : triagePart,
+      label: `${arrival.get(c.id) ?? '?'}${meta.code}${counts[band]}`,
     }
   })
 }

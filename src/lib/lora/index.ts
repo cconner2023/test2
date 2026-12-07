@@ -1,6 +1,3 @@
-/**
- * LoRa Mesh — public API barrel export.
- */
 
 export { BleAdapter } from './bleAdapter'
 export { MeshRouter } from './meshRouter'

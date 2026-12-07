@@ -16,16 +16,12 @@ interface OrderSetManagerProps {
     clinicOrderSetIds: Set<string>;
     isSupervisorRole?: boolean;
     filter?: string;
-    /** Tap a row → the panel lifts it and drops its item menu. */
     onTapRow: (os: PlanOrderSet, el: HTMLElement) => void;
-    /** Multiselect (driven by the panel header's Add menu). */
     selectMode?: boolean;
     selectedIds?: Set<string>;
     onToggleSelect?: (os: PlanOrderSet) => void;
 }
 
-/** Order set list. Add / Multiselect live on the container header; item actions
- *  ride the tapped row. */
 export const OrderSetManager = ({
     orderSets, clinicOrderSetIds, isSupervisorRole, filter = '', onTapRow,
     selectMode = false, selectedIds, onToggleSelect,

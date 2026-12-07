@@ -25,8 +25,6 @@ const DEFAULT_WIDGETS: OverviewWidgetId[] = ['week-view', 'messages']
 
 export function OverviewWidgetsPanel() {
     const { profile, updateProfile, syncProfileField } = useUserProfile()
-    // Property widget surfaces shortages + dispatch — both propertyAccountability
-    // staged-rollout features, so it's only offered where that gate is on.
     const showProperty = useFeatureGate('propertyAccountability')
     const showTracking = useFeatureGate('trackingBoard')
     const widgetOrder = WIDGET_ORDER
@@ -60,8 +58,6 @@ export function OverviewWidgetsPanel() {
     }
 
     return (
-        // Split even while hidden leaves the widget list's track empty: that keeps the
-        // toggle in place across the switch and stops its row stretching the pane.
         <SettingsPage className="h-full">
             <SettingsColumn>
                 <p className="order-1 text-[10pt] text-tertiary leading-relaxed">

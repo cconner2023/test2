@@ -2,7 +2,7 @@ import { useState, useCallback, useImperativeHandle, forwardRef, useEffect } fro
 import { LocationPicker } from './LocationPicker'
 import { EquipmentPicker } from './EquipmentPicker'
 import { PersonnelPicker } from './PersonnelPicker'
-import type { EventFormData, EventCategory, EventStatus } from '../../Types/CalendarTypes'
+import type { EventFormData, EventCategory, EventStatus, LinkedFeatureRef } from '../../Types/CalendarTypes'
 import { createEmptyFormData, EVENT_CATEGORIES, militaryToHHMM, hhmmToMilitary, CATEGORY_SWATCH_IDS, CATEGORY_SWATCHES, toDateKey } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { TextInput, TextArea, PickerInput, DatePickerInput, TimePickerInput } from '@/Components/primitives/FormInputs'
@@ -88,6 +88,19 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
         return next
       })
     }, [])
+
+    const handleLocationChange = useCallback((nextOverlays: string[], nextFeatures: LinkedFeatureRef[]) => {
+      updateField('linked_overlays', nextOverlays)
+      updateField('linked_features', nextFeatures)
+    }, [updateField])
+
+    const handleEquipmentChange = useCallback((ids: string[]) => {
+      updateField('property_item_ids', ids)
+    }, [updateField])
+
+    const handlePersonnelChange = useCallback((ids: string[]) => {
+      updateField('assigned_to', ids)
+    }, [updateField])
 
     const validate = useCallback((): boolean => {
       const errs: Record<string, string> = {}
@@ -332,10 +345,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
               overlays={overlayOptions}
               linkedOverlays={form.linked_overlays ?? []}
               linkedFeatures={form.linked_features ?? []}
-              onChange={(nextOverlays, nextFeatures) => {
-                updateField('linked_overlays', nextOverlays)
-                updateField('linked_features', nextFeatures)
-              }}
+              onChange={handleLocationChange}
               onCreateOverlay={onCreateOverlay}
             />
           )}
@@ -349,13 +359,11 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             />
           )}
 
-          {/* Property attachment comes BEFORE personnel — you scope the event to
-              its equipment first, then assign who works it. */}
           {propertyItems && propertyItems.length > 0 && (
             <EquipmentPicker
               items={propertyItems}
               selectedIds={form.property_item_ids}
-              onChange={ids => updateField('property_item_ids', ids)}
+              onChange={handleEquipmentChange}
             />
           )}
 
@@ -363,7 +371,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             <PersonnelPicker
               medics={medics}
               selectedIds={form.assigned_to}
-              onChange={ids => updateField('assigned_to', ids)}
+              onChange={handlePersonnelChange}
             />
           )}
         </div>

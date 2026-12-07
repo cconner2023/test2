@@ -2,7 +2,7 @@
 // Types, lookup helpers, encoding, decoding, and reconstruction logic for note barcodes.
 
 import { compressText, decompressText } from './textCodec';
-import { decodePECompact, encodePEState } from './peCodec';
+import { decodePECompact, encodePEState, peStateHasContent } from './peCodec';
 import { applyRedFlagFloor } from './dispositionSeverity';
 import { encodeHistory, decodeHistory, type NoteHistory } from './noteHistory';
 import { logError } from './ErrorHandler';
@@ -49,6 +49,7 @@ export interface ParsedNote {
     user: UserTypes | null;
     userId: string | null;
     // Provider overlay fields (lowercase prefix segments)
+    providerChiefComplaint?: string;
     providerHpi?: string;
     providerPe?: string;
     providerPeRaw?: string;
@@ -78,6 +79,7 @@ export interface NoteEncodeOptions {
 }
 
 export interface ProviderNoteEncodeOptions {
+    chiefComplaint?: string;
     hpiNote: string;
     peNote: string;
     peState?: PEState;
@@ -138,7 +140,7 @@ function decodeUserId(value: string): string | null {
 
 /** Encode PE state as structured v9 when available, compressed text fallback. */
 function encodePE(peState: PEState | undefined, peText: string | undefined, symptomCode?: string): string | null {
-    if (peState) {
+    if (peState && peStateHasContent(peState)) {
         try {
             return encodePEState(peState, symptomCode);
         } catch (e) {
@@ -321,6 +323,10 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
                 break;
             }
             // ── Provider segments (lowercase) ──
+            case 'c': {
+                result.providerChiefComplaint = decompressText(value);
+                break;
+            }
             case 'h': {
                 result.providerHpi = decompressText(value);
                 break;
@@ -931,7 +937,7 @@ export function amendMedicBarcode(medicBarcode: string, edits: MedicAmendment): 
     return [...head, ...body].join('|');
 }
 
-const PROVIDER_PREFIXES = new Set(['h', 'p', 'x', 'n', 'm', 'u', 'i']);
+const PROVIDER_PREFIXES = new Set(['c', 'h', 'p', 'x', 'n', 'm', 'u', 'i']);
 
 /** Drop provider (lowercase-prefixed) segments, leaving the medic note. */
 function stripProviderSegments(barcode: string): string {
@@ -943,6 +949,7 @@ function stripProviderSegments(barcode: string): string {
 
 /** Shared: encode all provider segments into the parts array. */
 function appendProviderSegments(parts: string[], options: ProviderNoteEncodeOptions): void {
+    if (options.chiefComplaint?.trim()) parts.push(`c${compressText(options.chiefComplaint.trim())}`);
     if (options.hpiNote.trim()) parts.push(`h${compressText(options.hpiNote.trim())}`);
 
     const peEncoded = encodePE(options.peState, options.peNote);

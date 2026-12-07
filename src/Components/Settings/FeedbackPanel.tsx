@@ -16,7 +16,6 @@ export const FeedbackPanel = () => {
   const [mostUseful, setMostUseful] = useState('')
   const [desiredFeature, setDesiredFeature] = useState('')
   const [needsImprovement, setNeedsImprovement] = useState('')
-  // Staged images as resized JPEG data URLs; encrypted + uploaded on submit.
   const [images, setImages] = useState<string[]>([])
 
   const [submitting, setSubmitting] = useState(false)
@@ -31,7 +30,7 @@ export const FeedbackPanel = () => {
 
   const handlePickImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
-    e.target.value = '' // allow re-picking the same file
+    e.target.value = ''
     if (!files.length) return
     const { resizeImage } = await import('../../Utilities/imageUtils')
     const picked = files.slice(0, MAX_IMAGES - images.length)
@@ -101,7 +100,6 @@ export const FeedbackPanel = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4 relative">
 
-          {/* Rating card */}
           <SectionCard className="px-4 py-3">
             <SectionHeader>How would you rate your experience?</SectionHeader>
             <div className="flex gap-1.5">
@@ -122,7 +120,6 @@ export const FeedbackPanel = () => {
             </div>
           </SectionCard>
 
-          {/* Details card */}
           <SectionCard>
             <TextInput
               value={mostUseful}
@@ -149,8 +146,6 @@ export const FeedbackPanel = () => {
               rows={3}
             />
 
-            {/* Images — optional screenshots/photos to illustrate the feedback.
-                Encrypted client-side and uploaded on submit. */}
             <div className="px-4 py-3 border-b border-primary/6">
               <input
                 ref={fileInputRef}
@@ -195,7 +190,6 @@ export const FeedbackPanel = () => {
               )}
             </div>
 
-            {/* Submit — full-row reveal once any content is present */}
             <div className={`flex items-center justify-end gap-2 px-3 overflow-hidden transition-all duration-300 ease-out ${
               hasContent ? 'max-h-14 py-2 opacity-100' : 'max-h-0 py-0 opacity-0'
             }`}>

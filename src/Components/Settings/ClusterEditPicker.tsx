@@ -1,15 +1,3 @@
-/**
- * Per-panel cluster picker for settings editors that write clinic-scoped
- * content (auto-text, plan tags, order sets). Independent of the global
- * `supervisingClinicId` — these panels are configuration surfaces, not
- * operational context, so the editing target is local to the panel.
- *
- * Renders nothing for users with no surrogate clinics.
- *
- * Exports both `ClusterEditButton` (just the button + overlay, for embedding
- * inside an existing ActionPill) and `ClusterEditPicker` (the same button
- * wrapped in its own ActionPill for standalone use).
- */
 
 import { useState } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
@@ -25,12 +13,6 @@ interface ClusterEditPickerProps {
   onSelect: (clinicId: string) => void
 }
 
-/**
- * Cluster picker as a single ContextMenuItem with a clinic-list submenu — for
- * folding into a consolidated corner ⋯ menu (OverlayActionMenu) alongside New /
- * Share / Export / Import. Returns null when the user has no surrogate clinics
- * (no scope to switch), so callers spread `clusterItem ? [clusterItem] : []`.
- */
 export function useClusterEditItem({ selectedClinicId, onSelect }: ClusterEditPickerProps): ContextMenuItem | null {
   const { profile, clinicId, surrogateClinicIds } = useAuth()
   useClusterDirectoryVersion()

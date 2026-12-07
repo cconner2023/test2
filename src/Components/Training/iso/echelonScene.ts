@@ -158,7 +158,7 @@ export function buildEchelonScene(input: {
       index: SELF_LEVEL,
       id: 'self',
       name: (clinicName || 'My Cluster').toUpperCase(),
-      caption: `${medics.length} PERS · LIVE`,
+      caption: `${medics.length} PERS`,
       readOnly: false,
     },
   ]
@@ -245,7 +245,7 @@ export function buildEchelonScene(input: {
         id: buildingId,
         level: SUBORDINATE_LEVEL,
         groupId,
-        name: 'PUBLISHED',
+        name: '',
         subClusterId: null,
         clinicId: child.clinicId,
         memberCount: child.summary?.medic_count ?? child.medicCount,

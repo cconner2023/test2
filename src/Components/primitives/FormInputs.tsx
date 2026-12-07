@@ -1,14 +1,13 @@
-import { useState, useRef, useEffect, useCallback, useContext, type ReactNode } from 'react'
-import { Eye, EyeOff, ChevronDown, Check, ChevronLeft, ChevronRight, Keyboard, Minus, Plus } from 'lucide-react'
+import { useState, useRef, useEffect, useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react'
+import { ArrowUpDown, CalendarDays, Eye, EyeOff, ChevronDown, Check, ChevronLeft, ChevronRight, Keyboard, Minus, Plus } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { AnchoredMenu, PopoverHeader } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
-import { useStack } from '@/Components/primitives/useStack'
-import { StackNavContext, type StackScreen } from '@/Components/stackNav'
+import { StackNavContext } from '@/Components/stackNav'
 
 export const TimeInput = ({
   value,
@@ -113,7 +112,7 @@ export const TextInput = ({
       maxLength={maxLength}
       required={required}
       aria-label={ariaLabel}
-      className={inputClassName ?? 'w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
+      className={inputClassName ? `${inputClassName} max-md:text-base!` : 'w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
     />
   )
 
@@ -267,7 +266,7 @@ export const TextArea = ({
       maxLength={maxLength}
       required={required}
       aria-label={ariaLabel}
-      className={inputClassName ?? `w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6${autoGrow ? ' overflow-hidden' : ''}`}
+      className={`${inputClassName ? `${inputClassName} max-md:text-base!` : 'w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6'}${autoGrow ? ' overflow-hidden!' : ''}`}
     />
   )
 
@@ -293,34 +292,43 @@ function getOptionLabel(opt: PickerOption): string {
   return typeof opt === 'string' ? opt : opt.label
 }
 
-const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi }: {
+const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, emptyText }: {
   options: readonly PickerOption[]
   isSelected: (val: string) => boolean
   onSelect: (opt: PickerOption) => void
   ariaLabel?: string
   multi?: boolean
+  leading?: ReactNode
+  emptyText?: string
 }) => (
-  <div className="max-h-60 overflow-y-auto py-1" role="listbox" aria-label={ariaLabel} aria-multiselectable={multi || undefined}>
-    {options.map((opt) => {
-      const optVal = getOptionValue(opt)
-      const optLbl = getOptionLabel(opt)
-      const selected = isSelected(optVal)
-      return (
-        <button
-          key={optVal}
-          type="button"
-          role="option"
-          aria-selected={selected}
-          onClick={() => onSelect(opt)}
-          className={`w-full text-left px-4 py-2 text-sm hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between ${
-            selected ? 'text-themeblue2 font-medium' : 'text-primary'
-          }`}
-        >
-          {optLbl}
-          {selected && <Check size={16} className="shrink-0 text-themeblue2" />}
-        </button>
-      )
-    })}
+  <div className="max-h-60 overflow-y-auto">
+    {leading}
+    {options.length === 0 && emptyText ? (
+      <p className="px-4 py-3 text-sm text-tertiary">{emptyText}</p>
+    ) : (
+      <div className="py-1" role="listbox" aria-label={ariaLabel} aria-multiselectable={multi || undefined}>
+        {options.map((opt) => {
+          const optVal = getOptionValue(opt)
+          const optLbl = getOptionLabel(opt)
+          const selected = isSelected(optVal)
+          return (
+            <button
+              key={optVal}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              onClick={() => onSelect(opt)}
+              className={`w-full text-left px-4 py-2 text-sm hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between ${
+                selected ? 'text-themeblue2 font-medium' : 'text-primary'
+              }`}
+            >
+              {optLbl}
+              {selected && <Check size={16} className="shrink-0 text-themeblue2" />}
+            </button>
+          )
+        })}
+      </div>
+    )}
   </div>
 )
 
@@ -336,22 +344,61 @@ const SearchablePickerList = ({ options, value, onSelect, placeholder }: {
     ? options.filter((o) => getOptionLabel(o).toLowerCase().includes(q.trim().toLowerCase()))
     : options
   return (
+    <PickerRows
+      options={filtered}
+      isSelected={(v) => v === value}
+      onSelect={onSelect}
+      ariaLabel={placeholder}
+      emptyText="No matches"
+      leading={
+        <div className="border-b border-primary/6 px-4 py-2.5">
+          <input
+            type="text"
+            inputMode="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search…"
+            autoFocus={!isMobile}
+            className="w-full bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none"
+          />
+        </div>
+      }
+    />
+  )
+}
+
+interface PickerSource<S> {
+  get: () => S
+  getOptions: () => readonly PickerOption[]
+  getPlaceholder: () => string | undefined
+  select: (opt: PickerOption) => void
+  subscribe: (fn: () => void) => () => void
+}
+
+interface SingleSelectSource extends PickerSource<string> {
+  getHeader: () => ReactNode
+  getSearchable: () => boolean
+}
+
+type MultiSelectSource = PickerSource<string[]>
+
+function SelectScreen({ source, onPicked }: {
+  source: SingleSelectSource
+  onPicked: () => void
+}) {
+  const value = useSyncExternalStore(source.subscribe, source.get)
+  const options = useSyncExternalStore(source.subscribe, source.getOptions)
+  const placeholder = useSyncExternalStore(source.subscribe, source.getPlaceholder)
+  const header = useSyncExternalStore(source.subscribe, source.getHeader)
+  const searchable = useSyncExternalStore(source.subscribe, source.getSearchable)
+  const onSelect = (opt: PickerOption) => { source.select(opt); onPicked() }
+  return (
     <>
-      <div className="border-b border-primary/6 px-4 py-2.5">
-        <input
-          type="text"
-          inputMode="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search…"
-          autoFocus={!isMobile}
-          className="w-full bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none"
-        />
-      </div>
-      {filtered.length > 0 ? (
-        <PickerRows options={filtered} isSelected={(v) => v === value} onSelect={onSelect} ariaLabel={placeholder} />
+      {header && <div className="border-b border-primary/6">{header}</div>}
+      {searchable ? (
+        <SearchablePickerList options={options} value={value} onSelect={onSelect} placeholder={placeholder} />
       ) : (
-        <p className="px-4 py-3 text-sm text-tertiary">No matches</p>
+        <PickerRows options={options} isSelected={(v) => v === value} onSelect={onSelect} ariaLabel={placeholder} />
       )}
     </>
   )
@@ -385,16 +432,20 @@ export const PickerInput = ({
   const displayValue = options.find((o) => getOptionValue(o) === value)
   const displayLabel = displayValue ? getOptionLabel(displayValue) : ''
 
-  const list = (onSelect: (opt: PickerOption) => void) => (
-    <>
-      {header && <div className="border-b border-primary/6">{header}</div>}
-      {searchable ? (
-        <SearchablePickerList options={options} value={value} onSelect={onSelect} placeholder={placeholder} />
-      ) : (
-        <PickerRows options={options} isSelected={(v) => v === value} onSelect={onSelect} ariaLabel={placeholder} />
-      )}
-    </>
-  )
+  const live = useRef({ value, options, placeholder, header, searchable, onChange })
+  live.current = { value, options, placeholder, header, searchable, onChange }
+  const subs = useRef(new Set<() => void>()).current
+  const source = useRef<SingleSelectSource>({
+    get: () => live.current.value,
+    getOptions: () => live.current.options,
+    getPlaceholder: () => live.current.placeholder,
+    getHeader: () => live.current.header,
+    getSearchable: () => live.current.searchable,
+    select: (opt) => live.current.onChange(getOptionValue(opt)),
+    subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn) } },
+  }).current
+
+  useEffect(() => { subs.forEach(fn => fn()) }, [value, options, placeholder, header, searchable, subs])
 
   const menuItems: ContextMenuItem[] = asMenu && !searchable
     ? options.map((opt) => {
@@ -423,7 +474,7 @@ export const PickerInput = ({
     } else if (stackNav) {
       stackNav.pushScreen({
         title: placeholder,
-        render: (_p, nav) => list((opt) => { onChange(getOptionValue(opt)); nav.pop() }),
+        render: (_p, nav) => <SelectScreen source={source} onPicked={nav.pop} />,
       })
     } else {
       setVisible(true)
@@ -469,17 +520,20 @@ export const PickerInput = ({
           width={280}
           title={placeholder ?? label ?? ''}
         >
-          {list((opt) => { onChange(getOptionValue(opt)); close() })}
+          <SelectScreen source={source} onPicked={close} />
         </PaneSurface>
       )}
     </div>
   )
 }
 
-const TIME_CELL_H = 40
-const TIME_WHEEL_H = TIME_CELL_H * 3
-const WHEEL_LAPS = 5
-const MID_LAP = Math.floor(WHEEL_LAPS / 2)
+const WHEEL_CELL_TOUCH = 40
+const WHEEL_CELL_DESKTOP = 32
+const WHEEL_ROWS = 3
+const SETTLE_MS = 120
+const TIME_LAPS = 5
+
+const useWheelCell = () => (useIsMobile() ? WHEEL_CELL_TOUCH : WHEEL_CELL_DESKTOP)
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
 function splitHHMM(hhmm: string): { h: number; m: number } | null {
@@ -490,40 +544,60 @@ function splitHHMM(hhmm: string): { h: number; m: number } | null {
   return { h, m }
 }
 
-function TimeColumn({ count, selected, onPick, label }: {
-  count: number
+function WheelColumn({ labels, selected, onPick, label, laps = 1, grow = 1 }: {
+  labels: string[]
   selected: number
   onPick: (v: number) => void
   label: string
+  laps?: number
+  grow?: number
 }) {
+  const cell = useWheelCell()
+  const count = labels.length
+  const midLap = Math.floor(laps / 2)
   const ref = useRef<HTMLDivElement>(null)
   const touched = useRef(false)
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [centred, setCentred] = useState(MID_LAP * count + selected)
+  const applied = useRef<number | null>(null)
+  const [centred, setCentred] = useState(midLap * count + selected)
 
   const recentre = (v: number) => {
     const el = ref.current
     if (!el) return
-    const i = MID_LAP * count + v
-    el.scrollTop = i * TIME_CELL_H
+    const i = midLap * count + v
+    el.scrollTop = i * cell
     setCentred(i)
+    applied.current = v
   }
 
-  useEffect(() => { recentre(selected) }, [])
+  useEffect(() => {
+    if (settle.current) return
+    if (applied.current === selected) return
+    recentre(selected)
+  }, [selected, cell])
   useEffect(() => () => { if (settle.current) clearTimeout(settle.current) }, [])
+
+  const check = () => {
+    const el = ref.current
+    if (!el) { settle.current = null; return }
+    const pos = el.scrollTop / cell
+    const i = Math.round(pos)
+    if (Math.abs(pos - i) > 0.02) { settle.current = setTimeout(check, SETTLE_MS); return }
+    settle.current = null
+    const v = ((i % count) + count) % count
+    applied.current = v
+    if (laps > 1) recentre(v)
+    if (v !== selected) onPick(v)
+  }
 
   const onScroll = () => {
     const el = ref.current
     if (!el) return
-    const i = Math.min(count * WHEEL_LAPS - 1, Math.max(0, Math.round(el.scrollTop / TIME_CELL_H)))
+    const i = Math.min(count * laps - 1, Math.max(0, Math.round(el.scrollTop / cell)))
     setCentred(i)
     if (!touched.current) return
     if (settle.current) clearTimeout(settle.current)
-    settle.current = setTimeout(() => {
-      const v = i % count
-      recentre(v)
-      if (v !== selected) onPick(v)
-    }, 120)
+    settle.current = setTimeout(check, SETTLE_MS)
   }
 
   const markTouched = () => { touched.current = true }
@@ -537,10 +611,10 @@ function TimeColumn({ count, selected, onPick, label }: {
       onPointerDown={markTouched}
       onTouchStart={markTouched}
       onWheel={markTouched}
-      className="relative flex-1 overflow-y-auto overscroll-contain snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      style={{ height: TIME_WHEEL_H, paddingBlock: TIME_CELL_H }}
+      className="relative overflow-y-auto overscroll-contain snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      style={{ height: cell * WHEEL_ROWS, paddingBlock: cell, flex: `${grow} 1 0%` }}
     >
-      {Array.from({ length: count * WHEEL_LAPS }, (_, i) => {
+      {Array.from({ length: count * laps }, (_, i) => {
         const v = i % count
         const on = i === centred
         return (
@@ -550,13 +624,13 @@ function TimeColumn({ count, selected, onPick, label }: {
             role="option"
             aria-selected={on}
             tabIndex={on ? 0 : -1}
-            onClick={() => { touched.current = true; ref.current?.scrollTo({ top: i * TIME_CELL_H, behavior: 'smooth' }) }}
+            onClick={() => { touched.current = true; ref.current?.scrollTo({ top: i * cell, behavior: 'smooth' }) }}
             className={`w-full snap-center flex items-center justify-center tabular-nums transition-colors ${
               on ? 'text-[13pt] text-primary font-semibold' : 'text-[11pt] text-tertiary'
             }`}
-            style={{ height: TIME_CELL_H }}
+            style={{ height: cell }}
           >
-            {pad2(v)}
+            {labels[v]}
           </button>
         )
       })}
@@ -564,7 +638,11 @@ function TimeColumn({ count, selected, onPick, label }: {
   )
 }
 
+const HOUR_LABELS = Array.from({ length: 24 }, (_, i) => pad2(i))
+const MINUTE_LABELS = Array.from({ length: 60 }, (_, i) => pad2(i))
+
 function TimeWheel({ value, onChange }: { value: string; onChange: (hhmm: string) => void }) {
+  const cell = useWheelCell()
   const now = new Date()
   const t = splitHHMM(value) ?? { h: now.getHours(), m: now.getMinutes() }
   return (
@@ -572,11 +650,11 @@ function TimeWheel({ value, onChange }: { value: string; onChange: (hhmm: string
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-2 rounded-xl bg-themeblue3/10"
-        style={{ top: 8 + TIME_CELL_H, height: TIME_CELL_H }}
+        style={{ top: 8 + cell, height: cell }}
       />
-      <TimeColumn label="Hour" count={24} selected={t.h} onPick={(h) => onChange(`${pad2(h)}${pad2(t.m)}`)} />
+      <WheelColumn label="Hour" labels={HOUR_LABELS} laps={TIME_LAPS} selected={t.h} onPick={(h) => onChange(`${pad2(h)}${pad2(t.m)}`)} />
       <span className="relative self-center text-[13pt] font-semibold text-tertiary">:</span>
-      <TimeColumn label="Minute" count={60} selected={t.m} onPick={(m) => onChange(`${pad2(t.h)}${pad2(m)}`)} />
+      <WheelColumn label="Minute" labels={MINUTE_LABELS} laps={TIME_LAPS} selected={t.m} onPick={(m) => onChange(`${pad2(t.h)}${pad2(m)}`)} />
     </div>
   )
 }
@@ -592,6 +670,7 @@ export function TimePickerInput({
   placeholder?: string
   required?: boolean
 }) {
+  const cell = useWheelCell()
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const display = splitHHMM(value) ? value : ''
@@ -621,7 +700,7 @@ export function TimePickerInput({
         anchorRef={triggerRef}
         layout="list"
         items={[]}
-        rootContent={{ node: <TimeWheel value={value} onChange={onChange} />, height: TIME_WHEEL_H + 16, width: 180 }}
+        rootContent={{ node: <TimeWheel value={value} onChange={onChange} />, height: cell * WHEEL_ROWS + 16, width: 180 }}
         onClose={() => setOpen(false)}
       />
     </div>
@@ -631,6 +710,7 @@ export function TimePickerInput({
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December']
+const MONTH_LABELS = MONTHS.map((m) => m.slice(0, 3).toUpperCase())
 
 function parseIso(iso: string): Date | null {
   if (!iso) return null
@@ -857,17 +937,18 @@ function DateManualEntry({ value, onCommit, minDate, maxDate }: {
     prev: React.RefObject<HTMLInputElement | null> | null,
     label: string,
   ) => (
-    <input
-      ref={ref}
-      type="text"
+    <TextInput
+      bare
+      inputRef={ref}
       inputMode="numeric"
       autoComplete="off"
-      aria-label={label}
+      ariaLabel={label}
+      autoFocus={!prev}
       value={val}
       placeholder={hint}
       maxLength={len}
-      onChange={(e) => {
-        const digits = e.target.value.replace(/\D/g, '').slice(0, len)
+      onChange={(raw) => {
+        const digits = raw.replace(/\D/g, '').slice(0, len)
         set(digits)
         setError('')
         if (digits.length === len) {
@@ -879,8 +960,7 @@ function DateManualEntry({ value, onCommit, minDate, maxDate }: {
         if (e.key === 'Backspace' && !val && prev) prev.current?.focus()
         if (e.key === 'Enter') { e.preventDefault(); tryCommit(dd, mm, yyyy) }
       }}
-      className={`${len === 4 ? 'w-20' : 'w-12'} bg-transparent text-center text-2xl font-semibold text-primary
-                  placeholder:text-tertiary/50 focus:outline-none border-b-2 border-primary/10 focus:border-themeblue3 py-1 transition-colors`}
+      inputClassName={`${len === 4 ? 'w-20' : 'w-12'} bg-transparent text-center text-sm text-primary tabular-nums placeholder:text-tertiary/50 focus:outline-none border-b-2 border-primary/10 focus:border-themeblue3 py-1 transition-colors`}
     />
   )
 
@@ -890,9 +970,9 @@ function DateManualEntry({ value, onCommit, minDate, maxDate }: {
     <div className="px-4 pt-4 pb-6 flex flex-col items-center">
       <div className="flex items-end gap-2">
         {field(dRef, dd, setDd, 2, current ? pad(current.getDate()) : 'DD', mRef, null, 'Day')}
-        <span className="text-2xl text-tertiary pb-1.5">/</span>
+        <span className="text-[13pt] text-tertiary pb-1.5">/</span>
         {field(mRef, mm, setMm, 2, current ? pad(current.getMonth() + 1) : 'MM', yRef, dRef, 'Month')}
-        <span className="text-2xl text-tertiary pb-1.5">/</span>
+        <span className="text-[13pt] text-tertiary pb-1.5">/</span>
         {field(yRef, yyyy, setYyyy, 4, current ? String(current.getFullYear()) : 'YYYY', null, mRef, 'Year')}
       </div>
       <div className="flex gap-2 mt-1.5 text-[9pt] font-medium text-tertiary uppercase tracking-widest">
@@ -902,39 +982,129 @@ function DateManualEntry({ value, onCommit, minDate, maxDate }: {
         <span className="w-3" />
         <span className="w-20 text-center">Year</span>
       </div>
-      {error && <p className="mt-3 text-xs text-themeredred">{error}</p>}
-      <FocusOnMount target={dRef} />
+      {error && <p className="mt-3 text-[10pt] text-themeredred">{error}</p>}
     </div>
   )
 }
 
-function FocusOnMount({ target }: { target: React.RefObject<HTMLInputElement | null> }) {
-  useEffect(() => { target.current?.focus() }, [target])
-  return null
+type DateMode = 'wheel' | 'calendar' | 'type'
+
+const DATE_PANE_W = 340
+const DATE_MENU_W = 300
+const DATE_CALENDAR_H = 346
+
+function useDateMenuHeight(mode: DateMode): number {
+  const isMobile = useIsMobile()
+  const cell = useWheelCell()
+  const footer = (isMobile ? 48 : 44) * 2
+  const header = 58
+  const body = mode === 'wheel'
+    ? cell * WHEEL_ROWS + 16
+    : mode === 'calendar'
+      ? DATE_CALENDAR_H
+      : (isMobile ? 94 : 86)
+  return header + body + footer
 }
 
-const ManualDateButton = ({ onClick }: { onClick: () => void }) => (
-  <PillButton icon={Keyboard} onClick={onClick} label="Type date" />
-)
+const daysInMonth = (y: number, m: number) => new Date(y, m + 1, 0).getDate()
 
-function manualDateScreen(
-  value: string,
-  onChange: (val: string) => void,
-  done: () => void,
-  minDate?: string,
-  maxDate?: string,
-): StackScreen {
-  return {
-    title: 'Enter Date',
-    render: () => (
-      <DateManualEntry
-        value={value}
-        minDate={minDate}
-        maxDate={maxDate}
-        onCommit={(iso) => { onChange(iso); done() }}
+function clampDate(d: Date, min: Date | null, max: Date | null): Date {
+  if (min && d < min) return min
+  if (max && d > max) return max
+  return d
+}
+
+function useDateDraft(value: string, minDate?: string, maxDate?: string) {
+  const seed = () => toIso(clampDate(parseIso(value) ?? new Date(), parseIso(minDate ?? ''), parseIso(maxDate ?? '')))
+  const seedRef = useRef(seed)
+  seedRef.current = seed
+  const [draft, setDraft] = useState(seed)
+  const reseed = useCallback(() => setDraft(seedRef.current()), [])
+  return { draft, setDraft, reseed }
+}
+
+function DateWheel({ value, onChange, minDate, maxDate }: {
+  value: string
+  onChange: (iso: string) => void
+  minDate?: string
+  maxDate?: string
+}) {
+  const cell = useWheelCell()
+  const minD = parseIso(minDate ?? '')
+  const maxD = parseIso(maxDate ?? '')
+  const today = new Date()
+  const current = parseIso(value) ?? today
+  const y = current.getFullYear()
+  const m = current.getMonth()
+  const d = current.getDate()
+
+  const firstYear = minD ? minD.getFullYear() : Math.min(y, today.getFullYear()) - 100
+  const lastYear = Math.max(firstYear, maxD ? maxD.getFullYear() : Math.max(y, today.getFullYear()) + 10)
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => String(firstYear + i))
+  const dayLabels = Array.from({ length: daysInMonth(y, m) }, (_, i) => String(i + 1))
+
+  const emit = (yy: number, mm: number, dd: number) =>
+    onChange(toIso(clampDate(new Date(yy, mm, Math.min(dd, daysInMonth(yy, mm))), minD, maxD)))
+
+  return (
+    <div className="relative flex items-stretch px-3 py-2">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-3 rounded-xl bg-themeblue3/10"
+        style={{ top: 8 + cell, height: cell }}
       />
-    ),
-  }
+      <WheelColumn label="Day" labels={dayLabels} selected={d - 1} grow={2} onPick={(i) => emit(y, m, i + 1)} />
+      <WheelColumn label="Month" labels={MONTH_LABELS} selected={m} grow={3} onPick={(i) => emit(y, i, d)} />
+      <WheelColumn
+        label="Year"
+        labels={years}
+        selected={Math.min(years.length - 1, Math.max(0, y - firstYear))}
+        grow={3}
+        onPick={(i) => emit(firstYear + i, m, d)}
+      />
+    </div>
+  )
+}
+
+function DateBody({ value, onChange, onClose, minDate, maxDate, mode, setMode, draft, setDraft, header, height }: {
+  value: string
+  onChange: (val: string) => void
+  onClose: () => void
+  minDate?: string
+  maxDate?: string
+  mode: DateMode
+  setMode: (m: DateMode) => void
+  draft: string
+  setDraft: (iso: string) => void
+  header?: ReactNode
+  height?: number
+}) {
+  const spin = (iso: string) => { setDraft(iso); onChange(iso) }
+  const commit = (iso: string) => { onChange(iso); onClose() }
+
+  return (
+    <div className="flex flex-col" style={height ? { height } : undefined}>
+      {header}
+      <div className="flex-1 min-h-0 flex flex-col justify-center">
+        {mode === 'wheel' && (
+          <DateWheel value={draft || value} onChange={spin} minDate={minDate} maxDate={maxDate} />
+        )}
+        {mode === 'calendar' && (
+          <DatePickerCalendar value={value || draft} onChange={onChange} onClose={onClose} minDate={minDate} maxDate={maxDate} />
+        )}
+        {mode === 'type' && (
+          <DateManualEntry value={value || draft} minDate={minDate} maxDate={maxDate} onCommit={commit} />
+        )}
+      </div>
+      <div className="shrink-0 border-t border-tertiary/10">
+        <FooterPill>
+          {mode !== 'wheel' && <ActionButton icon={ArrowUpDown} label="Scroll date" onClick={() => setMode('wheel')} />}
+          {mode !== 'calendar' && <ActionButton icon={CalendarDays} label="Pick date" onClick={() => setMode('calendar')} />}
+          {mode !== 'type' && <ActionButton icon={Keyboard} label="Type date" onClick={() => setMode('type')} />}
+        </FooterPill>
+      </div>
+    </div>
+  )
 }
 
 export function DatePickerPane({
@@ -954,83 +1124,57 @@ export function DatePickerPane({
   minDate?: string
   maxDate?: string
 }) {
-  const local = useStack({
-    isOpen,
-    initial: { key: 'calendar' },
-    screens: {
-      calendar: {
-        title,
-        headerActions: (_p, nav) => (
-          <ManualDateButton onClick={() => nav.pushScreen(manualDateScreen(value, onChange, onClose, minDate, maxDate))} />
-        ),
-        render: () => (
-          <DatePickerCalendar value={value} onChange={onChange} onClose={onClose} minDate={minDate} maxDate={maxDate} />
-        ),
-      },
-    },
-  })
+  const [mode, setMode] = useState<DateMode>('wheel')
+  const { draft, setDraft, reseed } = useDateDraft(value, minDate, maxDate)
+
+  useEffect(() => { if (isOpen) { reseed(); setMode('wheel') } }, [isOpen, reseed])
 
   return (
     <PaneSurface
       isOpen={isOpen}
       onClose={onClose}
-      width={340}
-      title={local.title ?? title}
-      onBack={local.onBack}
-      actions={local.headerActions}
+      width={DATE_PANE_W}
+      title={title}
     >
-      {local.body()}
+      <DateBody
+        value={value}
+        onChange={onChange}
+        onClose={onClose}
+        minDate={minDate}
+        maxDate={maxDate}
+        mode={mode}
+        setMode={setMode}
+        draft={draft}
+        setDraft={setDraft}
+      />
     </PaneSurface>
   )
 }
-
-function DateMenuBody({ value, onChange, onClose, minDate, maxDate }: {
-  value: string
-  onChange: (val: string) => void
-  onClose: () => void
-  minDate?: string
-  maxDate?: string
-}) {
-  const [typing, setTyping] = useState(false)
-  return (
-    <div>
-      <div className="flex justify-end px-3 pt-2.5">
-        <PillButton
-          icon={typing ? ChevronLeft : Keyboard}
-          onClick={() => setTyping((t) => !t)}
-          label={typing ? 'Calendar' : 'Type date'}
-        />
-      </div>
-      {typing ? (
-        <DateManualEntry value={value} minDate={minDate} maxDate={maxDate} onCommit={(iso) => { onChange(iso); onClose() }} />
-      ) : (
-        <DatePickerCalendar value={value} onChange={onChange} onClose={onClose} minDate={minDate} maxDate={maxDate} />
-      )}
-    </div>
-  )
-}
-
-const DATE_MENU_H = 380
-const DATE_MENU_W = 300
 
 export const DatePickerInput = ({
   value,
   onChange,
   placeholder,
+  required = false,
   minDate,
   maxDate,
 }: {
   value: string
   onChange: (val: string) => void
   placeholder?: string
+  required?: boolean
   minDate?: string
   maxDate?: string
 }) => {
   const [visible, setVisible] = useState(false)
+  const [mode, setMode] = useState<DateMode>('wheel')
+  const { draft, setDraft, reseed } = useDateDraft(value, minDate, maxDate)
   const close = useCallback(() => setVisible(false), [])
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuHeight = useDateMenuHeight(mode)
 
   const display = formatDisplay(value)
+  const title = placeholder ?? 'Date'
 
   return (
     <div className="block border-b border-primary/6 last:border-b-0">
@@ -1038,7 +1182,7 @@ export const DatePickerInput = ({
         <button
           ref={triggerRef}
           type="button"
-          onClick={() => setVisible(true)}
+          onClick={() => { reseed(); setMode('wheel'); setVisible(true) }}
           aria-haspopup="dialog"
           aria-expanded={visible}
           className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm
@@ -1049,6 +1193,9 @@ export const DatePickerInput = ({
           <span className="truncate">{display || placeholder || 'Date'}</span>
           <ChevronDown size={16} className="shrink-0 text-tertiary" />
         </button>
+        {required && !value && (
+          <input tabIndex={-1} className="absolute inset-0 opacity-0 pointer-events-none" required value="" onChange={() => {}} />
+        )}
       </div>
       <AnchoredMenu
         isOpen={visible}
@@ -1057,8 +1204,24 @@ export const DatePickerInput = ({
         layout="list"
         items={[]}
         rootContent={{
-          node: <DateMenuBody value={value} onChange={onChange} onClose={close} minDate={minDate} maxDate={maxDate} />,
-          height: DATE_MENU_H,
+          node: (
+            <DateBody
+              value={value}
+              onChange={onChange}
+              onClose={close}
+              minDate={minDate}
+              maxDate={maxDate}
+              mode={mode}
+              setMode={setMode}
+              draft={draft}
+              setDraft={setDraft}
+              height={menuHeight}
+              header={(
+                <PopoverHeader title={title} onClose={close} />
+              )}
+            />
+          ),
+          height: menuHeight,
           width: DATE_MENU_W,
         }}
         onClose={close}
@@ -1092,7 +1255,9 @@ export const PasswordInput = ({
 }) => {
   const [show, setShow] = useState(false)
   const [heldHint, setHeldHint] = useState<React.ReactNode>(null)
-  if (hint != null && hint !== heldHint) setHeldHint(hint)
+  useEffect(() => {
+    if (hint != null) setHeldHint(hint)
+  }, [hint])
 
   return (
     <label className={`block border-b last:border-b-0 transition-colors ${invalid ? 'border-themeredred/50' : 'border-primary/6'}`}>
@@ -1125,20 +1290,13 @@ export const PasswordInput = ({
   )
 }
 
-function MultiSelectScreen({ options, initial, onChange, placeholder }: {
-  options: readonly PickerOption[]
-  initial: string[]
-  onChange: (val: string[]) => void
-  placeholder?: string
+function MultiSelectScreen({ source }: {
+  source: MultiSelectSource
 }) {
-  const [sel, setSel] = useState<string[]>(initial)
-  const toggle = (opt: PickerOption) => {
-    const v = getOptionValue(opt)
-    const next = sel.includes(v) ? sel.filter(x => x !== v) : [...sel, v]
-    setSel(next)
-    onChange(next)
-  }
-  return <PickerRows options={options} isSelected={(v) => sel.includes(v)} onSelect={toggle} ariaLabel={placeholder} multi />
+  const sel = useSyncExternalStore(source.subscribe, source.get)
+  const options = useSyncExternalStore(source.subscribe, source.getOptions)
+  const placeholder = useSyncExternalStore(source.subscribe, source.getPlaceholder)
+  return <PickerRows options={options} isSelected={(v) => sel.includes(v)} onSelect={source.select} ariaLabel={placeholder} multi />
 }
 
 export const MultiPickerInput = ({
@@ -1176,6 +1334,19 @@ export const MultiPickerInput = ({
     }
   }, [value, onChange])
 
+  const live = useRef({ value, options, placeholder, toggleOption })
+  live.current = { value, options, placeholder, toggleOption }
+  const subs = useRef(new Set<() => void>()).current
+  const source = useRef<MultiSelectSource>({
+    get: () => live.current.value,
+    getOptions: () => live.current.options,
+    getPlaceholder: () => live.current.placeholder,
+    select: (opt) => live.current.toggleOption(opt),
+    subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn) } },
+  }).current
+
+  useEffect(() => { subs.forEach(fn => fn()) }, [value, options, placeholder, subs])
+
   const open = () => {
     if (stackNav) {
       stackNav.pushScreen({
@@ -1185,7 +1356,7 @@ export const MultiPickerInput = ({
             <ActionButton icon={Check} label="Done" onClick={nav.pop} />
           </FooterPill>
         ),
-        render: () => <MultiSelectScreen options={options} initial={value} onChange={onChange} placeholder={placeholder} />,
+        render: () => <MultiSelectScreen source={source} />,
       })
     } else {
       setVisible(true)

@@ -1,7 +1,3 @@
-/**
- * Tests for wireFormat.ts — binary conversion helpers, UUID conversion,
- * frame encode/decode round-trips, confirmation encode/decode, and segmentation.
- */
 
 import { describe, it, expect } from 'vitest'
 import {
@@ -23,9 +19,6 @@ import {
 } from '../types'
 import type { LoRaFrame, ConfirmationFrame } from '../types'
 
-// ═════════════════════════════════════════════════════════════════════════
-// 1. bytesToHex / hexToBytes round-trips (previously duplicated)
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('bytesToHex / hexToBytes', () => {
   it('round-trips a simple byte array', () => {
@@ -77,9 +70,6 @@ describe('bytesToHex / hexToBytes', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 2. shortIdToHex
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('shortIdToHex', () => {
   it('converts 8-byte ID to 16-char hex', () => {
@@ -93,9 +83,6 @@ describe('shortIdToHex', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 3. UUID conversion
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('UUID conversion', () => {
   it('uuidToBytes → bytesToUuid round-trips', () => {
@@ -127,9 +114,6 @@ describe('UUID conversion', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 4. Frame encode/decode round-trips
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('frame encode/decode', () => {
   function makeFrame(overrides?: Partial<LoRaFrame>): LoRaFrame {
@@ -190,7 +174,7 @@ describe('frame encode/decode', () => {
   })
 
   it('round-trips a frame with segmentInfo', () => {
-    const frame = makeFrame({ segmentInfo: 0x23 }) // segment 2 of 3
+    const frame = makeFrame({ segmentInfo: 0x23 })
     const encoded = encodeFrame(frame)
     const decoded = decodeFrame(encoded)
 
@@ -215,7 +199,7 @@ describe('frame encode/decode', () => {
   it('returns null for invalid frame type', () => {
     const frame = makeFrame()
     const encoded = encodeFrame(frame)
-    encoded[1] = 0xff // invalid type
+    encoded[1] = 0xff
     expect(decodeFrame(encoded)).toBeNull()
   })
 
@@ -227,9 +211,6 @@ describe('frame encode/decode', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 5. Confirmation encode/decode
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('confirmation encode/decode', () => {
   it('round-trips a confirmation frame', () => {
@@ -270,30 +251,26 @@ describe('confirmation encode/decode', () => {
       signature: new Uint8Array(LORA_SIGNATURE),
     }
     const encoded = encodeConfirmation(conf)
-    encoded[1] = 0x01 // data type, not confirmation
+    encoded[1] = 0x01
     expect(decodeConfirmation(encoded)).toBeNull()
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 6. Segmentation / reassembly
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('segmentPayload / reassemblePayload', () => {
   it('returns single segment when payload fits', () => {
     const payload = new Uint8Array(50)
     const segments = segmentPayload(payload, 100)
     expect(segments).toHaveLength(1)
-    expect(segments[0]).toBe(payload) // same reference
+    expect(segments[0]).toBe(payload)
   })
 
   it('splits payload into multiple segments', () => {
     const payload = new Uint8Array(100)
     for (let i = 0; i < 100; i++) payload[i] = i
     const segments = segmentPayload(payload, 30)
-    expect(segments.length).toBe(4) // 30+30+30+10
+    expect(segments.length).toBe(4)
 
-    // Verify total bytes
     const totalLen = segments.reduce((s, seg) => s + seg.length, 0)
     expect(totalLen).toBe(100)
   })
@@ -316,7 +293,6 @@ describe('segmentPayload / reassemblePayload', () => {
   it('reassemblePayload returns null when segments are missing', () => {
     const segMap = new Map<number, Uint8Array>()
     segMap.set(0, new Uint8Array([1, 2, 3]))
-    // Missing segment 1
     expect(reassemblePayload(segMap, 2)).toBeNull()
   })
 

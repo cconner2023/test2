@@ -72,6 +72,17 @@ function getCanonicalBlocks(state: Pick<PEState, 'mode' | 'blockKeys' | 'categor
 // Every examined block appears in peBody: examined-normal blocks emit a bare
 // "{idx}:" (or "{idx}[assessed]:" when partial); not-examined blocks are absent.
 
+/**
+ * True when a PE state holds an actual exam: an examined block, a vital, or
+ * additional findings. A block selection alone is a template, not an exam.
+ */
+export function peStateHasContent(state: PEState | null | undefined): boolean {
+    if (!state) return false;
+    if (state.additional.trim()) return true;
+    if (Object.values(state.vitals).some(v => v?.trim())) return true;
+    return Object.values(state.items).some(item => item.status !== 'not-examined');
+}
+
 /** Encode PE state into compact v9 string. symptomCode needed for focused mode canonical resolution. */
 export function encodePEState(state: PEState, symptomCode?: string): string {
     const mode: 'focused' | 'template' = state.mode ?? 'focused';

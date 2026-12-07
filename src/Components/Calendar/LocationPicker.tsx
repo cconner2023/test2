@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuAction, MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
@@ -53,24 +53,24 @@ export function LocationPicker({
     return parts.join(' · ')
   }, [overlays, linkedOverlays, linkedFeatures, linkedOverlaySet])
 
-  const toggleOverlay = (overlayId: string) => {
+  const toggleOverlay = useCallback((overlayId: string) => {
     if (linkedOverlaySet.has(overlayId)) {
       onChange(linkedOverlays.filter(id => id !== overlayId), [...linkedFeatures])
     } else {
       onChange([...linkedOverlays, overlayId], linkedFeatures.filter(f => f.overlay_id !== overlayId))
     }
-  }
+  }, [linkedOverlaySet, linkedOverlays, linkedFeatures, onChange])
 
-  const toggleFeature = (overlayId: string, featureId: string) => {
+  const toggleFeature = useCallback((overlayId: string, featureId: string) => {
     const isLinked = featureAnchorMap.get(overlayId)?.has(featureId) ?? false
     if (isLinked) {
       onChange([...linkedOverlays], linkedFeatures.filter(f => !(f.overlay_id === overlayId && f.feature_id === featureId)))
     } else {
       onChange([...linkedOverlays], [...linkedFeatures, { overlay_id: overlayId, feature_id: featureId }])
     }
-  }
+  }, [featureAnchorMap, linkedOverlays, linkedFeatures, onChange])
 
-  const search: SearchLevelSpec = {
+  const search = useMemo<SearchLevelSpec>(() => ({
     title: 'Location',
     placeholder: 'Search maps & features…',
     emptyText: 'No maps or features match',
@@ -118,7 +118,7 @@ export function LocationPicker({
       }
       return [action]
     },
-  }
+  }), [overlays, linkedOverlaySet, featureAnchorMap, toggleOverlay, toggleFeature, onCreateOverlay, onChange, linkedOverlays, linkedFeatures])
 
   return (
     <div className="block border-b border-primary/6 last:border-b-0">

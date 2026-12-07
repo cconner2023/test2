@@ -51,20 +51,16 @@ export const PinSetupPanel = () => {
   const [success, setSuccess] = useState('')
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
 
-  // Activity tracking state
   const [activityTracking, setActivityTracking] = useState(isActivityTrackingEnabled)
 
-  // Biometric state
   const [bioAvailable, setBioAvailable] = useState(false)
   const [bioEnrolled, setBioEnrolled] = useState(isBiometricEnrolled())
   const [bioLoading, setBioLoading] = useState(false)
 
-  // Device permission state
   type PermState = 'granted' | 'denied' | 'prompt' | 'unsupported'
   const [cameraPermission, setCameraPermission] = useState<PermState>('unsupported')
   const [locationPermission, setLocationPermission] = useState<PermState>('unsupported')
 
-  // Check biometric availability + device permissions
   useEffect(() => {
     let cancelled = false
     async function check() {
@@ -78,7 +74,7 @@ export const PinSetupPanel = () => {
             setCameraPermission(cam.state as PermState)
             cam.onchange = () => setCameraPermission(cam.state as PermState)
           }
-        } catch { /* browser doesn't support querying camera */ }
+        } catch { }
 
         try {
           const geo = await navigator.permissions.query({ name: 'geolocation' })
@@ -86,7 +82,7 @@ export const PinSetupPanel = () => {
             setLocationPermission(geo.state as PermState)
             geo.onchange = () => setLocationPermission(geo.state as PermState)
           }
-        } catch { /* browser doesn't support querying geolocation */ }
+        } catch { }
       }
     }
     check()
@@ -100,7 +96,6 @@ export const PinSetupPanel = () => {
     setPendingAction(null)
   }, [setError])
 
-  // Escape key to cancel PIN entry
   useEffect(() => {
     if (view === 'status') return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -224,20 +219,15 @@ export const PinSetupPanel = () => {
     'change-confirm': 'Confirm new PIN',
   }
 
-  // Status view — show enable/disable options
   if (view === 'status') {
     const timeoutEnabled = timeoutMs > 0
 
-    // App Lock is a behavior, independent of the PIN. Off→on / on→off, nothing
-    // else. With a PIN it locks to the PIN screen; without one, the password.
     const handleAppLockToggle = () => {
       const next = !appLockOn
       setAppLockEnabled(next)
       setAppLockOn(next)
     }
 
-    // PIN is a credential. Off→on collects a new PIN; on→off verifies, then
-    // removes (same path as the explicit Remove PIN action row below).
     const handlePinToggle = () => {
       if (pinEnabled) {
         resetState(); setPendingAction('remove'); setView('verify-current')
@@ -261,12 +251,10 @@ export const PinSetupPanel = () => {
           )}
 
           <SettingsColumn>
-          {/* ── Lock ─────────────────────────────────────────────── */}
           <div className="order-1">
             <SectionHeader>Lock</SectionHeader>
             <SectionCard>
 
-              {/* App Lock — the behavior: lock the instant you switch away */}
               {isAuthenticated && (
                 <SettingsToggleRow
                   icon={Lock}
@@ -281,7 +269,6 @@ export const PinSetupPanel = () => {
                 />
               )}
 
-              {/* PIN — the credential */}
               {isAuthenticated && (
                 <SettingsToggleRow
                   icon={KeyRound}
@@ -293,8 +280,6 @@ export const PinSetupPanel = () => {
                 />
               )}
 
-              {/* Change PIN — only relevant while a PIN exists. Removing a PIN is
-                  the PIN toggle itself (off → verify → delete), so no separate row. */}
               {isAuthenticated && pinEnabled && (
                 <SettingsRow
                   icon={KeyRound}
@@ -305,9 +290,6 @@ export const PinSetupPanel = () => {
                 />
               )}
 
-              {/* Face ID / Touch ID — its own unlock credential, independent of the
-                  PIN. With or without a PIN it unlocks App Lock; password is the
-                  fallback. */}
               {isAuthenticated && bioAvailable && (
                 <SettingsToggleRow
                   icon={ScanFace}
@@ -342,13 +324,11 @@ export const PinSetupPanel = () => {
           </SettingsColumn>
 
           <SettingsColumn>
-          {/* ── Permissions ──────────────────────────────────────── */}
           {showPermissions && (
             <div className="order-2">
               <SectionHeader>Permissions</SectionHeader>
               <SectionCard>
 
-                {/* Activity Tracking — a permission: background heartbeat. */}
                 {isAuthenticated && (
                   <SettingsToggleRow
                     icon={Activity}
@@ -363,9 +343,6 @@ export const PinSetupPanel = () => {
                   />
                 )}
 
-                {/* Camera / Location — granted and denied are terminal states the app
-                    cannot change; only 'prompt' is actionable, so only 'prompt' is a
-                    button. The toggle reads as status in the other two. */}
                 {cameraPermission !== 'unsupported' && (
                   <SettingsRow
                     icon={Camera}
@@ -403,7 +380,6 @@ export const PinSetupPanel = () => {
     )
   }
 
-  // PIN entry views (set, confirm, verify, change)
   return (
     <div className="h-full overflow-y-auto">
       <div className="flex flex-col items-center px-4 pb-3 md:px-5 md:pb-5 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
@@ -417,7 +393,6 @@ export const PinSetupPanel = () => {
           />
         </div>
 
-        {/* Cancel link */}
         <button
           onClick={() => { resetState(); setView('status') }}
           className="mt-5 text-[10pt] text-tertiary hover:text-primary transition-colors"

@@ -2,7 +2,6 @@ import { useMemo, useCallback, useRef, useEffect, useState, Fragment } from 'rea
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react'
 import { useSubClusters } from '../../Hooks/useSubClusters'
 import type { CalendarEvent } from '../../Types/CalendarTypes'
-import type { CalendarT2TZoom } from '../../stores/useCalendarStore'
 import { toDateKey, formatShortDayLabel } from '../../Types/CalendarTypes'
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { snapshotHtml } from './menuPress'
@@ -20,100 +19,40 @@ interface TroopsToTaskViewProps {
   onAssign: (eventId: string, userId: string) => void
   onUnassign: (eventId: string, userId: string) => void
   onDateChange: (date: Date) => void
-  /** Timeline cell granularity. Changing this remounts the view (keyed in CalendarPanel). */
-  zoom?: CalendarT2TZoom
 }
 
-/** Background vertical gridlines for one row — same tick cadence as the time header. */
-function DayGrid({ days, ticks, dayWidth }: { days: DaySlot[]; ticks: DayTick[]; dayWidth: number }) {
+function DayGrid({ days }: { days: DaySlot[] }) {
   return (
     <>
-      {days.map((day, dayIdx) =>
-        ticks.map(t => (
-          <div
-            key={`${day.dateKey}-${t.minutes}`}
-            className={`absolute top-0 bottom-0 ${tickBorder(t.kind)}`}
-            style={{ left: dayIdx * dayWidth + t.offset, width: t.width }}
-          />
-        )),
-      )}
+      {days.map((day, dayIdx) => (
+        <div
+          key={day.dateKey}
+          className={`absolute top-0 bottom-0 ${DAY_BORDER}`}
+          style={{ left: dayIdx * DAY_WIDTH, width: DAY_WIDTH }}
+        />
+      ))}
     </>
   )
 }
 
 const NAME_COL_WIDTH = 180
-const DAYS_BUFFER = 7 // 7 before + 7 after = 15 days
-const LOAD_THRESHOLD = 2 // days from edge before loading more
+const DAYS_BUFFER = 7
+const LOAD_THRESHOLD = 2
 const LANE_HEIGHT = 24
 const LANE_GAP = 2
-const ROW_PAD = 4 // top + bottom padding inside row
-const GROUP_HEADER_HEIGHT = 28 // px — collapsible sub-cluster header row (expanded state)
+const ROW_PAD = 4
+const GROUP_HEADER_HEIGHT = 28
 const MS_PER_DAY = 24 * 60 * 60 * 1000
+const DAY_WIDTH = 110
+const PX_PER_HOUR = DAY_WIDTH / 24
+const DAY_BORDER = 'border-l-2 border-l-primary/20'
 
-/** HQ / unassigned bucket — medics with no (or a stale) sub-cluster id sort here. */
 const HQ_GROUP_ID = '__hq__'
-
-/**
- * Per-zoom geometry. All three modes share the same continuous time→px axis and
- * the same infinite multi-day scroll; only the cell unit (and thus px-per-hour,
- * gridline cadence, and whether events snap to whole days) changes.
- */
-interface ZoomCfg {
-  pxPerHour: number
-  dayWidth: number
-  /** Gridline / header-tick spacing within a day, in minutes. */
-  tickMinutes: number
-  /** Day mode: collapse each event to the whole-day cells it touches. */
-  snapToDay: boolean
-}
-
-const ZOOM_CFG: Record<CalendarT2TZoom, ZoomCfg> = {
-  // 1 cell = 1 hour — original implementation.
-  hour:     { pxPerHour: 80,      dayWidth: 1920, tickMinutes: 60,   snapToDay: false },
-  // 1 cell = 20 min — finer grid, ~1.5× zoom.
-  expanded: { pxPerHour: 120,     dayWidth: 2880, tickMinutes: 20,   snapToDay: false },
-  // 1 cell = 1 day — longitudinal projection, zoomed out.
-  day:      { pxPerHour: 110 / 24, dayWidth: 110, tickMinutes: 1440, snapToDay: true },
-}
-
-type TickKind = 'day' | 'hour' | 'sub'
-interface DayTick {
-  minutes: number
-  offset: number
-  width: number
-  kind: TickKind
-  /** Hour label ("0100") for hour ticks; day ticks render the day label instead. */
-  label: string
-}
-
-/** Ticks within a single day for the given zoom — identical for every day, so memoize per cfg. */
-function buildTicks(cfg: ZoomCfg): DayTick[] {
-  const out: DayTick[] = []
-  const cellW = cfg.pxPerHour * (cfg.tickMinutes / 60)
-  for (let m = 0; m < 1440; m += cfg.tickMinutes) {
-    const kind: TickKind = m === 0 ? 'day' : m % 60 === 0 ? 'hour' : 'sub'
-    out.push({
-      minutes: m,
-      offset: (m / 60) * cfg.pxPerHour,
-      width: cellW,
-      kind,
-      label: m % 60 === 0 ? `${String(m / 60).padStart(2, '0')}00` : '',
-    })
-  }
-  return out
-}
-
-const tickBorder = (kind: TickKind): string =>
-  kind === 'day'
-    ? 'border-l-2 border-l-primary/20'
-    : kind === 'hour'
-      ? 'border-l border-l-primary/10'
-      : 'border-l border-l-primary/5'
 
 interface DaySlot {
   date: Date
   dateKey: string
-  label: string // "Mon, Mar 22"
+  label: string
 }
 
 function generateDays(centerDate: Date, before: number, after: number): DaySlot[] {
@@ -131,8 +70,7 @@ function generateDays(centerDate: Date, before: number, after: number): DaySlot[
   return days
 }
 
-/** Position an event block relative to the timeline origin (first day, hour 0) */
-function getEventPosition(event: CalendarEvent, days: DaySlot[], cfg: ZoomCfg) {
+function getEventPosition(event: CalendarEvent, days: DaySlot[]) {
   const firstDayMs = days[0].date.getTime()
   const lastDayEndMs = days[days.length - 1].date.getTime() + MS_PER_DAY
 
@@ -141,23 +79,9 @@ function getEventPosition(event: CalendarEvent, days: DaySlot[], cfg: ZoomCfg) {
 
   if (endMs <= firstDayMs || startMs >= lastDayEndMs) return null
 
-  // Day mode: snap to the whole-day cells the event touches, so a longitudinal
-  // glance shows which days a medic is committed regardless of intra-day timing.
-  if (cfg.snapToDay) {
-    const startDay = Math.floor((startMs - firstDayMs) / MS_PER_DAY)
-    const endDay = Math.floor((endMs - firstDayMs - 1) / MS_PER_DAY) // inclusive; midnight-end stays in prior day
-    const left = startDay * cfg.dayWidth
-    const width = Math.max((endDay - startDay + 1) * cfg.dayWidth, cfg.dayWidth)
-    return { left, width }
-  }
-
-  const startHoursFromOrigin = (startMs - firstDayMs) / (1000 * 60 * 60)
-  const endHoursFromOrigin = (endMs - firstDayMs) / (1000 * 60 * 60)
-
-  const left = startHoursFromOrigin * cfg.pxPerHour
-  const width = Math.max((endHoursFromOrigin - startHoursFromOrigin) * cfg.pxPerHour, 30)
-
-  return { left, width }
+  const startDay = Math.floor((startMs - firstDayMs) / MS_PER_DAY)
+  const endDay = Math.floor((endMs - firstDayMs - 1) / MS_PER_DAY)
+  return { left: startDay * DAY_WIDTH, width: Math.max((endDay - startDay + 1) * DAY_WIDTH, DAY_WIDTH) }
 }
 
 interface PositionedEvent {
@@ -167,20 +91,17 @@ interface PositionedEvent {
   lane: number
 }
 
-/** Assign non-overlapping lanes to events, sorted by start time */
-function assignLanes(assignments: CalendarEvent[], days: DaySlot[], cfg: ZoomCfg): PositionedEvent[] {
+function assignLanes(assignments: CalendarEvent[], days: DaySlot[]): PositionedEvent[] {
   const positioned: PositionedEvent[] = []
 
   for (const event of assignments) {
-    const pos = getEventPosition(event, days, cfg)
+    const pos = getEventPosition(event, days)
     if (!pos) continue
     positioned.push({ event, left: pos.left, width: pos.width, lane: 0 })
   }
 
-  // Sort by left position, then wider events first
   positioned.sort((a, b) => a.left - b.left || b.width - a.width)
 
-  // Greedy lane assignment: track the right edge of each lane
   const laneEnds: number[] = []
   for (const item of positioned) {
     let lane = 0
@@ -193,10 +114,8 @@ function assignLanes(assignments: CalendarEvent[], days: DaySlot[], cfg: ZoomCfg
   return positioned
 }
 
-export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventContextMenu, onDateChange, zoom = 'hour' }: TroopsToTaskViewProps) {
+export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventContextMenu, onDateChange }: TroopsToTaskViewProps) {
   const { resolve: resolveCategoryColor } = useCategoryColors()
-  const cfg = ZOOM_CFG[zoom]
-  const ticks = useMemo(() => buildTicks(cfg), [cfg])
   const eventContextHandler = useCallback((eventId: string) => onEventContextMenu
     ? (e: React.MouseEvent) => {
         e.preventDefault()
@@ -212,17 +131,15 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
   const initialScrollDone = useRef(false)
   const [nowLineX, setNowLineX] = useState<number | null>(null)
 
-  // Compute the horizontal pixel position of "now" relative to the timeline origin
   const computeNowX = useCallback(() => {
     const now = new Date()
     const nowKey = toDateKey(now)
     const dayIndex = days.findIndex(d => d.dateKey === nowKey)
     if (dayIndex < 0) return null
     const fractionalHours = now.getHours() + now.getMinutes() / 60
-    return dayIndex * cfg.dayWidth + fractionalHours * cfg.pxPerHour
-  }, [days, cfg])
+    return dayIndex * DAY_WIDTH + fractionalHours * PX_PER_HOUR
+  }, [days])
 
-  // Update now-line every 60 seconds
   useEffect(() => {
     const update = () => setNowLineX(computeNowX())
     update()
@@ -230,9 +147,8 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     return () => clearInterval(interval)
   }, [computeNowX])
 
-  const totalWidth = NAME_COL_WIDTH + days.length * cfg.dayWidth
+  const totalWidth = NAME_COL_WIDTH + days.length * DAY_WIDTH
 
-  // Filter to timed events that fall within our buffered range
   const visibleEvents = useMemo(() => {
     const firstKey = days[0].dateKey
     const lastKey = days[days.length - 1].dateKey
@@ -243,7 +159,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     })
   }, [events, days])
 
-  // Assignments per medic — lane-resolved
   const medicLanes = useMemo(() => {
     const raw = new Map<string, CalendarEvent[]>()
     for (const medic of medics) raw.set(medic.id, [])
@@ -256,17 +171,16 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     }
     const map = new Map<string, PositionedEvent[]>()
     for (const [id, evts] of raw) {
-      map.set(id, assignLanes(evts, days, cfg))
+      map.set(id, assignLanes(evts, days))
     }
     return map
-  }, [medics, visibleEvents, days, cfg])
+  }, [medics, visibleEvents, days])
 
   const unassignedLanes = useMemo(() =>
-    assignLanes(visibleEvents.filter(e => e.assigned_to.length === 0), days, cfg),
-    [visibleEvents, days, cfg]
+    assignLanes(visibleEvents.filter(e => e.assigned_to.length === 0), days),
+    [visibleEvents, days]
   )
 
-  // ── Sub-cluster grouping — collapsible personnel tree (mirrors SupervisorTree) ──
   const { subClusters } = useSubClusters()
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const toggleGroup = useCallback((id: string) => {
@@ -278,9 +192,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     })
   }, [])
 
-  // Only group when the clinic actually defines sub-clusters; otherwise the view
-  // stays a flat personnel list (unchanged behavior). Medics keep their incoming
-  // order within each bucket — no alphabetical re-sort.
   const grouped = subClusters.length > 0
   const medicGroups = useMemo(() => {
     const knownIds = new Set(subClusters.map(s => s.id))
@@ -293,14 +204,9 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
       const key = m.subClusterId && knownIds.has(m.subClusterId) ? m.subClusterId : HQ_GROUP_ID
       byId.get(key)!.medics.push(m)
     }
-    // Drop any empty group — the HQ bucket and every real sub-cluster header
-    // render only when they hold at least one (filter-surviving) medic.
     return groups.filter(g => g.medics.length > 0)
   }, [medics, subClusters])
 
-  // Roll a collapsed group's members up into one lane-stacked summary bar so the
-  // cluster's commitments stay visible at a glance even while its rows are hidden.
-  // An event assigned to several members of the same group renders once (deduped).
   const groupRollupLanes = useMemo(() => {
     const map = new Map<string, PositionedEvent[]>()
     for (const g of medicGroups) {
@@ -311,18 +217,15 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
         if (seen.has(e.id)) continue
         if (e.assigned_to.some(id => memberIds.has(id))) { seen.add(e.id); evts.push(e) }
       }
-      map.set(g.id, assignLanes(evts, days, cfg))
+      map.set(g.id, assignLanes(evts, days))
     }
     return map
-  }, [medicGroups, visibleEvents, days, cfg])
+  }, [medicGroups, visibleEvents, days])
 
-  // Number of personnel grid tracks (group headers + visible medic rows + unassigned),
-  // so the trailing 1fr footer stays last and the now-line's `1 / -2` span is correct.
   const personnelTrackCount = (grouped
     ? medicGroups.reduce((n, g) => n + 1 + (collapsedGroups.has(g.id) ? 0 : g.medics.length), 0)
     : medics.length) + (unassignedLanes.length > 0 ? 1 : 0)
 
-  // Scroll to current time on mount (or selected date center if not today)
   useEffect(() => {
     if (initialScrollDone.current) return
     const el = scrollRef.current
@@ -334,27 +237,24 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     const todayIndex = days.findIndex(d => d.dateKey === todayKey)
 
     if (todayIndex >= 0) {
-      // Center on current time within today
       const fractionalHours = now.getHours() + now.getMinutes() / 60
-      const nowX = todayIndex * cfg.dayWidth + fractionalHours * cfg.pxPerHour
+      const nowX = todayIndex * DAY_WIDTH + fractionalHours * PX_PER_HOUR
       const sl = Math.max(0, nowX - viewportWidth / 2)
       el.scrollLeft = sl
       el.style.setProperty('--sl', String(sl))
       initialScrollDone.current = true
     } else {
-      // Fallback: center on the selected date
       const dayIndex = days.findIndex(d => d.dateKey === toDateKey(date))
       if (dayIndex >= 0) {
-        const dayLeft = dayIndex * cfg.dayWidth
-        const sl = Math.max(0, dayLeft - viewportWidth / 2 + cfg.dayWidth / 2)
+        const dayLeft = dayIndex * DAY_WIDTH
+        const sl = Math.max(0, dayLeft - viewportWidth / 2 + DAY_WIDTH / 2)
         el.scrollLeft = sl
         el.style.setProperty('--sl', String(sl))
         initialScrollDone.current = true
       }
     }
-  }, [days, date, cfg])
+  }, [days, date])
 
-  // Re-center when date changes externally (nav buttons)
   const prevDateRef = useRef(toDateKey(date))
   useEffect(() => {
     const newKey = toDateKey(date)
@@ -366,17 +266,15 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
 
     let dayIndex = days.findIndex(d => d.dateKey === newKey)
     if (dayIndex < 0) {
-      // Date outside buffer — regenerate
       setDays(generateDays(date, DAYS_BUFFER, DAYS_BUFFER))
       return
     }
 
-    const dayLeft = dayIndex * cfg.dayWidth
+    const dayLeft = dayIndex * DAY_WIDTH
     const viewportWidth = el.clientWidth - NAME_COL_WIDTH
-    el.scrollTo({ left: Math.max(0, dayLeft - viewportWidth / 2 + cfg.dayWidth / 2), behavior: 'smooth' })
-  }, [date, days, cfg])
+    el.scrollTo({ left: Math.max(0, dayLeft - viewportWidth / 2 + DAY_WIDTH / 2), behavior: 'smooth' })
+  }, [date, days])
 
-  // IntersectionObserver to detect which day is visible → update label
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -402,31 +300,26 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     return () => observer.disconnect()
   }, [days])
 
-  // Infinite scroll — load more days at edges
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
 
-    // Drive sticky event titles via CSS custom property (no React re-renders)
     el.style.setProperty('--sl', String(el.scrollLeft))
 
     const { scrollLeft, scrollWidth, clientWidth } = el
-    const dayPixelWidth = cfg.dayWidth
+    const dayPixelWidth = DAY_WIDTH
 
-    // Near left edge — prepend days
     if (scrollLeft < dayPixelWidth * LOAD_THRESHOLD) {
       const firstDay = days[0].date
       const newFirst = new Date(firstDay)
       newFirst.setDate(newFirst.getDate() - DAYS_BUFFER)
       const newDays = generateDays(newFirst, 0, DAYS_BUFFER - 1)
       setDays(prev => [...newDays, ...prev])
-      // Maintain scroll position
       requestAnimationFrame(() => {
-        el.scrollLeft += newDays.length * cfg.dayWidth
+        el.scrollLeft += newDays.length * DAY_WIDTH
       })
     }
 
-    // Near right edge — append days
     if (scrollLeft + clientWidth > scrollWidth - dayPixelWidth * LOAD_THRESHOLD) {
       const lastDay = days[days.length - 1].date
       const newFirst = new Date(lastDay)
@@ -434,7 +327,7 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
       const newDays = generateDays(newFirst, 0, DAYS_BUFFER - 1)
       setDays(prev => [...prev, ...newDays])
     }
-  }, [days, cfg])
+  }, [days])
 
   const prevDay = useCallback(() => {
     const d = new Date(date)
@@ -485,10 +378,8 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
         </div>
 
         <div className="flex-1 relative">
-          {/* Hour grid lines with day dividers */}
-          <DayGrid days={days} ticks={ticks} dayWidth={cfg.dayWidth} />
+          <DayGrid days={days} />
 
-          {/* Event blocks — stacked in lanes */}
           {positioned.map(({ event, left, width, lane }) => {
             return (
               <button
@@ -527,7 +418,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
     )
   }
 
-  /** Collapsible sub-cluster header row. Collapsed → rolls members' events up into one summary lane. */
   const renderGroupHeader = (group: { id: string; name: string; medics: ClinicMedic[] }) => {
     const collapsed = collapsedGroups.has(group.id)
     const rollup = collapsed ? (groupRollupLanes.get(group.id) ?? []) : []
@@ -548,8 +438,7 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
           <span className="text-[9pt] font-semibold uppercase tracking-wider text-tertiary truncate flex-1">{group.name}</span>
         </button>
         <div className="flex-1 relative">
-          <DayGrid days={days} ticks={ticks} dayWidth={cfg.dayWidth} />
-          {/* Rolled-up commitment bars while collapsed */}
+          <DayGrid days={days} />
           {rollup.map(({ event, left, width, lane }) => (
             <button
               key={event.id}
@@ -589,7 +478,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
       onScroll={handleScroll}
     >
       <div className="relative" style={{ minWidth: totalWidth, display: 'grid', gridTemplateRows: `auto repeat(${personnelTrackCount}, auto) 1fr` }}>
-        {/* Current time indicator — vertical red line spanning content rows (excludes trailing 1fr footer) */}
         {nowLineX !== null && (
           <div
             className="absolute top-0 bottom-0 z-[11] pointer-events-none"
@@ -602,9 +490,7 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
           </div>
         )}
 
-        {/* Time header with day boundaries */}
         <div className="sticky top-0 z-10 flex items-stretch bg-themewhite border-b border-primary/10">
-          {/* Date nav in personnel column */}
           <div className="sticky left-0 z-20 shrink-0 border-r border-primary/10 flex items-center justify-between px-1.5 py-1 bg-themewhite" style={{ width: NAME_COL_WIDTH }}>
             <button onClick={prevDay} className="w-6 h-6 flex items-center justify-center rounded-full text-tertiary hover:text-primary transition-colors active:scale-95">
               <ChevronLeft className="w-3.5 h-3.5" />
@@ -617,27 +503,19 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
             </button>
           </div>
 
-          {/* Tick labels with day dividers — cadence follows the zoom (hour / 20-min / day) */}
           {days.map(day => (
-            <div key={day.dateKey} className="flex shrink-0" ref={(el) => setDayRef(day.dateKey, el)} data-day-key={day.dateKey}>
-              {ticks.map(t => (
-                <div
-                  key={t.minutes}
-                  className={`px-1 py-1.5 ${tickBorder(t.kind)}`}
-                  style={{ width: t.width }}
-                >
-                  {t.kind === 'day' ? (
-                    <span className="text-[9pt] font-semibold text-primary truncate">{day.label}</span>
-                  ) : t.kind === 'hour' ? (
-                    <span className="text-[9pt] font-mono text-tertiary">{t.label}</span>
-                  ) : null}
-                </div>
-              ))}
+            <div
+              key={day.dateKey}
+              className={`shrink-0 px-1 py-1.5 ${DAY_BORDER}`}
+              style={{ width: DAY_WIDTH }}
+              ref={(el) => setDayRef(day.dateKey, el)}
+              data-day-key={day.dateKey}
+            >
+              <span className="text-[9pt] font-semibold text-primary truncate">{day.label}</span>
             </div>
           ))}
         </div>
 
-        {/* Personnel rows — grouped into collapsible sub-cluster sections when the clinic defines any. */}
         {(grouped
           ? medicGroups.map(group => (
               <Fragment key={group.id}>
@@ -648,7 +526,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
           : medics.map(renderMedicRow)
         )}
 
-        {/* Unassigned events row */}
         {unassignedLanes.length > 0 && (() => {
           const laneCount = Math.max(...unassignedLanes.map(p => p.lane)) + 1
           const rowHeight = Math.max(ROW_PAD * 2 + laneCount * (LANE_HEIGHT + LANE_GAP), 52)
@@ -658,7 +535,7 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
                 <span className="text-[9pt] font-semibold text-themeredred">UNASSIGNED</span>
               </div>
               <div className="flex-1 relative">
-                <DayGrid days={days} ticks={ticks} dayWidth={cfg.dayWidth} />
+                <DayGrid days={days} />
 
                 {unassignedLanes.map(({ event, left, width, lane }) => (
                   <button
@@ -689,7 +566,6 @@ export function TroopsToTaskView({ date, events, medics, onSelectEvent, onEventC
           )
         })()}
 
-        {/* Bottom padding */}
         <div className="h-20" />
       </div>
 

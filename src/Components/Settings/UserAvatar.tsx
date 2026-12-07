@@ -8,13 +8,10 @@ interface UserAvatarProps {
   firstName: string | null | undefined
   lastName: string | null | undefined
   className?: string
-  /** Encrypted custom photo when avatarId === 'custom' (from fetch_profiles_by_ids / roster). */
   avatarBlob?: AvatarBlob | null
-  /** Lets the signed-in user render their own seeded custom photo without a blob. */
   userId?: string | null
 }
 
-/** Renders a user's custom photo, preset avatar (SVG), or initials fallback. */
 export function UserAvatar({ avatarId, firstName, lastName, className = 'w-10 h-10', avatarBlob, userId }: UserAvatarProps) {
   const customUrl = useResolvedAvatar(avatarId, avatarBlob, userId)
   const avatar = avatarId && avatarId !== 'custom' ? profileAvatars.find(a => a.id === avatarId) : undefined
@@ -35,7 +32,6 @@ export function UserAvatar({ avatarId, firstName, lastName, className = 'w-10 h-
     )
   }
 
-  // Initials fallback
   const initials = getInitials(firstName, lastName)
 
   return (

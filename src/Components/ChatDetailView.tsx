@@ -633,7 +633,7 @@ export function ChatDetailView({
   const mediaPaste = media.onPaste
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (mediaPaste(e)) return
-    const plain = e.clipboardData.getData('text/plain')
+    const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
     if (!plain) return
     e.preventDefault()
     const el = e.currentTarget

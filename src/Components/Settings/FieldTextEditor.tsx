@@ -8,7 +8,6 @@ import type { FieldInfo } from '../../Utilities/templateParser';
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ListGroupLabel } from '@/Components/primitives/Section'
 
-// ─── Segment helpers ─────────────────────────────────────────────────
 
 type Segment = { type: 'text'; value: string } | { type: 'field'; label: string };
 
@@ -28,7 +27,6 @@ function toSegments(value: string, fields: Record<string, FieldInfo>): Segment[]
     return segs;
 }
 
-// ─── DOM helpers ─────────────────────────────────────────────────────
 
 function makePill(label: string, field: FieldInfo | undefined): HTMLSpanElement {
     const pill = document.createElement('span');
@@ -36,7 +34,6 @@ function makePill(label: string, field: FieldInfo | undefined): HTMLSpanElement 
     if (field) pill.setAttribute('data-field-info', JSON.stringify(field));
     pill.contentEditable = 'false';
 
-    // Base pill styling
     const base = 'inline-flex items-center gap-0.5 px-2 py-0.5 mx-0.5 rounded-full text-[9pt] font-medium cursor-pointer select-none align-baseline';
 
     if (field?.type === 'dropdown') {
@@ -69,7 +66,6 @@ function renderToDOM(el: HTMLElement, segments: Segment[], fields: Record<string
             el.appendChild(makePill(seg.label, fields[seg.label]));
         }
     }
-    // Ensure trailing cursor target after a pill
     const last = el.lastChild;
     if (last && last.nodeType !== Node.TEXT_NODE) {
         el.appendChild(document.createTextNode('\u200B'));
@@ -103,13 +99,11 @@ function readEditorDOM(el: HTMLElement, fields: Record<string, FieldInfo>): { va
 
     walkChildren(el, false);
 
-    // Trim leading/trailing newlines added by browser (preserve intentional spaces)
     value = value.replace(/^\n+/, '').replace(/\n$/, '');
 
     return { value, activeLabels };
 }
 
-// ─── Component ───────────────────────────────────────────────────────
 
 interface FieldTextEditorProps {
     value: string;
@@ -118,13 +112,9 @@ interface FieldTextEditorProps {
     onFieldsChange: (fields: Record<string, FieldInfo>) => void;
     placeholder?: string;
     autoFocus?: boolean;
-    /** CSS-hide (display:none) the editor while an in-card insert panel shows — keeps
-     *  it MOUNTED so the saved caret Range survives until insertField runs. */
     hidden?: boolean;
 }
 
-/** Imperative handle: the host commits an insert (built in its rightFooter) through
- *  this, after un-hiding the editor, so the pill lands at the preserved caret. */
 export interface FieldEditorHandle {
     insertField: (label: string, field: FieldInfo) => void;
 }
@@ -137,11 +127,8 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
     const skipNextSync = useRef(false);
     const savedRangeRef = useRef<Range | null>(null);
     const [editingField, setEditingField] = useState<{ label: string; rect: DOMRect } | null>(null);
-    // Inside an OverlayStack, tapping a pill DRILLS the card (morph); outside one it
-    // falls back to the anchored FieldEditPopover below.
     const stackNav = useContext(StackNavContext);
 
-    // ── Save selection whenever cursor moves inside the editor ──
     useEffect(() => {
         const handleSelChange = () => {
             const el = editorRef.current;
@@ -155,7 +142,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         return () => document.removeEventListener('selectionchange', handleSelChange);
     }, []);
 
-    // ── Initial render ──
     useEffect(() => {
         const el = editorRef.current;
         if (!el) return;
@@ -169,7 +155,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         }
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // ── Re-render DOM when value/fields change from outside ──
     useEffect(() => {
         if (skipNextSync.current) { skipNextSync.current = false; return; }
         const prev = lastSyncedRef.current;
@@ -182,14 +167,12 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         lastSyncedRef.current = { value, fields };
     }, [value, fields]);
 
-    // ── Sync state from DOM on every input ──
     const syncFromDOM = useCallback((currentFields: Record<string, FieldInfo>) => {
         const el = editorRef.current;
         if (!el) return;
 
         const { value: newValue, activeLabels } = readEditorDOM(el, currentFields);
 
-        // Clean up removed fields
         const removed = Object.keys(currentFields).filter(k => !activeLabels.has(k));
         let nextFields = currentFields;
         if (removed.length > 0) {
@@ -207,14 +190,12 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         syncFromDOM(fields);
     }, [fields, syncFromDOM]);
 
-    // ── Copy: plain text with [label] markers + HTML with pill metadata ──
     const handleCopy = useCallback((e: React.ClipboardEvent) => {
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
 
         const fragment = sel.getRangeAt(0).cloneContents();
 
-        // Plain text: convert pills to [label]
         let plain = '';
         const walkText = (node: Node) => {
             if (node.nodeType === Node.TEXT_NODE) {
@@ -227,7 +208,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         };
         for (const c of fragment.childNodes) walkText(c);
 
-        // HTML: browser serializes the fragment including data-field-info attrs
         const wrap = document.createElement('div');
         wrap.appendChild(fragment);
 
@@ -236,7 +216,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         e.preventDefault();
     }, []);
 
-    // ── Cut: copy + delete selection + sync ──
     const handleCut = useCallback((e: React.ClipboardEvent) => {
         handleCopy(e);
         const sel = window.getSelection();
@@ -244,7 +223,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         syncFromDOM(fields);
     }, [handleCopy, fields, syncFromDOM]);
 
-    // ── Paste: reconstruct pills from HTML, or insert plain text ──
     const handlePaste = useCallback((e: React.ClipboardEvent) => {
         e.preventDefault();
         const el = editorRef.current;
@@ -260,9 +238,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         const html = e.clipboardData.getData('text/html');
 
         if (html && html.includes('data-field')) {
-            // Came from our editor — parse and reconstruct pills
-            // DOMParser, not innerHTML on a live-document div: the latter fetches
-            // <img src> and fires onerror handlers from whatever is on the clipboard.
             const temp = new DOMParser().parseFromString(html, 'text/html').body;
 
             const walk = (parent: Node) => {
@@ -291,8 +266,7 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
             };
             walk(temp);
         } else {
-            // Plain text fallback
-            const text = e.clipboardData.getData('text/plain') || '';
+            const text = (e.clipboardData.getData('text/plain') || '').replace(/\r\n?/g, '\n');
             if (text) fragment.appendChild(document.createTextNode(text));
         }
 
@@ -301,7 +275,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         sel.removeAllRanges();
         sel.addRange(range);
 
-        // Sync state
         const { value: newValue } = readEditorDOM(el, newFields);
         lastSyncedRef.current = { value: newValue, fields: newFields };
         skipNextSync.current = true;
@@ -309,7 +282,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         onFieldsChange(newFields);
     }, [fields, onChange, onFieldsChange]);
 
-    // ── Insert field pill at saved cursor position ──
     const handleInsert = useCallback((label: string, field: FieldInfo) => {
         const el = editorRef.current;
         if (!el) return;
@@ -319,7 +291,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         const pill = makePill(label, field);
         const spacer = document.createTextNode('\u200B');
 
-        // Restore the saved range (cursor was inside editor before popover stole focus)
         const saved = savedRangeRef.current;
         if (saved && el.contains(saved.startContainer)) {
             if (sel) {
@@ -335,7 +306,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
             sel?.removeAllRanges();
             sel?.addRange(after);
         } else {
-            // No saved position — append at end
             el.appendChild(pill);
             el.appendChild(spacer);
             if (sel) {
@@ -357,11 +327,8 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         onFieldsChange(newFields);
     }, [fields, onChange, onFieldsChange]);
 
-    // Host commits an insert through this (after un-hiding the editor).
     useImperativeHandle(ref, () => ({ insertField: handleInsert }), [handleInsert]);
 
-    // ── Delete field — DOM path when mounted, string path when the editor has been
-    //    unmounted by a drill (editorRef is null; operate on the value string). ──
     const handleDeleteField = useCallback((label: string) => {
         const el = editorRef.current;
         const newFields = { ...fields };
@@ -384,8 +351,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         el?.focus();
     }, [fields, value, onChange, onFieldsChange]);
 
-    // ── Update default for a dropdown — same mounted/unmounted split. When drilled,
-    //    the pill re-renders with the new default on remount (from `fields`). ──
     const handleSetDefault = useCallback((label: string, defaultValue: string) => {
         const newField = { ...fields[label], defaultValue };
         const newFields = { ...fields, [label]: newField };
@@ -400,14 +365,12 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         skipNextSync.current = true;
         onFieldsChange(newFields);
 
-        // Fallback popover only: keep it open with the refreshed rect.
         if (el) {
             const newPill = el.querySelector(`[data-field="${CSS.escape(label)}"]`);
             if (newPill) setEditingField({ label, rect: newPill.getBoundingClientRect() });
         }
     }, [fields, onFieldsChange]);
 
-    // ── Drill screen for editing a placed pill (default + delete) ──
     const openEditScreen = useCallback((label: string, field: FieldInfo) => {
         if (!stackNav) return;
         stackNav.pushScreen({
@@ -428,7 +391,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         });
     }, [stackNav, handleDeleteField, handleSetDefault]);
 
-    // ── Pill tap → drill (in-stack) or anchored popover (fallback) ──
     const handleClick = useCallback((e: React.MouseEvent) => {
         const target = e.target as HTMLElement;
         const pill = target.closest('[data-field]') as HTMLElement | null;
@@ -444,7 +406,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
         }
     }, [fields, stackNav, openEditScreen]);
 
-    // ── Popover portal ──
     const popover = editingField && fields[editingField.label] && createPortal(
         <FieldEditPopover
             label={editingField.label}
@@ -486,7 +447,6 @@ export const FieldTextEditor = forwardRef<FieldEditorHandle, FieldTextEditorProp
 });
 FieldTextEditor.displayName = 'FieldTextEditor';
 
-// ─── Pill edit drill body (default selector; delete rides the screen footer) ──
 const PillEditBody = ({
     label, field, onSetDefault,
 }: {
@@ -523,7 +483,6 @@ const PillEditBody = ({
     );
 };
 
-// ─── Field Edit Popover ──────────────────────────────────────────────
 
 interface FieldEditPopoverProps {
     label: string;
@@ -536,7 +495,6 @@ interface FieldEditPopoverProps {
 
 const FieldEditPopover = ({ label, field, rect, onDelete, onSetDefault, onClose }: FieldEditPopoverProps) => {
     const ref = useRef<HTMLDivElement>(null);
-    // Anchor-popover z: ride the overlay stack (floors above the host overlay if any).
     const ceiling = useContext(OverlayStackContext);
     const z = Math.max(Z.POPOVER, ceiling);
 

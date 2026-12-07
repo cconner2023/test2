@@ -24,6 +24,9 @@ export interface ContextMenuItem {
    *  on select via native navigation. Ignored when the item is disabled. */
   href?: string
   destructive?: boolean
+  /** Accent class for the label + icon (list layout) — e.g. a station's highlight
+   *  colour. Loses to disabled / destructive. */
+  tone?: string
   disabled?: boolean
   /** Explicit ActionButton variant — wins over destructive/disabled. Use for 'success' etc. */
   variant?: ActionButtonVariant

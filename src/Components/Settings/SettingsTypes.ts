@@ -1,9 +1,5 @@
-/**
- * Shared types and constants for the Settings panel system.
- */
 import type React from 'react';
 
-/** Named panel IDs — replaces the old magic-integer system. */
 export const PANEL = {
     CLOSE: -1,
     BACK_TO_MAIN: -2,
@@ -34,7 +30,6 @@ export const PANEL = {
 
 export type PanelId = (typeof PANEL)[keyof typeof PANEL];
 
-/** Maps a numeric panel ID to the activePanel string it should navigate to. */
 export const PANEL_TARGET: Partial<Record<PanelId, string>> = {
     [PANEL.RELEASE_NOTES]: 'release-notes',
     [PANEL.AVATAR_PICKER]: 'avatar-picker',
@@ -195,12 +190,5 @@ export function settingsRowText(id: PanelId): { label: string; subtitle?: string
 }
 
 export type SettingsItem =
-    /**
-     * `key` and `activeWhen` exist for the case where several rows share one
-     * PanelId — the Clusters section renders one row per cluster a loaned
-     * supervisor administers, and all of them open PANEL.CLINIC. `key` keeps the
-     * React keys distinct; `activeWhen` narrows the rail highlight to the row
-     * whose cluster is the one currently being administered.
-     */
     | { type: 'option'; icon: React.ReactNode; label: string; subtitle?: string; action: () => void; color: string; id: PanelId; disabled?: boolean; badge?: number; dot?: boolean; key?: string; activeWhen?: boolean }
     | { type: 'header'; label: string };

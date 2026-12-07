@@ -25,6 +25,7 @@ export const MAX_SCALE = 60
 export const TAP_SLOP = 6
 export const FILL_X = 0.9
 export const FILL_Y = 0.82
+export const TARGET_AREA = 0.55
 
 export function isoAngles(t: number): IsoAngles {
   const yaw = MAX_YAW * t
@@ -36,6 +37,7 @@ export interface Frame {
   rect: { x: number; y: number; w: number; h: number }
   z0: number
   z1: number
+  targeted?: boolean
 }
 
 export function bandCenter(band: Band): { cx: number; cy: number } {
@@ -102,7 +104,11 @@ export function fitFrame(frame: Frame, t: number, band: Band): Cam {
   const bh = Math.max(maxY - minY, 0.001)
   const w = Math.max(band.r - band.l, 1)
   const h = Math.max(band.b - band.t, 1)
-  const s = clampScale(Math.min((w * FILL_X) / bw, (h * FILL_Y) / bh))
+  const fit = Math.min((w * FILL_X) / bw, (h * FILL_Y) / bh)
+  const footprint = rect.w * rect.h * a.cp + Math.abs(z1 - z0) * a.sp * bw
+  const areaFit = footprint > 1e-9 ? Math.sqrt((TARGET_AREA * w * h) / footprint) : fit
+  const tightFit = Math.min(w / bw, h / bh)
+  const s = clampScale(frame.targeted ? Math.min(Math.max(fit, areaFit), tightFit) : fit)
   const mx = (maxX + minX) / 2
   const my = (maxY + minY) / 2
   const ry = my / Math.max(a.cp, 0.3)
@@ -121,6 +127,16 @@ export function panFrom(from: Cam, dxPx: number, dyPx: number, t: number): { x: 
     x: from.x + rx * a.ca + ry * a.sa,
     y: from.y - rx * a.sa + ry * a.ca,
   }
+}
+
+export function niceStep(raw: number): number {
+  return Math.pow(2, Math.round(Math.log2(Math.max(raw, 1e-6))))
+}
+
+export function lerpScale(from: number, to: number, k: number): number {
+  const a = Math.log(Math.max(from, 1e-6))
+  const b = Math.log(Math.max(to, 1e-6))
+  return Math.exp(a + (b - a) * k)
 }
 
 export function springK(dt: number, reduced: boolean): number {

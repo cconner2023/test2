@@ -56,9 +56,6 @@ export function ChildClinicRosterBody({
     setLoading(false)
   }, [clinicId])
 
-  // The fetch is the external system this effect synchronizes with, so the write
-  // happens in its continuation, not in the effect body. `alive` drops a reply
-  // that lands after the cluster changed — it would have painted the wrong roster.
   useEffect(() => {
     let alive = true
     void (async () => {

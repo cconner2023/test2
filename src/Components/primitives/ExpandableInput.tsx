@@ -2,15 +2,18 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { X, Brackets } from 'lucide-react';
 import { useTextExpander } from '@/Hooks/useTextExpander';
 import { useTemplateSession } from '@/Hooks/useTemplateSession';
-import { TextExpanderSuggestion } from '@/Components/TextExpanderSuggestion';
+import { TextExpanderSuggestion, EXPANDER_LIST_ID, EXPANDER_BAR_H, expanderOptionId } from '@/Components/TextExpanderSuggestion';
 import { TextTemplatePicker } from '@/Components/TextTemplatePicker';
 import { TemplateOverlay } from '@/Components/TemplateOverlay';
+import { TOUCH_HIT } from '@/Components/primitives/HeaderPill';
+import { useIsMobile } from '@/Hooks/useIsMobile';
 import type { TextExpander } from '@/Data/User';
+import type { MergedTextExpander } from '@/Hooks/useMergedNoteContent';
 
 interface ExpandableInputProps {
     value: string;
     onChange: (value: string) => void;
-    expanders: TextExpander[];
+    expanders: MergedTextExpander[];
     placeholder?: string;
     className?: string;
     /** Render as <textarea> instead of <input> */
@@ -18,8 +21,6 @@ interface ExpandableInputProps {
     onClick?: (e: React.MouseEvent) => void;
     /** Suppress the trailing clear (X) button — use when matching a plain text-input look. */
     hideClear?: boolean;
-    /** Drop the template trigger's gutter inset so it lines up with a px-0 field. */
-    flush?: boolean;
 }
 
 export function ExpandableInput({
@@ -31,13 +32,13 @@ export function ExpandableInput({
     multiline = false,
     onClick,
     hideClear = false,
-    flush = false,
 }: ExpandableInputProps) {
     const [cursorPosition, setCursorPosition] = useState(0);
     const [focused, setFocused] = useState(false);
     const [pickerOpen, setPickerOpen] = useState(false);
+    const touch = useIsMobile();
     const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
-    const triggerRef = useRef<HTMLButtonElement>(null);
+    const triggerRef = useRef<HTMLSpanElement>(null);
 
     const { suggestions, selectedIndex, accept, dismiss, selectNext, selectPrev } =
         useTextExpander({ text: value, cursorPosition, expanders });
@@ -53,7 +54,7 @@ export function ExpandableInput({
         endSession,
     } = useTemplateSession();
 
-    const hasSuggestions = suggestions.length > 0 && !templateSession.isActive;
+    const hasSuggestions = focused && suggestions.length > 0 && !templateSession.isActive;
     const hasValue = value.trim().length > 0;
     const showClose = focused || hasValue;
     // Browse affordance: only on multiline note editors that actually have templates,
@@ -189,8 +190,8 @@ export function ExpandableInput({
     const handleFocus = useCallback(() => setFocused(true), []);
     const handleBlur = useCallback(() => {
         if (templateSession.isActive) endSession();
-        if (!value.trim()) setFocused(false);
-    }, [value, templateSession.isActive, endSession]);
+        setFocused(false);
+    }, [templateSession.isActive, endSession]);
 
     // Auto-resize textarea to fit content
     useEffect(() => {
@@ -215,6 +216,12 @@ export function ExpandableInput({
         onClick,
         placeholder,
         className: `${className} flex-1 min-w-0`,
+        style: touch && hasSuggestions ? { scrollMarginBottom: EXPANDER_BAR_H } : undefined,
+        role: 'combobox' as const,
+        'aria-expanded': hasSuggestions,
+        'aria-autocomplete': 'list' as const,
+        'aria-controls': hasSuggestions ? EXPANDER_LIST_ID : undefined,
+        'aria-activedescendant': hasSuggestions ? expanderOptionId(selectedIndex) : undefined,
     };
 
     return (
@@ -254,6 +261,7 @@ export function ExpandableInput({
                     selectedIndex={selectedIndex}
                     onDismiss={dismiss}
                     onAccept={handleAccept}
+                    anchorRef={inputRef}
                 />
             )}
             {templateSession.isActive && templateSession.activeNode && (
@@ -270,20 +278,24 @@ export function ExpandableInput({
                 />
             )}
             {showTemplatesTrigger && !hasSuggestions && (
-                <button
+                <span
                     ref={triggerRef}
-                    type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setPickerOpen((o) => !o)}
-                    className={`absolute bottom-0 z-10 w-12 h-12 flex items-center ${flush ? 'left-0 justify-start' : 'left-0.5 justify-center'}`}
-                    aria-label="Browse text templates"
+                    className="absolute top-0 right-0 z-10"
                 >
-                    <span
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center backdrop-blur-sm shadow-sm transition-colors active:scale-95 ${pickerOpen ? 'text-themeblue2 bg-themeblue2/10' : 'text-tertiary bg-themewhite2/90'}`}
+                    <button
+                        type="button"
+                        onClick={() => setPickerOpen((o) => !o)}
+                        aria-label="Browse text templates"
+                        title="Browse text templates"
+                        style={{ borderRadius: touch ? 12 : 10 }}
+                        className={`relative shrink-0 flex items-center justify-center active:scale-95 transition-all duration-200 ${TOUCH_HIT} ${
+                            touch ? 'w-11 h-11' : 'w-9 h-9'
+                        } ${pickerOpen ? 'bg-themeblue2/20 text-primary' : 'bg-themewhite2 text-themeblue1'}`}
                     >
-                        <Brackets size={17} />
-                    </span>
-                </button>
+                        <Brackets size={touch ? 22 : 20} />
+                    </button>
+                </span>
             )}
             <TextTemplatePicker
                 isOpen={pickerOpen}

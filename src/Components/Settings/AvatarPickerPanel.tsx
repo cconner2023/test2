@@ -24,7 +24,6 @@ export const AvatarPickerPanel = ({
         <SettingsPage className="h-full" split={false}>
             <div>
                 <div className="grid grid-cols-3 gap-4 justify-items-center @md/page:grid-cols-4 @2xl/page:grid-cols-6 @4xl/page:grid-cols-8 @6xl/page:grid-cols-10">
-                    {/* Initials avatar */}
                     <button
                         onClick={() => onSelect('initials')}
                         className="relative w-16 h-16 rounded-full overflow-hidden transition-all active:scale-95
@@ -38,7 +37,6 @@ export const AvatarPickerPanel = ({
                         )}
                     </button>
 
-                    {/* Custom image avatar (if uploaded) */}
                     {customImage && (
                         <div className="relative">
                             <button
@@ -62,7 +60,6 @@ export const AvatarPickerPanel = ({
                         </div>
                     )}
 
-                    {/* SVG avatars */}
                     {avatarList.map((avatar) => (
                         <button
                             key={avatar.id}
@@ -78,7 +75,6 @@ export const AvatarPickerPanel = ({
                         </button>
                     ))}
 
-                    {/* Upload button */}
                     <button
                         onClick={() => fileInputRef.current?.click()}
                         className="w-16 h-16 rounded-full border-2 border-dashed border-tertiary/30

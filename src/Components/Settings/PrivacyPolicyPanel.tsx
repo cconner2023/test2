@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { ShieldCheck, Database, EyeOff, Server, Trash2, UserCheck, Activity, Camera, Baby, Cookie, Globe, FileCheck } from 'lucide-react'
 import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
 
-/* ── row primitive (matches PinSetupPanel / Settings card rows) ── */
 const Row = ({ icon, iconColor, title, children, border = true }: {
   icon: ReactNode
   iconColor?: string
@@ -21,17 +20,10 @@ const Row = ({ icon, iconColor, title, children, border = true }: {
   </div>
 )
 
-/**
- * Bump when this policy changes materially, and bump ACK_VERSION
- * (UserAcknowledgment.tsx) with it: the gate re-prompts on ACK_VERSION only,
- * and this number is what policy_acceptances records for document 'privacy'.
- */
 export const PRIVACY_POLICY_VERSION = 2
 
-/** Policy body without the drawer scroll shell; also rendered inline in the acceptance gate. */
 export const PrivacyPolicyContent = () => (
   <>
-      {/* ── Intro ── */}
       <div className="px-1">
         <p className="text-[10pt] text-tertiary leading-relaxed">
           We are committed to protecting your privacy. This policy explains what information we collect, how we use it, and your rights regarding your data.
@@ -39,7 +31,6 @@ export const PrivacyPolicyContent = () => (
         <p className="text-[9pt] text-tertiary mt-1">Last updated: November 2026</p>
       </div>
 
-      {/* ── Data Collection ── */}
       <div>
         <SectionHeader>Data Collection</SectionHeader>
         <SectionCard>
@@ -64,7 +55,6 @@ export const PrivacyPolicyContent = () => (
         </SectionCard>
       </div>
 
-      {/* ── Usage & Storage ── */}
       <div>
         <SectionHeader>Usage & Storage</SectionHeader>
         <SectionCard>
@@ -90,7 +80,6 @@ export const PrivacyPolicyContent = () => (
         </SectionCard>
       </div>
 
-      {/* ── Access & Control ── */}
       <div>
         <SectionHeader>Access & Control</SectionHeader>
         <SectionCard>
@@ -128,7 +117,6 @@ export const PrivacyPolicyContent = () => (
         </SectionCard>
       </div>
 
-      {/* ── Children, Cookies, Third Parties ── */}
       <div>
         <SectionHeader>Age, Cookies & Third Parties</SectionHeader>
         <SectionCard>
@@ -157,7 +145,6 @@ export const PrivacyPolicyContent = () => (
         </SectionCard>
       </div>
 
-      {/* ── Footer ── */}
       <div className="px-4 py-3 rounded-xl border border-tertiary/10 bg-tertiary/5">
         <p className="text-[9pt] text-tertiary leading-relaxed">
           This privacy policy may be updated periodically. When it changes materially, you will be asked to review and accept the updated version before continuing to use the application. Questions or concerns about this policy can be submitted through the Feedback panel.

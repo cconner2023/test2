@@ -1,17 +1,17 @@
 import { useMemo, useRef, useCallback, useState } from 'react';
 import type { TextExpander } from '../Data/User';
 
-interface UseTextExpanderInput {
+interface UseTextExpanderInput<T extends TextExpander> {
     text: string;
     cursorPosition: number;
-    expanders: TextExpander[];
+    expanders: T[];
 }
 
-interface UseTextExpanderResult {
-    suggestions: TextExpander[];
+interface UseTextExpanderResult<T extends TextExpander> {
+    suggestions: T[];
     selectedIndex: number;
     currentWord: string;
-    accept: (expander?: TextExpander) => { newText: string; newCursorPosition: number } | null;
+    accept: (expander?: T) => { newText: string; newCursorPosition: number } | null;
     dismiss: () => void;
     selectNext: () => void;
     selectPrev: () => void;
@@ -32,7 +32,7 @@ function isFuzzyMatch(typed: string, abbr: string): boolean {
     return lc.length >= Math.ceil(abbr.length * 0.4);
 }
 
-export function useTextExpander({ text, cursorPosition, expanders }: UseTextExpanderInput): UseTextExpanderResult {
+export function useTextExpander<T extends TextExpander>({ text, cursorPosition, expanders }: UseTextExpanderInput<T>): UseTextExpanderResult<T> {
     const dismissedWordRef = useRef<string>('');
     const [selectedIndex, setSelectedIndex] = useState(0);
     const prevWordRef = useRef<string>('');
@@ -59,7 +59,7 @@ export function useTextExpander({ text, cursorPosition, expanders }: UseTextExpa
         dismissedWordRef.current = '';
     }
 
-    const accept = useCallback((expander?: TextExpander) => {
+    const accept = useCallback((expander?: T) => {
         const target = expander ?? suggestions[selectedIndex];
         if (!target) return null;
         const start = cursorPosition - currentWord.length;

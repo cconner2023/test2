@@ -2,7 +2,7 @@
  * Single source of truth for the HUD loader geometry.
  *
  * Consumed by BOTH:
- *   - src/Components/HudLoader.tsx (React, runtime)
+ *   - src/Components/primitives/HudLoader.tsx (React, runtime)
  *   - vite.config.ts → injects hudSplashMarkup() into index.html's pre-React
  *     splash at build/dev time (the splash can't run JS path helpers before the
  *     bundle loads, so the markup is generated and baked in by the plugin).

@@ -49,22 +49,11 @@ function intakeUrl(passcode: string): string {
 interface Props {
   line: IntakeLine
   subClusters: SubCluster[]
-  /** Optimistic local patch so a toggle animates without a card repaint. */
   onPatch: (id: string, patch: Partial<IntakeLine>) => void
-  /** Reconcile in place (no loading flip). */
   onChanged: () => void
-  /** The line is gone — reload loudly. */
   onRemoved: () => void
 }
 
-/**
- * One intake LINE: its code, its QR, which channels it opens, and who it routes to.
- *
- * A cluster runs several — an SD phone, a CQ phone, an HQ on-call line — and each is
- * a separate credential row with its own passcode and its own routing scope. The code
- * IS the picker: the outsider holds one and never sees that the others exist, which is
- * the non-discoverability the cross-org contact model depends on.
- */
 export function IntakeLineCard({
   line, subClusters, onPatch, onChanged, onRemoved,
 }: Props) {
@@ -91,11 +80,8 @@ export function IntakeLineCard({
 
   const oncallEnabled = line.oncall_enabled === true
   const messageEnabled = line.outside_message_enabled === true
-  // Defaults true: a line minted before the column existed has intake on.
   const intakeEnabled = line.intake_enabled !== false
   const outboundEnabled = line.outbound_enabled === true
-  // Calls and one-way messages both ring the same roster, so either one makes the
-  // duty row worth showing.
   const rosterShown = oncallEnabled || messageEnabled
 
   const url = intakeUrl(line.passcode)
@@ -105,17 +91,13 @@ export function IntakeLineCard({
     try {
       bwipjs.toCanvas(canvas, { bcid: 'qrcode', text: intakeUrl(line.passcode), scale: 4, paddingwidth: 2, paddingheight: 2 })
     } catch {
-      // QR render failure is non-critical
     }
-    // Keyed on passcode only — a silent refresh hands back a new line object with the
-    // same passcode, and redrawing the QR would flicker it.
   }, [line.passcode])
 
   const copy = useCallback(async (text: string, label: string) => {
     if (!await copyText(text, label)) logger.warn('clipboard write failed')
   }, [])
 
-  /** Optimistically flip a channel flag, then reconcile silently; revert on failure. */
   const toggleChannel = useCallback(async (
     key: 'oncall_enabled' | 'outside_message_enabled' | 'intake_enabled' | 'outbound_enabled',
     current: boolean,
@@ -173,13 +155,6 @@ export function IntakeLineCard({
     }
   }, [line.id, onRemoved])
 
-  /**
-   * Save the two deferred fields together. The channel switches inside the same
-   * overlay have already written themselves — they are one RPC each and behave
-   * like every other settings toggle — so this only covers name and allotment.
-   * Rename runs first and only when it changed: a failed rename must not leave a
-   * re-pointed line carrying the old label.
-   */
   const onEditConfirm = useCallback(async () => {
     setBusy(true)
     try {
@@ -224,9 +199,6 @@ export function IntakeLineCard({
             <PageSectionHeader>Channels</PageSectionHeader>
           </div>
           <div className="mx-3 rounded-xl bg-themewhite2 overflow-hidden">
-            {/* Intake also reaches HQ supervisors regardless of allotment — a
-                squad-scoped line with no supervisor would otherwise drop the
-                request silently. */}
             <SettingsToggleRow
               icon={CalendarPlus}
               label="Event requests"
@@ -268,9 +240,6 @@ export function IntakeLineCard({
               activeBg="bg-themeblue3/15"
             />
 
-            {/* Outbound is medic-initiated and NOT line-routed: any line permitting
-                it opens the compose surface for the whole cluster, so the allotment
-                below does not narrow it. */}
             <SettingsToggleRow
               icon={Send}
               label="Outbound contact"
@@ -431,9 +400,6 @@ export function IntakeLineCard({
                   <Copy size={12} />
                 </button>
               </div>
-              {/* Zero reachable devices is legitimate — a line may be scoped ahead of
-                  the roster — but it is silent from the outside, so it has to be loud
-                  here. Nothing escalates to a wider audience on its own. */}
               {line.reachable_devices === 0 && (
                 <p className="text-[9pt] text-themeredred mt-2">
                   Reaches no one with a device — outside contact on this line goes nowhere.
@@ -444,13 +410,6 @@ export function IntakeLineCard({
           </div>
         </div>
 
-        {/* What stays on the card is what a supervisor acts on WHILE the line is
-            live: who is on duty, and what an unanswered caller hears. The channel
-            switches moved into Routing — they are set once when the line is stood
-            up, and they belong beside the allotment they route to.
-
-            Both rows stay MOUNTED and collapse via the grid-rows [0fr]→[1fr] trick
-            rather than unmounting, which used to repaint the whole card. */}
         <div
           aria-hidden={!rosterShown}
           className={`grid transition-all duration-300 ease-out ${
@@ -458,9 +417,6 @@ export function IntakeLineCard({
           }`}
         >
           <div className="overflow-hidden">
-            {/* Duty is read through THIS line's scope, not the cluster — the push
-                fan intersects clinics.oncall with the scope before it rings. Text
-                messaging pings the same roster, so it counts as duty too. */}
             <LineOncallRow
               credentialId={line.id}
               label="On-call"
@@ -534,12 +490,6 @@ export function IntakeLineCard({
 
       {error && <p className="text-[10pt] text-themeredred mt-2">{error}</p>}
 
-      {/* ── Edit: everything about the line that isn't a credential ──────
-           Name, the channels it opens, and the allotment those channels route
-           to — one decision in three sections, because a channel with no
-           allotment behind it answers and reaches nobody. The switches write
-           immediately (one RPC each, like every other settings toggle); Save
-           applies name + allotment. */}
       <PaneStack
         isOpen={editOpen}
         onClose={closeEdit}
@@ -548,7 +498,6 @@ export function IntakeLineCard({
         loading={busy}
       />
 
-      {/* ── Rotate passphrase ───────────────────────────────────── */}
       <PaneStack
         isOpen={rotatePassphraseOpen}
         onClose={closeRotatePassphrase}

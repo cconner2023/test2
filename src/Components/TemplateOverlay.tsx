@@ -40,7 +40,7 @@ export const TemplateOverlay = ({
             onMouseDown={(e) => e.preventDefault()}
             // In normal flow below the editor (not absolute) so the hint/choice pills
             // push layout down instead of covering the line being filled.
-            className="mt-1.5 rounded-lg bg-themewhite border border-themeblue2/25 shadow-lg animate-in fade-in slide-in-from-bottom-1 duration-150 overflow-hidden px-3 py-2"
+            className="mt-1.5 rounded-lg bg-themewhite border border-themeblue2/25 shadow-lg animate-surface-in overflow-hidden px-3 py-2"
         >
             <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="text-[10pt] font-medium text-tertiary">

@@ -3,7 +3,7 @@
  *
  *   SearchCancelButton — the round X that ends a focused search. It takes the
  *     place of the row's right-hand icons while focused (header-search drawers
- *     like Map / Property) or slides in beside the pill (MobileSearchBar).
+ *     like Map / Property) or slides in beside the pill (MobileSearchPill).
  *   SearchDropdownCard — the lifted results card anchored under the search row.
  *     Results overlay the page; they never replace it with a results screen.
  *     Callers position it (absolute, under the row); this owns only the chrome.

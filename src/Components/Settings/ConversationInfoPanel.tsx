@@ -20,22 +20,15 @@ import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
 
 type ActionResult = { ok: boolean; error?: string }
 
-/** Identity block for a 1:1 conversation (mutually exclusive with `group`). */
 interface DirectPeer {
   userId: string
   name: string
-  /** Second identity line under the name — e.g. the address an outbound
-   *  outside-contact channel actually delivers to. */
   sub?: string | null
   avatarId?: string | null
   firstName?: string | null
   lastName?: string | null
 }
 
-/** Destructive action for a 1:1, surfaced exactly where a group's Leave/Purge sit:
- *  footer pill on desktop, header ellipsis menu on mobile. Only conversations that
- *  can actually be torn down supply one — a signal 1:1 is not revocable, an
- *  outbound outside-contact channel is. */
 interface DirectAction {
   label: string
   confirmTitle: string
@@ -47,15 +40,10 @@ interface DirectAction {
 interface ConversationInfoPanelProps {
   isOpen: boolean
   onClose: () => void
-  /** Every message in this conversation — drives the shared-media index. */
   messages: DecryptedSignalMessage[]
-  /** Jump the thread to a message (reuses ChatDetailView's scroll-to plumbing). */
   onJumpToMessage?: (messageId: string) => void
-  /** Present for a 1:1 conversation. */
   peer?: DirectPeer
-  /** Present when this 1:1 can be torn down from here (outside-contact channel). */
   directAction?: DirectAction
-  /** Present for a group conversation — enables the governance section. */
   group?: GroupInfo
   userId?: string
   medics?: ClinicMedic[]
@@ -123,9 +111,6 @@ export function ConversationInfoPanel({
     setMembers(await fetchMembers(group.groupId))
   }, [group, onAddMember, fetchMembers])
 
-  // Off-roster add (Scan QR / Email / Code) — the shared drill that the New
-  // Message / New Group builder also uses. It resolves the peer and morphs the
-  // card back to root; we only say a found user means "add them as a member".
   const offRoster = useOffRosterAdd({
     navRef,
     onFound: (medic) => { handleAddMember(medic.id) },
@@ -143,15 +128,11 @@ export function ConversationInfoPanel({
     setGroupEditing(false)
     offRoster.reset()
     if (groupId && fetchMembers) fetchMembers(groupId).then(setMembers)
-    // offRoster.reset is stable; excluded to keep this an isOpen/group effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, groupId, fetchMembers])
 
   const handleRename = useCallback(async () => {
     if (!group || !onRename) return
-    // We don't hold the group-name secret yet (name is still ciphertext) — renaming
-    // now would re-encrypt under the legacy fallback key and break the name for
-    // everyone who does hold it. Wait for the secret to arrive.
     if (displayGroupName(group.name) !== group.name) return
     const trimmed = nameText.trim()
     if (trimmed && trimmed !== group.name) {
@@ -170,7 +151,6 @@ export function ConversationInfoPanel({
     setGroupEditing(false)
     offRoster.reset()
     setActionError(null)
-    // offRoster.reset is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -201,10 +181,8 @@ export function ConversationInfoPanel({
     setActionError(null)
     const res = await onPurge(group.groupId)
     if (!res.ok) { setActionError(res.error ?? 'Could not purge'); setConfirmPurge(false) }
-    // on success the parent navigates away and this panel unmounts
   }, [group, onPurge])
 
-  // Drill into the add-member process (morph) — push the 'add' roster screen.
   const openAddFlow = useCallback(() => {
     navRef.current?.push('add')
   }, [])
@@ -220,10 +198,6 @@ export function ConversationInfoPanel({
 
   const rootTitle = group ? 'Group Info' : (peer?.name ?? 'Info')
 
-  // Root chrome (shown only at the stack root). LEFT slot = the destructive/additive
-  // actions (danger-first): Purge/Leave in read mode, Add member while editing.
-  // RIGHT slot = the single non-destructive primary action, opposite the danger
-  // cluster: Edit → Confirm (primaries only).
   const leftActions: (ContextMenuAction & { icon: LucideIcon })[] = group
     ? (groupEditing
         ? [{
@@ -277,7 +251,6 @@ export function ConversationInfoPanel({
   ) : undefined
   const rightFooterNode = rightAction ? (
     <FooterPill side="right">
-      {/* Confirm commits the rename; Edit only enters the mode. */}
       <ActionButton
         icon={rightAction.icon}
         label={rightAction.label}
@@ -287,11 +260,6 @@ export function ConversationInfoPanel({
     </FooterPill>
   ) : undefined
 
-  // MOBILE chrome. The sheet header can't carry the desktop's pill cluster without
-  // crowding, so ALL governance collapses into ONE left ellipsis → lifted menu
-  // (ellipsis-left / Sheet-close-right idiom); the right slot stays empty. Edit/Done
-  // ride the menu too, so the mode toggle isn't a separate header pill. Purge/Leave
-  // stay listed in edit mode (unlike the desktop leftActions, which drop them there).
   const sheetMenuItems: ContextMenuItem[] = group
     ? [
         ...(groupEditing
@@ -314,11 +282,6 @@ export function ConversationInfoPanel({
     ? <OverlayHeaderMenu items={sheetMenuItems} align="left" />
     : undefined
 
-  // ── Add-member roster screen (useStack) — roster already excludes current
-  //    members. The 'add' screen declares a searchPlaceholder, so the shell pins
-  //    its own search box and hands the live filter into render(). Off-roster
-  //    (QR / Email / Code) drills further via the shared useOffRosterAdd screens,
-  //    reached from this screen's footer — identical to the New Message flow. ───
   const renderAddRoster = (filter: string) => {
     const q = filter.trim().toLowerCase()
     const list = q
@@ -350,7 +313,6 @@ export function ConversationInfoPanel({
     )
   }
 
-  // ── Root view (governance / identity + shared media) ───────────────────────
   const mediaSection = <SharedMediaGrid messages={messages} onSelect={setViewerMessageId} />
 
   const directIdentity = peer?.sub ? (
@@ -359,7 +321,6 @@ export function ConversationInfoPanel({
 
   const groupGovernance = group && (
     <>
-      {/* Group name — editable inline while in edit mode, read-only otherwise. */}
       <div className="px-4 py-3">
         {groupEditing ? (
           <input
@@ -377,7 +338,6 @@ export function ConversationInfoPanel({
         )}
       </div>
 
-      {/* Members list */}
       <div className="px-4">
         <div className="mb-2">
           <p className="text-[10pt] text-tertiary">{members.length} members</p>
@@ -387,7 +347,6 @@ export function ConversationInfoPanel({
           <p className="mb-2 text-[10pt] text-themeredred">{actionError}</p>
         )}
 
-        {/* Current members */}
         {members.map(member => (
           <div key={member.userId} className="flex items-center gap-3 py-2">
             <UserAvatar
@@ -404,7 +363,6 @@ export function ConversationInfoPanel({
             </div>
             {groupEditing && isPrimary && (
               <div className="flex items-center gap-1 shrink-0">
-                {/* ★ primary toggle — filled = primary; last primary is locked (can't strand the group). */}
                 {member.role === 'admin' ? (
                   primaryCount > 1 ? (
                     <button
@@ -428,7 +386,6 @@ export function ConversationInfoPanel({
                     <Star size={15} className="text-tertiary" />
                   </button>
                 )}
-                {/* × remove — never self */}
                 {member.userId !== userId && (
                   <button
                     onClick={() => setPendingRemove(member.userId)}
@@ -446,9 +403,6 @@ export function ConversationInfoPanel({
     </>
   )
 
-  // The root screen body (governance/identity + shared media). The purge/leave/
-  // remove ConfirmDialogs live here so they render inside the shell's stacking
-  // context; they're only ever triggered from the root, which stays mounted.
   const rootBody = (
     <div className="pb-2">
       {group ? groupGovernance : directIdentity}

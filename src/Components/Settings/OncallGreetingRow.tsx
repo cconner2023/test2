@@ -10,27 +10,14 @@ import {
   type OncallGreeting,
 } from '../../lib/eventIntakeService'
 
-// Announcements are short — auto-stop keeps the plaintext blob (carried inline on
-// every request_oncall) modest, well under the server's length cap.
 const MAX_GREETING_S = 45
 
 interface Props {
-  /** The intake line this greeting belongs to. Each line answers with its own. */
   credentialId: string
-  /** Duration of the existing greeting (s), or null if none — seeds the row display. */
   initialDur: number | null
-  /** Notify the parent to refresh line metadata after a save/delete. */
   onChanged?: () => void
 }
 
-/**
- * Line voicemail greeting row — the operational announcement an OUTSIDE caller
- * hears when their on-call call goes unanswered (mirror of the per-user
- * VoicemailGreetingSection, at line scope). Stored PLAINTEXT via setLineGreeting:
- * the anon caller holds no key so it can't be sealed; it's a deliberately-public
- * announcement (no PHI — UI-gated). Rendered as a border-t row inside the line
- * card, under "Allow calls".
- */
 export function OncallGreetingRow({ credentialId, initialDur, onChanged }: Props) {
   const [dur, setDur] = useState<number | null>(initialDur)
   const [saving, setSaving] = useState(false)
@@ -47,7 +34,6 @@ export function OncallGreetingRow({ credentialId, initialDur, onChanged }: Props
 
   useEffect(() => { setDur(initialDur) }, [initialDur])
 
-  // Revoke any object URL on unmount.
   useEffect(() => () => {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current)
     audioRef.current?.pause()
@@ -71,7 +57,6 @@ export function OncallGreetingRow({ credentialId, initialDur, onChanged }: Props
     }
   }, [stopRecording, credentialId, onChanged])
 
-  // Auto-stop a long recording so the inline plaintext blob stays modest.
   useEffect(() => {
     if (isRecording && duration >= MAX_GREETING_S) void handleStop()
   }, [isRecording, duration, handleStop])

@@ -67,7 +67,7 @@ export const TC3CardColumn = memo(function TC3CardColumn() {
 
   return (
     <div className="relative h-full flex bg-themewhite">
-      <div className={`relative h-full flex flex-col min-w-0 ${twoPane ? 'w-1/2' : 'w-full'}`}>
+      <div className={`relative h-full flex flex-col min-w-0 ${twoPane ? 'w-[38%]' : 'w-full'}`}>
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div
             className={`w-full px-3 space-y-6 ${hasData ? 'pb-28' : 'pb-4'}`}
@@ -92,7 +92,7 @@ export const TC3CardColumn = memo(function TC3CardColumn() {
       </div>
 
       {twoPane && (
-        <div className="w-1/2 min-w-0 h-full">
+        <div className="w-[62%] min-w-0 h-full">
           <BodyDiagram {...diagramProps} fill />
         </div>
       )}

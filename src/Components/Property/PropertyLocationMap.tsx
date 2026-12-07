@@ -16,9 +16,10 @@ import { buildTagIndex, findLCA } from '../../lib/tagIndex'
 import type { TagIndex } from '../../lib/tagIndex'
 import { CanvasEditOverlay } from './CanvasEditOverlay'
 import type { CanvasEditHandle } from './CanvasEditOverlay'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { GlassBand } from '@/Components/primitives/GlassBand'
-import { MAP_CTRL_BTN } from '@/Components/MapOverlay/mapControls'
+import { MAP_CTRL_ARMED, MAP_CTRL_BTN, MAP_CTRL_COMMIT, MAP_CTRL_DANGER, MAP_CTRL_DIVIDER } from '@/Components/MapOverlay/mapControls'
 import { collectSuppressedIds, computeExplodeOffsets, getLevels, nextFloorOrdinal } from './levelUtils'
 import type { ExplodeRect } from './levelUtils'
 import { createLogger } from '../../Utilities/Logger'
@@ -318,6 +319,8 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
 
   const activeFloorId = surfacedLevelId ?? explodeContainerId
 
+  const frameFloorRef = useRef<(id: string) => void>(() => {})
+
   const handleSelectFloor = useCallback(
     (id: string) => {
       if (!explodeContainerId) return
@@ -327,6 +330,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         store.setActiveLevel(explodeContainerId, id)
         store.selectZone(id)
       }
+      frameFloorRef.current(id)
     },
     [store, explodeContainerId],
   )
@@ -479,6 +483,11 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       zoomToRect({ x: tag.x, y: tag.y, width: tag.width ?? 0, height: tag.height ?? 0 }, true, 0, center, readLeftInset(scrollRef.current), tag.target_id),
     [zoomToRect],
   )
+
+  frameFloorRef.current = (id: string) => {
+    const tag = allWorldTagsRef.current.find((t) => t.target_id === id && (t.width ?? 0) > 0)
+    if (tag) zoomToTag(tag)
+  }
 
   const expandTagForFan = useCallback((tag: LocationTag): LocationTag => {
     if (!isEditingRef.current) return tag
@@ -689,6 +698,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
       if (tappedLoc?.kind === 'level' && tappedLoc.parent_id && tappedLoc.parent_id === explodeContainerIdRef.current) {
         store.setActiveLevel(tappedLoc.parent_id, targetId)
         store.selectZone(targetId)
+        frameFloorRef.current(targetId)
         return
       }
 
@@ -1471,6 +1481,36 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     selectedItemsList[0].name.toLowerCase() === selectedItemsList[1].name.toLowerCase() &&
     (selectedItemsList[0].nsn ?? null) === (selectedItemsList[1].nsn ?? null)
 
+  const editActions: ContextMenuItem[] = []
+  if (zoneSel >= 1) {
+    editActions.push({
+      key: 'zone-delete',
+      label: zoneSel > 1 ? `Delete ${zoneSel} zones` : 'Delete zone',
+      icon: Trash2,
+      destructive: true,
+      onAction: () => editRef.current?.deleteSelected(),
+    })
+  }
+  if (zoneSel === 1) {
+    editActions.push({ key: 'zone-duplicate', label: 'Duplicate zone', icon: Copy, onAction: () => editRef.current?.duplicate() })
+    editActions.push({ key: 'zone-split', label: 'Split zone', icon: Scissors, onAction: () => editRef.current?.split() })
+  }
+  if (zoneSel >= 2) {
+    editActions.push({ key: 'zone-merge', label: `Merge ${zoneSel} zones`, icon: Merge, onAction: () => editRef.current?.merge() })
+  }
+  if (itemSel >= 1) {
+    editActions.push({
+      key: 'item-delete',
+      label: itemSel > 1 ? `Delete ${itemSel} items` : 'Delete item',
+      icon: Trash2,
+      destructive: true,
+      onAction: handleDeleteSelectedItems,
+    })
+  }
+  if (canMergeItems) {
+    editActions.push({ key: 'item-merge', label: 'Merge items', icon: Merge, onAction: handleMergeSelectedItems })
+  }
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 min-h-[200px] relative">
@@ -1657,91 +1697,47 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
         )}
 
         {isEditing && (
-          <div className={`absolute right-3 z-20 flex flex-col items-end ${isMobile ? 'top-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]' : 'top-3'}`}>
-            <div className="rounded-full border border-tertiary/20 bg-themewhite p-0.5 flex items-center shadow-sm">
+          <div className={`absolute right-3 z-20 flex flex-col items-end gap-1.5 ${isMobile ? 'top-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]' : 'top-3'}`}>
+            <div className="flex items-center gap-1.5">
               <button
                 onClick={() => setIsDrawing((d) => !d)}
-                className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all ${isDrawing ? 'bg-themeblue3 text-white' : 'text-tertiary hover:text-primary'}`}
-                title="Draw zone"
+                className={`${CTRL_BTN} ${isDrawing ? MAP_CTRL_ARMED : ''}`}
+                aria-label={isDrawing ? 'Stop drawing' : 'Draw zone'}
+                aria-pressed={isDrawing}
+                title={isDrawing ? 'Stop drawing' : 'Draw zone'}
               >
-                <PenTool size={15} />
+                <PenTool size={16} />
               </button>
-              {zoneSel >= 1 && <div className="h-5 w-px shrink-0 bg-tertiary/15" />}
-              {zoneSel >= 1 && (
-                <button
-                  onClick={() => editRef.current?.deleteSelected()}
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-themeredred active:scale-95 transition-all"
-                  title="Delete"
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
-              {zoneSel >= 1 && <div className="h-5 w-px shrink-0 bg-tertiary/15" />}
-              {zoneSel === 1 && (
-                <button
-                  onClick={() => editRef.current?.duplicate()}
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                  title="Duplicate"
-                >
-                  <Copy size={15} />
-                </button>
-              )}
-              {zoneSel === 1 && (
-                <button
-                  onClick={() => editRef.current?.split()}
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                  title="Split"
-                >
-                  <Scissors size={15} />
-                </button>
-              )}
-              {zoneSel >= 2 && (
-                <button
-                  onClick={() => editRef.current?.merge()}
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                  title="Merge"
-                >
-                  <Merge size={15} />
-                </button>
-              )}
-              {itemSel >= 1 && <div className="h-5 w-px shrink-0 bg-tertiary/15" />}
-              {itemSel >= 1 && (
-                <button
-                  onClick={handleDeleteSelectedItems}
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-themeredred active:scale-95 transition-all"
-                  title="Delete"
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
-              {canMergeItems && (
-                <button
-                  onClick={handleMergeSelectedItems}
-                  className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-                  title="Merge"
-                >
-                  <Merge size={15} />
-                </button>
-              )}
-              <div className="h-5 w-px shrink-0 bg-tertiary/15" />
-              <button
-                onClick={handleExitEdit}
-                className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-themeredred active:scale-95 transition-all"
-                title="Cancel"
-              >
-                <X size={15} />
+              {editActions.map((a) => {
+                const Icon = a.icon!
+                return (
+                  <button
+                    key={a.key}
+                    onClick={() => a.onAction?.()}
+                    className={`${CTRL_BTN} ${a.destructive ? MAP_CTRL_DANGER : ''}`}
+                    aria-label={a.label}
+                    title={a.label}
+                  >
+                    <Icon size={16} />
+                  </button>
+                )
+              })}
+              <button onClick={handleExitEdit} className={CTRL_BTN} aria-label="Cancel" title="Cancel">
+                <X size={16} />
               </button>
+              <span aria-hidden className={MAP_CTRL_DIVIDER} />
               <button
                 onClick={() => editRef.current?.save()}
-                className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-themeblue3 text-white active:scale-95 transition-all"
-                title="Save"
+                className={`${CTRL_BTN} ${MAP_CTRL_COMMIT}`}
+                aria-label="Save layout"
+                title="Save layout"
               >
-                <Check size={18} />
+                <Check size={16} />
               </button>
             </div>
 
             {drawOnce && (
-              <div className="mt-1.5 px-4 py-2 rounded-full bg-themewhite2 border border-themeblue3/20 shadow-sm text-[9pt] font-medium text-themeblue2">
+              <div className="px-3 py-1.5 rounded-lg bg-themewhite2/90 dark:bg-themewhite3/90 shadow-sm backdrop-blur-sm text-[9pt] font-medium text-themeblue2">
                 Draw the new zone
               </div>
             )}

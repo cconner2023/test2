@@ -15,9 +15,6 @@ import {
 } from '../../lib/voicemailService'
 import type { VoicemailGreeting } from '../../Types/SupervisorTestTypes'
 
-/** Record / play / delete the signed-in user's voicemail greeting.
- *  Self-contained section — rendered in Settings → Security and the
- *  messaging settings popover. */
 export function VoicemailGreetingSection() {
   const [greeting, setGreeting] = useState<VoicemailGreeting | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -39,7 +36,6 @@ export function VoicemailGreetingSection() {
     return () => { cancelled = true }
   }, [])
 
-  // Revoke any object URL on unmount
   useEffect(() => () => {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current)
     audioRef.current?.pause()
@@ -49,8 +45,6 @@ export function VoicemailGreetingSection() {
     const result = await stopRecording()
     if (!result) return
     setSaving(true)
-    // Store the greeting the service actually persisted — it carries the real
-    // ciphertext, so the play button works without waiting for a reload/refetch.
     const saved = await saveOwnGreeting(result)
     if (saved) setGreeting(saved)
     setSaving(false)
@@ -83,10 +77,6 @@ export function VoicemailGreetingSection() {
     if (ok) setGreeting(null)
   }, [])
 
-  // Card corner actions (OverlayActionMenu primitive — overlay ActionPill that
-  // rides the card's top edge). Empty → single inline Record tile; populated →
-  // ellipsis collapsing Re-record + Delete. Hidden while recording (the inline
-  // cancel/save flow controls own that state) and during the first-record save.
   const cornerItems: ContextMenuItem[] = greeting
     ? [
         { key: 'rerecord', label: 'Re-record greeting', icon: Mic, onAction: startRecording },

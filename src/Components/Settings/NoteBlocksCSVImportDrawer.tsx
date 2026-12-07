@@ -18,7 +18,6 @@ interface Props {
   visible: boolean
   onClose: () => void
   kind: NoteBlocksCSVKind
-  /** Desktop Settings: morph into the subpage card instead of a separate pane. */
   cardHost?: CardMorphHost
 }
 
@@ -30,16 +29,6 @@ const NOUN: Record<NoteBlocksCSVKind, string> = {
   providerTemplates: 'provider templates',
 }
 
-/**
- * CSV import, a small step-machine on ContentStack (Sheet on mobile, the Settings
- * subpage card or its own pane on desktop — never an anchored overlay).
- *   pick    → file drop
- *   preview → the shared file-upload chip (ring + check) for the parsed file, any
- *             issues, and "Add to": Personal plus every cluster the user supervises
- *             — multi-select, so one file lands in several places at once
- *   done    → one summary line per destination
- * Back steps preview → pick; Import / Done are the header check.
- */
 export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: Props) {
   const { ctx, canImport, scopeSelectable, importParsedTo, clusterTargets } = useNoteBlocksCsvImport()
   const upload = useUploadTask<NoteBlocksCsvParse>()
@@ -48,7 +37,6 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
   const [parsed, setParsed] = useState<NoteBlocksCsvParse | null>(null)
   const [targets, setTargets] = useState<Set<string>>(new Set(['personal']))
   const [results, setResults] = useState<string[]>([])
-  /** A rejected file (wrong type / wrong sheet / empty): shown over the picker. */
   const [pickError, setPickError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lastFileRef = useRef<File | null>(null)
@@ -87,7 +75,6 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
       },
     )
     if (!result) {
-      // Don't proceed on a bad file: back to the picker with the reason.
       upload.clear()
       setStep('pick')
       if (rejected) setPickError(rejected)

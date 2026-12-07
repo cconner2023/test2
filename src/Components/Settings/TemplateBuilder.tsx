@@ -12,30 +12,7 @@ import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 
-/**
- * TemplateBuilder — the note-template authoring tree (text / step / choice / branch
- * nodes; branches nest sub-trees per option), as a DRILL-DOWN morph rather than the
- * old recursive nested overlays.
- *
- * This module exports REUSABLE PIECES so a host can fold template editing into its
- * OWN OverlayStack (no overlay-on-overlay):
- *  - `makeTemplateScreens` — the `tpl-node` (per-node editor) + `tpl-list` (a branch
- *    sub-tree list) StackScreens, keyed by a PATH into the node tree. Spread into the
- *    host stack's screens.
- *  - `TemplateNodeList` — the inline node list (rows) for the host's root body.
- *  - `AddStepHeader` — the header Add action; tapping (+) opens a lifted menu of
- *    the four step types (no picker overlay), then the host appends + drills.
- *  - path helpers `getList` / `setList` / `makeNode` / `addTemplateNode` + `pathEq`.
- * `TextExpanderEditPopover` uses these to host the shortcut editor + template nodes
- * in ONE stack. Each AddStepHeader owns its own menu, so a host threads no add-target
- * state through — the screen's `path` closure already names the list being added to.
- */
 
-// Authoring hint text. One phrasing per input ROLE, shared with the simple-mode
-// editor (InsertFieldButton) so the same field reads the same in both. No worked
-// clinical examples: the engine is doctrinal, and seeding "severity: mild |
-// moderate | severe" reads as a recommended vocabulary the template author should
-// match. Templates style the note's OUTPUT; they don't suggest its content.
 export const HINT = {
     text: 'Static text to insert',
     label: 'Field label',
@@ -44,9 +21,6 @@ export const HINT = {
     emptyList: 'No steps yet — add one below',
 } as const;
 
-// ─── Path into the nested tree ─────────────────────────────────────────
-// A list is reached by descending nodes[seg.index].branches[seg.option] per seg.
-// Root list = []. A node is (ListPath, index).
 export type Seg = { index: number; option: string };
 export type ListPath = Seg[];
 
@@ -81,7 +55,6 @@ export const makeNode = (type: TemplateNode['type']): TemplateNode => {
     }
 };
 
-/** Append a fresh node to the list at `path`; returns the new node's index. */
 export const addTemplateNode = (
     root: TemplateNode[],
     onChange: (nodes: TemplateNode[]) => void,
@@ -144,7 +117,6 @@ const nodeTypeLabel = (type: TemplateNode['type']) => {
     }
 };
 
-// ─── The TextArea primitive, taller and optionally monospaced (raw template text) ──
 const RowTextarea = ({
     value, onChange, placeholder, mono = false,
 }: {
@@ -161,7 +133,6 @@ const RowTextarea = ({
     />
 );
 
-// ─── A tappable node row (shared by the inline root list + the `tpl-list` screen) ──
 const NodeRow = ({ node, onClick }: { node: TemplateNode; onClick: () => void }) => {
     const Icon = nodeIcon(node.type);
     return (
@@ -182,7 +153,6 @@ const NodeRow = ({ node, onClick }: { node: TemplateNode; onClick: () => void })
     );
 };
 
-// ─── Per-node editor body (text / step / choice / branch) ──────────────
 const NodeEditorBody = ({
     node, onChange, root, onDrill,
 }: {
@@ -215,7 +185,6 @@ const NodeEditorBody = ({
     }
 };
 
-// ─── Choice node body ──────────────────────────────────────────────────
 const ChoiceEditorBody = ({
     node, onChange,
 }: {
@@ -256,9 +225,6 @@ const ChoiceEditorBody = ({
     );
 };
 
-// ─── Branch node body ──────────────────────────────────────────────────
-// Per-option rows DRILL into a `tpl-list` screen (onDrill) instead of opening a
-// nested overlay — the host's OverlayStack owns the navigation.
 const BranchEditorBody = ({
     node, onChange, root, onDrill,
 }: {
@@ -339,7 +305,6 @@ const BranchEditorBody = ({
                 />
             )}
 
-            {/* Per-option drill-in rows — push a `tpl-list` screen for that sub-tree */}
             {Object.keys(node.branches).length > 0 && (
                 <div>
                     {Object.entries(node.branches).map(([optVal, optNodes]) => (
@@ -367,9 +332,6 @@ const BranchEditorBody = ({
     );
 };
 
-// ─── Add-step footer (footer-LEFT). Tapping (+) opens a lifted menu of the four
-//     step types — no nested overlay. Picking appends the node and drills into its
-//     editor on the host's stack. `path` alone identifies the add target. ─────────
 const STEP_TYPES: Array<{ type: TemplateNode['type']; label: string; icon: LucideIcon }> = [
     { type: 'text', label: 'Text', icon: Type },
     { type: 'step', label: 'Step', icon: TextCursor },
@@ -377,7 +339,6 @@ const STEP_TYPES: Array<{ type: TemplateNode['type']; label: string; icon: Lucid
     { type: 'branch', label: 'Branch', icon: GitBranch },
 ];
 
-/** Header Add — the step types as a lifted menu (HeaderMenuPill with Plus). */
 export function AddStepHeader({ onPick }: { onPick: (type: TemplateNode['type']) => void }) {
     const items: ContextMenuItem[] = STEP_TYPES.map(t => ({
         key: t.type,
@@ -388,16 +349,13 @@ export function AddStepHeader({ onPick }: { onPick: (type: TemplateNode['type'])
     return <HeaderMenuPill icon={Plus} label="Add step" items={items} />;
 }
 
-// ─── Inline node list (host root-screen body): rows + FAB ─────────────────────
 export function TemplateNodeList({
     nodes, emptyHint = HINT.emptyList, onEdit, onAdd, showFab = true,
 }: {
     nodes: TemplateNode[];
     emptyHint?: string;
     onEdit: (index: number) => void;
-    /** Required by the in-body FAB; omit alongside `showFab={false}`. */
     onAdd?: (anchor: DOMRect | null) => void;
-    /** In-body Add FAB. Suppress it when the host surfaces Add in a screen footer. */
     showFab?: boolean;
 }) {
     const fabRef = useRef<HTMLDivElement>(null);
@@ -427,9 +385,6 @@ export function TemplateNodeList({
     );
 }
 
-// ─── The two drill screens (tpl-node editor + tpl-list sublist) ───────────────
-// Spread into any host OverlayStack. `editorKey`/`listKey` namespace them so they
-// can coexist with the host's own root screen (e.g. TextExpander's 'shortcut').
 export function makeTemplateScreens({
     nodes, onChange, navRef,
     editorKey = 'tpl-node', listKey = 'tpl-list', onExitRoot,
@@ -439,7 +394,6 @@ export function makeTemplateScreens({
     navRef: React.MutableRefObject<StackNav | null>;
     editorKey?: string;
     listKey?: string;
-    /** Called when "Done"/back is pressed at the stack root (standalone use). */
     onExitRoot?: () => void;
 }): Record<string, StackScreen> {
     const updateNode = (path: ListPath, index: number, updated: TemplateNode) => {
@@ -453,7 +407,6 @@ export function makeTemplateScreens({
         onChange(setList(nodes, path, list.filter((_, i) => i !== index)));
     };
     const upOrClose = (nav: StackNav) => { if (nav.depth > 1) nav.pop(); else onExitRoot?.(); };
-    // Add-from-sublist: append + drill into the new node (the stack is already open).
     const handleAddAt = (path: ListPath, type: TemplateNode['type']) => {
         const index = addTemplateNode(nodes, onChange, path, type);
         navRef.current?.push(editorKey, { path, index });
@@ -465,7 +418,6 @@ export function makeTemplateScreens({
                 const node = getList(nodes, p.path)[p.index];
                 return node ? `Edit ${nodeTypeLabel(node.type)}` : 'Edit';
             },
-            // Delete rides the ⋯; Done (check) the header.
             headerLeft: (p: { path: ListPath; index: number }, nav: StackNav) => (
                 <OverlayHeaderMenu align="left" items={[{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => { deleteNode(p.path, p.index); upOrClose(nav); } }]} />
             ),
@@ -490,7 +442,6 @@ export function makeTemplateScreens({
                 const last = p.path[p.path.length - 1];
                 return last ? `Path: ${last.option}` : 'Path';
             },
-            // Add (lifted type menu) and Done (check) ride the header.
             headerActions: (p: { path: ListPath }, nav: StackNav) => (
                 <>
                     <AddStepHeader onPick={(type) => handleAddAt(p.path, type)} />
@@ -515,7 +466,3 @@ export function makeTemplateScreens({
     };
 }
 
-// NOTE: the standalone `TemplateBuilder` component (its own OverlayStack + inline
-// root list) was removed 2026-06-30 — it was dead code and the last user of the
-// nested TemplateAddPicker overlay. Hosts fold template editing into their OWN stack
-// via makeTemplateScreens + TemplateNodeList (showFab={false}) + AddStepHeader.

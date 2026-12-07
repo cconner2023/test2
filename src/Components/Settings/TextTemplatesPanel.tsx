@@ -20,12 +20,6 @@ import { useClusterEditItem } from './ClusterEditPicker';
 import { useNoteBlocksTransferItems } from './NoteBlocksTransferMenu';
 import { useNoteBlocksTransfer } from '../../Hooks/useNoteBlocksTransfer';
 
-/** Text templates (autotext shortcuts).
- *
- *  Header (published to the container): Add [New shortcut, New template,
- *  Multiselect] and ⋯ [cluster, share, export, import]. Tapping a row lifts it
- *  with [Open, Edit, Share, Export, Delete]. Editors are PaneStack — a Sheet on
- *  mobile; `cardHost` (desktop Settings) morphs them into the subpage card. */
 export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const { profile, updateProfile, syncProfileField } = useUserProfile();
     const transfer = useNoteBlocksTransfer();
@@ -49,7 +43,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
 
     const [editState, setEditState] = useState<TextExpanderEditState | null>(null);
 
-    // ── Consolidated corner ⋯ actions (cluster picker + Share/Export/Import) ──
     const clusterItem = useClusterEditItem({ selectedClinicId: editingClinicId, onSelect: setEditingClinicId });
     const { items: transferItems, overlays: transferOverlays } = useNoteBlocksTransferItems({
         baseName: 'text templates',
@@ -87,7 +80,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
         const personal = profile.textExpanders ?? [];
         const clinic = clinicTextExpanders;
 
-        // Promotion: remove from old scope, add to new
         if (originalAbbr && originalSource && originalSource !== source) {
             if (originalSource === 'clinic' && editingClinicId) {
                 writeClinic(clinic.filter(e => e.abbr !== originalAbbr));
@@ -100,7 +92,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
             return;
         }
 
-        // Same-scope save
         if (source === 'clinic' && editingClinicId) {
             const next = originalAbbr
                 ? clinic.map(e => e.abbr === originalAbbr ? entry : e)
@@ -122,7 +113,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
         if (personal.some(x => abbrs.has(x.abbr))) handleUpdate({ textExpanders: personal.filter(x => !abbrs.has(x.abbr)) });
     }, [clinicTextExpanders, editingClinicId, writeClinic, profile.textExpanders, handleUpdate]);
 
-    // ── Row menu + Open view ───────────────────────────────────────
     const rowMenu = useRowMenu();
     const [viewing, setViewing] = useState<TextExpander | null>(null);
     const itemActions = useCallback((e: TextExpander, withOpen: boolean): ContextMenuItem[] => itemMenuItems({
@@ -134,14 +124,12 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
         onDelete: () => { setViewing(null); deleteItems(new Set([e.abbr])); },
     }), [canEditItem, startEdit, transfer, deleteItems]);
 
-    // ── Multiselect ────────────────────────────────────────────────
     const [selectMode, setSelectMode] = useState(false);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [confirmDelete, setConfirmDelete] = useState(false);
     const exitSelect = useCallback(() => { setSelectMode(false); setSelected(new Set()); }, []);
     const hasEditable = allExpanders.some(canEditItem);
 
-    // ── Container header: Add + ⋯ ──────────────────────────────────
     const addItems: ContextMenuItem[] = [
         { key: 'new-simple', label: 'New shortcut', icon: TextCursorInput, onAction: () => startNew('simple') },
         { key: 'new-template', label: 'New template', icon: Layers, onAction: () => startNew('template') },
@@ -162,7 +150,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
 
     return (
         <>
-            {/* The pane body owns its scroll (the desktop subpage card is `fill`). */}
             <div className="h-full overflow-y-auto overscroll-contain">
             <div className="px-3 pb-2 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
                 <SearchInput

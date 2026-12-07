@@ -74,7 +74,6 @@ export const PhysicalExamPanel = () => {
                     Create reusable PE exam templates for quick provider note setup.
                 </p>
 
-                {/* Template list */}
                 <section className="space-y-3">
                     <PageSectionHeader trailing={
                         <span className="text-[9pt] px-1.5 py-0.5 rounded-full bg-tertiary/10 text-tertiary font-medium">
@@ -84,7 +83,6 @@ export const PhysicalExamPanel = () => {
                         Templates
                     </PageSectionHeader>
 
-                    {/* Inline editor */}
                     {editingId && (
                         <div className="rounded-xl bg-themewhite2 divide-y divide-tertiary/10">
                             <div className="px-4 py-3">
@@ -118,7 +116,6 @@ export const PhysicalExamPanel = () => {
                                             </button>
                                         );
                                     })}
-                                    {/* MSK child blocks */}
                                     {editBlockKeys.includes('msk') && MSK_CHILD_KEYS.map(childKey => {
                                         const child = MASTER_BLOCK_LIBRARY[childKey];
                                         if (!child) return null;
@@ -166,7 +163,6 @@ export const PhysicalExamPanel = () => {
                         </div>
                     )}
 
-                    {/* Existing templates */}
                     <div className="rounded-xl bg-themewhite2 overflow-hidden">
                         {templates.length > 0 ? (
                             <div className="divide-y divide-tertiary/8 px-2">
@@ -223,7 +219,6 @@ export const PhysicalExamPanel = () => {
                         ) : null}
                     </div>
 
-                    {/* Add button */}
                     {!editingId && (
                         <button
                             type="button"

@@ -4,6 +4,8 @@ import {
   clampScale,
   fitFrame,
   isoAngles,
+  lerpScale,
+  niceStep,
   panFrom,
   project,
   projectPoint,
@@ -30,22 +32,18 @@ import {
 
 export type IsoTone = 'ink' | 'hot' | 'dim'
 
-export type IsoGlyph = 'person' | 'people'
-
 export interface StemValue {
   v: number
   label: string
   tone: IsoTone
   dash?: boolean
   open?: boolean
-  glyph?: IsoGlyph
 }
 
 export interface BuildingValue {
   v: number
   label: string
   hot: boolean
-  glyph?: IsoGlyph
 }
 
 export interface IsoInsets {
@@ -147,11 +145,9 @@ const RING_START = -Math.PI / 2
 const RING_SPAN = 0.36
 const RING_OUTER = 1.06
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
-const GLYPHS: Record<IsoGlyph, string> = {
-  person: 'M12 11.5a4 4 0 100-8 4 4 0 000 8z M4.5 20.5c1.2-3.8 4-5.5 7.5-5.5s6.3 1.7 7.5 5.5',
-  people:
-    'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7z M2.5 20c.8-3.5 3.3-5 6.5-5s5.7 1.5 6.5 5 M16 4.5a3.5 3.5 0 010 6.5 M18 15c2 .6 3.2 2.2 3.5 5',
-}
+const UNIT_GLYPH = 'M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z M12 22V12 M3.29 7L12 12L20.71 7 M7.5 4.27L16.5 9.27'
+const STEM_BOX = 16.5
+const BUILDING_BOX = 19
 const DEFAULT_STEM_VALUE: StemValue = { v: 0, label: '', tone: 'dim' }
 const DEFAULT_BUILDING_VALUE: BuildingValue = { v: 0, label: '', hot: false }
 const defaultStemValue = () => DEFAULT_STEM_VALUE
@@ -161,6 +157,13 @@ const STEM_ALLOWANCE = 56
 const STEM_MIN_PX = 24
 const STEM_SPAN_PX = 28
 const STEM_ZOOM_HEADROOM = 1.6
+const DOT_MIN_PX = 22
+const DOT_BUDGET = 4000
+const GRID_X0 = -24
+const GRID_X1 = PAD_W + 24
+const GRID_Y0 = -20
+const GRID_Y1 = PAD_H + 20
+const GROUP_LABEL_VIEW_SCALE = 0.0063
 
 export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIsoCanvasProps>(function TrainingIsoCanvas({
   scene,
@@ -244,12 +247,12 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [])
 
   const headroom = useCallback((): number => {
-    if (tRef.current < 0.5) return 0
+    if (tTRef.current < 0.5) return 0
     const { scene: sc, level: lv } = live.current
     return sc.stems.some(st => st.level === lv) ? STEM_ALLOWANCE : 0
   }, [])
 
-  const fitBand = useCallback((): Band => {
+  const scaleBand = useCallback((): Band => {
     const { w, h } = sizeRef.current
     const i = live.current.insets
     const top = i.top + headroom()
@@ -262,11 +265,11 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [headroom])
 
   const band = useCallback((): Band => {
-    const full = fitBand()
-    const sheet = live.current.sheetInset
+    const full = scaleBand()
+    const sheet = Math.max(0, live.current.sheetInset)
     if (sheet <= 0) return full
     return { ...full, b: Math.max(full.b - sheet, full.t + 40) }
-  }, [fitBand])
+  }, [scaleBand])
 
   const zOf = useCallback((index: number): number => levelZ(index, eTRef.current), [])
 
@@ -332,20 +335,20 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     if (sid) {
       const st = sc.stems.find(x => x.id === sid)
       const b = st ? sc.buildings.find(x => x.id === st.buildingId) : undefined
-      if (st && b) return stemFrame(st, b)
+      if (st && b) return { ...stemFrame(st, b), targeted: true }
     }
     if (bid) {
       const b = sc.buildings.find(x => x.id === bid)
       if (b) {
         const z0 = zOf(b.level)
-        return { rect: { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 }, z0, z1: z0 + BUILDING_TOP }
+        return { rect: { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 }, z0, z1: z0 + BUILDING_TOP, targeted: true }
       }
     }
     if (gid) {
       const g = sc.groups.find(x => x.id === gid)
       if (g) {
         const z0 = zOf(g.level)
-        return { rect: { x: g.x - 2, y: g.y - 2, w: g.w + 4, h: g.h + 4 }, z0, z1: z0 + BUILDING_TOP }
+        return { rect: { x: g.x - 2, y: g.y - 2, w: g.w + 4, h: g.h + 4 }, z0, z1: z0 + BUILDING_TOP, targeted: true }
       }
     }
     return overviewRect()
@@ -368,12 +371,12 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [memberCount, zOf])
 
   const scaleBounds = useCallback((): { min: number; max: number } => {
-    const view = fitBand()
+    const view = scaleBand()
     const min = fitFrame(overviewRect(), tRef.current, view).s
     const tight = tightestFrame()
     const max = tight ? fitFrame(tight, tRef.current, view).s * STEM_ZOOM_HEADROOM : min * 6
     return { min, max: Math.max(min, max) }
-  }, [fitBand, overviewRect, tightestFrame])
+  }, [scaleBand, overviewRect, tightestFrame])
 
   const clampS = useCallback((s: number): number => {
     const { min, max } = scaleBounds()
@@ -392,7 +395,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       if (Math.abs(tTRef.current - tRef.current) > 0.0005) {
         tRef.current += (tTRef.current - tRef.current) * k
         if (!dragRef.current?.moved) {
-          const fitted = fitFrame(focusRect(), tRef.current, fitBand())
+          const fitted = fitFrame(focusRect(), tRef.current, scaleBand())
           fitted.s = clampS(fitted.s)
           camTRef.current = fitted
           camRef.current = { ...fitted }
@@ -405,7 +408,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
         cam.x += (target.x - cam.x) * k
         cam.y += (target.y - cam.y) * k
       }
-      cam.s += (target.s - cam.s) * k
+      cam.s = lerpScale(cam.s, target.s, k)
       setTick(n => n + 1)
       const still =
         settled(cam, target) &&
@@ -419,7 +422,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       rafRef.current = requestAnimationFrame(step)
     }
     rafRef.current = requestAnimationFrame(step)
-  }, [fitBand, clampS, focusRect])
+  }, [scaleBand, clampS, focusRect])
 
   useEffect(() => () => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
@@ -427,12 +430,12 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [])
 
   const refit = useCallback((snap: boolean) => {
-    const next = fitFrame(focusRect(), tRef.current, fitBand())
+    const next = fitFrame(focusRect(), tRef.current, scaleBand())
     next.s = clampS(next.s)
     camTRef.current = next
     if (snap) camRef.current = { ...next }
     kick()
-  }, [fitBand, clampS, focusRect, kick])
+  }, [scaleBand, clampS, focusRect, kick])
 
   useEffect(() => { stackRef.current = explode; eTRef.current = explode ? 1 : 0; kick() }, [explode, kick])
   useEffect(() => { stackRef.current = false }, [level])
@@ -546,6 +549,21 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     return () => svg.removeEventListener('wheel', onWheel)
   }, [locked, zoomBy])
 
+  const dotStep = niceStep(Math.max(DOT_MIN_PX / Math.max(camRef.current.s, 0.001), Math.sqrt(((GRID_X1 - GRID_X0) * (GRID_Y1 - GRID_Y0)) / DOT_BUDGET)))
+  const dots = useMemo(() => {
+    const x0 = Math.floor(GRID_X0 / dotStep) * dotStep
+    const y0 = Math.floor(GRID_Y0 / dotStep) * dotStep
+    let d = ''
+    for (let gx = x0; gx <= GRID_X1; gx += dotStep) {
+      const sx = gx.toFixed(4)
+      for (let gy = y0; gy <= GRID_Y1; gy += dotStep) {
+        const sy = gy.toFixed(4)
+        d += `M${sx} ${sy}L${sx} ${sy}`
+      }
+    }
+    return d
+  }, [dotStep])
+
   const markup = useMemo(() => {
     void tick
     const { w, h } = sizeRef.current
@@ -597,15 +615,11 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       `<defs><filter id="isoGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`,
     )
 
-    let dots = ''
-    if (chrome) for (let gx = -24; gx <= PAD_W + 24; gx += 4) {
-      for (let gy = -20; gy <= PAD_H + 20; gy += 4) {
-        const [x, y] = P(gx, gy, 0)
-        if (x < -4 || y < -4 || x > w + 4 || y > h + 4) continue
-        dots += `M${x.toFixed(1)},${y.toFixed(1)}h1.4v1.1h-1.4z`
-      }
+    if (chrome && dots) {
+      out.push(
+        `<path d="${dots}" transform="${planeMatrix(cam, a, view, 0)}" fill="none" stroke="${dim}0.28)" stroke-width="1.4" stroke-linecap="square" vector-effect="non-scaling-stroke" pointer-events="none"/>`,
+      )
     }
-    if (dots) out.push(`<path d="${dots}" fill="${dim}0.28)"/>`)
 
     const levels = e > 0.02
       ? [...scene.levels].sort(
@@ -653,12 +667,19 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
           }
           out.push(`<path d="${ticks}" fill="none" stroke="${ink}${(0.6 * ga).toFixed(2)})" stroke-width="1.4" pointer-events="none"/>`)
 
-          if (ga > 0.15) {
+          const la = ga * (group.name === lv.name ? 1 - e : 1)
+          if (la > 0.15) {
             const [lx, ly] = P(group.x - 1, group.y + group.h + 7, z0)
-            const stamp = group.readOnly ? (group.asOf ? `AS OF ${group.asOf}` : 'NOT PUBLISHED') : 'LIVE'
+            const fs = h > 0 && cam.s / h > GROUP_LABEL_VIEW_SCALE ? 10.5 : 9
+            const tap = `data-iso-group="${group.id}" style="cursor:pointer"`
             out.push(
-              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="${ink}${(0.82 * ga).toFixed(2)})" font-size="${cam.s > 5 ? 10.5 : 9}" font-weight="700" letter-spacing="1.3" font-family='${MONO}' data-iso-group="${group.id}" style="cursor:pointer">${group.name}<tspan fill="${dim}${(0.9 * ga).toFixed(2)})" font-weight="500" dx="7">${stamp}</tspan></text>`,
+              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="${ink}${(0.82 * la).toFixed(2)})" font-size="${fs}" font-weight="700" letter-spacing="1.3" font-family='${MONO}' ${tap}>${group.name}</text>`,
             )
+            if (group.asOf) {
+              out.push(
+                `<text x="${lx.toFixed(1)}" y="${(ly + fs + 1).toFixed(1)}" fill="${dim}${(0.9 * la).toFixed(2)})" font-size="${(fs - 1.5).toFixed(1)}" font-weight="500" letter-spacing="0.9" font-family='${MONO}' ${tap}>AS OF ${group.asOf.toUpperCase()}</text>`,
+              )
+            }
           }
         }
 
@@ -807,14 +828,14 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
           if (ba > 0.15 && cam.s * building.w > 70) {
             const [lx, ly] = P(building.x + 0.5, building.y + building.h + 3, z0)
             out.push(
-              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="${ink}${(0.62 * ba).toFixed(2)})" font-size="${sel ? 9 : 7.5}" font-weight="600" letter-spacing="1" font-family='${MONO}' pointer-events="none">${building.name}<tspan fill="${value.hot ? `${hot}1)` : `${ink}0.9)`}" dx="6">${value.label}</tspan></text>`,
+              `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="${ink}${(0.62 * ba).toFixed(2)})" font-size="${sel ? 9 : 7.5}" font-weight="600" letter-spacing="1" font-family='${MONO}' pointer-events="none">${building.name}<tspan fill="${value.hot ? `${hot}1)` : `${ink}0.9)`}"${building.name ? ' dx="6"' : ''}>${value.label}</tspan></text>`,
             )
           }
 
           const showStems = lv.index === level
           if (!showStems) {
             const [gx, gy] = P(building.x + building.w / 2, building.y + building.h / 2, z0 + height)
-            out.push(glyph(GLYPHS[value.glyph ?? 'people'], gx, gy - 10, 12, value.hot ? `${hot}1)` : `${ink}0.9)`, `data-iso-building="${building.id}" style="cursor:pointer"`, false))
+            out.push(glyph(UNIT_GLYPH, gx, gy - 12, BUILDING_BOX, value.hot ? `${hot}1)` : `${ink}0.9)`, plate, `data-iso-building="${building.id}" style="cursor:pointer"`, false))
             continue
           }
 
@@ -847,13 +868,15 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
                 )
               }
             }
+            const by = y1 - STEM_BOX / 2 - 2
             out.push(
               glyph(
-                GLYPHS[value2.glyph ?? 'person'],
+                UNIT_GLYPH,
                 x1,
-                y1 - 9,
-                10.5,
+                by,
+                STEM_BOX,
                 col,
+                plate,
                 `data-iso-stem="${stem.id}" style="cursor:pointer" opacity="${sa.toFixed(2)}" ${value2.open ? 'filter="url(#isoGlow)"' : ''}`,
                 !!value2.dash,
               ),
@@ -861,7 +884,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
             const showLabel = focused || selectedBuildingId === building.id
             if (showLabel && value2.label) {
               out.push(
-                `<text x="${x1.toFixed(1)}" y="${(y1 - 20).toFixed(1)}" fill="${col}" opacity="${sa.toFixed(2)}" font-size="9" font-weight="600" text-anchor="middle" font-family='${MONO}' pointer-events="none">${value2.label}</text>`,
+                `<text x="${x1.toFixed(1)}" y="${(by - STEM_BOX / 2 - 6).toFixed(1)}" fill="${col}" opacity="${sa.toFixed(2)}" font-size="9" font-weight="600" text-anchor="middle" font-family='${MONO}' pointer-events="none">${value2.label}</text>`,
               )
             }
             if (focused) {
@@ -918,7 +941,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
 
     return out.join('')
   }, [
-    tick, scene, level, band, palette, selectedBuildingId, selectedStemId, selectedGroupId,
+    tick, dots, scene, level, band, palette, selectedBuildingId, selectedStemId, selectedGroupId,
     stemValue, buildingValue, callout, ringPlan, selectedRingKey, chrome,
   ])
 
@@ -987,11 +1010,13 @@ function glyph(
   path: string,
   cx: number,
   cy: number,
-  size: number,
+  box: number,
   color: string,
+  plate: string,
   attrs: string,
   dash: boolean,
 ): string {
-  const k = size / 24
-  return `<g ${attrs}><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(size * 0.78).toFixed(1)}" fill="rgba(6,16,24,0.55)" stroke="${color}" stroke-width="1" ${dash ? 'stroke-dasharray="2 2.2"' : ''}/><path transform="translate(${(cx - size / 2).toFixed(1)},${(cy - size / 2).toFixed(1)}) scale(${k.toFixed(3)})" d="${path}" fill="none" stroke="${color}" stroke-width="${(1.7 / k).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></g>`
+  const inner = box * 0.64
+  const k = inner / 24
+  return `<g ${attrs}><rect x="${(cx - box / 2).toFixed(1)}" y="${(cy - box / 2).toFixed(1)}" width="${box.toFixed(1)}" height="${box.toFixed(1)}" rx="${(box * 0.28).toFixed(1)}" fill="${plate}" stroke="${color}" stroke-width="1" ${dash ? 'stroke-dasharray="2 2.2"' : ''}/><path transform="translate(${(cx - inner / 2).toFixed(1)},${(cy - inner / 2).toFixed(1)}) scale(${k.toFixed(3)})" d="${path}" fill="none" stroke="${color}" stroke-width="${(1.1 / k).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></g>`
 }

@@ -1,10 +1,3 @@
-/**
- * SessionsDevicesPanel — view and manage registered devices.
- *
- * Shows all devices registered to the current user, highlights the
- * current device, and allows removing individual devices (swipe left)
- * or signing out all other sessions (primary device only).
- */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Smartphone, Monitor, LogOut, Shield, QrCode } from 'lucide-react'
@@ -32,8 +25,6 @@ export function SessionsDevicesPanel() {
   const { user } = useAuth()
   const deviceRole = useAuthStore((s) => s.deviceRole)
 
-  // Seed from the cached list so a re-open paints instantly — the background
-  // fetch below reconciles. Only cold (no cache) shows a loader.
   const [devices, setDevices] = useState<DeviceWithRole[]>(() =>
     user?.id ? loadCachedDevices(user.id) : []
   )
@@ -48,21 +39,17 @@ export function SessionsDevicesPanel() {
 
   const [addPhase, setAddPhase] = useState<'idle' | 'scanning' | 'confirm' | 'sending'>('idle')
   const [pendingChannelId, setPendingChannelId] = useState<string | null>(null)
-  // Linkee's ephemeral handoff public key, parsed from the QR alongside the channel.
   const [pendingLinkeePub, setPendingLinkeePub] = useState<string | null>(null)
   const qrVideoRef = useRef<HTMLVideoElement>(null)
 
-  // Clear status banner after a delay
   useEffect(() => {
     if (!status) return
     const t = setTimeout(() => setStatus(null), UI_TIMING.FEEDBACK_DURATION)
     return () => clearTimeout(t)
   }, [status])
 
-  // Load devices on mount
   const loadDevices = useCallback(async () => {
     if (!user?.id) return
-    // Background reconcile — never blank the cached list (no mid-refresh spinner).
     setError(null)
 
     const [deviceIdResult, devicesResult] = await Promise.all([
@@ -73,8 +60,6 @@ export function SessionsDevicesPanel() {
     setLocalDeviceId(deviceIdResult)
 
     if (!devicesResult.ok) {
-      // A failed refresh keeps the cached list on screen; surface the error only
-      // when we have nothing to show.
       setDevices((prev) => {
         if (prev.length === 0) setError(devicesResult.error)
         return prev
@@ -83,7 +68,6 @@ export function SessionsDevicesPanel() {
       return
     }
 
-    // Sort: current device first, then by recency
     const sorted = [...devicesResult.data].sort((a, b) => {
       const aIsCurrent = a.deviceId === deviceIdResult
       const bIsCurrent = b.deviceId === deviceIdResult
@@ -109,7 +93,6 @@ export function SessionsDevicesPanel() {
 
   const { broadcast, sending: linkSending, sent: linkSent, broadcastError } = useLinkerBroadcast()
 
-  // Remove a single device
   const handleRemove = useCallback(async (deviceId: string) => {
     if (!user?.id) return
 
@@ -130,7 +113,6 @@ export function SessionsDevicesPanel() {
     setDevices((prev) => prev.filter((d) => d.deviceId !== deviceId))
   }, [user?.id])
 
-  // Sign out all other sessions
   const handleLogoutAll = useCallback(async () => {
     setConfirmLogoutAll(false)
 
@@ -143,18 +125,16 @@ export function SessionsDevicesPanel() {
     loadDevices()
   }, [loadDevices])
 
-  // Handle QR scan result
   useEffect(() => {
     if (!qrScanResult || addPhase !== 'scanning') return
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-    // Device-link QR payload (Option A): { v, c: channelId, k: linkee handoff pubkey }.
     let channel: string | null = null
     let linkeePub: string | null = null
     try {
       const parsed = JSON.parse(qrScanResult.trim()) as { c?: unknown; k?: unknown }
       if (typeof parsed.c === 'string') channel = parsed.c
       if (typeof parsed.k === 'string') linkeePub = parsed.k
-    } catch { /* not JSON — treat as invalid below */ }
+    } catch { }
     if (channel && uuidPattern.test(channel)) {
       setPendingChannelId(channel)
       setPendingLinkeePub(linkeePub)
@@ -186,7 +166,6 @@ export function SessionsDevicesPanel() {
     }
   }, [broadcastError, qrClearResult])
 
-  // Activity dot color + label
   const activityInfo = (lastActiveAt: string) => {
     const diffMs = Date.now() - new Date(lastActiveAt).getTime()
     const hours = diffMs / (1000 * 60 * 60)
@@ -200,7 +179,6 @@ export function SessionsDevicesPanel() {
   const isPrimary = deviceRole === 'primary'
   const otherDevicesExist = devices.some((d) => d.deviceId !== localDeviceId)
 
-  // --- Error state (only when we have nothing cached to show) ---
   if (error && devices.length === 0) {
     return (
       <div className="px-5 py-4">
@@ -209,10 +187,8 @@ export function SessionsDevicesPanel() {
     )
   }
 
-  // --- Cold load (no cache yet): quiet skeleton rows, not a full-screen loader ---
   if (loading && devices.length === 0) {
     return (
-      // The skeleton sits in the main track, where the device list will land.
       <SettingsPage className="h-full">
         <div className="@4xl/page:col-start-2">
           <SectionCard>
@@ -223,7 +199,6 @@ export function SessionsDevicesPanel() {
     )
   }
 
-  // --- Empty state ---
   if (!loading && devices.length === 0) {
     return <EmptyState title="No devices registered" className="h-full" />
   }
@@ -237,8 +212,6 @@ export function SessionsDevicesPanel() {
 
   return (
     <>
-      {/* Linking (scanner, status, link row) in the aside; the device list, which
-          grows per device, in the main column. Phone order is unchanged. */}
       <SettingsPage className="h-full">
         <SettingsColumn>
         <div className="order-1 space-y-3 empty:hidden">
@@ -276,7 +249,6 @@ export function SessionsDevicesPanel() {
 
         {status && <ErrorDisplay type={status.type} message={status.message} />}
 
-        {/* Link a device — bootstrap login on a new device via QR scan */}
         {addPhase === 'idle' && (
           <SectionCard>
             <SettingsRow
@@ -292,7 +264,6 @@ export function SessionsDevicesPanel() {
         </SettingsColumn>
 
         <SettingsColumn>
-        {/* Device list — Sign Out All corner pill rides the top edge (primary only) */}
         <div className="relative order-2">
         <SectionCard>
           {devices.map((device, idx) => {
@@ -312,15 +283,12 @@ export function SessionsDevicesPanel() {
                 icon={isVault ? Shield
                   : /Mac|Windows|Linux/i.test(device.deviceLabel || '') ? Monitor
                   : Smartphone}
-                // Neutral: a device is not "on" — the dot in the meta line carries
-                // its state, so a themeblue2 icon would compete with it.
                 tone="neutral"
                 on={!isVault}
                 label={device.deviceLabel || 'Unknown'}
                 onClick={isVault ? undefined : handleTap}
                 disabled={isVault}
                 divided={idx > 0}
-                // No badges — current/vault read as plain meta text.
                 subtitle={
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className={`inline-block w-1.5 h-1.5 rounded-full ${activity.color}`} />
@@ -361,7 +329,6 @@ export function SessionsDevicesPanel() {
         onCancel={() => setConfirmLogoutAll(false)}
       />
 
-      {/* Confirm link device — fires after a successful QR scan */}
       <ConfirmDialog
         visible={(addPhase === 'confirm' || addPhase === 'sending') && !!pendingChannelId}
         title="Link this device?"
@@ -377,7 +344,6 @@ export function SessionsDevicesPanel() {
         onCancel={() => { setAddPhase('idle'); setPendingChannelId(null); setPendingLinkeePub(null); qrClearResult() }}
       />
 
-      {/* Confirm remove dialog */}
       <ConfirmDialog
         visible={!!pendingRemoveId}
         title={`Remove "${devices.find(d => d.deviceId === pendingRemoveId)?.deviceLabel || 'this device'}"?`}
@@ -393,7 +359,6 @@ export function SessionsDevicesPanel() {
         onCancel={() => setPendingRemoveId(null)}
       />
 
-      {/* Confirm sign out this device */}
       <ConfirmDialog
         visible={confirmSignOut}
         title="Sign out and remove this device?"
@@ -410,7 +375,6 @@ export function SessionsDevicesPanel() {
   )
 }
 
-/** Format a millisecond duration into a human-readable relative string. */
 function formatRelative(ms: number): string {
   const seconds = Math.floor(ms / 1000)
   if (seconds < 60) return 'just now'

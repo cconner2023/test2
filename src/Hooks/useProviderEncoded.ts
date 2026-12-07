@@ -8,6 +8,7 @@ import type { PEState } from '../Types/PETypes';
 import type { NoteHistory } from '../Utilities/noteHistory';
 
 interface ProviderEncodedInput {
+    chiefComplaint?: string;
     hpiNote: string;
     peNote: string;
     peState?: PEState | null;
@@ -24,7 +25,7 @@ interface ProviderEncodedInput {
  * ProviderNoteOutput so the drawer can save the same string to My Notes.
  */
 export function useProviderEncoded({
-    hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
+    chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
 }: ProviderEncodedInput): string {
     const { profile } = useUserProfile();
     const isAuthenticated = useAuthStore(selectIsAuthenticated);
@@ -45,8 +46,8 @@ export function useProviderEncoded({
         if (importedMedicNote && medicBarcode) {
             return encodeProviderBundle(medicBarcode, providerOptions);
         }
-        return encodeProviderNote(providerOptions);
-    }, [hpiNote, peNote, peState, assessmentNote, planNote, history, profile, userId, importedMedicNote, medicBarcode]);
+        return encodeProviderNote({ ...providerOptions, chiefComplaint });
+    }, [chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, profile, userId, importedMedicNote, medicBarcode]);
 
     const [encodedValue, setEncodedValue] = useState(compactString);
 

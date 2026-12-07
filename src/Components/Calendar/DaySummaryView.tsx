@@ -7,14 +7,11 @@ import { snapshotHtml } from './menuPress'
 
 interface DaySummaryViewProps {
   date: Date
-  /** Events already filtered to this day and sorted by start_time (CalendarPanel.dayEvents). */
   events: CalendarEvent[]
-  /** Resolve assignee ids → display records (CalendarPanel.resolveAssigned). */
   resolveAssigned: (ids: string[]) => { id: string; name: string }[]
   onSelectEvent: (id: string) => void
   onEventContextMenu?: (eventId: string, rect: DOMRect, html: string) => void
   onDayContextMenu?: (dateKey: string, rect: DOMRect) => void
-  /** Mobile day navigation — when provided, renders the interactive header (mirrors DayView). */
   onPrevDay?: () => void
   onNextDay?: () => void
   onDateTap?: () => void
@@ -24,7 +21,6 @@ function fmtTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 }
 
-/** Time-of-day bucket for grouping timed events into a readable flow. */
 function bucketOf(iso: string): 0 | 1 | 2 {
   const h = new Date(iso).getHours()
   if (h < 12) return 0
@@ -33,12 +29,6 @@ function bucketOf(iso: string): 0 | 1 | 2 {
 }
 const BUCKET_LABEL = ['Morning', 'Afternoon', 'Evening'] as const
 
-/**
- * Day Summary — the flat, chronological agenda read-out for a single day. Unlike DayView's spatial timeline, every event is a full-width
- * row carrying time · title · location · assignees, so a
- * supervisor can read the day top-to-bottom without anything getting cramped or
- * hidden behind an overlap. Reached via the Day pill → Summary option.
- */
 export function DaySummaryView({
   date, events, resolveAssigned,
   onSelectEvent, onEventContextMenu, onDayContextMenu,
@@ -55,7 +45,6 @@ export function DaySummaryView({
   const allDay = useMemo(() => events.filter(e => e.all_day), [events])
   const timed = useMemo(() => events.filter(e => !e.all_day), [events])
 
-  // Group timed events by time-of-day bucket, preserving the incoming chronological order.
   const timedBuckets = useMemo(() => {
     const groups: { label: string; items: CalendarEvent[] }[] = []
     for (const b of [0, 1, 2] as const) {
@@ -109,7 +98,6 @@ export function DaySummaryView({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Sticky header — mirrors DayView for cross-view consistency */}
       <div className="sticky top-0 z-10 bg-themewhite">
         {hasNav ? (
           <div className="flex items-center justify-between px-3 py-2 border-b border-primary/10">

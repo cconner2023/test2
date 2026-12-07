@@ -7,7 +7,8 @@ export function LayeredStackBody({
 }: {
   frames: { key: string; render: (filter?: string) => ReactNode }[]
   /** Set when the TOP screen declared `searchPlaceholder` (host forwards
-   *  useStack's resolved value) — renders a pinned search box feeding the top frame. */
+   *  useStack's resolved value) — renders the search box as the FIRST ROW of the
+   *  list (scrolls away with the results), feeding the top frame. */
   searchPlaceholder?: string
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -43,9 +44,7 @@ export function LayeredStackBody({
   return (
     <>
       {searchPlaceholder && (
-        // Sticky so it stays put while a long list scrolls under it (the host scroll
-        // region owns the overflow). bg matches the Sheet/overlay card surface.
-        <div className="sticky top-0 z-10 px-4 pt-1 pb-1 border-b border-primary/6 bg-themewhite3/15 backdrop-blur-[18px] backdrop-saturate-[1.3]">
+        <div className="px-4 pt-1 pb-1 border-b border-primary/6">
           <SearchInput value={filter} onChange={setFilter} placeholder={searchPlaceholder} />
         </div>
       )}

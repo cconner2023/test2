@@ -1191,6 +1191,10 @@ export async function createLevel(
   )
   if (!result.success) return result
 
+  const container = (await getLocalPropertyLocations(clinicId)).find((l) => l.id === parentId)
+  const ownTag = container?.parent_id
+    ? (await fetchLocationTags(container.parent_id)).find((t) => t.target_id === parentId)
+    : undefined
   const existingTags = await fetchLocationTags(parentId)
   await upsertLocationTags(parentId, [
     ...existingTags,
@@ -1204,6 +1208,7 @@ export async function createLevel(
       width: 1,
       height: 1,
       label: name,
+      rects: ownTag?.rects ?? null,
     },
   ])
 

@@ -1,12 +1,3 @@
-/**
- * FeatureVotesPanel — user-facing voting UI.
- *
- * - Section header is the cycle title
- * - Tapping a candidate submits (or re-submits) the vote immediately
- * - Tally is hidden until the user has voted
- * - An "Other" tile at the bottom routes to the Feedback panel — submitting
- *   feedback flips the local vote to a synthetic OTHER marker (see store)
- */
 
 import { useEffect, useMemo, useState } from 'react'
 import { Check, MessageCircleQuestion, MessageSquare } from 'lucide-react'
@@ -110,7 +101,6 @@ export const FeatureVotesPanel = ({ onOpenFeedback }: Props) => {
 
         {voteError && <ErrorDisplay message={voteError} />}
 
-        {/* Candidates list + Other tile */}
         <div>
           <div className="mb-2">
             <SectionHeader>{activeCycle.title}</SectionHeader>
@@ -171,7 +161,6 @@ export const FeatureVotesPanel = ({ onOpenFeedback }: Props) => {
               )
             })}
 
-            {/* Other — routes to Feedback; selected state means user submitted feedback */}
             <button
               onClick={onOpenFeedback}
               className={`relative w-full px-4 py-3.5 text-left transition-all active:scale-[0.99] hover:bg-themeblue2/5 ${

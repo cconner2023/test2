@@ -25,35 +25,13 @@ import { IntakeLineScopeEditor } from './IntakeLineScopeEditor'
 
 interface IntakeMintSectionProps {
   clinicId: string
-  /** Fired after every reconcile. The member-facing duty list is a separate read of
-   *  the same lines, so it has to follow a channel toggle here — and a boolean
-   *  "is any channel on" would not fire when the second line flips. */
   onLinesChanged?: () => void
 }
 
-/**
- * Outside-contact LINES for the cluster.
- *
- * A cluster used to have exactly one credential, so every outside call, message and
- * event request fanned to everyone in it — which is how line medics ended up opted
- * into HQ's on-call traffic. It now runs a list: an SD phone, a CQ phone, an HQ
- * on-call line, each its own passcode with its own routing scope. The outsider holds
- * one code and never learns the others exist.
- *
- *   Empty: EmptyState (card variant) + overlay action that mints the first line.
- *   Live : one card per line.
- *
- * Minting asks for the routing scope up front and does NOT default to cluster-wide:
- * with several lines in play, "unset means everyone" is how a new line silently
- * reaches the whole battalion.
- */
 export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectionProps) {
   const { isSupervisorRole } = useAuth()
   const { subClusters } = useSubClusters()
 
-  // Seed from the warm cache so a pre-warmed open paints immediately. `undefined`
-  // = cache miss → show the loading gate; a cached value (including an empty list)
-  // means we already know the lines and skip the blank frame.
   const [lines, setLines] = useState<IntakeLine[]>(() => getWarmLines(clinicId) ?? [])
   const [loading, setLoading] = useState(() => getWarmLines(clinicId) === undefined)
   const [busy, setBusy] = useState(false)
@@ -64,13 +42,8 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
   const [mintName, setMintName] = useState('')
   const [mintPass1, setMintPass1] = useState('')
   const [mintPass2, setMintPass2] = useState('')
-  // A fresh line starts scoped to no sub-units at all, so the supervisor has to say
-  // who it reaches. One tap on "Whole cluster" restores the old behavior explicitly.
   const mintScope = useRef<IntakeLineScope>({ scopeMode: 'sub_clusters', subClusters: [], members: [] })
 
-  // `silent` reconciles in place without flipping `loading` — toggles and greeting
-  // saves use it so the cards never unmount (`if (loading) return null` below),
-  // which is what caused the whole-card repaint glitch on toggle.
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
@@ -89,15 +62,12 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
     }
   }, [clinicId, onLinesChanged])
 
-  // Reconcile on mount. When the cache was already warm, do it SILENTLY (no loading
-  // flip) so the seeded cards never blank; a cold mount loads loudly.
   useEffect(() => {
     const warm = getWarmLines(clinicId)
     if (warm !== undefined) setLines(warm ?? [])
     void refresh(warm !== undefined)
   }, [refresh, clinicId])
 
-  /** Optimistic per-line patch — keeps a toggle's animation off the network. */
   const patchLine = useCallback((id: string, patch: Partial<IntakeLine>) => {
     setLines((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)))
   }, [])
@@ -131,9 +101,6 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
         scope: mintScope.current,
       })
       if (!res.ok) { setFormError(res.error); return }
-      // No inbound key to provision — outside calls/messages/voicemail ride the
-      // edge-authored E2E envelope (the AES key travels inside it), so the line is
-      // the only thing minted here.
       setFormError(null)
       setMintOpen(false)
       await refresh()
@@ -206,7 +173,6 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
     <section>
       <PageSectionHeader>Outside contact</PageSectionHeader>
 
-      {/* ── Empty state ─────────────────────────────────────────── */}
       {lines.length === 0 && (
         <>
           {loadError && <p className="text-[10pt] text-tertiary px-1 pb-2">{loadError}</p>}
@@ -223,7 +189,6 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
         </>
       )}
 
-      {/* ── One card per line ───────────────────────────────────── */}
       {lines.length > 0 && (
         <div className="relative">
           <div className="space-y-3">
@@ -248,13 +213,6 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
         <p className="text-[10pt] text-themeredred mt-2">{loadError}</p>
       )}
 
-      {/* ── Mint flow ─────────────────────────────────────────────
-           Same sections, same order as the card's Edit overlay, so creating and
-           editing a line read as one surface. Two differences, both structural:
-           PASSPHRASE only exists here (it is set once at mint and afterwards only
-           rotated, from the ⋯ menu), and CHANNELS is absent because the line does
-           not exist yet to carry the flags — a fresh line lands on the server
-           defaults and the card's Edit opens on them. */}
       <PaneStack
         isOpen={mintOpen}
         onClose={closeMint}

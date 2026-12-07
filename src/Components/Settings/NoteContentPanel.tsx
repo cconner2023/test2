@@ -7,22 +7,19 @@ import { SettingsPage, TileGrid } from './SettingsPage';
 
 interface NoteContentPanelProps {
     onNavigate?: (panel: string) => void;
-    /** Desktop: the subpage currently open in the PaneCard — highlights its row.
-     *  Undefined on mobile (subpages slide-push, no persistent selection). */
     activeSubpage?: string;
 }
 
 export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanelProps) => {
     const { isLoaned, memberships, toggle } = useTemplateSubscription();
 
-    // Algorithm → note seeding: opt-in switch, beta flag promoted.
     const seedBetaVisible = useBetaFlag('algorithmNoteRouting');
     const { profile, updateProfile, syncProfileField } = useUserProfile();
-    const seedOn = profile?.seedAlgorithmNote === true; // default off
+    const seedOn = profile?.seedAlgorithmNote === true;
     const toggleSeed = () => {
         const next = !seedOn;
-        updateProfile({ seedAlgorithmNote: next });        // instant local (memory + localStorage)
-        syncProfileField({ seed_algorithm_note: next });   // cross-device push
+        updateProfile({ seedAlgorithmNote: next });
+        syncProfileField({ seed_algorithm_note: next });
     };
 
     const sections: Array<{
@@ -56,8 +53,6 @@ export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanel
         },
     ];
 
-    // Tiles rather than one divided card so the rows can wrap into columns when
-    // the page is wide. One column on a phone, same order as before.
     return (
         <SettingsPage className="h-full" split={false}>
             <p className="text-[10pt] text-tertiary leading-relaxed">

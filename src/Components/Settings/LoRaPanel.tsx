@@ -1,9 +1,3 @@
-/**
- * LoRaPanel — LoRa mesh radio connection management.
- *
- * Displays connection status, connect/disconnect controls,
- * and mesh health stats (witness + route counts).
- */
 
 import { Radio, Activity } from 'lucide-react'
 import { useLoRaStatus } from '../../Hooks/useLoRaStatus'
@@ -31,7 +25,6 @@ export function LoRaPanel() {
   const handleConnect = async () => {
     const result = await connect()
     if (!result.ok) {
-      // User cancellation is expected — no error toast needed
       if (!result.error.includes('cancel')) {
         console.warn('LoRa connect failed:', result.error)
       }
@@ -42,7 +35,6 @@ export function LoRaPanel() {
     <div className="h-full overflow-y-auto">
       <div className="px-4 pb-3 md:px-5 md:pb-5 space-y-4 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
 
-        {/* Status Card */}
         <div className="bg-themewhite2 rounded-xl p-4 border border-tertiary/10">
           <button
             onClick={isConnected ? disconnect : handleConnect}
@@ -63,7 +55,6 @@ export function LoRaPanel() {
           </button>
         </div>
 
-        {/* Mesh Stats — visible only when connected */}
         {isConnected && (
           <div className="bg-themewhite2 rounded-xl p-4 border border-tertiary/10">
             <div className="flex items-center gap-2 mb-3">
@@ -83,7 +74,6 @@ export function LoRaPanel() {
           </div>
         )}
 
-        {/* Info section */}
         <div className="bg-themewhite2 rounded-xl p-4 border border-tertiary/10">
           <h3 className="text-sm font-medium text-primary mb-2">About WhisperNet</h3>
           <p className="text-[10pt] text-tertiary leading-relaxed">

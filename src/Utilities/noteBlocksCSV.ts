@@ -427,7 +427,7 @@ export function parseNoteBlocksCSV(file: File, kind: NoteBlocksCSVKind, ctx: Csv
 }
 
 function parseText(text: string, kind: NoteBlocksCSVKind, ctx: CsvParseCtx): NoteBlocksCsvParse {
-  const lines = splitCSVLines(text)
+  const lines = splitCSVLines(text.replace(/\r\n?/g, '\n'))
   const errors: string[] = []
   const warnings: string[] = []
   if (lines.length === 0) return { kind, errors: ['File is empty'], warnings, previews: [] }

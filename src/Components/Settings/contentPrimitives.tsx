@@ -7,16 +7,6 @@ import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackNav, StackScreen } from '@/Components/stackNav'
 import { liftSnapshot, type LiftSnapshot } from '../liftPress'
 
-/**
- * Shared App Content pieces (Plan, Order Sets, Text Templates).
- *
- *   ContentStack     — the editor surface: PaneStack (Sheet on mobile) or, on
- *                      desktop Settings, a morph into the subpage card's slot.
- *                      Never an anchored overlay.
- *   useRowMenu       — tap a row → the row lifts and its actions drop beneath it.
- *   itemMenuItems    — the standard per-item list [Open, Edit, Share, Export, Delete].
- *   SelectBox        — multiselect checkbox glyph.
- */
 
 export function ContentStack({ isOpen, onClose, initial, screens, cardHost, navRef }: {
   isOpen: boolean
@@ -51,8 +41,6 @@ export function useRowMenu() {
   return { open, node }
 }
 
-/** Per-item actions. Edit / Delete only when the viewer may edit the item (cluster
- *  items are read-only to non-supervisors — they can still open, share, export). */
 export function itemMenuItems({ onOpen, onEdit, onShare, onExport, onDelete, canEdit }: {
   onOpen?: () => void
   onEdit?: () => void

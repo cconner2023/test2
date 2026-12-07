@@ -1,18 +1,8 @@
-/**
- * LoRa Mesh — binary wire format codec.
- *
- * Encodes/decodes LoRaFrame and ConfirmationFrame to/from compact
- * Uint8Array for transmission over LoRa radio (250 byte limit).
- *
- * Uses DataView for endian-safe binary packing (big-endian / network order).
- */
 
 import type { LoRaFrame, ConfirmationFrame, LoRaMessageType } from './types'
 import { LORA_HEADER_FIXED, LORA_PATH_ENTRY, LORA_SIGNATURE } from './types'
 
-// ---- Frame Encoding ----
 
-/** Serialize a LoRaFrame to bytes for transmission. */
 export function encodeFrame(frame: LoRaFrame): Uint8Array<ArrayBuffer> {
   const pathBytes = frame.pathLength * LORA_PATH_ENTRY
   const totalLen = LORA_HEADER_FIXED + pathBytes + frame.payload.length + LORA_SIGNATURE
@@ -21,7 +11,6 @@ export function encodeFrame(frame: LoRaFrame): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(buf)
   let offset = 0
 
-  // Header
   view.setUint8(offset++, frame.version)
   view.setUint8(offset++, frame.type)
 
@@ -36,19 +25,15 @@ export function encodeFrame(frame: LoRaFrame): Uint8Array<ArrayBuffer> {
   view.setUint8(offset++, frame.segmentInfo)
   view.setUint8(offset++, frame.pathLength)
 
-  // Path
   out.set(frame.path.subarray(0, pathBytes), offset); offset += pathBytes
 
-  // Payload
   out.set(frame.payload, offset); offset += frame.payload.length
 
-  // Signature (last 8 bytes)
   out.set(frame.signature.subarray(0, LORA_SIGNATURE), offset)
 
   return out
 }
 
-/** Deserialize bytes into a LoRaFrame. Returns null on invalid data. */
 export function decodeFrame(bytes: Uint8Array): LoRaFrame | null {
   if (bytes.length < LORA_HEADER_FIXED + LORA_SIGNATURE) return null
 
@@ -75,7 +60,6 @@ export function decodeFrame(bytes: Uint8Array): LoRaFrame | null {
 
   const path = bytes.slice(offset, offset + pathBytes); offset += pathBytes
 
-  // Payload = everything between path and trailing signature
   const payloadEnd = bytes.length - LORA_SIGNATURE
   const payload = bytes.slice(offset, payloadEnd)
 
@@ -88,10 +72,8 @@ export function decodeFrame(bytes: Uint8Array): LoRaFrame | null {
   }
 }
 
-// ---- Confirmation Encoding ----
 
-/** Confirmation frame is fixed at 45 bytes (version+type+msgId+recipient+sender+ts+sig). */
-const CONFIRMATION_SIZE = 1 + 1 + 16 + 8 + 8 + 4 + LORA_SIGNATURE // 46
+const CONFIRMATION_SIZE = 1 + 1 + 16 + 8 + 8 + 4 + LORA_SIGNATURE
 
 export function encodeConfirmation(conf: ConfirmationFrame): Uint8Array<ArrayBuffer> {
   const buf = new ArrayBuffer(CONFIRMATION_SIZE)
@@ -129,9 +111,7 @@ export function decodeConfirmation(bytes: Uint8Array): ConfirmationFrame | null 
   return { version, type: 0x02, messageId, recipientId, senderId, timestamp, signature }
 }
 
-// ---- UUID Conversion ----
 
-/** Convert a UUID string (e.g. "550e8400-e29b-41d4-a716-446655440000") to 16 raw bytes. */
 export function uuidToBytes(uuid: string): Uint8Array {
   const hex = uuid.replace(/-/g, '')
   if (hex.length !== 32) throw new Error(`Invalid UUID: ${uuid}`)
@@ -142,30 +122,24 @@ export function uuidToBytes(uuid: string): Uint8Array {
   return bytes
 }
 
-/** Convert 16 raw bytes back to a UUID string with dashes. */
 export function bytesToUuid(bytes: Uint8Array): string {
   if (bytes.length !== 16) throw new Error('Expected 16 bytes for UUID')
   const hex = bytesToHex(bytes)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
 }
 
-// ---- Short ID (8-byte truncated SHA-256) ----
 
-/** Derive an 8-byte short ID from a full Supabase user UUID via SHA-256. */
 export async function userIdToShortId(userId: string): Promise<Uint8Array> {
   const encoded = new TextEncoder().encode(userId)
   const hash = await crypto.subtle.digest('SHA-256', encoded)
   return new Uint8Array(hash).slice(0, 8)
 }
 
-/** Convert an 8-byte ID to a 16-character hex string. */
 export function shortIdToHex(id: Uint8Array): string {
   return bytesToHex(id.subarray(0, 8))
 }
 
-// ---- HMAC Signature ----
 
-/** Compute a truncated HMAC-SHA256 (first 8 bytes) over raw frame bytes. */
 export async function computeSignature(
   frameBytes: Uint8Array<ArrayBuffer>,
   key: CryptoKey,
@@ -174,9 +148,7 @@ export async function computeSignature(
   return new Uint8Array(sig).slice(0, LORA_SIGNATURE)
 }
 
-// ---- Segmentation ----
 
-/** Split a payload into segments that fit within maxPayloadBytes. */
 export function segmentPayload(payload: Uint8Array, maxPayloadBytes: number): Uint8Array[] {
   if (payload.length <= maxPayloadBytes) return [payload]
 
@@ -195,10 +167,6 @@ export function segmentPayload(payload: Uint8Array, maxPayloadBytes: number): Ui
   return segments
 }
 
-/**
- * Reassemble segments into a complete payload.
- * Returns null if any segment is missing.
- */
 export function reassemblePayload(
   segments: Map<number, Uint8Array>,
   total: number,
@@ -223,9 +191,7 @@ export function reassemblePayload(
   return result
 }
 
-// ---- Binary Conversion Helpers ----
 
-/** Convert a byte array to a hex string. */
 export function bytesToHex(bytes: Uint8Array): string {
   let hex = ''
   for (let i = 0; i < bytes.length; i++) {
@@ -234,7 +200,6 @@ export function bytesToHex(bytes: Uint8Array): string {
   return hex
 }
 
-/** Convert a hex string to a byte array. */
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(hex.length / 2)
   for (let i = 0; i < bytes.length; i++) {

@@ -84,6 +84,12 @@ export const useNoteImport = () => {
         // 1b. Provider-only note (PRV prefix) — no algorithm to reconstruct
         if (parsed.symptomCode === 'PRV') {
             const parts: string[] = [];
+            const prvComplaint = parsed.providerChiefComplaint?.trim() || '';
+            if (prvComplaint) {
+                parts.push(NOTE_HEADERS.chiefComplaint);
+                parts.push(prvComplaint);
+                parts.push('');
+            }
             const prvHistory = formatHistory(parsed.providerHistory);
             if (parsed.providerHpi || prvHistory) {
                 parts.push(NOTE_HEADERS.subjective);
@@ -101,8 +107,8 @@ export const useNoteImport = () => {
             return {
                 fullNote: parts.join('\n'),
                 parsed,
-                symptomText: 'Provider Note',
-                symptomIcon: 'PRV',
+                symptomText: prvComplaint || 'Provider Note',
+                symptomIcon: '',
                 dispositionType: '',
                 dispositionText: '',
                 authorLabel: providerAuthor,

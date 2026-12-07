@@ -3,7 +3,10 @@
 **Read before new component.** **never hand-roll an equivalent.** extend the primitive — don't fork a unique feature.
 
 > Canonical deep reference lives in the palace `v2/conventions` room. This file is the
-> index. code wins — fix this file.
+> index. Every export's signature, root class string and render branches live in
+> [`SPEC.md`](./SPEC.md) beside it — read that before you write markup, and
+> `.claude/Projects/audit/primitives.html` to see the load-bearing ones rendered.
+> code wins — fix these files.
 
 ## The boundary (enforced)
 
@@ -41,9 +44,9 @@ it), so footer rows read as the last rows of the card.
   A commit takes `variant="confirm"` (green, matches `PillButton accent="success"`).
 - `FooterPill` — one slot of an action footer. LEFT is a row list: it publishes footer
   context (`useFooterSlot`) and stacks its children as hairline-divided rows. Takes
-  destructive and secondary actions, danger first, capped at two; overflow goes to the
+  destructive and secondary actions, danger first, two by convention; overflow goes to the
   header ellipsis (`OverlayHeaderMenu`). RIGHT holds the single primary (or the dismiss
-  X) as our icon primitive — never a label, never a row — and takes its chrome from where
+  X) — that one is enforced, a second child dev-warns — as our icon primitive — never a label, never a row — and takes its chrome from where
   it lands: inside a `DesktopChrome` header (the mobile `StackSheet` hands `rightFooter`
   to the Sheet's `rightContent`) it is a `HeaderPill`, so it reads as part of the sheet
   header's icon row; in a real footer (desktop `PaneCard`) it is a bare cluster of icon
@@ -56,7 +59,8 @@ it), so footer rows read as the last rows of the card.
 - `OverlayActionMenu` — **the** corner-action for a card. Self-consolidates by count:
   0 → nothing, 1 → single inline ActionButton in an overlay pill, 2+ → MoreHorizontal
   ellipsis opening an anchored menu. Never hand-roll `w-9 h-9 rounded-full` corner buttons.
-- `TextButton` — text-label button. `HeaderPill` / `CardActionBar` — header/card action bars.
+- `HeaderPill` — the header icon row: a capsule on mobile, bare icons under `DesktopChrome`.
+  Its `PillButton` atom is 44px on touch regardless of `compact`, 36px (32 compact) on desktop.
 - `AddFab` — floating add button. Its tray is `SliderRail`'s track and its button is that
   rail's thumb, so a FAB parked beside an island reads as a one-stop rail. Pass `items`
   for an add menu: the FAB opens its own `AnchoredMenu` (list layout, rising above it).
@@ -70,8 +74,11 @@ it), so footer rows read as the last rows of the card.
   Never hand-roll a segmented selector or a chip stack — that drift is exactly what this
   primitive replaced (four recipes: the old island bar, two duplicate vertical sliders, and
   a map chip rail).
-- Wrappers over it: `BottomIsland` (`stops` mode), `Property/FloorSlider`,
-  `TC3/CasualtyLevelSlider`, `MapOverlay/FloorSelector`.
+  `tone="bar"` drops the glass shell for a ComponentCard's bottom bar; `trail` hangs a
+  control off the far end past a hairline (that is how a FAB parks on an island);
+  `spacing` overrides the stop pitch.
+- Reach it through `BottomIsland` (`stops` mode) — Training, Calendar, Property, Map,
+  TC3, Messages and Admin all go through that one host, not through per-feature sliders.
 
 **Inputs** (`@/Components/primitives/FormInputs`) — self-rowing, iOS-zoom-safe
 - `TextInput` — base text field. Use even inside custom layouts via `bare` mode; never a raw `<input>`.
@@ -83,11 +90,25 @@ it), so footer rows read as the last rows of the card.
   raw `<input type="number">` for a small whole number — the number field remounts its
   host row on change, which drops focus and dismisses the iOS keyboard, so the sheet reads
   as closing on focus. Receipt line qty (DA2062, item picker) and 9-line patient counts use it.
-- Standalone: `SearchInput` · `MobileSearchBar` · `ExpandableInput` (multiline + text-expander/template
+- `TimePickerInput` — HHMM trigger over a scroll-snap hour/minute wheel, the picker
+  counterpart to free-typed `TimeInput`. `DatePickerPane` — the standalone date surface for a
+  caller that owns the open state.
+- The date picker opens on a day/month/year wheel (the same `WheelColumn` as the time
+  wheel); the month grid and typed `DD/MM/YYYY` entry are footer items off it, and the
+  wheel's submit is a plain Check `PillButton` in the picker's `PopoverHeader`, never an
+  accent circle. `DatePickerInput` is a picker (AnchoredMenu anchored to the row, chrome
+  mirroring LocationPicker); `DatePickerPane` is the same body in a standalone pane. Reach
+  for `DatePickerCalendar` directly only when you want the bare grid with no mode switch.
+- Standalone: `SearchInput` · `MobileSearchPill` (the mobile collapsing search, for a panel that
+  covers `MobileGlobalSearch`) · `ExpandableInput` (multiline + text-expander/template
   machinery — note editors only; plain multi-line fields want `TextArea`) · `PinKeypad` · `SignaturePad`
 
 **Containers / overlays**
 - `Sheet` · `BaseDrawer` · `BottomIsland` (a `SliderRail` host — see Selectors) · `ConfirmDialog`
+- `ComponentCard` — the App shell card a mobile `BaseDrawer` becomes (`mobilePanel`): draggable
+  58px chrome row, pull-to-dismiss, a bottom bar a descendant claims via `useShellCard`.
+- `CardMorphSheet` — an on-page card face animates its own rect up to a full-bleed shell and
+  back down on close. `DrawerMount` — holds a drawer's subtree mounted 650ms so the exit runs.
 - Split-panel surface: `PaneSurface` · `PaneCard` · `PaneSlot` · `PaneStack` · pane host (`paneHost.tsx`)
 - Stack system: `PaneStack` · `OverlayStack` (`cardHost` morphs) · `StackBody` · `LayeredStackBody` · `useStack`
 - Z tokens (`BaseOverlay.tsx`): `Z` · `STACK_BUMP` · `OverlayStackContext`
@@ -95,6 +116,10 @@ it), so footer rows read as the last rows of the card.
 
 **Layout / structure**
 - `Section` (exports `SectionCard` chrome + titled `Section`) · `ContentWrapper` · `GlassBand`
+- `GradientBorderCard` / `GradientDashedBorder` — the 1px gradient hairline frame and its
+  dashed empty-slot twin (what `EmptyState`'s add row draws its dash with).
+- `ScanFrame` / `ScanSweepLine` / `ScanStatusPill` — the reticle, sweep line and status caption
+  over a camera feed.
 - `PanelFade` — ColumnA's panel motion (opacity + 12px directional shift, `PANEL_MS`) for a stack that mounts only the active panel. Replaces a per-navigation slide.
 - `DesktopRail` — the desktop left rail of a rail/detail split; the detail floats as a `PaneCard` over the main pane.
 - `PaneHeader` — the header row for a `side="right"` detail pane: optional back, eyebrow/title/subtitle,
@@ -102,7 +127,9 @@ it), so footer rows read as the last rows of the card.
   pane's title or back into the drawer header, which names the drawer, not the pane.
 
 **Rows / lists**
-- `ListItemRow` · `SwipeToDeleteRow`
+- `ListItemRow` (+ `RowMoreButton`, `UnreadBadge`) · `PersonnelRow` / `PersonnelGroupBand` ·
+  `TreeRow` · `TintedCard` · `AttachedDocRow` (one attached file in a form) ·
+  `SwipeToDeleteRow` · `SwipeActionRow` · `useRowDensity` (the shared row pad / press / icon size)
 
 **Feedback / status**
 - `EmptyState` — `variant="card"` (SectionCard chrome + overlay ActionPill corner action) / `variant="gate"` (icon+title+subtitle access gate).
@@ -141,9 +168,14 @@ No → **morph** with `PaneStack` (or `OverlayStack` with a `cardHost`) — a de
 3. **Toggles/selectors are never pills.** Multi-choice → flat segments in a scroll row
    (active `bg-themeblue3`, no `rounded-full`, no border container). Boolean → sliding switch
    (`w-9 h-5 rounded-full` track + knob). Pill-shaped segmented toggles have never existed here.
-4. **Inline-add = `TextInput bare` + a circular add button** (`w-9 rounded-full bg-themeblue3`
-   with a `Plus` icon). Never a full-width text "Add" button; never a `rounded-full` pill on
-   the field itself.
+4. **Inline-add = `TextInput bare` + a circular add button.** The row is
+   `flex items-center border-b border-primary/6` with no padding of its own (the field
+   self-rows), the field wrapped in `flex-1 min-w-0`, and the button
+   `shrink-0 w-9 h-9 mr-3 rounded-full bg-themeblue3 text-white flex items-center justify-center
+   active:scale-95 transition-all` with `<Plus size={16} />`, rendered only while the draft is
+   committable — non-empty for a free-text row, actually valid where the field has a shape
+   (`AdminClinicDetail`'s UIC row waits for its 6 characters). Never a full-width text "Add" button; never a `rounded-full` pill on the field
+   itself. Canonical: `WriteNotePage.tsx`, `Admin/AdminClinicDetail.tsx`.
 5. **Settings rows** = icon + label + toggle rows (Grid-row pattern), not stacks of
    full-width segmented text buttons.
 6. **Empty-state / card corner action** = `ActionPill placement="overlay"` riding the top

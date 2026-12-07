@@ -1,9 +1,3 @@
-/**
- * CallVoicemailControls — shown in CallOverlay when an outgoing call never
- * connected (no answer / declined / failed). Auto-plays the peer's custom
- * greeting, then lets the caller record and send a voice note through the
- * existing Signal voice-note pipeline (useMessages.sendVoice).
- */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Mic, X, ArrowUp, Loader2 } from 'lucide-react'
@@ -24,7 +18,6 @@ export function CallVoicemailControls({ peerId, onClose }: { peerId: string; onC
     startRecording, stopRecording, cancelRecording,
   } = useVoiceRecorder()
 
-  // Auto-play the peer's greeting once on mount.
   useEffect(() => {
     let cancelled = false
     fetchPeerGreeting(peerId).then(async (g) => {

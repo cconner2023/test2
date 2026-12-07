@@ -80,7 +80,6 @@ export function ThemePickerPanel() {
                                 : 'border-themeblue3/10 hover:border-themeblue3/20'
                         }`}
                     >
-                        {/* Mini preview */}
                         <div
                             className="w-full h-16 relative overflow-hidden"
                             style={{ backgroundColor: pal.bg }}
@@ -99,13 +98,11 @@ export function ThemePickerPanel() {
                             </div>
                         </div>
 
-                        {/* Info row */}
                         <div className="flex items-center gap-3 px-4 py-3 bg-themewhite2">
                             <div className="flex-1 min-w-0">
                                 <p className="text-sm font-semibold text-primary">{def.label}</p>
                                 <p className="text-[9pt] text-tertiary mt-0.5">{def.tagline}</p>
                             </div>
-                            {/* light / dark mode toggle */}
                             <ActionPill>
                                 {(['light', 'dark'] as ThemeMode[]).map((mode) => {
                                     const isActiveMode = isSelected && themeMode === mode;

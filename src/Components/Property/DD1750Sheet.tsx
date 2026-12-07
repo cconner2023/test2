@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PartyPicker, partyLabel, type Party } from './PartyPicker'
-import { useClinicMedics } from '../../Hooks/useClinicMedics'
+import { useRosterParties } from '../../Hooks/useRosterParties'
 import { useAuthStore } from '../../stores/useAuthStore'
 
 interface DD1750SheetProps {
@@ -23,7 +23,7 @@ function memberName(m: { rank?: string | null; lastName?: string | null; firstNa
 }
 
 export function DD1750Sheet({ isOpen, onClose, onCreate, zIndex, cardHost }: DD1750SheetProps) {
-  const { medics } = useClinicMedics()
+  const members = useRosterParties()
   const profile = useAuthStore((s) => s.profile)
   const selfName = memberName({ rank: profile.rank, lastName: profile.lastName, firstName: profile.firstName })
 
@@ -39,13 +39,6 @@ export function DD1750Sheet({ isOpen, onClose, onCreate, zIndex, cardHost }: DD1
       setReviewedBy(null)
     }
   }, [isOpen, selfName])
-
-  // Cluster roster for the picker — a party is a member (checkmark) OR an off-roster
-  // name typed into the primitive input. Only partyLabel() is persisted.
-  const members = medics
-    .map((m) => ({ id: m.id, displayName: memberName(m) }))
-    .filter((m) => m.displayName.length > 0)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName))
 
   const create = () => {
     onCreate({ packedBy: partyLabel(packedBy) || undefined, reviewedBy: partyLabel(reviewedBy) || undefined })

@@ -32,7 +32,6 @@ interface Props {
     isSupervisorRole?: boolean;
     onClose: () => void;
     onSave: (expander: TextExpander, source: ExpanderScope, originalAbbr?: string, originalSource?: ExpanderScope) => void;
-    /** Desktop Settings: morph into the host card's slot instead of floating. */
     cardHost?: CardMorphHost;
 }
 
@@ -44,16 +43,6 @@ const initialModeFromState = (state: TextExpanderEditState | null): 'simple' | '
     return 'simple';
 };
 
-/**
- * TextExpanderEditPopover — the shortcut/template authoring surface. ONE stack
- * (ContentStack: PaneStack Sheet on mobile, card morph on desktop Settings). Header
- * carries ⋯ (scope / type), template Add, and the Save check; the `[ ]` field insert
- * is the action footer — icon only. The `shortcut` root screen holds the abbreviation
- * + the content editor (simple FieldTextEditor, or — in template mode — the inline
- * template node list). Tapping a template node DRILLS into the shared template screens
- * (`tpl-node` / `tpl-list`) on the SAME stack, instead of stacking a second overlay
- * over this one. See makeTemplateScreens in TemplateBuilder.
- */
 export const TextExpanderEditPopover = ({
     state, existingAbbrs, isSupervisorRole = false, onClose, onSave, cardHost,
 }: Props) => {
@@ -70,14 +59,8 @@ export const TextExpanderEditPopover = ({
     const [templateNodes, setTemplateNodes] = useState<TemplateNode[]>([]);
     const [abbrError, setAbbrError] = useState('');
 
-    // Template drill-down: the stack nav (for async/handler-driven push). The node
-    // editor screens push onto this same stack.
     const navRef = useRef<StackNav | null>(null);
 
-    // Simple-mode field insert: an IN-CARD panel (not an overlay, not a drill). The
-    // editor stays mounted (CSS-hidden) so its caret survives; commit rides the header
-    // check. The TYPE is chosen from the `[ ]` footer menu (FieldInsertButton),
-    // so a set draft type IS the form stage — picking a type is the only way in.
     const fieldEditorRef = useRef<FieldEditorHandle>(null);
     const [insertDraft, setInsertDraft] = useState<InsertDraft>(emptyInsertDraft);
     const insertFormStage = insertDraft.type !== null;
@@ -87,12 +70,9 @@ export const TextExpanderEditPopover = ({
         const built = buildFieldInfo(insertDraft);
         if (!built) return;
         closeInsert();
-        // Un-hide the editor first (closeInsert re-shows it), then place the pill on
-        // the preserved caret on the next frame.
         requestAnimationFrame(() => fieldEditorRef.current?.insertField(built.label, built.field));
     }, [insertDraft, closeInsert]);
 
-    // Re-seed every time the popover opens with a new state
     useEffect(() => {
         if (!state) return;
         const seed = state.mode === 'edit'
@@ -117,8 +97,6 @@ export const TextExpanderEditPopover = ({
         if (!trimmed) { setAbbrError('Abbreviation required'); return; }
         if (/\s/.test(trimmed)) { setAbbrError('No spaces allowed'); return; }
 
-        // Self-exclusion only applies when staying in the same scope; on promotion
-        // the original abbr should still trigger a duplicate against itself.
         const selfAbbr = (!isNew && source === originalSource) ? (editing?.abbr ?? '') : '';
         const otherAbbrs = existingAbbrs
             .filter(a => a.toLowerCase() !== selfAbbr.toLowerCase())
@@ -153,18 +131,12 @@ export const TextExpanderEditPopover = ({
         ? !expansion.trim() || !abbr.trim()
         : templateNodes.length === 0 || !abbr.trim();
 
-    // Surface scope in the title when the author can choose it (supervisor),
-    // mirroring Plan Tags' "New Cluster/Personal …" so it's clear whether the
-    // shortcut being authored is personal or cluster-wide. Reacts live as the
-    // scope submenu toggles.
     const scopeWord = source === 'clinic' ? 'Cluster' : 'Personal';
     const kindWord = mode === 'template' ? 'template' : 'shortcut';
     const titleText = isNew
         ? (isSupervisorRole ? `New ${scopeWord} ${kindWord}` : `New ${kindWord}`)
         : (isSupervisorRole ? `Edit ${scopeWord} ${kindWord}` : `Edit ${kindWord}`);
 
-    // Modifiers (scope + type) live in the header ellipsis — lifted-row submenus,
-    // not footer toggles. Save is the header check.
     const modifierItems: ContextMenuItem[] = [];
     if (isSupervisorRole) {
         modifierItems.push({
@@ -187,8 +159,6 @@ export const TextExpanderEditPopover = ({
         ],
     });
 
-    // Add a node at the root of the template, then drill into its editor. The
-    // append is functional (atomic); the new node lands at the current length.
     const handleAddRoot = useCallback((type: TemplateNode['type']) => {
         setTemplateNodes(prev => [...prev, makeNode(type)]);
         navRef.current?.push('tpl-node', { path: [], index: templateNodes.length });
@@ -204,10 +174,6 @@ export const TextExpanderEditPopover = ({
 
     const screens = {
         shortcut: {
-            // Insert flow (simple mode): the footer `[ ]` opens the field-type
-            // menu; picking a type enters the FORM stage — the whole screen becomes
-            // "Insert field", ellipsis suppressed, Save→Insert, editor CSS-hidden
-            // (never unmounted, so the caret survives). Back cancels.
             title: insertFormStage ? 'Insert field' : titleText,
             onBack: insertFormStage ? () => closeInsert() : undefined,
             headerLeft: insertFormStage ? undefined : <OverlayHeaderMenu items={modifierItems} align="left" />,

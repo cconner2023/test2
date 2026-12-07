@@ -20,7 +20,6 @@ function fieldPreview(t: ProviderNoteTemplate): string {
     return parts.join(' · ') || 'Empty';
 }
 
-// ── Main panel ──────────────────────────────────────────────────────────────
 
 export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const { profile, updateProfile, syncProfileField } = useUserProfile();

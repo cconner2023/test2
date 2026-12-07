@@ -21,7 +21,7 @@ export function EquipmentPicker({ items, selectedIds, onChange }: EquipmentPicke
     [items, selectedSet],
   )
 
-  const search: SearchLevelSpec = {
+  const search = useMemo<SearchLevelSpec>(() => ({
     title: 'Equipment',
     placeholder: 'Search equipment…',
     emptyText: 'No equipment matches',
@@ -45,7 +45,7 @@ export function EquipmentPicker({ items, selectedIds, onChange }: EquipmentPicke
       if (selectedSet.has(row.id)) onChange(selectedIds.filter(x => x !== row.id))
       else onChange([...selectedIds, row.id])
     },
-  }
+  }), [items, selectedSet, selectedIds, onChange])
 
   return (
     <div className="block border-b border-primary/6 last:border-b-0">

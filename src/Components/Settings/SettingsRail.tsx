@@ -8,16 +8,6 @@ import { ListGroupLabel } from '@/Components/primitives/Section';
 
 type Option = Extract<SettingsItem, { type: 'option' }>;
 
-/**
- * Desktop left rail for Settings: DesktopRail + RailSearchRow + text rows, the
- * same shape as every other split view. Shares MainSettingsPanelProps with the
- * mobile menu so Settings.tsx feeds both one prop object.
- *
- * Profile is a plain first row on purpose. It used to be the supervisor's
- * SubjectCard (avatar, readiness and compliance bars, gradient); that drifted
- * too far from the rail primitives and duplicated numbers the profile panel
- * already shows. Decision filed in v2-decisions/settings 2026-11-15.
- */
 export function SettingsRail({
     settingsOptions,
     onItemClick,
@@ -29,7 +19,6 @@ export function SettingsRail({
     const [query, setQuery] = useState('');
     const q = query.trim().toLowerCase();
 
-    // Guests have no profile; the row exits guest mode to the login screen.
     const profileLabel = isAuthenticated ? 'Profile' : 'Sign In';
 
     const { topItems, sections } = useMemo(() => {

@@ -49,7 +49,12 @@ function readPalette(el: Element): Palette {
 }
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 const FLOOR_GAP = 0.55
+const EMPTY_GEOM: { pathD: string; verts: [number, number][] } = { pathD: '', verts: [] }
+const DOT_BUDGET = 10000
+const FLOOR_LABEL_PITCH = 34
+const FLOOR_LABEL_W = 110
 const FILL = 0.8
+const TARGET_AREA = 0.55
 const PAD = 12
 const STEM_ALLOWANCE = 44
 const TAP_SLOP = 8
@@ -185,6 +190,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const userAdjustedRef = useRef(false)
   const animUntilRef = useRef(0)
   const appearRef = useRef(new Map<string, number>())
+  const activeFloorRef = useRef<string | null>(activeFloorId)
   const [palette, setPalette] = useState<Palette>(FALLBACK_PALETTE)
 
   const locById = useMemo(() => new Map(locations.map((l) => [l.id, l])), [locations])
@@ -192,6 +198,30 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const zoneTags = useMemo(() => tags.filter((t) => t.target_type === 'location' && (t.width ?? 0) > 0 && (t.height ?? 0) > 0), [tags])
   const itemTags = useMemo(() => tags.filter((t) => t.target_type === 'item'), [tags])
   const tagByTarget = useMemo(() => new Map(zoneTags.map((t) => [t.target_id, t])), [zoneTags])
+
+  const zoneGeom = useMemo(() => {
+    const out = new Map<string, { pathD: string; verts: [number, number][] }>()
+    for (const tg of zoneTags) {
+      const w = tg.width ?? 0
+      const h = tg.height ?? 0
+      const polys: [number, number][][] = tg.rects && tg.rects.length > 0
+        ? traceContourPolygons(tg.rects).map((poly) => poly.map(([px, py]) => [tg.x + px * w, tg.y + py * h] as [number, number]))
+        : [[[tg.x, tg.y], [tg.x + w, tg.y], [tg.x + w, tg.y + h], [tg.x, tg.y + h]]]
+      const pathD = polys.map((poly) => poly.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ') + ' Z').join(' ')
+      const seen = new Set<string>()
+      const verts: [number, number][] = []
+      for (const poly of polys) {
+        for (const pt of poly) {
+          const k = `${pt[0]},${pt[1]}`
+          if (seen.has(k)) continue
+          seen.add(k)
+          verts.push(pt)
+        }
+      }
+      out.set(tg.id, { pathD, verts })
+    }
+    return out
+  }, [zoneTags])
 
   const stats = useMemo(() => {
     const out = new Map<string, { qty: number; hot: boolean; mine: boolean }>()
@@ -356,7 +386,11 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     }
     const bw = Math.max(1e-6, Math.max(...xs) - Math.min(...xs))
     const bh = Math.max(1e-6, Math.max(...ys) - Math.min(...ys))
-    const s = clampS(Math.min((FILL * bandW) / bw, (FILL * bandH) / bh))
+    const fit = Math.min((FILL * bandW) / bw, (FILL * bandH) / bh)
+    const footprint = rect.width * WORLD_ASPECT * rect.height * cp + Math.abs(z1 - z0) * sp * bw
+    const areaFit = footprint > 1e-9 ? Math.sqrt((TARGET_AREA * bandW * bandH) / footprint) : fit
+    const tightFit = Math.min(bandW / bw, bandH / bh)
+    const s = clampS(tid ? Math.min(Math.max(fit, areaFit), tightFit) : fit)
     const mx = (Math.max(...xs) + Math.min(...xs)) / 2
     const my = (Math.max(...ys) + Math.min(...ys)) / 2
     const bx = (left + right) / 2
@@ -675,6 +709,61 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const SEL = col('themeyellow')
   const MINE = `rgba(${MINE_RGB},1)`
   const MINE_DIM = `rgba(${MINE_RGB},0.45)`
+
+  const bg = useMemo(() => {
+    const paint = (token: PaletteToken, alpha: number) => {
+      const [r, g, b] = palette[token]
+      return `rgba(${r},${g},${b},${alpha})`
+    }
+    const roots = zoneTags.filter((tg) => tg.location_id === rootLocationId)
+    const bx0 = roots.length ? Math.min(...roots.map((r) => r.x)) : 0
+    const by0 = roots.length ? Math.min(...roots.map((r) => r.y)) : 0
+    const bx1 = roots.length ? Math.max(...roots.map((r) => r.x + (r.width ?? 0))) : 1
+    const by1 = roots.length ? Math.max(...roots.map((r) => r.y + (r.height ?? 0))) : 1
+    const ccx = ((bx0 + bx1) / 2) * WORLD_ASPECT
+    const ccy = (by0 + by1) / 2
+    const R = Math.hypot((bx1 - bx0) * WORLD_ASPECT, by1 - by0) * 0.62
+    const arc = (r: number, a0: number, a1: number, n: number) => {
+      let d = ''
+      for (let i = 0; i <= n; i++) {
+        const ang = a0 + ((a1 - a0) * i) / n
+        d += `${i ? 'L' : 'M'}${ccx + Math.cos(ang) * r} ${ccy + Math.sin(ang) * r}`
+      }
+      return d
+    }
+    let dashes = ''
+    for (let i = 0; i < 90; i++) dashes += arc(R, (i / 90) * Math.PI * 2, ((i + 0.35) / 90) * Math.PI * 2, 2)
+    let ticks = ''
+    for (let i = 0; i < 96; i++) {
+      const ang = (i / 96) * Math.PI * 2
+      const r1 = i % 8 === 0 ? R * 1.18 : R * 1.14
+      ticks += `M${ccx + Math.cos(ang) * R * 1.12} ${ccy + Math.sin(ang) * R * 1.12}L${ccx + Math.cos(ang) * r1} ${ccy + Math.sin(ang) * r1}`
+    }
+    const spin = (dur: string, dir: 1 | -1) => (
+      <animateTransform attributeName="transform" type="rotate" from={`0 ${ccx} ${ccy}`} to={`${360 * dir} ${ccx} ${ccy}`} dur={dur} repeatCount="indefinite" />
+    )
+    const rings = (
+      <>
+        <g>
+          <path d={dashes} fill="none" stroke={paint('zone-accent', 0.22)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          {spin('120s', -1)}
+        </g>
+        <circle cx={ccx} cy={ccy} r={R * 1.12} fill="none" stroke={paint('zone-accent', 0.14)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <g>
+          <path d={ticks} stroke={paint('zone-accent', 0.3)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          {spin('240s', 1)}
+        </g>
+        <g>
+          {[0, 2.1, 4.2].map((a0) => (
+            <path key={a0} d={arc(R, a0, a0 + 0.5, 24)} fill="none" stroke={paint('zone-accent', 0.55)} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          ))}
+          {spin('40s', 1)}
+        </g>
+      </>
+    )
+    return { bx0, by0, bx1, by1, ccx, ccy, R, rings }
+  }, [zoneTags, rootLocationId, palette])
+
   const now = performance.now()
   const growOf = (key: string) => {
     let t0 = appearRef.current.get(key)
@@ -695,7 +784,29 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   const cam = camRef.current
   const s = cam.s
   const lift = sp / SIN_MAX_PITCH
-  const zz = makeZ(eRef.current, eContainerRef.current)
+  const dotStep = niceStep(Math.max(22 / s, Math.sqrt(((bg.bx1 - bg.bx0) * WORLD_ASPECT + 1.2) * (bg.by1 - bg.by0 + 1.2) / DOT_BUDGET)))
+  const dots = useMemo(() => {
+    const x0 = Math.floor((bg.bx0 * WORLD_ASPECT - 0.6) / dotStep) * dotStep
+    const y0 = Math.floor((bg.by0 - 0.6) / dotStep) * dotStep
+    const x1 = bg.bx1 * WORLD_ASPECT + 0.6
+    const y1 = bg.by1 + 0.6
+    let d = ''
+    for (let gx = x0; gx <= x1; gx += dotStep) {
+      const sx = gx.toFixed(4)
+      for (let gy = y0; gy <= y1; gy += dotStep) {
+        const sy = gy.toFixed(4)
+        d += `M${sx} ${sy}L${sx} ${sy}`
+      }
+    }
+    return d
+  }, [bg, dotStep])
+  const animating = eRef.current > 0.002
+  const fanId = explodeContainerId ?? (animating ? eContainerRef.current : null)
+  const exId = editing ? null : fanId
+  if (activeFloorId) activeFloorRef.current = activeFloorId
+  const activeFloor = editing ? null : activeFloorId ?? (animating ? activeFloorRef.current : null)
+  const zz = makeZ(eRef.current, fanId)
+  const ranks = zz.ranks
 
   const P = (X: number, Y: number, Z: number): [number, number] => {
     const dx = X - cam.x
@@ -711,11 +822,9 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     return `matrix(${a} ${b} ${c} ${d} ${e} ${f})${tagSpace ? ` scale(${WORLD_ASPECT} 1)` : ''}`
   }
 
-  const exId = explodeContainerId
-  const ranks = levelRanks(locations, exId)
   const hiddenIds = new Set<string>()
   if (exId) {
-    if (activeFloorId && activeFloorId !== exId) {
+    if (activeFloor && activeFloor !== exId) {
       for (const tg of tags) if (tg.location_id === exId && !ranks.has(tg.target_id)) hiddenIds.add(tg.target_id)
     }
   }
@@ -773,6 +882,12 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
 
   const exploded = !!exId && eRef.current > 0.02
   const floorPlate = (id: string) => exploded && (id === exId || ranks.has(id))
+  const rankVals = [...ranks.values()]
+  const topRank = rankVals.length > 0 ? Math.max(0, ...rankVals) : 0
+  const botRank = rankVals.length > 0 ? Math.min(0, ...rankVals) : 0
+  const pitchZ = zz.gap * eRef.current
+  const activeRank = activeFloor ? ranks.get(activeFloor) ?? (activeFloor === exId ? 0 : null) : null
+  const floorRank = (id: string): number | null => ranks.get(id) ?? (id === exId ? 0 : null)
 
   for (const tg of zoneTags) {
     if (tagHidden(tg) || underEdit(tg)) continue
@@ -781,14 +896,13 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     const framed = editing && tg.target_id === selectedZoneId
     const sel = !editing && tg.target_id === selectedZoneId
     const plate = floorPlate(tg.target_id)
-    const active = plate && tg.target_id === activeFloorId
+    const active = plate && tg.target_id === activeFloor
+    const rank = plate ? floorRank(tg.target_id) : null
+    const ghost = rank !== null && activeRank !== null && rank > activeRank
     const alpha = inFocus(tg) ? 1 : 0.32
     const plateAlpha = plate && !active ? 0.55 : 1
     const a = alpha * plateAlpha
-    const polys = tg.rects && tg.rects.length > 0
-      ? traceContourPolygons(tg.rects).map((poly) => poly.map(([px, py]) => [tg.x + px * (tg.width ?? 0), tg.y + py * (tg.height ?? 0)] as [number, number]))
-      : [[[tg.x, tg.y], [tg.x + (tg.width ?? 0), tg.y], [tg.x + (tg.width ?? 0), tg.y + (tg.height ?? 0)], [tg.x, tg.y + (tg.height ?? 0)]] as [number, number][]]
-    const pathD = polys.map((poly) => poly.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ') + ' Z').join(' ')
+    const { pathD, verts } = zoneGeom.get(tg.id) ?? EMPTY_GEOM
     const wallPx = plate ? 4 : 7
     const wallZ = (wallPx * lift) / s
     const photo = photoMap?.get(tg.target_id)
@@ -801,18 +915,16 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       )
     }
     const fill = plate
-      ? col('themewhite2', (active ? 0.94 : 0.45) * eRef.current)
+      ? col('themewhite2', (active ? 0.94 : ghost ? 0.1 : 0.45) * eRef.current)
       : sel ? col('themeyellow', 0.16 * a) : col('zone-accent', 0.07 * a)
     const edgeStrong = sel ? col('themeyellow', 0.95 * a) : col('zone-accent', (active || framed ? 0.95 : 0.7) * a)
     const edgeSoft = col('zone-accent', 0.3 * a)
     let verticals = ''
     if (wallZ > 0) {
-      for (const poly of polys) {
-        for (const [x, y] of poly) {
-          const [x0, y0] = PT(x, y, z0)
-          const [x1, y1] = PT(x, y, z0 + wallZ)
-          verticals += `M${f1(x0)} ${f1(y0)}L${f1(x1)} ${f1(y1)}`
-        }
+      for (const [x, y] of verts) {
+        const [x0, y0] = PT(x, y, z0)
+        const [x1, y1] = PT(x, y, z0 + wallZ)
+        verticals += `M${f1(x0)} ${f1(y0)}L${f1(x1)} ${f1(y1)}`
       }
     }
     let corners = ''
@@ -884,6 +996,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
 
   const stems: Stem[] = []
   const stemParent = editing ? null : selectedZoneId ?? rootLocationId
+  const stemCapPx = exploded && pitchZ > 0 ? Math.max(8, pitchZ * sp * s - 26) / Math.max(lift, 0.01) : Infinity
   if (stemParent) {
     for (const tg of zoneTags) {
       if (tg.location_id !== stemParent || tagHidden(tg)) continue
@@ -898,7 +1011,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         x: (tg.x + (tg.width ?? 0) / 2) * WORLD_ASPECT,
         y: tg.y + (tg.height ?? 0) / 2,
         z: zz.zOfTag(tg),
-        px: 28 + (Math.min(st.qty, 60) / 60) * 34,
+        px: Math.min(28 + (Math.min(st.qty, 60) / 60) * 34, stemCapPx),
         label: st.qty > 0 ? fmtCount(st.qty) : '',
         vehicle,
         hot: st.hot,
@@ -918,7 +1031,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         x: pin.x * WORLD_ASPECT,
         y: pin.y,
         z: zz.planeZ(pin.location_id),
-        px: 20 + (Math.min(it.quantity, 40) / 40) * 20,
+        px: Math.min(20 + (Math.min(it.quantity, 40) / 40) * 20, stemCapPx),
         label: '',
         vehicle: false,
         hot: issues.has(it.id),
@@ -928,7 +1041,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     }
   }
 
-  for (const key of [...appearRef.current.keys()]) if (!stems.some((st) => st.key === key)) appearRef.current.delete(key)
+  const stemKeys = new Set(stems.map((st) => st.key))
+  for (const key of [...appearRef.current.keys()]) if (!stemKeys.has(key)) appearRef.current.delete(key)
 
   const traceSources: { x: number; y: number }[] = []
   for (const st of stems) {
@@ -980,40 +1094,47 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   }
 
   if (exploded) {
-    const floorIds = [exId!, ...[...ranks.entries()].sort((x, y) => x[1] - y[1]).map(([id]) => id)]
     const containerQty = stats.get(exId!)?.qty ?? 0
     const levelQty = [...ranks.keys()].reduce((acc, id) => acc + (stats.get(id)?.qty ?? 0), 0)
-    for (const fid of floorIds) {
-      const tg = tagByTarget.get(fid)
-      if (!tg || tagHidden(tg)) continue
-      const z0 = zz.zOfTag(tg)
-      const pts = [[tg.x, tg.y], [tg.x + (tg.width ?? 0), tg.y], [tg.x + (tg.width ?? 0), tg.y + (tg.height ?? 0)], [tg.x, tg.y + (tg.height ?? 0)]].map(([x, y]) => PT(x, y, z0))
-      const maxX = Math.max(...pts.map((p) => p[0]))
-      const ys = pts.map((p) => p[1])
-      const y0 = Math.min(...ys), y1 = Math.max(...ys)
-      const bx = Math.min(maxX + 16, W - 64)
-      const on = fid === activeFloorId
-      const op = (eRef.current * (on ? 1 : 0.6)).toFixed(3)
-      const loc = locById.get(fid)
+    const base = tagByTarget.get(exId!)
+    const baseZ = base ? zz.zOfTag(base) : 0
+    const baseCorners: [number, number][] = base
+      ? [[base.x, base.y], [base.x + (base.width ?? 0), base.y], [base.x + (base.width ?? 0), base.y + (base.height ?? 0)], [base.x, base.y + (base.height ?? 0)]]
+      : []
+    const containerName = locById.get(exId!)?.name ?? ''
+    const shown = [exId!, ...ranks.keys()]
+      .filter((fid) => {
+        const tg = tagByTarget.get(fid)
+        return !!tg && !tagHidden(tg)
+      })
+      .sort((a, b) => (ranks.get(a) ?? 0) - (ranks.get(b) ?? 0))
+    const aRank = activeRank ?? 0
+    const pitchPx = Math.max(pitchZ * sp * s, FLOOR_LABEL_PITCH)
+    const [cornerX, cornerY] = base ? PT(base.x, base.y + (base.height ?? 0), baseZ + aRank * pitchZ) : [PAD, H / 2]
+    const labelX = Math.round(cornerX + 8)
+    shown.forEach((fid) => {
+      const rank = floorRank(fid) ?? 0
+      const ly = Math.round(cornerY - (rank - aRank) * pitchPx) - 6
+      const on = fid === activeFloor
+      const op = (eRef.current * (on ? 1 : 0.78)).toFixed(3)
+      const raw = locById.get(fid)?.name ?? ''
+      const leaf = fid === exId || !raw.startsWith(`${containerName} · `) ? raw : raw.slice(containerName.length + 3)
       const qty = fid === exId ? containerQty - levelQty : stats.get(fid)?.qty ?? 0
-      const name = fid === exId ? `G · ${(loc?.name ?? '').toUpperCase()}` : (loc?.name ?? '').toUpperCase()
       labels.push(
         <g key={`fb-${fid}`} data-iso-floor={fid} style={{ cursor: 'pointer' }} opacity={Number(op)}>
-          <path d={`M${bx - 6} ${y0}H${bx}V${y1}H${bx - 6}`} fill="none" stroke={col('zone-accent', 0.9)} strokeWidth={1} />
-          <rect x={bx - 160} y={(y0 + y1) / 2 - 20} width={166} height={34} fill="transparent" />
-          <text x={bx - 6} y={(y0 + y1) / 2 - 5} fill={INK} fontSize={9.5} fontWeight={700} letterSpacing={1.1} textAnchor="end" fontFamily={MONO}>{name}</text>
-          <text x={bx - 6} y={(y0 + y1) / 2 + 8} fill={col('tertiary')} fontSize={8.5} textAnchor="end" fontFamily={MONO}>{fmtCount(Math.max(0, qty))} ITEMS</text>
+          <rect x={labelX - 6} y={ly - 13} width={FLOOR_LABEL_W + 6} height={FLOOR_LABEL_PITCH} fill="transparent" />
+          <text x={labelX} y={ly} fill={INK} fontSize={on ? 10.5 : 9.5} fontWeight={700} letterSpacing={1.1} fontFamily={MONO}>
+            {rank >= 0 ? `${rank + 1}F` : `B${-rank}`} · {leaf.toUpperCase()}
+          </text>
+          <text x={labelX} y={ly + 12} fill={col('tertiary')} fontSize={8.5} letterSpacing={0.8} fontFamily={MONO}>{fmtCount(Math.max(0, qty))} ITEMS</text>
         </g>,
       )
-    }
+    })
     let vert = ''
-    const base = tagByTarget.get(exId!)
     if (base) {
-      const z0 = zz.zOfTag(base)
-      const all = [...ranks.values()]
-      const zTop = z0 + Math.max(0, ...all) * zz.gap * eRef.current
-      const zBot = z0 + Math.min(0, ...all) * zz.gap * eRef.current
-      for (const [x, y] of [[base.x, base.y], [base.x + (base.width ?? 0), base.y], [base.x, base.y + (base.height ?? 0)], [base.x + (base.width ?? 0), base.y + (base.height ?? 0)]]) {
+      const zTop = baseZ + topRank * pitchZ
+      const zBot = baseZ + botRank * pitchZ
+      for (const [x, y] of baseCorners) {
         const [ax, ay] = PT(x, y, zBot)
         const [bx2, by2] = PT(x, y, zTop)
         vert += `M${f1(ax)} ${f1(ay)}L${f1(bx2)} ${f1(by2)}`
@@ -1098,69 +1219,13 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
 
   const background: ReactNode[] = []
   if (W > 0 && H > 0) {
-    const roots = zoneTags.filter((tg) => tg.location_id === rootLocationId && !tagHidden(tg))
-    const bx0 = roots.length ? Math.min(...roots.map((r) => r.x)) : 0
-    const by0 = roots.length ? Math.min(...roots.map((r) => r.y)) : 0
-    const bx1 = roots.length ? Math.max(...roots.map((r) => r.x + (r.width ?? 0))) : 1
-    const by1 = roots.length ? Math.max(...roots.map((r) => r.y + (r.height ?? 0))) : 1
-    const step = niceStep(22 / s)
-    const gx0 = Math.floor((bx0 * WORLD_ASPECT - 0.6) / step) * step
-    const gx1 = bx1 * WORLD_ASPECT + 0.6
-    const gy0 = Math.floor((by0 - 0.6) / step) * step
-    const gy1 = by1 + 0.6
-    let dots = ''
-    let count = 0
-    for (let gx = gx0; gx <= gx1 && count < 3500; gx += step) {
-      for (let gy = gy0; gy <= gy1 && count < 3500; gy += step) {
-        const [x, y] = P(gx, gy, 0)
-        if (x < -4 || y < -4 || x > W + 4 || y > H + 4) continue
-        dots += `M${f1(x)} ${f1(y)}h1.6v1.2h-1.6z`
-        count++
-      }
-    }
-    background.push(<path key="dots" d={dots} fill={col('zone-accent', 0.18)} />)
-    const ccx = ((bx0 + bx1) / 2) * WORLD_ASPECT
-    const ccy = (by0 + by1) / 2
-    const R = Math.hypot((bx1 - bx0) * WORLD_ASPECT, by1 - by0) * 0.62
-    const arc = (r: number, a0: number, a1: number, n: number) => {
-      let d = ''
-      for (let i = 0; i <= n; i++) {
-        const ang = a0 + ((a1 - a0) * i) / n
-        d += `${i ? 'L' : 'M'}${ccx + Math.cos(ang) * r} ${ccy + Math.sin(ang) * r}`
-      }
-      return d
-    }
-    let dashes = ''
-    for (let i = 0; i < 90; i++) dashes += arc(R, (i / 90) * Math.PI * 2, ((i + 0.35) / 90) * Math.PI * 2, 2)
-    let ticks = ''
-    for (let i = 0; i < 96; i++) {
-      const ang = (i / 96) * Math.PI * 2
-      const r1 = i % 8 === 0 ? R * 1.18 : R * 1.14
-      ticks += `M${ccx + Math.cos(ang) * R * 1.12} ${ccy + Math.sin(ang) * R * 1.12}L${ccx + Math.cos(ang) * r1} ${ccy + Math.sin(ang) * r1}`
-    }
-    const spin = (dur: string, dir: 1 | -1) => (
-      <animateTransform attributeName="transform" type="rotate" from={`0 ${ccx} ${ccy}`} to={`${360 * dir} ${ccx} ${ccy}`} dur={dur} repeatCount="indefinite" />
-    )
     background.push(
-      <g key="rings" transform={planeMatrix(0, false)} pointerEvents="none">
-        <g>
-          <path d={dashes} fill="none" stroke={col('zone-accent', 0.22)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          {spin('120s', -1)}
-        </g>
-        <circle cx={ccx} cy={ccy} r={R * 1.12} fill="none" stroke={col('zone-accent', 0.14)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-        <g>
-          <path d={ticks} stroke={col('zone-accent', 0.3)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          {spin('240s', 1)}
-        </g>
-        <g>
-          {[0, 2.1, 4.2].map((a0) => (
-            <path key={a0} d={arc(R, a0, a0 + 0.5, 24)} fill="none" stroke={col('zone-accent', 0.55)} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-          ))}
-          {spin('40s', 1)}
-        </g>
+      <g key="world" transform={planeMatrix(0, false)} pointerEvents="none">
+        <path d={dots} fill="none" stroke={col('zone-accent', 0.18)} strokeWidth={1.6} strokeLinecap="square" vectorEffect="non-scaling-stroke" />
+        {bg.rings}
       </g>,
     )
-    const [nx, ny] = P(ccx, ccy - R * 1.28, 0)
+    const [nx, ny] = P(bg.ccx, bg.ccy - bg.R * 1.28, 0)
     background.push(<text key="n" x={nx} y={ny} fill={col('zone-accent', 0.6)} fontSize={10} fontWeight={700} textAnchor="middle" fontFamily={MONO}>N</text>)
   }
 

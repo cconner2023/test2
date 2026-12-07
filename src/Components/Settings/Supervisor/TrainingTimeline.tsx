@@ -16,8 +16,6 @@ interface TrainingTimelineProps {
   onSelectWeek?: (start: number) => void
   selectedStart?: number | null
   series?: Series[]
-  /** Bars alone: no week axis, no legend. For a rail strip where the graph is the
-   *  whole surface and every word beside it reads as chrome. */
   bare?: boolean
 }
 

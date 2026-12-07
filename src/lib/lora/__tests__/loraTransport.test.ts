@@ -1,8 +1,3 @@
-/**
- * Tests for LoRaTransport — handleReceivedFrame decompression/buffering,
- * sendMessage payload serialization (including originId fix), and
- * isAvailable/fetchUnread behavior.
- */
 
 import { describe, it, expect, vi } from 'vitest'
 import { deflateRaw, inflateRaw } from 'pako'
@@ -14,7 +9,6 @@ import type { MeshRouter } from '../meshRouter'
 import type { SendMessageParams } from '../../signal/transport'
 import type { Result } from '../../result'
 
-// ── Mocks ────────────────────────────────────────────────────────────
 
 function makeLocalNode(): LoRaNodeId {
   return {
@@ -66,9 +60,6 @@ function makeFrame(payload: Uint8Array): LoRaFrame {
   }
 }
 
-// ═════════════════════════════════════════════════════════════════════════
-// 1. handleReceivedFrame — decompression and buffering
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('handleReceivedFrame', () => {
   it('decompresses and buffers a valid frame', () => {
@@ -91,8 +82,6 @@ describe('handleReceivedFrame', () => {
 
     transport.handleReceivedFrame(frame)
 
-    // Buffer should have 1 message
-    // Drain via fetchUnread
   })
 
   it('preserves all fields through compress → frame → decompress', async () => {
@@ -153,7 +142,6 @@ describe('handleReceivedFrame', () => {
   it('handles malformed payload gracefully (no throw)', () => {
     const transport = new LoRaTransport(makeMockRouter(), makeLocalNode())
 
-    // Invalid compressed data
     const frame = makeFrame(new Uint8Array([0xff, 0xfe, 0xfd]))
     expect(() => transport.handleReceivedFrame(frame)).not.toThrow()
   })
@@ -170,19 +158,14 @@ describe('handleReceivedFrame', () => {
     })))
     transport.handleReceivedFrame(makeFrame(compressed))
 
-    // First fetch gets the message
     const r1 = await transport.fetchUnread('any')
     expect(r1.ok && r1.data.length).toBe(1)
 
-    // Second fetch is empty
     const r2 = await transport.fetchUnread('any')
     expect(r2.ok && r2.data.length).toBe(0)
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 2. sendMessage — payload serialization including originId
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('sendMessage payload serialization', () => {
   it('includes originId in the serialized JSON (bug fix verification)', async () => {
@@ -203,13 +186,10 @@ describe('sendMessage payload serialization', () => {
 
     await transport.sendMessage(params)
 
-    // Verify sendToMesh was called
     expect(router.sendToMesh).toHaveBeenCalled()
 
-    // Extract the compressed payload that was passed to sendToMesh
     const [, compressedPayload] = (router.sendToMesh as ReturnType<typeof vi.fn>).mock.calls[0]
 
-    // Decompress and parse
     const decompressed = inflateRaw(compressedPayload)
     const json = JSON.parse(new TextDecoder().decode(decompressed))
 
@@ -257,7 +237,6 @@ describe('sendMessage payload serialization', () => {
       recipientId: 'bob',
       messageType: 'message',
       payload: {},
-      // No groupId, originId, senderDeviceId, recipientDeviceId
     })
 
     const [, compressed] = (router.sendToMesh as ReturnType<typeof vi.fn>).mock.calls[0]
@@ -268,9 +247,6 @@ describe('sendMessage payload serialization', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 3. sendMessageBatch
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('sendMessageBatch', () => {
   it('sends each message individually', async () => {
@@ -316,15 +292,10 @@ describe('sendMessageBatch', () => {
       recipientId: 'bob',
       messages: [],
     })
-    // LoRa returns ok([]) for empty since the SignalTransport sendMessageBatch
-    // check is at the TransportManager level
-    expect(result.ok).toBe(false) // all 0 messages "failed"
+    expect(result.ok).toBe(false)
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 4. isAvailable
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('isAvailable', () => {
   it('returns false when no adapter is set', () => {
@@ -345,9 +316,6 @@ describe('isAvailable', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 5. No-op transport methods
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('no-op transport methods', () => {
   it('markRead returns ok(undefined)', async () => {
