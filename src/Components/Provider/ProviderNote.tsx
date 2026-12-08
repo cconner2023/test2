@@ -40,13 +40,13 @@ const CARD_CLASS = 'relative rounded-2xl border border-themeblue3/10 bg-themewhi
 export function MedicContextCard({ note, field, onEdit }: {
   note: ImportedMedicNote;
   field: MedicField;
-  onEdit?: (anchor: DOMRect) => void;
+  onEdit?: () => void;
 }) {
   const text = medicDisplayText(note, field);
   if (!text) return null;
   return (
     <div
-      onClick={onEdit ? (e) => onEdit(e.currentTarget.getBoundingClientRect()) : undefined}
+      onClick={onEdit}
       className={`${CARD_CLASS} px-4 py-3 ${onEdit ? 'cursor-pointer active:scale-[0.99] transition-all' : ''}`}
     >
       <p className="text-[10pt] text-tertiary truncate mb-1">

@@ -12,12 +12,12 @@ export function useTrackingSearchResults(query: string): SearchResultType[] {
   const gated = useFeatureGate('trackingBoard')
   const q = query.trim().toLowerCase()
   const enabled = isAuthenticated && gated
-  const { viewerIds, originFilter, net, events } = useTrackingBoardData(enabled && !!q)
+  const { viewerId, originFilter, net, events } = useTrackingBoardData(enabled && !!q)
 
   return useMemo<SearchResultType[]>(() => {
     if (!q || !enabled) return []
     const out: SearchResultType[] = []
-    for (const e of boardEntries(events, net, viewerIds, Date.now(), originFilter)) {
+    for (const e of boardEntries(events, net, viewerId, Date.now(), originFilter)) {
       if (!e.brnLabel.toLowerCase().includes(q) && !e.brn.toLowerCase().includes(q)) continue
       out.push({
         type: 'tracking-entry',
@@ -29,5 +29,5 @@ export function useTrackingSearchResults(query: string): SearchResultType[] {
       if (out.length >= MAX_RESULTS) break
     }
     return out
-  }, [q, enabled, events, net, viewerIds, originFilter])
+  }, [q, enabled, events, net, viewerId, originFilter])
 }

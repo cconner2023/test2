@@ -14,7 +14,6 @@ import { CATEGORY_META, PlanTagManager, tagSelKey } from './PlanTagManager';
 import { OrderSetManager } from './OrderSetManager';
 import { ContentStack, useRowMenu, itemMenuItems } from './contentPrimitives';
 import { usePublishHeaderActions } from './panelHeaderSlot';
-import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import { EmptyState } from '@/Components/primitives/EmptyState';
@@ -28,6 +27,7 @@ import { ListGroupLabel } from '@/Components/primitives/Section';
 
 const ALL_KEYS: PlanBlockKey[] = [...PLAN_ORDER_CATEGORIES, 'instructions'];
 const EMPTY_TAGS: PlanOrderTags = { referral: [], meds: [], radiology: [], lab: [], followUp: [] };
+const EMPTY_ITEMS: ContextMenuItem[] = [];
 
 type Scope = 'personal' | 'clinic';
 
@@ -294,23 +294,29 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
         data: { planOrderSets, planOrderTags, planInstructionTags },
         hasData: planOrderSets.length > 0 || planInstructionTags.length > 0 || Object.values(planOrderTags).some(v => v.length > 0),
     });
-    const addItems: ContextMenuItem[] = [
+    const addItems = useMemo<ContextMenuItem[]>(() => [
         { key: 'new-set', label: 'New order set', icon: ListChecks, onAction: () => setOrderSetPopover({ mode: 'new' }) },
         { key: 'new-tag', label: 'New tag', icon: Tag, onAction: () => setTagPopover({ mode: 'new' }) },
+    ], []);
+    const moreItems = useMemo<ContextMenuItem[]>(() => [
         ...(hasEditable ? [{ key: 'multiselect', label: 'Multiselect', icon: CheckSquare, onAction: () => setSelectMode(true) }] : []),
-    ];
-    const moreItems: ContextMenuItem[] = [...(clusterItem ? [clusterItem] : []), ...transferItems];
+        ...(clusterItem ? [clusterItem] : []),
+        ...transferItems,
+    ], [hasEditable, clusterItem, transferItems]);
+    const addAction = useMemo(() => ({ items: addItems }), [addItems]);
 
-    usePublishHeaderActions(selectMode ? (
-        <>
-            {selectedCount > 0 && (
-                <PillButton icon={Trash2} iconSize={18} variant="danger" label={`Delete ${selectedCount}`} onClick={() => setConfirmDelete(true)} />
-            )}
-            <PillButton icon={Check} iconSize={18} label="Done" onClick={exitSelect} />
-        </>
-    ) : (
-        <HeaderMenuPill icon={Plus} label="Add" items={addItems} />
-    ), selectMode ? [] : moreItems);
+    usePublishHeaderActions(
+        selectMode ? (
+            <>
+                {selectedCount > 0 && (
+                    <PillButton icon={Trash2} iconSize={18} variant="danger" label={`Delete ${selectedCount}`} onClick={() => setConfirmDelete(true)} />
+                )}
+                <PillButton icon={Check} iconSize={18} label="Done" onClick={exitSelect} />
+            </>
+        ) : null,
+        selectMode ? EMPTY_ITEMS : moreItems,
+        selectMode ? null : addAction,
+    );
 
     return (
         <>
@@ -322,7 +328,7 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
                     placeholder="Search order sets and tags..."
                 />
             </div>
-            <div className="px-5 py-4 space-y-5">
+            <div className="px-5 py-4 pb-24 space-y-5">
                     <p className="text-[10pt] text-tertiary leading-relaxed">
                         {selectMode
                             ? 'Select order sets and tags to delete.'

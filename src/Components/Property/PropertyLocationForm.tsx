@@ -298,78 +298,76 @@ export const PropertyLocationForm = forwardRef<PropertyLocationFormHandle, Prope
   useEffect(() => () => onSavingChange?.(false), [onSavingChange])
 
   return (
-    <div className="px-4 py-4">
-      <div className="rounded-2xl overflow-hidden">
-        <TextInput value={name} onChange={setName} placeholder="Location name *" required />
-        {parentOptions.length > 0 && (
-          <PickerInput
-            value={parentId}
-            onChange={setParentId}
-            options={parentOptions}
-            placeholder="Parent location"
-          />
-        )}
-        {!isLevel && (
-          <PickerInput
-            value={kind}
-            onChange={(v) => setKind(v as 'area' | 'vehicle')}
-            options={[
-              { value: 'area', label: 'Area' },
-              { value: 'vehicle', label: 'Vehicle' },
-            ]}
-            placeholder="Type"
-          />
-        )}
-        {!isLevel && (
-          <>
-            {parentLinOptions.length === 0 && !isLegacyHeader ? (
-              <div className="px-4 py-3 text-[11pt] md:text-xs text-tertiary border-b border-primary/6 last:border-b-0">
-                Build a LIN in the hand receipt first to sign this zone on as a component.
-              </div>
-            ) : (
-              <PickerInput
-                value={parentLin}
-                onChange={setParentLin}
-                options={[
-                  { value: '', label: 'Not on hand receipt' },
-                  ...(isLegacyHeader ? [{ value: '__self__', label: 'Its own LIN (legacy — pick a LIN to convert)' }] : []),
-                  ...parentLinOptions,
-                ]}
-                placeholder="Component of LIN (optional)"
-                searchable
-              />
-            )}
-            {parentLin && parentLin !== '__self__' && (
-              <>
-                {roleOptions.length > 0 && (
-                  <PickerInput
-                    value={roleOptions.some((o) => o.value === role) ? role : ''}
-                    onChange={pickRole}
-                    options={[{ value: '', label: 'New role…' }, ...roleOptions]}
-                    placeholder="Role (authorized component)"
-                  />
-                )}
-                <TextInput value={role} onChange={setRole} placeholder="Role / nomenclature (e.g. Aid Bag)" />
-                <TextInput value={nsn} onChange={setNsn} placeholder="NSN (optional)" />
-              </>
-            )}
-          </>
-        )}
+    <div className="pb-8">
+      <TextInput value={name} onChange={setName} placeholder="Location name *" required />
+      {parentOptions.length > 0 && (
+        <PickerInput
+          value={parentId}
+          onChange={setParentId}
+          options={parentOptions}
+          placeholder="Parent location"
+        />
+      )}
+      {!isLevel && (
+        <PickerInput
+          value={kind}
+          onChange={(v) => setKind(v as 'area' | 'vehicle')}
+          options={[
+            { value: 'area', label: 'Area' },
+            { value: 'vehicle', label: 'Vehicle' },
+          ]}
+          placeholder="Type"
+        />
+      )}
+      {!isLevel && (
+        <>
+          {parentLinOptions.length === 0 && !isLegacyHeader ? (
+            <div className="px-4 py-3 text-[11pt] md:text-xs text-tertiary border-b border-primary/6 last:border-b-0">
+              Build a LIN in the hand receipt first to sign this zone on as a component.
+            </div>
+          ) : (
+            <PickerInput
+              value={parentLin}
+              onChange={setParentLin}
+              options={[
+                { value: '', label: 'Not on hand receipt' },
+                ...(isLegacyHeader ? [{ value: '__self__', label: 'Its own LIN (legacy — pick a LIN to convert)' }] : []),
+                ...parentLinOptions,
+              ]}
+              placeholder="Component of LIN (optional)"
+              searchable
+            />
+          )}
+          {parentLin && parentLin !== '__self__' && (
+            <>
+              {roleOptions.length > 0 && (
+                <PickerInput
+                  value={roleOptions.some((o) => o.value === role) ? role : ''}
+                  onChange={pickRole}
+                  options={[{ value: '', label: 'New role…' }, ...roleOptions]}
+                  placeholder="Role (authorized component)"
+                />
+              )}
+              <TextInput value={role} onChange={setRole} placeholder="Role / nomenclature (e.g. Aid Bag)" />
+              <TextInput value={nsn} onChange={setNsn} placeholder="NSN (optional)" />
+            </>
+          )}
+        </>
+      )}
 
-        <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
-        {photoData ? (
-          <AttachedDocRow
-            name="Photo"
-            thumb={photoData}
-            onReplace={() => photoInputRef.current?.click()}
-            onRemove={() => { setPhotoData(null); setPhotoTouched(true) }}
-            removeLabel="Remove photo"
-            divider
-          />
-        ) : (
-          <ActionRow icon={Paperclip} label="Add photo" onClick={() => photoInputRef.current?.click()} divider />
-        )}
-      </div>
+      <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
+      {photoData ? (
+        <AttachedDocRow
+          name="Photo"
+          thumb={photoData}
+          onReplace={() => photoInputRef.current?.click()}
+          onRemove={() => { setPhotoData(null); setPhotoTouched(true) }}
+          removeLabel="Remove photo"
+          divider
+        />
+      ) : (
+        <ActionRow icon={Paperclip} label="Add photo" onClick={() => photoInputRef.current?.click()} divider />
+      )}
     </div>
   )
 })

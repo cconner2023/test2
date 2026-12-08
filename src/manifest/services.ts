@@ -382,7 +382,7 @@ export const services = {
     path: 'lib/soundService.ts',
     tables: { reads: [], writes: [] },
     idb: [],
-    exports: ['playNotificationSound', 'playCriticalSound', 'setSoundEnabled',
+    exports: ['playSendSound', 'playReceiveSound',
               'isMessageSoundsEnabled', 'setMessageSoundsEnabled'],
   },
   secureStorage: {

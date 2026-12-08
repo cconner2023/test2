@@ -164,226 +164,222 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
     }, [form.end_time, updateField])
 
     return (
-      <div className="px-4 py-4">
-        <div className="rounded-2xl overflow-hidden">
-          <div>
-            <TextInput
-              value={form.title}
-              onChange={v => updateField('title', v)}
-              placeholder="Event title *"
-              required
-              hint={errors.title}
-            />
-          </div>
+      <div>
+        <div>
+          <TextInput
+            value={form.title}
+            onChange={v => updateField('title', v)}
+            placeholder="Event title *"
+            required
+            hint={errors.title}
+          />
+        </div>
 
-          {/* Clinic picker — shown only on create when the user has a surrogate
-              (loan), so dual-clinic medics can choose where the event lives.
-              Edits never show this: clinic_id is immutable on existing events. */}
-          {!isEditing && clinicOptions && clinicOptions.length >= 2 && (() => {
-            const selected = clinicOptions.find(c => c.id === form.clinic_id) ?? clinicOptions[0]
-            return (
-              <div>
-                <PickerInput
-                  value={selected.name}
-                  onChange={name => {
-                    const match = clinicOptions.find(c => c.name === name)
-                    if (match) updateField('clinic_id', match.id)
-                  }}
-                  options={clinicOptions.map(c => c.name)}
-                  placeholder="Cluster"
-                />
-              </div>
-            )
-          })()}
-
-          <div>
-            <PickerInput
-              value={categoryLabel}
-              onChange={v => {
-                const cat = EVENT_CATEGORIES.find(c => c.label === v)
-                if (!cat) return
-                updateField('category', cat.value as EventCategory)
-                if (cat.value === 'medevac' && !form.medevac_data) {
-                  updateField('medevac_data', emptyMedevacRequest())
-                }
-              }}
-              options={EVENT_CATEGORIES.map(c => c.label)}
-              placeholder="Category *"
-              required
-            />
-          </div>
-
-          {/* Sub-unit (platoon/squad) picker — defaults to the author's squad;
-              '' = HQ / common (visible to every sub-unit). Primary-clinic-scoped. */}
-          {subClusterApplicable && subClusters.length > 0 && (
+        {/* Clinic picker — shown only on create when the user has a surrogate
+            (loan), so dual-clinic medics can choose where the event lives.
+            Edits never show this: clinic_id is immutable on existing events. */}
+        {!isEditing && clinicOptions && clinicOptions.length >= 2 && (() => {
+          const selected = clinicOptions.find(c => c.id === form.clinic_id) ?? clinicOptions[0]
+          return (
             <div>
               <PickerInput
-                value={form.sub_cluster_id ?? ''}
-                onChange={v => updateField('sub_cluster_id', v || null)}
-                options={[{ value: '', label: 'HQ / Common' }, ...subClusters.map(s => ({ value: s.id, label: s.name }))]}
-                placeholder="Sub-unit"
-                searchable
+                value={selected.name}
+                onChange={name => {
+                  const match = clinicOptions.find(c => c.name === name)
+                  if (match) updateField('clinic_id', match.id)
+                }}
+                options={clinicOptions.map(c => c.name)}
+                placeholder="Cluster"
               />
             </div>
-          )}
+          )
+        })()}
 
-          <div className="border-b border-primary/6 last:border-b-0">
-            <div className="flex items-center gap-2 px-4 py-3">
-              {/* No override yet → the clinic category default shows pre-selected. */}
-              {(() => {
-                const effective = form.color ?? resolveCategoryColor(form.category, null).id
-                return CATEGORY_SWATCH_IDS.map(id => {
-                  const sw = CATEGORY_SWATCHES[id]
-                  const selected = effective === id
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => updateField('color', id)}
-                      aria-label={sw.label}
-                      className={`h-6 w-6 rounded-full ${sw.solid} transition-transform active:scale-90 ${
-                        selected ? 'ring-2 ring-offset-2 ring-offset-themewhite ring-primary' : 'opacity-40'
-                      }`}
-                    />
-                  )
-                })
-              })()}
-            </div>
-          </div>
-
-          {isEditing && (
-            <div className="px-4 py-3 border-b border-primary/6">
-              <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Status</span>
-              <ChipBar className="mt-1.5">
-                {STATUS_OPTIONS.map(opt => (
-                  <Chip
-                    key={opt.value}
-                    active={form.status === opt.value}
-                    onClick={() => updateField('status', opt.value)}
-                  >
-                    {opt.label}
-                  </Chip>
-                ))}
-              </ChipBar>
-            </div>
-          )}
-
-          {/* All-day toggle row */}
-          <label
-            className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer border-b border-primary/6"
-            onClick={() => {
-              const next = !form.all_day
-              updateField('all_day', next)
-              if (next) {
-                const dateStr = form.start_time.slice(0, 10)
-                if (dateStr) {
-                  updateField('start_time', dateStr + 'T00:00')
-                  updateField('end_time', dateStr + 'T23:59')
-                }
+        <div>
+          <PickerInput
+            value={categoryLabel}
+            onChange={v => {
+              const cat = EVENT_CATEGORIES.find(c => c.label === v)
+              if (!cat) return
+              updateField('category', cat.value as EventCategory)
+              if (cat.value === 'medevac' && !form.medevac_data) {
+                updateField('medevac_data', emptyMedevacRequest())
               }
             }}
-          >
-            <span className="text-base md:text-sm text-primary">All day</span>
-            <div
-              className={`relative w-9 h-5 shrink-0 rounded-full transition-colors duration-200 ${form.all_day ? 'bg-themeblue3' : 'bg-tertiary/20'
-                }`}
-            >
-              <div className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${form.all_day ? 'translate-x-4' : 'translate-x-0'
-                }`} />
-            </div>
-          </label>
+            options={EVENT_CATEGORIES.map(c => c.label)}
+            placeholder="Category *"
+            required
+          />
+        </div>
 
-          {/* Start date + time */}
+        {/* Sub-unit (platoon/squad) picker — defaults to the author's squad;
+            '' = HQ / common (visible to every sub-unit). Primary-clinic-scoped. */}
+        {subClusterApplicable && subClusters.length > 0 && (
           <div>
-            <div className="flex items-stretch border-b border-primary/6">
-              <div className="flex-1 min-w-0">
-                <DatePickerInput
-                  value={startDate}
-                  onChange={handleStartDateChange}
-                  placeholder="Start date"
-                />
-              </div>
-              {!form.all_day && (
-                <div className="flex-1 min-w-0 border-l border-primary/6">
-                  <TimePickerInput
-                    value={startTime ? hhmmToMilitary(startTime) : ''}
-                    onChange={handleStartTimeChange}
-                    placeholder="Start time"
-                    required
-                  />
-                </div>
-              )}
-            </div>
-            {errors.start_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.start_time}</p>}
+            <PickerInput
+              value={form.sub_cluster_id ?? ''}
+              onChange={v => updateField('sub_cluster_id', v || null)}
+              options={[{ value: '', label: 'HQ / Common' }, ...subClusters.map(s => ({ value: s.id, label: s.name }))]}
+              placeholder="Sub-unit"
+              searchable
+            />
           </div>
+        )}
 
-          {/* End date + time */}
+        <div className="border-b border-primary/6 last:border-b-0">
+          <div className="flex items-center gap-2 px-4 py-3">
+            {/* No override yet → the clinic category default shows pre-selected. */}
+            {(() => {
+              const effective = form.color ?? resolveCategoryColor(form.category, null).id
+              return CATEGORY_SWATCH_IDS.map(id => {
+                const sw = CATEGORY_SWATCHES[id]
+                const selected = effective === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => updateField('color', id)}
+                    aria-label={sw.label}
+                    className={`h-6 w-6 rounded-full ${sw.solid} transition-transform active:scale-90 ${
+                      selected ? 'ring-2 ring-offset-2 ring-offset-themewhite ring-primary' : 'opacity-40'
+                    }`}
+                  />
+                )
+              })
+            })()}
+          </div>
+        </div>
+
+        {isEditing && (
+          <div className="px-4 py-3 border-b border-primary/6">
+            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Status</span>
+            <ChipBar className="mt-1.5">
+              {STATUS_OPTIONS.map(opt => (
+                <Chip
+                  key={opt.value}
+                  active={form.status === opt.value}
+                  onClick={() => updateField('status', opt.value)}
+                >
+                  {opt.label}
+                </Chip>
+              ))}
+            </ChipBar>
+          </div>
+        )}
+
+        {/* All-day toggle row */}
+        <label
+          className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer border-b border-primary/6"
+          onClick={() => {
+            const next = !form.all_day
+            updateField('all_day', next)
+            if (next) {
+              const dateStr = form.start_time.slice(0, 10)
+              if (dateStr) {
+                updateField('start_time', dateStr + 'T00:00')
+                updateField('end_time', dateStr + 'T23:59')
+              }
+            }
+          }}
+        >
+          <span className="text-base md:text-sm text-primary">All day</span>
+          <div
+            className={`relative w-9 h-5 shrink-0 rounded-full transition-colors duration-200 ${form.all_day ? 'bg-themeblue3' : 'bg-tertiary/20'
+              }`}
+          >
+            <div className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${form.all_day ? 'translate-x-4' : 'translate-x-0'
+              }`} />
+          </div>
+        </label>
+
+        {/* Start date + time */}
+        <div>
           <div className="flex items-stretch border-b border-primary/6">
             <div className="flex-1 min-w-0">
               <DatePickerInput
-                value={endDate}
-                onChange={handleEndDateChange}
-                placeholder="End date"
-                minDate={startDate}
+                value={startDate}
+                onChange={handleStartDateChange}
+                placeholder="Start date"
               />
             </div>
             {!form.all_day && (
               <div className="flex-1 min-w-0 border-l border-primary/6">
                 <TimePickerInput
-                    value={endTime ? hhmmToMilitary(endTime) : ''}
-                    onChange={handleEndTimeChange}
-                    placeholder="End time"
-                    required
-                  />
+                  value={startTime ? hhmmToMilitary(startTime) : ''}
+                  onChange={handleStartTimeChange}
+                  placeholder="Start time"
+                  required
+                />
               </div>
             )}
           </div>
-          {errors.end_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.end_time}</p>}
+          {errors.start_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.start_time}</p>}
+        </div>
 
-          {overlayOptions && (
-            <LocationPicker
-              overlays={overlayOptions}
-              linkedOverlays={form.linked_overlays ?? []}
-              linkedFeatures={form.linked_features ?? []}
-              onChange={handleLocationChange}
-              onCreateOverlay={onCreateOverlay}
+        {/* End date + time */}
+        <div className="flex items-stretch border-b border-primary/6">
+          <div className="flex-1 min-w-0">
+            <DatePickerInput
+              value={endDate}
+              onChange={handleEndDateChange}
+              placeholder="End date"
+              minDate={startDate}
             />
-          )}
-
-          {form.category !== 'medevac' && (
-            <TextArea
-              value={form.description}
-              onChange={v => updateField('description', v)}
-              placeholder="Description / OPORD notes"
-              rows={3}
-            />
-          )}
-
-          {propertyItems && propertyItems.length > 0 && (
-            <EquipmentPicker
-              items={propertyItems}
-              selectedIds={form.property_item_ids}
-              onChange={handleEquipmentChange}
-            />
-          )}
-
-          {medics && medics.length > 0 && (
-            <PersonnelPicker
-              medics={medics}
-              selectedIds={form.assigned_to}
-              onChange={handlePersonnelChange}
-            />
+          </div>
+          {!form.all_day && (
+            <div className="flex-1 min-w-0 border-l border-primary/6">
+              <TimePickerInput
+                  value={endTime ? hhmmToMilitary(endTime) : ''}
+                  onChange={handleEndTimeChange}
+                  placeholder="End time"
+                  required
+                />
+            </div>
           )}
         </div>
+        {errors.end_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.end_time}</p>}
+
+        {overlayOptions && (
+          <LocationPicker
+            overlays={overlayOptions}
+            linkedOverlays={form.linked_overlays ?? []}
+            linkedFeatures={form.linked_features ?? []}
+            onChange={handleLocationChange}
+            onCreateOverlay={onCreateOverlay}
+          />
+        )}
+
+        {form.category !== 'medevac' && (
+          <TextArea
+            value={form.description}
+            onChange={v => updateField('description', v)}
+            placeholder="Description / OPORD notes"
+            rows={3}
+          />
+        )}
+
+        {propertyItems && propertyItems.length > 0 && (
+          <EquipmentPicker
+            items={propertyItems}
+            selectedIds={form.property_item_ids}
+            onChange={handleEquipmentChange}
+          />
+        )}
+
+        {medics && medics.length > 0 && (
+          <PersonnelPicker
+            medics={medics}
+            selectedIds={form.assigned_to}
+            onChange={handlePersonnelChange}
+          />
+        )}
 
         {/* 9-line MEDEVAC — shown when category is medevac */}
         {form.category === 'medevac' && (
-          <div className="mt-3">
-            <MedevacForm
-              value={form.medevac_data}
-              onChange={req => updateField('medevac_data', req)}
-            />
-          </div>
+          <MedevacForm
+            value={form.medevac_data}
+            onChange={req => updateField('medevac_data', req)}
+          />
         )}
 
         {/* Bottom scroll padding */}

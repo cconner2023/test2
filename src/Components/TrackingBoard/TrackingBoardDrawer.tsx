@@ -20,6 +20,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useCalendarStore } from '../../stores/useCalendarStore'
 import { SupervisorClinicFilterPanel, ClusterFilterPanel } from '../SupervisorClinicSwitcher'
+import { useScopedSupervisingClinic } from '../../Hooks/useScopedSupervisingClinic'
 import { useTrackingBoardData } from '../../Hooks/useTrackingBoardData'
 import { useTrackingWrite } from '../../Hooks/useTrackingWrite'
 import { useMapOverlayWrite } from '../../Hooks/useMapOverlayWrite'
@@ -45,8 +46,9 @@ interface TrackingBoardDrawerProps {
 }
 
 export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerProps) {
+    useScopedSupervisingClinic()
     const isMobile = useIsMobile()
-    const { viewerId, viewerIds, originFilter, net, events, links, setLink, relatedIds } = useTrackingBoardData(isVisible)
+    const { viewerId, origins, originFilter, net, events, links, setLink, relatedIds } = useTrackingBoardData(isVisible)
     const trackingClusterFilter = useCalendarStore(s => s.trackingClusterFilter)
     const setTrackingClusterFilter = useCalendarStore(s => s.setTrackingClusterFilter)
     const now = useMemo(() => Date.now(), [isVisible, events]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,7 +59,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         if (relatedIds && viewerId) void reconcileTargets(viewerId, relatedIds)
     }, [relatedIds, viewerId, reconcileTargets])
     const scope = useMemo(() => ({ net, viewerId }), [net, viewerId])
-    const board = useMemo(() => boardEntries(events, net, viewerIds, now, originFilter), [events, net, viewerIds, now, originFilter])
+    const board = useMemo(() => boardEntries(events, net, viewerId, now, originFilter), [events, net, viewerId, now, originFilter])
     const [query, setQuery] = useState('')
     const entries = useMemo(() => (isMobile ? board : filterEntries(board, query)), [board, query, isMobile])
     const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -256,7 +258,8 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         />
     )
 
-    const clusterFilterPanel = <ClusterFilterPanel value={trackingClusterFilter} onChange={setTrackingClusterFilter} allowedIds={viewerIds} />
+    const originOptions = useMemo(() => origins.map(c => ({ id: c.id, name: c.label })), [origins])
+    const clusterFilterPanel = <ClusterFilterPanel value={trackingClusterFilter} onChange={setTrackingClusterFilter} options={originOptions} />
     const settingsSurface = (
         <PaneSurface
             isOpen={showSettings}

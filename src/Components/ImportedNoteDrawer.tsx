@@ -1,9 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useClusterLabel } from '../Utilities/clusterLabel'
 import { ExternalLink, Save, Check } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { AddFab } from '@/Components/primitives/AddFab'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { NoteOutputSections, noteExportOptions } from './NoteOutputSections'
@@ -120,8 +119,6 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   }, [shown, saveKind, encoded, saveNote, authUserId])
 
   const [finishOpen, setFinishOpen] = useState(false)
-  const [finishAnchor, setFinishAnchor] = useState<DOMRect | null>(null)
-  const finishRef = useRef<HTMLDivElement>(null)
 
   const exportFlow = useNoteExportFlow({
     onSF600: handleExportSF600,
@@ -140,11 +137,10 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   useEffect(() => {
     if (!preview) return
     exportFlow.reset()
-    setFinishOpen(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview])
 
-  const finishItems = ((): ContextMenuItem[] => {
+  const finishItems = useMemo<ContextMenuItem[]>(() => {
     const items: ContextMenuItem[] = []
     if (saveKind) {
       const isUpdate = !!savedIdRef.current && savedNotes.some(n => n.id === savedIdRef.current)
@@ -164,7 +160,8 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
       } : undefined,
     }))
     return items
-  })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, saveKind, savedNotes, note, encoded, isMobile, handleSave, exportFlow.start, editInProvider, onClose])
 
   // ── Screens ───────────────────────────────────────────────────────────────
   const screen = exportFlow.screen ?? 'note'
@@ -174,11 +171,6 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   useEscBackout(open && !finishOpen, screen === 'note' ? onClose : back)
 
   const title = screen === 'note' ? (shown?.symptomText || 'Imported Note') : exportFlow.title
-
-  const openFinish = () => {
-    setFinishAnchor(finishRef.current?.getBoundingClientRect() ?? null)
-    setFinishOpen(true)
-  }
 
   const actions = screen !== 'note'
     ? exportFlow.actions
@@ -220,25 +212,17 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
         </div>
       )}
       {shown && screen === 'note' && (
-        <div className="sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none">
-          <div ref={finishRef}>
-            <AddFab icon={Check} label="Finish" onClick={openFinish} />
-          </div>
-        </div>
+        <AddFab
+          dock="sticky"
+          icon={Check}
+          label="Finish"
+          items={finishItems}
+          menuHeader="Finish note"
+          onMenuOpenChange={setFinishOpen}
+        />
       )}
       {screen !== 'note' && exportFlow.body}
       {exportFlow.picker}
-      <AnchoredMenu
-        isOpen={finishOpen && screen === 'note'}
-        anchorRect={finishAnchor}
-        centered={!finishAnchor}
-        header={finishAnchor ? undefined : 'Finish note'}
-        align="right"
-        direction={finishAnchor ? 'auto' : 'down'}
-        layout="list"
-        items={finishItems}
-        onClose={() => setFinishOpen(false)}
-      />
     </PaneSurface>
   )
 }

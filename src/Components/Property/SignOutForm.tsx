@@ -232,55 +232,50 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
         onComplete={(img) => { setShowSignature(false); handleSubmit(img) }}
       />
 
-      <div className="px-4 py-4">
-        {/* Single unified form card — stacked primitive rows with hairline
-            dividers (EventForm / FeatureEditor pattern). No per-field bordered
-            cards or uppercase mini-headers; each row owns its own border. */}
-        <div className="rounded-2xl overflow-hidden">
-          {/* Recipient — shared PartyPicker (cluster member or outside-cluster entity). */}
-          <PartyPicker
-            members={store.clinicMembers}
-            value={recipient}
-            onChange={setRecipient}
-            placeholder="Sign to…"
-            title="Sign to"
-            externalPlaceholder="Recipient outside cluster…"
-          />
+      <div className="pb-8">
+        {/* Recipient — shared PartyPicker (cluster member or outside-cluster entity). */}
+        <PartyPicker
+          members={store.clinicMembers}
+          value={recipient}
+          onChange={setRecipient}
+          placeholder="Sign to…"
+          title="Sign to"
+          externalPlaceholder="Recipient outside cluster…"
+        />
 
-          {/* Items — PickerInput-shaped row (custom multi-select with search). */}
-          <div className="block border-b border-primary/6 last:border-b-0">
-            <button
-              type="button"
-              onClick={openItems}
-              className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
-                itemsLabel ? 'text-primary' : 'text-tertiary'
-              }`}
-            >
-              <span className="truncate">{itemsLabel || 'Select items…'}</span>
-              <ChevronDown size={16} className="shrink-0 text-tertiary" />
-            </button>
-          </div>
-
-          {/* Sign-out kind — toggle a "real" sign-out (item leaves → relocate to the
-              member's zone) vs. a sign-over (custody only). Internal-only: an external
-              recipient has no member-zone, so the row is hidden in external mode. */}
-          {!isExternal && (
-            <button
-              type="button"
-              onClick={() => setMoveToZone((v) => !v)}
-              className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0"
-            >
-              <span className="flex-1 min-w-0">
-                <span className="block text-base md:text-sm text-primary">Move to recipient's zone</span>
-                <span className="block text-[10pt] text-tertiary">Item physically leaves its location (vs. sign-over)</span>
-              </span>
-              <ToggleSwitch checked={moveToZone} />
-            </button>
-          )}
-
-          {/* Notes — standard TextInput primitive (last row drops its border). */}
-          <TextInput value={notes} onChange={setNotes} placeholder="Notes (optional)" />
+        {/* Items — PickerInput-shaped row (custom multi-select with search). */}
+        <div className="block border-b border-primary/6 last:border-b-0">
+          <button
+            type="button"
+            onClick={openItems}
+            className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
+              itemsLabel ? 'text-primary' : 'text-tertiary'
+            }`}
+          >
+            <span className="truncate">{itemsLabel || 'Select items…'}</span>
+            <ChevronDown size={16} className="shrink-0 text-tertiary" />
+          </button>
         </div>
+
+        {/* Sign-out kind — toggle a "real" sign-out (item leaves → relocate to the
+            member's zone) vs. a sign-over (custody only). Internal-only: an external
+            recipient has no member-zone, so the row is hidden in external mode. */}
+        {!isExternal && (
+          <button
+            type="button"
+            onClick={() => setMoveToZone((v) => !v)}
+            className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0"
+          >
+            <span className="flex-1 min-w-0">
+              <span className="block text-base md:text-sm text-primary">Move to recipient's zone</span>
+              <span className="block text-[10pt] text-tertiary">Item physically leaves its location (vs. sign-over)</span>
+            </span>
+            <ToggleSwitch checked={moveToZone} />
+          </button>
+        )}
+
+        {/* Notes — standard TextInput primitive (last row drops its border). */}
+        <TextInput value={notes} onChange={setNotes} placeholder="Notes (optional)" />
       </div>
 
       <PaneStack

@@ -3,10 +3,9 @@ import { useUserProfile } from '../../Hooks/useUserProfile';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useEditableClinicContent } from '../../Hooks/useEditableClinicContent';
 import type { UserTypes, TextExpander } from '../../Data/User';
-import { Plus, Check, Trash2, CheckSquare, TextCursorInput, Layers } from 'lucide-react';
+import { Check, Trash2, CheckSquare, TextCursorInput, Layers } from 'lucide-react';
 import { SearchInput } from '@/Components/primitives/SearchInput';
 import { PillButton } from '@/Components/primitives/HeaderPill';
-import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
@@ -19,6 +18,8 @@ import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { useClusterEditItem } from './ClusterEditPicker';
 import { useNoteBlocksTransferItems } from './NoteBlocksTransferMenu';
 import { useNoteBlocksTransfer } from '../../Hooks/useNoteBlocksTransfer';
+
+const EMPTY_ITEMS: ContextMenuItem[] = [];
 
 export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const { profile, updateProfile, syncProfileField } = useUserProfile();
@@ -130,23 +131,29 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
     const exitSelect = useCallback(() => { setSelectMode(false); setSelected(new Set()); }, []);
     const hasEditable = allExpanders.some(canEditItem);
 
-    const addItems: ContextMenuItem[] = [
+    const addItems = useMemo<ContextMenuItem[]>(() => [
         { key: 'new-simple', label: 'New shortcut', icon: TextCursorInput, onAction: () => startNew('simple') },
         { key: 'new-template', label: 'New template', icon: Layers, onAction: () => startNew('template') },
+    ], [startNew]);
+    const moreItems = useMemo<ContextMenuItem[]>(() => [
         ...(hasEditable ? [{ key: 'multiselect', label: 'Multiselect', icon: CheckSquare, onAction: () => setSelectMode(true) }] : []),
-    ];
-    const moreItems: ContextMenuItem[] = [...(clusterItem ? [clusterItem] : []), ...transferItems];
+        ...(clusterItem ? [clusterItem] : []),
+        ...transferItems,
+    ], [hasEditable, clusterItem, transferItems]);
+    const addAction = useMemo(() => ({ items: addItems }), [addItems]);
 
-    usePublishHeaderActions(selectMode ? (
-        <>
-            {selected.size > 0 && (
-                <PillButton icon={Trash2} iconSize={18} variant="danger" label={`Delete ${selected.size}`} onClick={() => setConfirmDelete(true)} />
-            )}
-            <PillButton icon={Check} iconSize={18} label="Done" onClick={exitSelect} />
-        </>
-    ) : (
-        <HeaderMenuPill icon={Plus} label="Add" items={addItems} />
-    ), selectMode ? [] : moreItems);
+    usePublishHeaderActions(
+        selectMode ? (
+            <>
+                {selected.size > 0 && (
+                    <PillButton icon={Trash2} iconSize={18} variant="danger" label={`Delete ${selected.size}`} onClick={() => setConfirmDelete(true)} />
+                )}
+                <PillButton icon={Check} iconSize={18} label="Done" onClick={exitSelect} />
+            </>
+        ) : null,
+        selectMode ? EMPTY_ITEMS : moreItems,
+        selectMode ? null : addAction,
+    );
 
     return (
         <>
@@ -158,7 +165,7 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
                     placeholder="Search shortcuts..."
                 />
             </div>
-            <div className="px-5 py-4 space-y-5">
+            <div className="px-5 py-4 pb-24 space-y-5">
                     <p className="text-[10pt] text-tertiary leading-relaxed">
                         {selectMode ? 'Select shortcuts to delete.' : 'Autotext shortcuts that expand abbreviations as you type in your notes.'}
                         {!selectMode && clinicTextExpanders.length > 0 && (

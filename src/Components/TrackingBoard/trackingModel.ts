@@ -6,6 +6,10 @@
  *    tracking_data (Types/TrackingTypes.ts), fanned to origin + every ancestor
  *    (tracking_clinic_chain). Visibility therefore = origin + ancestors: an
  *    entry reaches a board only when the viewer is its origin or above it.
+ *    A board is ONE cluster's — the operating-as one (viewerId). Holding a loan
+ *    does not blend two boards: switch operating-as to see the other. The origin
+ *    filter is offered only when more than one cluster feeds the board
+ *    (boardOrigins) and never widens the scope.
  *  - STATIONS ARE MAP FEATURES. Any feature on any map with `tracking: true`
  *    (feature editor → "Add to tracking board") is a station. Only the
  *    overlay's own cluster edits / removes it (on the map).
@@ -204,16 +208,38 @@ export function resolvePlaces(e: TrackingEntry, net: TrackingNetwork): TrackingE
 }
 
 /**
- * What the viewers' boards hold: events fanned to any viewer (origin + ancestors)
- * → not expired → duplicate BRNs numbered → capped to the newest check-ins →
- * gone stations resolved to Pending. Complete entries sink below the open ones.
- * viewerIds is home + loans for a loaned member (one id otherwise). origins
- * narrows to entries checked in by those clusters (null = no narrowing).
+ * The one scope rule: an event reaches a board when the viewer checked it in or
+ * it was fanned to the viewer (an ancestor in the patient chain). Expired dropped.
  */
-export function boardEntries(events: CalendarEvent[], net: TrackingNetwork, viewerIds: string[], now: number, origins: string[] | null = null): TrackingEntry[] {
-  const live = events
-    .filter(ev => ev.tracking_data && !isTrackingExpired(ev.tracking_data, now)
-      && (viewerIds.includes(ev.clinic_id) || (ev.target_clinic_ids?.some(id => viewerIds.includes(id)) ?? false)))
+const visibleTo = (events: CalendarEvent[], viewerId: string, now: number) =>
+  events.filter(ev => ev.tracking_data && !isTrackingExpired(ev.tracking_data, now)
+    && (ev.clinic_id === viewerId || (ev.target_clinic_ids?.includes(viewerId) ?? false)))
+
+/** Board order — the viewer first, then along the patient flow (Role I → III). */
+const byBoardOrder = (viewerId: string) => (a: TrackingCluster, b: TrackingCluster) =>
+  Number(b.id === viewerId) - Number(a.id === viewerId) || a.echelon - b.echelon || a.label.localeCompare(b.label)
+
+/**
+ * Clusters feeding the viewer's board — the viewer plus every cluster that
+ * checked in something it can see, in board order. These are the origin
+ * filter's options: fewer than two and there is nothing to filter.
+ */
+export function boardOrigins(events: CalendarEvent[], net: TrackingNetwork, viewerId: string, now: number): TrackingCluster[] {
+  const ids = new Set(visibleTo(events, viewerId, now).map(ev => ev.clinic_id))
+  if (viewerId) ids.add(viewerId)
+  return Array.from(ids)
+    .map(id => clusterById(net.clusters, id) ?? { id, label: 'Cluster', uic: '', echelon: 1, parentId: null })
+    .sort(byBoardOrder(viewerId))
+}
+
+/**
+ * What the viewer's board holds: events in scope → duplicate BRNs numbered →
+ * capped to the newest check-ins → gone stations resolved to Pending. Complete
+ * entries sink below the open ones. origins narrows to entries checked in by
+ * those clusters (null = the whole scope).
+ */
+export function boardEntries(events: CalendarEvent[], net: TrackingNetwork, viewerId: string, now: number, origins: string[] | null = null): TrackingEntry[] {
+  const live = visibleTo(events, viewerId, now)
     .map(toEntry)
     .filter((e): e is TrackingEntry => !!e && (!origins || origins.includes(e.originClinicId)))
   const board = numberDuplicateBrns(live)
@@ -242,7 +268,7 @@ export interface BoardGroupDef {
 export function boardLayout(net: TrackingNetwork, viewerId: string): BoardGroupDef[] {
   return net.clusters
     .slice()
-    .sort((a, b) => Number(b.id === viewerId) - Number(a.id === viewerId) || a.echelon - b.echelon || a.label.localeCompare(b.label))
+    .sort(byBoardOrder(viewerId))
     .map(c => ({ cluster: c, places: placesOf(net, c.id).map(p => ({ pos: refOf(p), label: p.label })) }))
     .filter(g => g.places.length > 0)
 }

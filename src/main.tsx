@@ -6,6 +6,7 @@ import { isFramed } from './lib/frameGuard'
 import './index.css'
 import App from './App.tsx'
 import { initSW } from './lib/swService.ts'
+import { startViewportInsetTracking } from './lib/viewportInsets'
 
 // Register service worker immediately — before React mounts so update detection
 // works even when the user is on the login screen.
@@ -63,6 +64,8 @@ if (
     document.documentElement.style.setProperty('--sat', `max(env(safe-area-inset-top, 0px), ${fallback})`)
   }
 }
+
+startViewportInsetTracking()
 
 if (isFramed()) throw new Error('Refusing to render inside a frame')
 

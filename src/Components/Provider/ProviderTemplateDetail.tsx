@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import { Check, Pencil, X } from 'lucide-react'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { getBlockByKey } from '../../Data/PhysicalExamData'
@@ -112,16 +111,10 @@ interface ProviderTemplateDetailProps {
   expanders: TextExpander[]
   orderSets?: PlanOrderSet[]
   onApply: (template: ProviderNoteTemplate) => void
-  onEdit: (template: ProviderNoteTemplate, anchor: DOMRect) => void
+  onEdit: (template: ProviderNoteTemplate) => void
   onClose: () => void
 }
 
-/**
- * Right-pane detail for a selected template (desktop three-zone). Mirrors the
- * property detail pane: title + grouped HeaderPill actions (Edit · Close ·
- * Apply), scrollable preview body. Apply overwrites the note sections; Edit
- * opens ProviderTemplateEditPopover anchored to this pane.
- */
 export function ProviderTemplateDetail({
   template,
   expanders,
@@ -130,24 +123,15 @@ export function ProviderTemplateDetail({
   onEdit,
   onClose,
 }: ProviderTemplateDetailProps) {
-  const editRef = useRef<HTMLDivElement>(null)
-
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 flex items-center gap-2 px-4 py-3 border-b border-tertiary/10">
         <p className="flex-1 min-w-0 text-sm font-semibold text-primary truncate">{template.name}</p>
-        <div ref={editRef}>
-          <HeaderPill>
-            <PillButton
-              icon={Pencil}
-              iconSize={16}
-              onClick={() => { if (editRef.current) onEdit(template, editRef.current.getBoundingClientRect()) }}
-              label="Edit"
-            />
-            <PillButton icon={X} iconSize={16} onClick={onClose} label="Close" />
-            <PillButton icon={Check} iconSize={16} accent="success" onClick={() => onApply(template)} label="Apply" />
-          </HeaderPill>
-        </div>
+        <HeaderPill>
+          <PillButton icon={Pencil} iconSize={16} onClick={() => onEdit(template)} label="Edit" />
+          <PillButton icon={X} iconSize={16} onClick={onClose} label="Close" />
+          <PillButton icon={Check} iconSize={16} accent="success" onClick={() => onApply(template)} label="Apply" />
+        </HeaderPill>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">

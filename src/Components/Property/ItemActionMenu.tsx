@@ -15,7 +15,7 @@ import { useIsMobile } from '../../Hooks/useIsMobile'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { usePropertyLabelExport } from '../../Hooks/usePropertyLabelExport'
-import { useShareToChat } from '../Messages/ShareToChatPicker'
+import { useShareToChat } from '../Messages/ChatSendPicker'
 import { PmcsSheet } from './PmcsSheet'
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
 

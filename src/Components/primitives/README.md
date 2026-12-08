@@ -63,7 +63,13 @@ it), so footer rows read as the last rows of the card.
   Its `PillButton` atom is 44px on touch regardless of `compact`, 36px (32 compact) on desktop.
 - `AddFab` — floating add button. Its tray is `SliderRail`'s track and its button is that
   rail's thumb, so a FAB parked beside an island reads as a one-stop rail. Pass `items`
-  for an add menu: the FAB opens its own `AnchoredMenu` (list layout, rising above it).
+  for an add menu: the FAB opens its own `AnchoredMenu` (list layout, rising above it) —
+  memoize that array. `dock` carries the positioning too: `'sticky'` as the last child of
+  a pane/sheet scroller, `'pinned'` for a base surface's bottom-right corner (safe-area
+  aware). Never hand-roll either wrapper, and never pair a `'sticky'` dock with a
+  `PaneSurface` `minHeight` — the FAB then strands at the content's end, not the sheet's
+  bottom. A terminal commit ("Finish", "Done", "Save") is this FAB, NOT a header
+  `PillButton`: every write-note surface ends in one.
 
 **Selectors**
 - `SliderRail` — **the** discrete selector, horizontal or vertical. Glass track, a thumb
@@ -140,7 +146,7 @@ it), so footer rows read as the last rows of the card.
 
 **To open / overlay a thing — pick ONE, don't invent a new one:**
 - `PaneSurface` / `PaneCard` (`PaneCard.tsx`) — the split-panel record / form / settings surface: lifted card over the main pane (desktop) / fit Sheet (mobile). Holds its content through the exit. **Default for a detail, create form or settings opened from a rail + main pane panel.** Use `PaneCard` alone when mobile needs a different surface (Admin's morphing sheet) or the panel is desktop-only (Calendar, Property, Map, Provider, TC3 detail cards). Never hand-roll the `absolute top-3 right-3 w-[360px]` box or wrap a detail in `SearchDropdownCard` (search results only). Placement / layering: `side`, `inset`, `zIndex`; `header={false}` + `selfScroll` when the body owns its chrome; `hidden` keeps a covered card mounted; `keepMounted` keeps a portal target alive. A non-card occupant of the same slot (a morph portal target) goes in `PaneSlot`.
-  A desktop `PaneCard` with no enclosing pane host hosts its own children: a nested `PaneSurface` / `PaneStack` takes over the card (outer card hides, closing the nested view brings it back), never a second card clipped inside it.
+  A desktop `PaneCard` with no enclosing pane host hosts its own children: a nested `PaneSurface` / `PaneStack` takes over the card (outer card hides, closing the nested view brings it back), never a second card clipped inside it. `cascadeNested` opts out of the takeover where the host card is a main content window rather than a step in a flow (WriteNotePage's note): the host stays put and the nested card cascades over it — `CASCADE_STEP` off the hanging edge, starting below the host's measured header row, so the host's title and one edge stay visible. Esc still belongs to the nested view either way.
 - `PaneStack` (`PaneStack.tsx`) — anything with a search box, drill or mode toggle: a `screens` map whose body morphs between screens (wizard, row→detail, picker search, an internal step/stage/mode state machine). PaneCard on desktop (or publishes into an enclosing pane host card), StackSheet on mobile. `OverlayStack` with a `cardHost` morphs into a host card or sheet instead; without one it renders `PaneStack`.
 - `Sheet` — the bottom sheet: one fit-to-content mode, mobile-first. Height follows its
   content up to `maxHeight`; a pinned `footer` rides above the iOS keyboard.

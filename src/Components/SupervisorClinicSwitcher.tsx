@@ -5,8 +5,10 @@
  *   - SupervisorClinicFilterPanel — operating-as rows. CalendarDrawer's filter
  *     sidebar and the supervisor rail both mount it (mirrors
  *     categoryFilterPanel + personnelFilterPanel).
- *   - ClusterFilterPanel — render-only multi-select. Calendar's by default; the
- *     Tracking Board passes its own value/onChange (trackingClusterFilter).
+ *   - ClusterFilterPanel — render-only multi-select. Calendar's by default (its
+ *     options = home + loans); the Tracking Board passes its own
+ *     value/onChange (trackingClusterFilter) AND its own options, the clusters
+ *     feeding that board, which are not the viewer's loans.
  *
  * A third surface, SupervisorClinicCardAction, used to ride the supervisor's
  * clinic overview card on mobile because that surface had no filter sidebar to
@@ -26,7 +28,7 @@ import { Check } from 'lucide-react'
 import { useAuth } from '../Hooks/useAuth'
 import { useCalendarStore } from '../stores/useCalendarStore'
 
-interface ClinicOption {
+export interface ClinicOption {
   id: string
   name: string
 }
@@ -90,17 +92,18 @@ export function SupervisorClinicFilterPanel() {
  * shows WITHOUT touching supervisingClinicId (operating-as). Multi-select,
  * mirrors categoryFilterPanel: "All Clusters" clears to null; toggling rows
  * builds the selection; selecting every cluster collapses back to null.
- * Shown only to users with at least one active loan. value/onChange override
- * the calendar's clusterFilter (pass both or neither).
+ * With the derived options, shown only to users with at least one active loan.
+ * value/onChange override the calendar's clusterFilter (pass both or neither).
  */
-export function ClusterFilterPanel({ value, onChange, allowedIds }: {
+export function ClusterFilterPanel({ value, onChange, options: given }: {
   value?: string[] | null
   onChange?: (ids: string[] | null) => void
-  /** Narrow the options (Tracking Board: only clusters on the board). Fewer than two left = no panel. */
-  allowedIds?: string[]
+  /** Replace the home + loans options (Tracking Board: the board's own
+   *  clusters). Fewer than two = no panel. */
+  options?: ClinicOption[]
 } = {}) {
-  const all = useSupervisorContextOptions()
-  const options = all && allowedIds ? all.filter(c => allowedIds.includes(c.id)) : all
+  const derived = useSupervisorContextOptions()
+  const options = given ?? derived
   const calendar = useCalendarStore(useShallow(s => ({
     clusterFilter: s.clusterFilter,
     setClusterFilter: s.setClusterFilter,

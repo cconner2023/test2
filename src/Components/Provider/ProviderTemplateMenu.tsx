@@ -13,7 +13,7 @@ export function ProviderTemplateMenu({
 }: {
   templates: ProviderNoteTemplate[]
   orderSets: PlanOrderSet[]
-  onNew: (anchor: DOMRect) => void
+  onNew: () => void
   variant: 'gear' | 'ellipsis'
 }) {
   const { items: csvItems, importDrawer } = useCsvActionsItems({
@@ -23,7 +23,7 @@ export function ProviderTemplateMenu({
   })
 
   const items: ContextMenuItem[] = [
-    { key: 'new', label: 'New template', icon: Plus, onAction: () => onNew(new DOMRect()) },
+    { key: 'new', label: 'New template', icon: Plus, onAction: () => onNew() },
     ...csvItems,
   ]
 

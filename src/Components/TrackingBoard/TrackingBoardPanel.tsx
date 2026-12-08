@@ -730,15 +730,15 @@ function BrnCard({ entry, onMore }: { entry: TrackingEntry; onMore?: (rect: DOMR
   const uic = originUic(net.clusters, entry)
   const at = entry.transit ? entry.transit.at : sinceAt(entry)
   return (
-    <div data-card-face className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-2xl bg-themewhite2 py-3 pl-[18px] pr-3.5 overflow-hidden">
+    <div data-card-face className="relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 rounded-2xl bg-themewhite2 py-3 pl-[18px] pr-3.5 overflow-hidden">
       <span data-morph-fade className={`absolute inset-y-0 left-0 w-[5px] ${accentFor(entry).bg}`} />
-      <p className="min-w-0 truncate leading-tight">
-        <span className="text-[14pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
-        {uic && <span className="ml-1.5 text-[9pt] font-mono font-medium text-tertiary">{uic}</span>}
-      </p>
-      {onMore ? <span data-morph-fade className="justify-self-end -my-1.5 -mr-[7px]"><MoreButton onMore={onMore} compact={false} /></span> : <span />}
-      <p className="mt-0.5 min-w-0 text-[9.5pt] text-tertiary truncate">{left}</p>
-      <p data-morph-fade className="mt-0.5 text-[9pt] font-mono text-tertiary text-right">{fmtDateTime(at)}</p>
+      <span className="min-w-0 truncate leading-tight text-[14pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
+      <span className="leading-tight text-right whitespace-nowrap text-[14pt] font-mono font-medium tracking-wide text-primary">{uic}</span>
+      {onMore
+        ? <span data-morph-fade className="col-start-3 row-start-1 row-span-2 -my-1.5 -mr-[7px]"><MoreButton onMore={onMore} compact={false} /></span>
+        : <span className="col-start-3 row-start-1 row-span-2" />}
+      <span className="min-w-0 truncate text-[9.5pt] text-tertiary">{left}</span>
+      <span data-morph-fade className="text-[9pt] font-mono text-tertiary text-right whitespace-nowrap">{fmtDateTime(at)}</span>
     </div>
   )
 }

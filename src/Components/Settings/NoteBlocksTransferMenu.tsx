@@ -1,7 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { MoreHorizontal, MessageSquare, FileSpreadsheet } from 'lucide-react'
-import { ActionButton } from '@/Components/primitives/ActionButton'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { MessageSquare, FileSpreadsheet } from 'lucide-react'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useNoteBlocksTransfer } from '../../Hooks/useNoteBlocksTransfer'
 import { NoteBlocksCSVImportDrawer } from './NoteBlocksCSVImportDrawer'
@@ -21,18 +19,31 @@ export function useNoteBlocksTransferItems({ data, baseName, hasData, kind, card
   const { share, picker } = useNoteBlocksTransfer()
   const [csvImportOpen, setCsvImportOpen] = useState(false)
 
-  const exportCSV = () => {
-    if (kind === 'templates') exportTemplatesCSV(data.textExpanders ?? [])
-    else exportPlanCSV({ orderSets: data.planOrderSets, orderTags: data.planOrderTags, instructionTags: data.planInstructionTags })
-  }
+  const latest = useRef({ data, baseName, kind })
+  // eslint-disable-next-line react-hooks/refs
+  latest.current = { data, baseName, kind }
 
-  const items: ContextMenuItem[] = [
+  const items = useMemo<ContextMenuItem[]>(() => [
     ...(hasData ? [
-      { key: 'share', label: 'Share to chat', icon: MessageSquare, onAction: () => share(data, `my ${baseName}`) },
-      { key: 'export-csv', label: 'Export CSV', icon: FileSpreadsheet, onAction: exportCSV },
+      {
+        key: 'share',
+        label: 'Share to chat',
+        icon: MessageSquare,
+        onAction: () => share(latest.current.data, `my ${latest.current.baseName}`),
+      },
+      {
+        key: 'export-csv',
+        label: 'Export CSV',
+        icon: FileSpreadsheet,
+        onAction: () => {
+          const { data: d, kind: k } = latest.current
+          if (k === 'templates') exportTemplatesCSV(d.textExpanders ?? [])
+          else exportPlanCSV({ orderSets: d.planOrderSets, orderTags: d.planOrderTags, instructionTags: d.planInstructionTags })
+        },
+      },
     ] : []),
     { key: 'import-csv', label: 'Import CSV', icon: FileSpreadsheet, onAction: () => setCsvImportOpen(true) },
-  ]
+  ], [hasData, share])
 
   const overlays = (
     <>
@@ -42,33 +53,4 @@ export function useNoteBlocksTransferItems({ data, baseName, hasData, kind, card
   )
 
   return { items, overlays }
-}
-
-export function NoteBlocksTransferMenu(props: Props) {
-  const triggerRef = useRef<HTMLSpanElement>(null)
-  const [menuRect, setMenuRect] = useState<DOMRect | null>(null)
-  const { items, overlays } = useNoteBlocksTransferItems(props)
-
-  return (
-    <>
-      <span ref={triggerRef} className="inline-flex">
-        <ActionButton
-          icon={MoreHorizontal}
-          label="Share or transfer CSV"
-          onClick={() => setMenuRect(triggerRef.current?.getBoundingClientRect() ?? null)}
-        />
-      </span>
-
-      <AnchoredMenu
-        isOpen={!!menuRect}
-        anchorRect={menuRect}
-        onClose={() => setMenuRect(null)}
-        layout="list"
-        align="right"
-        items={items}
-      />
-
-      {overlays}
-    </>
-  )
 }

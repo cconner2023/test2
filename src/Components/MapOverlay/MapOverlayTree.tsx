@@ -5,7 +5,7 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { EmptyState } from '@/Components/primitives/EmptyState';
 import { Skeleton, SkeletonRows } from '@/Components/primitives/Skeleton';
 import { useLongPress } from '../../Hooks/useLongPress';
-import { useShareToChat } from '../Messages/ShareToChatPicker';
+import { useShareToChat } from '../Messages/ChatSendPicker';
 import type { LocalMapOverlay, OverlayFeature } from '../../Types/MapOverlayTypes';
 import type { TileMetadata } from '../../lib/mapTileService';
 

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Bug, PlusCircle, RefreshCw, CalendarClock, Loader, Download, CheckCircle2, MessageCircleQuestion, ChevronRight, CheckCircle, BookOpen } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Download, CheckCircle2, MessageCircleQuestion, ChevronRight, CheckCircle, MoreHorizontal } from 'lucide-react';
 import { type ReleaseNoteTypes, ReleaseNotes } from '../../Data/Release';
 import { useServiceWorker } from '../../Hooks/useServiceWorker';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -8,58 +8,96 @@ import { useNavigationStore } from '../../stores/useNavigationStore';
 import { UserGuideAnchorsById } from '../../Data/UserGuide';
 import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
 import { MetaBadge } from '@/Components/primitives/MetaBadge'
+import { ListItemRow } from '@/Components/primitives/ListItemRow'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { SettingsPage, SettingsColumn } from './SettingsPage'
 
-type NoteType = Exclude<ReleaseNoteTypes['type'], undefined> | 'default';
+type NoteType = ReleaseNoteTypes['type'];
 
-const NOTE_ICONS: Record<NoteType, {
-    icon: React.ComponentType<{ size: number; className: string }>;
-    className: string
-}> = {
-    bug: { icon: Bug, className: "text-themeredred" },
-    added: { icon: PlusCircle, className: "text-themegreen" },
-    changed: { icon: RefreshCw, className: "text-themeblue2" },
-    planned: { icon: CalendarClock, className: "text-themeyellow" },
-    started: { icon: Loader, className: "text-themeyellowlow" },
-    default: { icon: PlusCircle, className: "text-tertiary" }
+const NOTE_GROUPS: { label: string; types: NoteType[] }[] = [
+    { label: 'Bug', types: ['bug'] },
+    { label: 'Update', types: ['added', 'changed'] },
+    { label: 'Started', types: ['started'] },
+    { label: 'Planned', types: ['planned'] },
+];
+
+const versionParts = (version: string) => version.split('.').map((part) => parseInt(part, 10) || 0);
+
+const byVersionDesc = (a: string, b: string) => {
+    const pa = versionParts(a);
+    const pb = versionParts(b);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+        if (diff !== 0) return diff;
+    }
+    return 0;
 };
 
-const ReleaseNoteItem = ({ note }: { note: ReleaseNoteTypes }) => {
-    const noteType: NoteType = note.type || 'default';
-    const { icon: Icon, className } = NOTE_ICONS[noteType];
-
-    const openUserGuideDrawer = useNavigationStore((s) => s.setShowUserGuideDrawer);
-    const openUserGuide = (sectionId: string) => openUserGuideDrawer(true, sectionId);
-
+const ReleaseNoteItem = ({ note, onOpenGuide }: { note: ReleaseNoteTypes; onOpenGuide: (sectionId: string) => void }) => {
     const hasSection = !!note.sectionId && !!UserGuideAnchorsById[note.sectionId];
 
     if (!hasSection) {
         return (
-            <div className="flex items-center gap-3 px-4 py-3 hover:bg-themeblue2/5 transition-all">
-                <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10">
-                    <Icon size={14} className={className} />
-                </div>
-                <p className="text-sm text-primary flex-1">{note.text}</p>
+            <div className="px-4 py-3 border-t border-primary/6 first:border-t-0">
+                <p className="text-sm text-primary">{note.text}</p>
             </div>
         );
     }
 
     return (
         <button
-            onClick={() => openUserGuide(note.sectionId!)}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-themeblue2/5 active:scale-[0.99] transition-all"
+            onClick={() => onOpenGuide(note.sectionId!)}
+            className="w-full flex items-center gap-3 px-4 py-3 text-left border-t border-primary/6 first:border-t-0 active:bg-primary/5 transition-colors"
         >
-            <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10">
-                <Icon size={14} className={className} />
-            </div>
             <div className="flex-1 min-w-0">
                 <p className="text-sm text-primary">{note.text}</p>
-                <span className="inline-flex items-center gap-1 mt-1 text-[9pt] font-semibold text-themeblue2">
-                    <BookOpen size={11} /> Read more
-                </span>
+                <span className="mt-1 block text-[9pt] font-semibold text-themeblue2">Read more</span>
             </div>
-            <ChevronRight size={16} className="text-tertiary shrink-0 self-center" />
+            <ChevronRight size={16} className="text-tertiary shrink-0" />
         </button>
+    );
+};
+
+const VersionNotesPane = ({ version, notes, onClose }: {
+    version: string | null;
+    notes: ReleaseNoteTypes[];
+    onClose: () => void;
+}) => {
+    const openUserGuideDrawer = useNavigationStore((s) => s.setShowUserGuideDrawer);
+    const openGuide = (sectionId: string) => {
+        onClose();
+        openUserGuideDrawer(true, sectionId);
+    };
+
+    const groups = NOTE_GROUPS
+        .map((group) => ({ label: group.label, notes: notes.filter((note) => group.types.includes(note.type)) }))
+        .filter((group) => group.notes.length > 0);
+
+    const date = notes.find((note) => note.date)?.date;
+
+    return (
+        <PaneSurface
+            isOpen={!!version}
+            onClose={onClose}
+            title={version ? `Version ${version}` : ''}
+            subtitle={date}
+            width={360}
+        >
+            <div className="pb-2">
+                {groups.map((group) => (
+                    <div key={group.label}>
+                        <div className="px-4 pt-4 pb-1.5">
+                            <MetaBadge>{group.label}</MetaBadge>
+                        </div>
+                        <div>
+                            {group.notes.map((note, noteIndex) => (
+                                <ReleaseNoteItem key={`${group.label}-${noteIndex}`} note={note} onOpenGuide={openGuide} />
+                            ))}
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </PaneSurface>
     );
 };
 
@@ -170,20 +208,18 @@ const FeatureVotesCard = ({ onOpen }: { onOpen: () => void }) => {
 
 export const ReleaseNotesPanel = ({ onOpenFeatureVotes }: ReleaseNotesPanelProps = {}) => {
     const isSupervisor = useAuthStore((s) => s.isSupervisorRole);
+    const [openVersion, setOpenVersion] = useState<string | null>(null);
 
-    const visibleNotes = ReleaseNotes.filter((note) => {
-        if (note.tier === 'supervisor') return isSupervisor;
-        return true;
-    });
+    const groupedNotes = useMemo(() => {
+        const visibleNotes = ReleaseNotes.filter((note) => (note.tier === 'supervisor' ? isSupervisor : true));
+        return visibleNotes.reduce<Record<string, ReleaseNoteTypes[]>>((acc, note) => {
+            if (!acc[note.version]) acc[note.version] = [];
+            acc[note.version].push(note);
+            return acc;
+        }, {});
+    }, [isSupervisor]);
 
-    const groupedNotes = visibleNotes.reduce<Record<string, ReleaseNoteTypes[]>>((acc, note) => {
-        const version = note.version;
-        if (!acc[version]) acc[version] = [];
-        acc[version].push(note);
-        return acc;
-    }, {});
-
-    const versions = Object.keys(groupedNotes).sort((a, b) => parseFloat(b) - parseFloat(a));
+    const versions = useMemo(() => Object.keys(groupedNotes).sort(byVersionDesc), [groupedNotes]);
 
     return (
         <SettingsPage className="h-full">
@@ -199,34 +235,40 @@ export const ReleaseNotesPanel = ({ onOpenFeatureVotes }: ReleaseNotesPanelProps
                 )}
             </SettingsColumn>
             <SettingsColumn>
-                <div className="order-3 space-y-5">
-                {versions.map((version, versionIndex) => {
-                    const notes = groupedNotes[version];
-                    const isLatest = versionIndex === 0;
-
-                    return (
-                        <div key={version}>
-                            <SectionHeader trailing={isLatest ? <MetaBadge tone="accent">Latest</MetaBadge> : undefined}>
-                                Version {version}
-                            </SectionHeader>
-                            <SectionCard>
-                                {notes.map((note, noteIndex) => (
-                                    <ReleaseNoteItem
-                                        key={`${version}-${noteIndex}`}
-                                        note={note}
-                                    />
-                                ))}
-                                {notes[0]?.date && (
-                                    <div className="px-4 py-2 border-t border-themeblue3/10">
-                                        <p className="text-[9pt] text-tertiary">{notes[0].date}</p>
+                <div className="order-3">
+                    <SectionHeader>Release notes</SectionHeader>
+                    <SectionCard>
+                        {versions.map((version, versionIndex) => (
+                            <ListItemRow
+                                key={version}
+                                onClick={() => setOpenVersion(version)}
+                                className="px-4 py-3.5 border-t border-primary/6 first:border-t-0 active:bg-primary/5 transition-colors"
+                                center={
+                                    <>
+                                        <p className="text-sm font-medium text-primary">Version {version}</p>
+                                        {groupedNotes[version].find((note) => note.date)?.date && (
+                                            <p className="text-[9pt] text-tertiary mt-0.5">
+                                                {groupedNotes[version].find((note) => note.date)?.date}
+                                            </p>
+                                        )}
+                                    </>
+                                }
+                                right={
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        {versionIndex === 0 && <MetaBadge tone="accent">Latest</MetaBadge>}
+                                        <MoreHorizontal size={18} className="text-tertiary" />
                                     </div>
-                                )}
-                            </SectionCard>
-                        </div>
-                    );
-                })}
+                                }
+                            />
+                        ))}
+                    </SectionCard>
                 </div>
             </SettingsColumn>
+            <VersionNotesPane
+                version={openVersion}
+                notes={openVersion ? groupedNotes[openVersion] ?? [] : []}
+                onClose={() => setOpenVersion(null)}
+            />
         </SettingsPage>
     );
 };

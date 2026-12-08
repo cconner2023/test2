@@ -1,9 +1,10 @@
 import { useState, useMemo, useCallback, useEffect, useRef, forwardRef, useImperativeHandle } from 'react'
-import { X, Square, CheckSquare, Plus, Paperclip } from 'lucide-react'
+import { X, Plus, Paperclip } from 'lucide-react'
 import { usePropertyPhotoUrl, commitPropertyPhoto } from '../../lib/propertyPhotoService'
 import { TextInput, TextArea, PickerInput, DatePickerInput } from '@/Components/primitives/FormInputs'
 import { ActionRow } from '@/Components/primitives/ActionRow'
 import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
+import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { isCustomPar, isLinContainer } from '../../Utilities/propertyAuthorized'
 import { useShallow } from 'zustand/react/shallow'
@@ -466,129 +467,109 @@ export const PropertyItemForm = forwardRef<PropertyItemFormHandle, PropertyItemF
   const filledSerialCount = serialNumbers.filter(s => s.trim()).length
 
   return (
-    <div className="px-4 py-4">
-      <div className="rounded-2xl overflow-hidden">
-        {editingIsLin ? (
-          /* Edit an existing LIN — name + LIN code only (a header carries nothing else). */
-          <div className="flex items-stretch border-b border-primary/6">
-            <div className="flex-1 min-w-0">
-              <TextInput value={name} onChange={setName} placeholder="LIN name *" required />
-            </div>
-            <div className="flex-1 min-w-0 border-l border-primary/6">
-              <TextInput value={lin} onChange={setLin} placeholder="LIN * (e.g. M30499)" required />
-            </div>
+    <div className="pb-8">
+      {editingIsLin ? (
+        /* Edit an existing LIN — name + LIN code only (a header carries nothing else). */
+        <div className="flex items-stretch border-b border-primary/6">
+          <div className="flex-1 min-w-0">
+            <TextInput value={name} onChange={setName} placeholder="LIN name *" required />
           </div>
-        ) : authAddFlow ? (
-          <>
-            {/* PHR pick 1 — which LIN (hand receipt) this belongs to, OR a Custom (wishlist) item
-                that isn't on the MTOE. With no LINs yet the prompt steers to building one first, but
-                the picker still offers New LIN + Custom so a wishlist par can be started any time.
-                Once LINs exist the picker defaults to assigning under one. */}
-            {authorizedLinOptions.length === 0 && (
-              <p className="px-4 py-3 text-[10pt] text-tertiary border-b border-primary/6">
-                Build your hand receipt first — add a LIN you're signed for, then assign items to it.
-                Or add a <span className="font-medium">Custom</span> item you want to keep stocked.
-              </p>
-            )}
-            <PickerInput
-              value={parentItemId}
-              onChange={setParentItemId}
-              options={[
-                ...authorizedLinOptions,
-                { value: '', label: '+ New LIN (top-level)' },
-                { value: '__custom__', label: '+ Custom item (wishlist)' },
-              ]}
-              placeholder="Which LIN (hand receipt)"
-            />
-            {parentItemId === '' ? (
-              /* Declaring a new LIN the cluster is signed for — the set / end-item itself. */
-              <div className="flex items-stretch border-b border-primary/6">
-                <div className="flex-1 min-w-0">
-                  <TextInput value={name} onChange={setName} placeholder="Set name *" required />
-                </div>
-                <div className="flex-1 min-w-0 border-l border-primary/6">
-                  <TextInput value={lin} onChange={setLin} placeholder="LIN * (e.g. M30499)" required />
-                </div>
+          <div className="flex-1 min-w-0 border-l border-primary/6">
+            <TextInput value={lin} onChange={setLin} placeholder="LIN * (e.g. M30499)" required />
+          </div>
+        </div>
+      ) : authAddFlow ? (
+        <>
+          {/* PHR pick 1 — which LIN (hand receipt) this belongs to, OR a Custom (wishlist) item
+              that isn't on the MTOE. With no LINs yet the prompt steers to building one first, but
+              the picker still offers New LIN + Custom so a wishlist par can be started any time.
+              Once LINs exist the picker defaults to assigning under one. */}
+          {authorizedLinOptions.length === 0 && (
+            <p className="px-4 py-3 text-[10pt] text-tertiary border-b border-primary/6">
+              Build your hand receipt first — add a LIN you're signed for, then assign items to it.
+              Or add a <span className="font-medium">Custom</span> item you want to keep stocked.
+            </p>
+          )}
+          <PickerInput
+            value={parentItemId}
+            onChange={setParentItemId}
+            options={[
+              ...authorizedLinOptions,
+              { value: '', label: '+ New LIN (top-level)' },
+              { value: '__custom__', label: '+ Custom item (wishlist)' },
+            ]}
+            placeholder="Which LIN (hand receipt)"
+          />
+          {parentItemId === '' ? (
+            /* Declaring a new LIN the cluster is signed for — the set / end-item itself. */
+            <div className="flex items-stretch border-b border-primary/6">
+              <div className="flex-1 min-w-0">
+                <TextInput value={name} onChange={setName} placeholder="Set name *" required />
               </div>
-            ) : isCustomAdd ? (
-              /* CUSTOM (wishlist) item — a top-level par that isn't on the MTOE. Name + optional
-                 category/NSN here; the desired par (quantity_authorized) and on-hand count are the
-                 stockable fields below. */
-              <>
-                <TextInput value={name} onChange={setName} placeholder="Item name * (e.g. Zofran ODT)" required />
-                <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Category (optional, e.g. Antiemetic)" />
-                <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN (optional)" />
-              </>
-            ) : (
-              /* PHR pick 2 — the authorized component within the LIN. Role = nomenclature
-                 (quick-fill from existing roles or type a new one); name = the product held. */
-              <>
-                {componentRoleOptions.length > 0 && (
-                  <PickerInput
-                    value={componentRoleOptions.some((o) => o.value === nomenclature) ? nomenclature : ''}
-                    onChange={setNomenclature}
-                    options={[{ value: '', label: 'New role…' }, ...componentRoleOptions]}
-                    placeholder="Use existing role"
-                  />
-                )}
-                <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Component role * (e.g. Tourniquet)" required />
-                <TextInput value={name} onChange={setName} placeholder="Product name * (e.g. CAT)" required />
-                <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
-              </>
-            )}
-          </>
-        ) : linkFlow ? (
-          <>
-            {/* LIN FIRST — pick the hand-receipt LIN this stock belongs to (every LIN the cluster
-                is signed for, standalone or zone-located). A zone-located LIN auto-fills Location to
-                its zone (below); a standalone LIN keeps the zone being stocked. Picking a role
-                inherits its NSN so the stock draws down that line's shortage. The component field
-                appears only once a LIN is picked; "Not on a LIN" keeps it loose. */}
-            <PickerInput
-              value={parentItemId}
-              onChange={pickLinkLin}
-              options={[{ value: '', label: 'Not on a LIN (loose stock)' }, ...authorizedLinOptions]}
-              placeholder="LIN (hand receipt) *"
-              searchable
-            />
-            {parentItemId ? (
-              <>
-                {componentRoleOptions.length > 0 && (
-                  <PickerInput
-                    value={componentRoleOptions.some((o) => o.value === nomenclature) ? nomenclature : ''}
-                    onChange={pickRole}
-                    options={[{ value: '', label: 'Other role…' }, ...componentRoleOptions]}
-                    placeholder="Authorized item (role)"
-                    searchable
-                  />
-                )}
-                <TextInput value={name} onChange={setName} placeholder="Item name *" required />
-                <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Nomenclature (role)" />
-                <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
-              </>
-            ) : (
-              <>
-                <TextInput value={name} onChange={setName} placeholder="Item name *" required />
-                <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Nomenclature" />
-                <div className="flex items-stretch border-b border-primary/6">
-                  <div className="flex-1 min-w-0">
-                    <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
-                  </div>
-                  <div className="flex-1 min-w-0 border-l border-primary/6">
-                    <TextInput value={lin} onChange={setLin} placeholder="LIN" />
-                  </div>
-                </div>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <TextInput value={name} onChange={setName} placeholder="Item name *" required />
-            <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Nomenclature" />
-            {/* An authorized line's LIN is inherited from its parent LIN — hide it here. */}
-            {authActive ? (
+              <div className="flex-1 min-w-0 border-l border-primary/6">
+                <TextInput value={lin} onChange={setLin} placeholder="LIN * (e.g. M30499)" required />
+              </div>
+            </div>
+          ) : isCustomAdd ? (
+            /* CUSTOM (wishlist) item — a top-level par that isn't on the MTOE. Name + optional
+               category/NSN here; the desired par (quantity_authorized) and on-hand count are the
+               stockable fields below. */
+            <>
+              <TextInput value={name} onChange={setName} placeholder="Item name * (e.g. Zofran ODT)" required />
+              <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Category (optional, e.g. Antiemetic)" />
+              <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN (optional)" />
+            </>
+          ) : (
+            /* PHR pick 2 — the authorized component within the LIN. Role = nomenclature
+               (quick-fill from existing roles or type a new one); name = the product held. */
+            <>
+              {componentRoleOptions.length > 0 && (
+                <PickerInput
+                  value={componentRoleOptions.some((o) => o.value === nomenclature) ? nomenclature : ''}
+                  onChange={setNomenclature}
+                  options={[{ value: '', label: 'New role…' }, ...componentRoleOptions]}
+                  placeholder="Use existing role"
+                />
+              )}
+              <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Component role * (e.g. Tourniquet)" required />
+              <TextInput value={name} onChange={setName} placeholder="Product name * (e.g. CAT)" required />
               <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
-            ) : (
+            </>
+          )}
+        </>
+      ) : linkFlow ? (
+        <>
+          {/* LIN FIRST — pick the hand-receipt LIN this stock belongs to (every LIN the cluster
+              is signed for, standalone or zone-located). A zone-located LIN auto-fills Location to
+              its zone (below); a standalone LIN keeps the zone being stocked. Picking a role
+              inherits its NSN so the stock draws down that line's shortage. The component field
+              appears only once a LIN is picked; "Not on a LIN" keeps it loose. */}
+          <PickerInput
+            value={parentItemId}
+            onChange={pickLinkLin}
+            options={[{ value: '', label: 'Not on a LIN (loose stock)' }, ...authorizedLinOptions]}
+            placeholder="LIN (hand receipt) *"
+            searchable
+          />
+          {parentItemId ? (
+            <>
+              {componentRoleOptions.length > 0 && (
+                <PickerInput
+                  value={componentRoleOptions.some((o) => o.value === nomenclature) ? nomenclature : ''}
+                  onChange={pickRole}
+                  options={[{ value: '', label: 'Other role…' }, ...componentRoleOptions]}
+                  placeholder="Authorized item (role)"
+                  searchable
+                />
+              )}
+              <TextInput value={name} onChange={setName} placeholder="Item name *" required />
+              <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Nomenclature (role)" />
+              <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
+            </>
+          ) : (
+            <>
+              <TextInput value={name} onChange={setName} placeholder="Item name *" required />
+              <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Nomenclature" />
               <div className="flex items-stretch border-b border-primary/6">
                 <div className="flex-1 min-w-0">
                   <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
@@ -597,189 +578,213 @@ export const PropertyItemForm = forwardRef<PropertyItemFormHandle, PropertyItemF
                   <TextInput value={lin} onChange={setLin} placeholder="LIN" />
                 </div>
               </div>
-            )}
-          </>
-        )}
-
-        {/* Stockable fields — hidden when building OR editing a LIN (a header carries none). */}
-        {!isNewLin && !editingIsLin && (
-          <>
-            {authActive && (
-              <TextInput
-                type="number"
-                inputMode="numeric"
-                value={quantityAuthorized}
-                onChange={setQuantityAuthorized}
-                placeholder={isCustom ? 'Desired qty (par) *' : 'Authorized qty (BOM)'}
-              />
-            )}
-
-            {/* Accountability class + serialized + on-hand qty are PHYSICAL-stock attributes. An
-                authorized line is a location-less TARGET (its on-hand is derived from matching stock),
-                so they're all hidden for authActive — the target form is role/NSN/authorized-qty only. */}
-            {!authActive && (
-              <>
-                <div className="flex items-stretch border-b border-primary/6">
-                  {ITEM_TYPE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setItemType(opt.value)}
-                      className={`flex-1 min-w-0 px-2 py-3 text-[10pt] transition-all active:scale-95 border-l first:border-l-0 border-primary/6 ${
-                        itemType === opt.value ? 'bg-themeblue3 text-white' : 'text-secondary'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => itemType !== 'SI' && setIsSerialized((v) => !v)}
-                  className="w-full flex items-center gap-1.5 px-4 py-3 text-[10pt] text-secondary active:scale-95 transition-all border-b border-primary/6"
-                >
-                  {isSerialized ? <CheckSquare size={14} /> : <Square size={14} />}
-                  Track individually (serialized)
-                </button>
-              </>
-            )}
-
-            {isSerialized ? (
-              <div>
-                {serialNumbers.map((sn, idx) => {
-                  const isLast = idx === serialNumbers.length - 1
-                  return (
-                    <div key={idx} className="flex items-center border-b border-primary/6 last:border-b-0">
-                      <div className="flex-1 min-w-0">
-                        <TextInput
-                          value={sn}
-                          onChange={(v) => updateSerial(idx, v)}
-                          placeholder={serialNumbers.length > 1 ? `Serial ${idx + 1}` : 'Serial number'}
-                        />
-                      </div>
-                      {!isEdit && isLast ? (
-                        <button
-                          type="button"
-                          onClick={addSerial}
-                          className="shrink-0 w-8 h-8 mr-2 flex items-center justify-center rounded-full bg-themeblue3 text-white active:scale-95 transition-all"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      ) : serialNumbers.length > 1 ? (
-                        <button
-                          type="button"
-                          onClick={() => removeSerial(idx)}
-                          className="shrink-0 w-8 h-8 mr-2 flex items-center justify-center rounded-full text-tertiary hover:text-tertiary hover:bg-tertiary/10 active:scale-95 transition-all"
-                        >
-                          <X size={13} />
-                        </button>
-                      ) : null}
-                    </div>
-                  )
-                })}
-                {filledSerialCount > 1 && (
-                  <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
-                    {filledSerialCount} items will be created
-                  </p>
-                )}
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <TextInput value={name} onChange={setName} placeholder="Item name *" required />
+          <TextInput value={nomenclature} onChange={setNomenclature} placeholder="Nomenclature" />
+          {/* An authorized line's LIN is inherited from its parent LIN — hide it here. */}
+          {authActive ? (
+            <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
+          ) : (
+            <div className="flex items-stretch border-b border-primary/6">
+              <div className="flex-1 min-w-0">
+                <TextInput value={nsn} onChange={setNsn} placeholder="Material/NSN" />
               </div>
-            ) : (
-              <>
-                {/* On-hand qty is a physical-stock field — an MTOE target has none (derived from stock),
-                    but a custom (wishlist) par carries its own count, so it shows here. */}
-                {(!authActive || isCustom) && (
-                  <TextInput type="number" value={quantity} onChange={setQuantity} placeholder={isCustom ? 'On hand now' : 'Quantity'} />
-                )}
-                <div className="flex items-stretch border-b border-primary/6">
-                  <div className="flex-1 min-w-0">
-                    <PickerInput
-                      value={unitOfIssue}
-                      onChange={setUnitOfIssue}
-                      options={[{ value: '', label: 'Unit of issue (EA)' }, ...UNIT_OF_ISSUE_OPTIONS]}
-                      placeholder="Unit of issue (EA)"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0 border-l border-primary/6">
-                    <TextInput type="number" value={packSize} onChange={setPackSize} placeholder="Per issue (e.g. PR = 2)" />
-                  </div>
-                </div>
-              </>
-            )}
+              <div className="flex-1 min-w-0 border-l border-primary/6">
+                <TextInput value={lin} onChange={setLin} placeholder="LIN" />
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
-            {/* A target has no location (its stock does) — hide for authActive. */}
-            {hasLocations && !authActive && (
-              <PickerInput
-                value={locationId}
-                onChange={setLocationId}
-                options={locationOptions}
-                placeholder="Location"
-                searchable
-              />
-            )}
-            {/* An authorized line is cluster-owned — no holder. */}
-            {holderOptions.length > 0 && !authActive && (
-              <PickerInput
-                value={holderId}
-                onChange={setHolderId}
-                options={holderOptions}
-                placeholder="Holder (unassigned)"
-              />
-            )}
-            {hasParentItems && !authAddFlow && !linkFlow && (
-              <PickerInput
-                value={parentItemId}
-                onChange={setParentItemId}
-                options={parentItemOptions}
-                placeholder="Parent item (top-level)"
-                searchable
-              />
-            )}
-            {/* An authorized line never carries an expiry — that belongs to the physical stock. */}
-            {!authActive && (
-              <div className="flex items-center border-b border-primary/6">
+      {/* Stockable fields — hidden when building OR editing a LIN (a header carries none). */}
+      {!isNewLin && !editingIsLin && (
+        <>
+          {authActive && (
+            <TextInput
+              type="number"
+              inputMode="numeric"
+              value={quantityAuthorized}
+              onChange={setQuantityAuthorized}
+              placeholder={isCustom ? 'Desired qty (par) *' : 'Authorized qty (BOM)'}
+            />
+          )}
+
+          {/* Accountability class + serialized + on-hand qty are PHYSICAL-stock attributes. An
+              authorized line is a location-less TARGET (its on-hand is derived from matching stock),
+              so they're all hidden for authActive — the target form is role/NSN/authorized-qty only. */}
+          {!authActive && (
+            <>
+              <div className="flex items-stretch border-b border-primary/6">
+                {ITEM_TYPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setItemType(opt.value)}
+                    className={`flex-1 min-w-0 px-2 py-3 text-[10pt] transition-all active:scale-95 border-l first:border-l-0 border-primary/6 ${
+                      itemType === opt.value ? 'bg-themeblue3 text-white' : 'text-secondary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={itemType === 'SI'}
+                onClick={() => setIsSerialized((v) => !v)}
+                className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0 disabled:opacity-60"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-base md:text-sm text-primary">Track individually</span>
+                  <span className="block text-[10pt] text-tertiary">
+                    {itemType === 'SI' ? 'Sensitive items are always serialized' : 'One row per physical item, each with its own serial'}
+                  </span>
+                </span>
+                <ToggleSwitch checked={isSerialized} />
+              </button>
+            </>
+          )}
+
+          {isSerialized ? (
+            <div>
+              {serialNumbers.map((sn, idx) => {
+                const isLast = idx === serialNumbers.length - 1
+                return (
+                  <div key={idx} className="flex items-center border-b border-primary/6 last:border-b-0">
+                    <div className="flex-1 min-w-0">
+                      <TextInput
+                        value={sn}
+                        onChange={(v) => updateSerial(idx, v)}
+                        placeholder={serialNumbers.length > 1 ? `Serial ${idx + 1}` : 'Serial number'}
+                      />
+                    </div>
+                    {!isEdit && isLast ? (
+                      <button
+                        type="button"
+                        onClick={addSerial}
+                        className="shrink-0 w-8 h-8 mr-2 flex items-center justify-center rounded-full bg-themeblue3 text-white active:scale-95 transition-all"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    ) : serialNumbers.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => removeSerial(idx)}
+                        className="shrink-0 w-8 h-8 mr-2 flex items-center justify-center rounded-full text-tertiary hover:text-tertiary hover:bg-tertiary/10 active:scale-95 transition-all"
+                      >
+                        <X size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                )
+              })}
+              {filledSerialCount > 1 && (
+                <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
+                  {filledSerialCount} items will be created
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* On-hand qty is a physical-stock field — an MTOE target has none (derived from stock),
+                  but a custom (wishlist) par carries its own count, so it shows here. */}
+              {(!authActive || isCustom) && (
+                <TextInput type="number" inputMode="numeric" value={quantity} onChange={setQuantity} placeholder={isCustom ? 'On hand now' : 'Quantity'} />
+              )}
+              <div className="flex items-stretch border-b border-primary/6">
                 <div className="flex-1 min-w-0">
-                  <DatePickerInput
-                    value={expiryDate}
-                    onChange={setExpiryDate}
-                    placeholder="Expiry date"
+                  <PickerInput
+                    value={unitOfIssue}
+                    onChange={setUnitOfIssue}
+                    options={[{ value: '', label: 'Unit of issue (EA)' }, ...UNIT_OF_ISSUE_OPTIONS]}
+                    placeholder="Unit of issue (EA)"
                   />
                 </div>
-                {expiryDate && (
-                  <button
-                    type="button"
-                    onClick={() => setExpiryDate('')}
-                    className="shrink-0 w-8 h-8 mr-2 flex items-center justify-center rounded-full text-tertiary hover:text-tertiary active:scale-95 transition-all"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
+                <div className="flex-1 min-w-0 border-l border-primary/6">
+                  <TextInput type="number" inputMode="numeric" value={packSize} onChange={setPackSize} placeholder="Per issue (e.g. PR = 2)" />
+                </div>
               </div>
-            )}
+            </>
+          )}
 
-            <TextArea
-              rows={2}
-              value={notes}
-              onChange={setNotes}
-              placeholder="Notes"
+          {/* A target has no location (its stock does) — hide for authActive. */}
+          {hasLocations && !authActive && (
+            <PickerInput
+              value={locationId}
+              onChange={setLocationId}
+              options={locationOptions}
+              placeholder="Location"
+              searchable
             />
+          )}
+          {/* An authorized line is cluster-owned — no holder. */}
+          {holderOptions.length > 0 && !authActive && (
+            <PickerInput
+              value={holderId}
+              onChange={setHolderId}
+              options={holderOptions}
+              placeholder="Holder (unassigned)"
+            />
+          )}
+          {hasParentItems && !authAddFlow && !linkFlow && (
+            <PickerInput
+              value={parentItemId}
+              onChange={setParentItemId}
+              options={parentItemOptions}
+              placeholder="Parent item (top-level)"
+              searchable
+            />
+          )}
+          {/* An authorized line never carries an expiry — that belongs to the physical stock. */}
+          {!authActive && (
+            <div className="flex items-center border-b border-primary/6">
+              <div className="flex-1 min-w-0">
+                <DatePickerInput
+                  value={expiryDate}
+                  onChange={setExpiryDate}
+                  placeholder="Expiry date"
+                />
+              </div>
+              {expiryDate && (
+                <button
+                  type="button"
+                  onClick={() => setExpiryDate('')}
+                  className="shrink-0 w-8 h-8 mr-2 flex items-center justify-center rounded-full text-tertiary hover:text-tertiary active:scale-95 transition-all"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          )}
 
-            <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
-            {photoData ? (
-              <AttachedDocRow
-                name="Photo"
-                thumb={photoData}
-                onReplace={() => photoInputRef.current?.click()}
-                onRemove={() => { setPhotoData(null); setPhotoTouched(true) }}
-                removeLabel="Remove photo"
-                divider
-              />
-            ) : (
-              <ActionRow icon={Paperclip} label="Add photo" onClick={() => photoInputRef.current?.click()} divider />
-            )}
-          </>
-        )}
-      </div>
+          <TextArea
+            rows={2}
+            value={notes}
+            onChange={setNotes}
+            placeholder="Notes"
+          />
+
+          <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
+          {photoData ? (
+            <AttachedDocRow
+              name="Photo"
+              thumb={photoData}
+              onReplace={() => photoInputRef.current?.click()}
+              onRemove={() => { setPhotoData(null); setPhotoTouched(true) }}
+              removeLabel="Remove photo"
+              divider
+            />
+          ) : (
+            <ActionRow icon={Paperclip} label="Add photo" onClick={() => photoInputRef.current?.click()} divider />
+          )}
+        </>
+      )}
     </div>
   )
 })

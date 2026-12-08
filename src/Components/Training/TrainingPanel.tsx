@@ -64,6 +64,7 @@ import { TrainingCanvasHud } from './TrainingCanvasHud'
 import { TrainingRailHead } from './TrainingRailHead'
 import { TrainingScopeTree } from './TrainingScopeTree'
 import { SupervisorClinicFilterPanel } from '../SupervisorClinicSwitcher'
+import { useScopedSupervisingClinic } from '../../Hooks/useScopedSupervisingClinic'
 import { TrainingSelfPlane } from './TrainingSelfPlane'
 import { TrainingSelfCorner } from './TrainingSelfCorner'
 import { useAuthStore } from '../../stores/useAuthStore'
@@ -119,6 +120,7 @@ export function TrainingPanel({
   initialScreenerId,
   initialMedevacReq,
 }: TrainingPanelProps) {
+  useScopedSupervisingClinic()
   const isMobile = useIsMobile()
   const userRank = useAuthStore(s => s.profile?.rank) ?? ''
   const userLastName = useAuthStore(s => s.profile?.lastName) ?? ''

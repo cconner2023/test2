@@ -5,6 +5,8 @@ import { FooterPill } from '../primitives/FooterPill'
 import { ActionButton } from '../primitives/ActionButton'
 import { PillButton } from '../primitives/HeaderPill'
 import { TextInput } from '../primitives/FormInputs'
+import { ListItemRow } from '@/Components/primitives/ListItemRow'
+import { useRowDensity, CARD_EMPTY } from '@/Components/primitives/rowDensity'
 import { UserAvatar } from '../Settings/UserAvatar'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { useMessageRoster } from '../../Hooks/useMessageRoster'
@@ -89,10 +91,14 @@ export interface ContactPickerOptions {
   /** Hide the shared off-roster Add button (nothing an out-of-cluster user could
    *  actually receive here). */
   hideAdd?: boolean
+  /** Drop the row leading slot (avatar / initials / mail glyph). A send card is a
+   *  name list, not a roster browser. */
+  hideAvatars?: boolean
   /** Extra left-pill buttons, contacts mode only (e.g. the outbound Email compose). */
   extraFooter?: (nav: StackNav) => ReactNode
-  /** Right-pill slot in contacts mode. Group mode owns its own (Create Group). */
-  rightFooter?: ReactNode
+  /** Header action in contacts mode — the card's single primary (Send), handed
+   *  the live selection. Group mode owns the slot itself (Create Group). */
+  headerAction?: (selection: { targets: ContactPickerTarget[]; count: number }) => ReactNode
   emptyText?: string
 }
 
@@ -120,12 +126,14 @@ export function useContactPicker({
   allowCreateGroup = false,
   onGroupCreated,
   hideAdd = false,
+  hideAvatars = false,
   extraFooter,
-  rightFooter,
+  headerAction,
   emptyText = 'No contacts found',
 }: ContactPickerOptions): ContactPicker {
   const ctx = useMessagesContext()
   const allGroups = useMessagingStore(s => s.groups)
+  const density = useRowDensity()
 
   const [mode, setMode] = useState<'contacts' | 'group'>('contacts')
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -270,26 +278,26 @@ export function useContactPicker({
   }, [multiSelect, emailDrafts, outsideChannels, groupList, roster, selected])
 
   // ── Rows ────────────────────────────────────────────────────────────
-  // One row shape for contacts and groups: avatar, name, and a trailing check
-  // circle only when the card is multi-select.
+  // One row shape for contacts, groups and outside emails, at the shared row
+  // density and the left-rail selected skin every other picked-row surface uses.
+  // The rail is always drawn and merely uncoloured when unselected, so picking
+  // down a list doesn't shift every row 2px sideways.
   const row = (key: string, avatar: ReactNode, label: string, checked: boolean, onClick: () => void, showCheck: boolean) => (
-    <button
+    <ListItemRow
       key={key}
       onClick={onClick}
-      className="flex items-center w-full px-4 py-2.5 gap-3 text-left hover:bg-themewhite2 active:scale-95 transition-all"
-    >
-      {avatar}
-      <span className="flex-1 text-sm text-primary truncate">{label}</span>
-      {showCheck && (
-        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors shrink-0
-                       ${checked ? 'bg-themeblue2 border-themeblue2' : 'border-tertiary/30'}`}>
-          {checked && <Check size={12} className="text-white" />}
-        </div>
-      )}
-    </button>
+      className={`${density.pad} ${density.press} border-l-2 transition-colors ${
+        showCheck && checked
+          ? 'border-l-themeblue3 bg-themeblue3/8'
+          : 'border-l-transparent hover:bg-secondary/5'
+      }`}
+      {...(avatar ? { left: avatar } : {})}
+      center={<span className={`block ${density.label} text-primary truncate`}>{label}</span>}
+      {...(showCheck && checked ? { right: <Check size={14} className="text-themeblue2 shrink-0" /> } : {})}
+    />
   )
 
-  const contactAvatar = (medic: ClinicMedic) => (
+  const contactAvatar = (medic: ClinicMedic) => hideAvatars ? null : (
     <UserAvatar
       avatarId={medic.avatarId}
       avatarBlob={medic.avatarBlob}
@@ -300,13 +308,13 @@ export function useContactPicker({
     />
   )
 
-  const entityAvatar = () => (
+  const entityAvatar = () => hideAvatars ? null : (
     <div className="w-8 h-8 rounded-full bg-themeyellow/15 flex items-center justify-center shrink-0">
       <Mail size={14} className="text-themeyellow" />
     </div>
   )
 
-  const groupAvatar = (label: string) => (
+  const groupAvatar = (label: string) => hideAvatars ? null : (
     <div className="w-8 h-8 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
       <span className="text-[10pt] font-semibold text-themeblue2 uppercase">{label.slice(0, 2)}</span>
     </div>
@@ -334,7 +342,7 @@ export function useContactPicker({
             row(medic.id, contactAvatar(medic), getDisplayName(medic), groupMemberIds.has(medic.id), () => toggleGroupMember(medic.id), true),
           )}
           {contacts.length === 0 && (
-            <p className="text-[10pt] text-tertiary text-center py-6">{emptyText}</p>
+            <p className={`${CARD_EMPTY} text-center py-6`}>{emptyText}</p>
           )}
         </div>
       )
@@ -349,7 +357,7 @@ export function useContactPicker({
     const drafts = emailDrafts.filter(e => !q || e.includes(q))
 
     if (contacts.length === 0 && groups.length === 0 && entities.length === 0 && drafts.length === 0) {
-      return <p className="text-[10pt] text-tertiary text-center py-6">{emptyText}</p>
+      return <p className={`${CARD_EMPTY} text-center py-6`}>{emptyText}</p>
     }
 
     return (
@@ -444,8 +452,11 @@ export function useContactPicker({
     searchPlaceholder: 'Search contacts...',
     ...(mode === 'group' ? { onBack: () => exitGroupMode() } : {}),
     footer,
-    ...(groupAction ? { headerActions: groupAction } : {}),
-    ...(mode === 'contacts' && rightFooter ? { rightFooter } : {}),
+    ...(groupAction
+      ? { headerActions: groupAction }
+      : mode === 'contacts' && headerAction
+        ? { headerActions: headerAction({ targets: selectedTargets, count: selected.size }) }
+        : {}),
     render: (_p: unknown, _nav: StackNav, filter: string) => body(filter),
   }
 

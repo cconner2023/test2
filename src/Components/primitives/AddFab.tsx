@@ -5,6 +5,13 @@ import { CELL_RADIUS, ISLAND_RADIUS, PAD, RAIL_GLASS, THUMB } from '@/Components
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
+export type FabDock = 'sticky' | 'pinned'
+
+const DOCK: Record<FabDock, string> = {
+  sticky: 'sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none',
+  pinned: 'absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none',
+}
+
 interface AddFabProps {
   onClick?: (e: MouseEvent<HTMLButtonElement>) => void
   items?: ContextMenuItem[]
@@ -20,6 +27,8 @@ interface AddFabProps {
   className?: string
   badge?: ReactNode
   disabled?: boolean
+  dock?: FabDock
+  onMenuOpenChange?: (open: boolean) => void
 }
 
 export function AddFab({
@@ -34,12 +43,18 @@ export function AddFab({
   className = '',
   badge,
   disabled,
+  dock,
+  onMenuOpenChange,
 }: AddFabProps) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [heldItems, setHeldItems] = useState(items)
   if (items && items !== heldItems) setHeldItems(items)
   if (!items && menuOpen) setMenuOpen(false)
+  const changeMenu = (next: boolean) => {
+    setMenuOpen(next)
+    onMenuOpenChange?.(next)
+  }
   const island = tone === 'island'
   const dim = size === 'lg' ? THUMB + 8 : THUMB
   const radius = island ? CELL_RADIUS : size === 'lg' ? 16 : 13
@@ -52,13 +67,13 @@ export function AddFab({
     <button
       ref={btnRef}
       type="button"
-      onClick={(e) => (items ? setMenuOpen(true) : onClick?.(e))}
+      onClick={(e) => (items ? changeMenu(true) : onClick?.(e))}
       disabled={disabled}
       aria-label={label}
       title={label}
       style={{ width: dim, height: dim, borderRadius: radius }}
       className={`relative shrink-0 ${face} flex items-center justify-center active:scale-95 transition-[transform,opacity,background-color,color] duration-300 ease-[cubic-bezier(.34,1.36,.5,1)] disabled:opacity-30 ${
-        tray ? '' : `pointer-events-auto ${className}`
+        tray ? '' : `pointer-events-auto ${dock ? '' : className}`
       }`}
     >
       <Icon className="w-5 h-5" />
@@ -72,7 +87,7 @@ export function AddFab({
       anchorRef={btnRef}
       anchorRect={null}
       items={heldItems}
-      onClose={() => setMenuOpen(false)}
+      onClose={() => changeMenu(false)}
       layout="list"
       align="right"
       direction="up"
@@ -80,15 +95,19 @@ export function AddFab({
     />
   ) : null
 
-  if (!tray) return <>{button}{menu}</>
-
-  return (
+  const inner = tray ? (
     <div
       style={{ padding: PAD, borderRadius: island ? ISLAND_RADIUS : radius + PAD }}
-      className={`pointer-events-auto ${RAIL_GLASS} ${className}`}
+      className={`pointer-events-auto ${RAIL_GLASS} ${dock ? '' : className}`}
     >
       {button}
       {menu}
     </div>
+  ) : (
+    <>{button}{menu}</>
   )
+
+  if (!dock) return inner
+
+  return <div className={`${DOCK[dock]} ${className}`}>{inner}</div>
 }

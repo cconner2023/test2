@@ -24,7 +24,6 @@ import type { CategoryLetter } from '../Data/PhysicalExamData';
 import { composeAlgorithmNoteRouting } from '../Utilities/algorithmNoteRouting';
 import type { PEState } from '../Types/PETypes';
 import { useBetaFlag } from '../lib/betaFeatures';
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { useSavedNotesStore } from '../stores/useSavedNotesStore';
 import { SAVED_NOTES_CAP } from '../lib/savedNotesDb';
@@ -35,7 +34,7 @@ import { StackPane, StackSheet } from '@/Components/primitives/PaneStack';
 import { useStack } from '@/Components/primitives/useStack';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { TextInput } from '@/Components/primitives/FormInputs';
-import { type StackScreen } from './stackNav';
+import { type StackNav, type StackScreen } from './stackNav';
 import { TextSectionEditor } from './Provider/ProviderPaneSections';
 import { usePEPaneScreens, PECenter, makeTemplatePEState, defaultItemState } from './Provider/ProviderPESections';
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections';
@@ -108,8 +107,6 @@ export const WriteNotePage = ({
         const held = useNavigationStore.getState().algorithmNoteDraft;
         return held && held.symptomIcon === selectedSymptom.icon ? held : undefined;
     });
-    const [finishOpen, setFinishOpen] = useState(false);
-    const [finishAnchor, setFinishAnchor] = useState<DOMRect | null>(null);
     const [logged, setLogged] = useState(draft?.logged ?? false);
     const savedNotes = useSavedNotesStore(s => s.notes);
     const saveNote = useSavedNotesStore(s => s.save);
@@ -123,7 +120,6 @@ export const WriteNotePage = ({
     );
     const [dmConfirmOpen, setDmConfirmOpen] = useState(false);
     const [dmOpen, setDmOpen] = useState(false);
-    const advanceRef = useRef<HTMLDivElement>(null);
     const dmContent = useMemo(
         () => findTriggeringDecisionMaking(algorithmOptions, cardStates, disposition.type, disposition.text),
         [algorithmOptions, cardStates, disposition.type, disposition.text],
@@ -297,6 +293,12 @@ export const WriteNotePage = ({
     }, [selectedDdx, customDdx, setCustomDdx]);
 
     const [paneScreen, setPaneScreen] = useState<{ key: string; params?: unknown } | null>(null);
+    const paneNavRef = useRef<StackNav | null>(null);
+    const openPane = useCallback((next: { key: string; params?: unknown }) => {
+        const nav = paneNavRef.current;
+        if (nav && paneScreen?.key === next.key) { nav.reset(); nav.replace(next.key, next.params); }
+        setPaneScreen(next);
+    }, [paneScreen]);
     const closePane = useCallback(() => setPaneScreen(null), []);
     const paneVisible = isVisible && paneScreen !== null && currentPageId === 'edit';
     useEffect(() => {
@@ -465,6 +467,7 @@ export const WriteNotePage = ({
         isOpen: paneVisible,
         initial: paneScreen ?? { key: 's-hpi' },
         screens: paneScreens,
+        navRef: paneNavRef,
     });
 
     const liveDraftRef = useRef<AlgorithmNoteDraft | null>(null);
@@ -542,13 +545,7 @@ export const WriteNotePage = ({
         return opts;
     }, [savedNotes, encodedValue, previewNote, logged, handleSave, handleLog, handleShare, onExpansionChange, editInProvider, startExport]);
 
-    const handleDone = () => {
-        setFinishAnchor(advanceRef.current?.getBoundingClientRect() ?? null);
-        setFinishOpen(true);
-    };
-
     const handleAdvance = () => {
-        if (currentPageId !== 'edit') { handleDone(); return; }
         if (dmContent.length === 0) { handleNext(); return; }
         setDmConfirmOpen(true);
     };
@@ -567,9 +564,9 @@ export const WriteNotePage = ({
             ) : undefined}
             width={480}
             maxHeight={90}
-            minHeight={90}
             zIndex={1100}
             desktopZIndex={70}
+            cascadeNested
         >
             <div
                 className="min-h-[60svh]"
@@ -600,13 +597,13 @@ export const WriteNotePage = ({
                                     <TextSectionCard
                                         addLabel="Add HPI"
                                         value={note}
-                                        onOpen={() => setPaneScreen({ key: 's-hpi' })}
+                                        onOpen={() => openPane({ key: 's-hpi' })}
                                     />
                                     {/* History items sit in the HPI group, no section label of their own */}
                                     <NoteHistorySection
                                         value={history}
                                         onChange={setHistory}
-                                        onOpenPane={(key) => setPaneScreen({ key: 's-hx', params: { key } })}
+                                        onOpenPane={(key) => openPane({ key: 's-hx', params: { key } })}
                                     />
                                 </div>
 
@@ -615,12 +612,12 @@ export const WriteNotePage = ({
                                     selectedBlockKeys={selectedBlockKeys}
                                     items={peState?.items ?? {}}
                                     vitals={peState?.vitals ?? {}}
-                                    onOpenSelector={() => setPaneScreen({ key: 's-pe' })}
-                                    onOpenBlock={(blockKey) => setPaneScreen({ key: 's-pe-block', params: { blockKey } })}
-                                    onOpenVitals={() => setPaneScreen({ key: 's-pe-vitals' })}
+                                    onOpenSelector={() => openPane({ key: 's-pe' })}
+                                    onOpenBlock={(blockKey) => openPane({ key: 's-pe-block', params: { blockKey } })}
+                                    onOpenVitals={() => openPane({ key: 's-pe-vitals' })}
                                     onReorder={reorderPe}
                                     additional={peState?.additional ?? ''}
-                                    onOpenFreeText={() => setPaneScreen({ key: 's-pe-freetext' })}
+                                    onOpenFreeText={() => openPane({ key: 's-pe-freetext' })}
                                 />
 
                                 {/* Differential Diagnosis — assessment itself is the ADTMC algorithm */}
@@ -628,7 +625,7 @@ export const WriteNotePage = ({
                                     <p className={SECTION_LABEL_CLASS}>Differential Diagnosis</p>
                                     {(selectedDdx.length > 0 || customDdx.length > 0) ? (
                                         <div
-                                            onClick={() => setPaneScreen({ key: 's-ddx' })}
+                                            onClick={() => openPane({ key: 's-ddx' })}
                                             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
                                         >
                                             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
@@ -641,7 +638,7 @@ export const WriteNotePage = ({
                                             action={{
                                                 icon: Plus,
                                                 label: 'Add differential',
-                                                onClick: () => setPaneScreen({ key: 's-ddx' }),
+                                                onClick: () => openPane({ key: 's-ddx' }),
                                             }}
                                         />
                                     )}
@@ -652,7 +649,7 @@ export const WriteNotePage = ({
                                     <p className={SECTION_LABEL_CLASS}>Plan</p>
                                     {planNote ? (
                                         <div
-                                            onClick={() => setPaneScreen({ key: 's-plan' })}
+                                            onClick={() => openPane({ key: 's-plan' })}
                                             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
                                         >
                                             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
@@ -662,7 +659,7 @@ export const WriteNotePage = ({
                                     ) : (
                                         <EmptyState
                                             title="Add plan"
-                                            action={{ icon: Plus, label: 'Add plan', onClick: () => setPaneScreen({ key: 's-plan' }) }}
+                                            action={{ icon: Plus, label: 'Add plan', onClick: () => openPane({ key: 's-plan' }) }}
                                         />
                                     )}
                                 </div>
@@ -705,12 +702,12 @@ export const WriteNotePage = ({
                     </div>
                 </PanelFade>
 
+            </div>
                 <NoteWizardFooter
                     currentPage={currentPage} visiblePages={visiblePages} slideDirection={slideDirection}
                     handleNext={handleAdvance}
-                    advanceRef={advanceRef}
+                    finishItems={finishOptions}
                 />
-            </div>
                 {!isMobile && (
                     <StackPane stack={paneStack} isOpen={paneVisible} onClose={closePane}>
                         <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
@@ -726,17 +723,6 @@ export const WriteNotePage = ({
                     cancelLabel="Exclude DM"
                     onConfirm={() => { setIncludeDecisionMaking(true); setDmConfirmOpen(false); handleNext(); }}
                     onCancel={() => { setIncludeDecisionMaking(false); setDmConfirmOpen(false); handleNext(); }}
-                />
-                <AnchoredMenu
-                    isOpen={finishOpen}
-                    anchorRect={finishAnchor}
-                    centered={!finishAnchor}
-                    header={finishAnchor ? undefined : 'Finish note'}
-                    align="right"
-                    direction={finishAnchor ? 'auto' : 'down'}
-                    layout="list"
-                    items={finishOptions}
-                    onClose={() => setFinishOpen(false)}
                 />
                 <PaneSurface
                     isOpen={dmOpen}

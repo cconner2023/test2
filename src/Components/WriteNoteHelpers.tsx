@@ -7,6 +7,7 @@ import type { useTextExpander } from '../Hooks/useTextExpander';
 import { TextExpanderSuggestion } from './TextExpanderSuggestion';
 import { TemplateOverlay } from './TemplateOverlay';
 import { AddFab } from '@/Components/primitives/AddFab'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
 // ---------------------------------------------------------------------------
 // Utility: apply text + cursor to a textarea, batching with rAF cursor sync.
@@ -286,28 +287,27 @@ export const NoteHPIEditor = ({
 
 export const NoteWizardFooter = ({
     currentPage, visiblePages, slideDirection,
-    handleNext, advanceRef,
+    handleNext, finishItems, onMenuOpenChange,
 }: {
     currentPage: number;
     visiblePages: { id: string; label: string }[];
     slideDirection: 'left' | 'right' | '';
     handleNext: () => void;
-    advanceRef?: RefObject<HTMLDivElement | null>;
+    finishItems?: ContextMenuItem[];
+    onMenuOpenChange?: (open: boolean) => void;
 }) => {
     const isLast = currentPage >= visiblePages.length - 1;
     return (
-        <div className="sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none">
-            <div
-                ref={advanceRef}
-                key={currentPage}
-                className={slideDirection === 'left' ? 'animate-footer-btn-left' : slideDirection === 'right' ? 'animate-footer-btn-right' : undefined}
-            >
-                <AddFab
-                    onClick={handleNext}
-                    icon={isLast ? Check : ChevronRight}
-                    label={isLast ? 'Done' : 'Next'}
-                />
-            </div>
-        </div>
+        <AddFab
+            key={currentPage}
+            dock="sticky"
+            className={slideDirection === 'left' ? 'animate-footer-btn-left' : slideDirection === 'right' ? 'animate-footer-btn-right' : ''}
+            onClick={handleNext}
+            items={isLast ? finishItems : undefined}
+            menuHeader="Finish note"
+            icon={isLast ? Check : ChevronRight}
+            label={isLast ? 'Finish' : 'Next'}
+            onMenuOpenChange={onMenuOpenChange}
+        />
     );
 };

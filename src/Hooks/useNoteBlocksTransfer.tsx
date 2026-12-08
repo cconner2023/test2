@@ -14,7 +14,7 @@
  */
 
 import { useCallback, type ReactNode } from 'react'
-import { useShareToChat } from '../Components/Messages/ShareToChatPicker'
+import { useShareToChat } from '../Components/Messages/ChatSendPicker'
 import type { NoteBlocksData } from '../lib/objectBundle'
 
 export interface NoteBlocksTransfer {

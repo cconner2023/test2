@@ -16,7 +16,7 @@ interface ProviderTemplateTreeProps {
   /** Context-menu "View" — open the template's read-only detail (desktop pane). Omit to hide. */
   onView?: (template: ProviderNoteTemplate) => void
   /** Context-menu "Edit" — open the editor. Anchor = the row's rect (mobile popover position). */
-  onEdit?: (template: ProviderNoteTemplate, anchor: DOMRect) => void
+  onEdit?: (template: ProviderNoteTemplate) => void
   /** Context-menu "Delete". */
   onDelete?: (template: ProviderNoteTemplate) => void
 }
@@ -113,7 +113,7 @@ export function ProviderTemplateTree({
         const items: ContextMenuItem[] = [
           { key: 'place', label: 'Place', icon: FileInput, onAction: () => onSelect(t) },
           ...(onView ? [{ key: 'view', label: 'View', icon: Eye, onAction: () => onView(t) }] : []),
-          ...(onEdit ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => onEdit(t, menu.rect) }] : []),
+          ...(onEdit ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => onEdit(t) }] : []),
           ...(onDelete ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDelete(t) }] : []),
         ]
         return (

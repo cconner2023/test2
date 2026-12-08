@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { fixedBottomGap, keyboardLift } from '@/lib/viewportInsets'
 import { createPortal } from 'react-dom'
 import { Scrim } from '@/Components/primitives/Scrim'
 import { OverlayStackContext, STACK_BUMP } from '@/Components/primitives/BaseOverlay'
@@ -22,15 +23,7 @@ const place = (el: HTMLElement, r: Rect) =>
 const geo = (ms: number, ease: string) => GEO.map(p => `${p} ${ms}ms ${ease}`).join(',')
 const later = (ms: number) => new Promise<void>(res => setTimeout(res, ms))
 
-let vvBase = 0
-let vvBaseWidth = 0
-const keyboardUp = () => {
-  const vv = window.visualViewport
-  if (!vv) return false
-  if (window.innerWidth !== vvBaseWidth) { vvBaseWidth = window.innerWidth; vvBase = vv.height }
-  vvBase = Math.max(vvBase, vv.height, document.documentElement.clientHeight)
-  return vvBase - vv.height > 80
-}
+const keyboardUp = () => keyboardLift(fixedBottomGap()) > 0
 
 export interface CardMorphSheetProps {
   faceId: string | null
@@ -254,7 +247,7 @@ export function CardMorphSheet({
       role="dialog"
       aria-label={label}
       className={`${host ? 'absolute' : 'fixed'} flex flex-col bg-themewhite overflow-hidden`}
-      style={{ zIndex: host ? 6 : zIndex + 15, boxShadow: host ? '0 18px 44px rgba(0,0,0,0.18)' : '0 18px 44px rgba(0,0,0,0.28)', willChange: 'left, top, width, height' }}
+      style={{ ['--vvb' as string]: '0px', zIndex: host ? 6 : zIndex + 15, boxShadow: host ? '0 18px 44px rgba(0,0,0,0.18)' : '0 18px 44px rgba(0,0,0,0.28)', willChange: 'left, top, width, height' }}
     >
       {children(content, !!(card && host))}
       <LoadingOverlay visible={loading} className={host ? '' : 'rounded-3xl'} />

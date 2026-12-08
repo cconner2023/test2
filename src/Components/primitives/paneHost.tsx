@@ -73,9 +73,11 @@ export function usePublishToPaneHost(host: PaneHost, view: PaneHostView) {
 
 type FallbackCard = Pick<PaneCardProps, 'title' | 'onClose' | 'actions' | 'children'> & { isOpen: boolean }
 
+type HostedPlacement = Pick<PaneCardProps, 'side' | 'inset' | 'width' | 'zIndex' | 'hidden' | 'offsetY'>
+
 /** The single card. A published view wins over the host's own `fallback`. Esc is
  *  the publisher's while it holds the card (it may drill back first). */
-export function HostedPaneCard({ store, fallback, zIndex, hidden, width }: { store: PaneHostStore; fallback: FallbackCard; zIndex?: number; hidden?: boolean; width?: number }) {
+export function HostedPaneCard({ store, fallback, ...placement }: { store: PaneHostStore; fallback: FallbackCard } & HostedPlacement) {
   const view = useSyncExternalStore(store.subscribe, store.get)
   if (view) {
     return (
@@ -92,9 +94,7 @@ export function HostedPaneCard({ store, fallback, zIndex, hidden, width }: { sto
         loading={view.loading}
         actions={view.actions}
         footer={view.footer}
-        zIndex={zIndex}
-        hidden={hidden}
-        width={width}
+        {...placement}
       >
         {view.body}
       </PaneCard>
@@ -106,9 +106,7 @@ export function HostedPaneCard({ store, fallback, zIndex, hidden, width }: { sto
       onClose={fallback.onClose}
       title={fallback.title}
       actions={fallback.actions}
-      zIndex={zIndex}
-      hidden={hidden}
-      width={width}
+      {...placement}
     >
       {fallback.children}
     </PaneCard>

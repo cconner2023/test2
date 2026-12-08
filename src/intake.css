@@ -25,7 +25,8 @@
   --color-secondary: rgba(70, 70, 80, 1);
   --color-tertiary: rgba(103, 111, 120, 1);
   --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
+  --vvb: 0px;
+  --sab: max(env(safe-area-inset-bottom, 0px), var(--vvb, 0px));
 }
 
 @media (prefers-color-scheme: dark) {

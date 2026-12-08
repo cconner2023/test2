@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
 import { ChevronLeft, X } from 'lucide-react'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { PaneHeader } from '@/Components/primitives/PaneHeader'
@@ -48,15 +48,18 @@ interface PaneSlotProps {
     zIndex?: number
     /** display:none, still mounted (forms keep state under a covering card). */
     hidden?: boolean
+    /** Extra px down from the slot's top edge: the cascade step for a card
+     *  layered over another. Default 0. */
+    offsetY?: number
 }
 
 /** PaneSlot — the positioned box a PaneCard floats in, over the main pane's
  *  `relative` box. Pointer-transparent; the occupant opts back in. */
-export function PaneSlot({ children, side = 'right', inset = 12, width = 360, zIndex = 50, hidden }: PaneSlotProps) {
+export function PaneSlot({ children, side = 'right', inset = 12, width = 360, zIndex = 50, hidden, offsetY = 0 }: PaneSlotProps) {
     return (
         <div
-            className={`absolute top-3 bottom-3 pointer-events-none flex flex-col ${hidden ? 'hidden' : ''}`}
-            style={{ [side]: inset, width, zIndex, maxWidth: `calc(100% - ${inset + 12}px)` }}
+            className={`absolute bottom-3 pointer-events-none flex flex-col ${hidden ? 'hidden' : ''}`}
+            style={{ top: 12 + offsetY, [side]: inset, width, zIndex, maxWidth: `calc(100% - ${inset + 12}px)` }}
         >
             {children}
         </div>
@@ -97,6 +100,12 @@ export interface PaneCardProps extends Omit<PaneSlotProps, 'children'> {
     /** Stay mounted while closed (hidden), for a host that portals into the
      *  body and needs the target to outlive a close. */
     keepMounted?: boolean
+    /** A nested `PaneSurface` / `PaneStack` cascades OVER this card instead of
+     *  taking its slot: this card stays, and the nested card hangs `CASCADE_STEP`
+     *  off its hanging edge and starts below its header row, so the host's title
+     *  and one edge stay visible. For a pane that reads as a main content window,
+     *  not a step (WriteNotePage's note). Default: the nested view takes the slot. */
+    cascadeNested?: boolean
     /** Esc closes the card (desktop layered Esc). Default true; turn off when the
      *  host runs its own useEscBackout (drill-back, dirty guard). */
     closeOnEsc?: boolean
@@ -188,7 +197,7 @@ interface Held {
 export function PaneCard({
     isOpen, onClose, title, children, eyebrow, subtitle, onBack, leading, rightContent, actions,
     hideClose, ariaLabel, loading, fill, selfScroll, header, footer, keepMounted, closeOnEsc = true, anchor, interactive, anchorRef,
-    side, inset, width, zIndex, hidden,
+    side, inset, width, zIndex, hidden, offsetY, cascadeNested,
 }: PaneCardProps) {
     const card = useOverlay(isOpen)
     // Every mode-dependent slot is held, so a card whose host flips mode on close
@@ -200,9 +209,21 @@ export function PaneCard({
     const [covered, setCovered] = useState(false)
     const ownHost = useMemo<PaneHost>(() => ({ store: ownStore, onActiveChange: setCovered }), [ownStore])
     const hostsNested = !outerHost && !hint
-    const isHidden = hidden || (hostsNested && covered)
-    useEscBackout(closeOnEsc && !hint && isOpen && !loading && !isHidden, onClose)
+    const nested = hostsNested && covered
+    const isHidden = hidden || (nested && !cascadeNested)
+    useEscBackout(closeOnEsc && !hint && isOpen && !loading && !isHidden && !nested, onClose)
     const drag = usePaneDrag(card.mounted)
+    const headerRef = useRef<HTMLDivElement>(null)
+    const [headerH, setHeaderH] = useState(0)
+    useLayoutEffect(() => {
+        const el = headerRef.current
+        if (!cascadeNested || !el) { setHeaderH(0); return }
+        const measure = () => setHeaderH(el.offsetHeight)
+        measure()
+        const ro = new ResizeObserver(measure)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [cascadeNested, card.mounted])
     if (!card.mounted && !keepMounted) return null
 
     const headerRow = (
@@ -240,7 +261,7 @@ export function PaneCard({
             }`}
         >
             {shown.header !== false && (hint ? headerRow : (
-                <div {...drag.handle} className={`shrink-0 touch-none select-none ${drag.dragging ? 'cursor-grabbing' : 'cursor-grab'}`}>
+                <div ref={headerRef} {...drag.handle} className={`shrink-0 touch-none select-none ${drag.dragging ? 'cursor-grabbing' : 'cursor-grab'}`}>
                     {headerRow}
                 </div>
             ))}
@@ -264,19 +285,33 @@ export function PaneCard({
 
     return (
         <>
-        <PaneSlot side={side} inset={inset} width={width} zIndex={zIndex} hidden={isHidden || !card.mounted}>
+        <PaneSlot side={side} inset={inset} width={width} zIndex={zIndex} offsetY={offsetY} hidden={isHidden || !card.mounted}>
             {/* The drag offset lives on this wrapper, not the card: the card's
                 transform belongs to surface-motion and would fight it. */}
             <div ref={drag.boxRef} style={drag.style} className={`flex flex-col min-h-0 ${fill ? 'h-full' : 'max-h-full'}`}>
                 {surface}
             </div>
         </PaneSlot>
-        {hostsNested && covered && <HostedPaneCard store={ownStore} fallback={CLOSED_FALLBACK} zIndex={zIndex} hidden={hidden} width={width} />}
+        {nested && (
+            <HostedPaneCard
+                store={ownStore}
+                fallback={CLOSED_FALLBACK}
+                side={side}
+                inset={cascadeNested ? (inset ?? 12) + CASCADE_STEP : inset}
+                offsetY={cascadeNested ? (offsetY ?? 0) + headerH : offsetY}
+                zIndex={cascadeNested ? (zIndex ?? 50) + 1 : zIndex}
+                hidden={hidden}
+                width={width}
+            />
+        )}
         </>
     )
 }
 
 const CLOSED_FALLBACK = { isOpen: false, onClose: () => {}, title: '', children: null }
+
+/** Horizontal cascade offset of a nested card over its host card, px. */
+export const CASCADE_STEP = 24
 
 interface PaneSurfaceProps extends Omit<PaneCardProps, 'selfScroll' | 'header' | 'footer' | 'keepMounted' | 'leading' | 'hideClose'> {
     /** Mobile Sheet cap, % of dvh. Default 80. */

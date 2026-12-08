@@ -1,17 +1,7 @@
 import { useCallback, useRef } from 'react'
+import { fixedViewportBottom } from '@/lib/viewportInsets'
 
 const measures = new Set<() => void>()
-let probe: HTMLDivElement | null = null
-
-function fixedViewportBottom(): number {
-  if (!probe || !probe.isConnected) {
-    probe = document.createElement('div')
-    probe.setAttribute('aria-hidden', 'true')
-    probe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:0;visibility:hidden;pointer-events:none'
-    document.body.appendChild(probe)
-  }
-  return probe.getBoundingClientRect().top
-}
 
 export function remeasureRestingBottoms() {
   measures.forEach(m => m())

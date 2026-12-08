@@ -403,7 +403,7 @@ export function BaseDrawer({
         </ShellCardContext.Provider>
     );
 
-    const mobileHeight = fullScreen ? '100dvh' : fullHeight;
+    const mobileHeight = fullScreen ? '100vh' : fullHeight;
 
     if (!isMounted && !isVisible) return null;
 
@@ -436,7 +436,7 @@ export function BaseDrawer({
                     height: mobileHeight,
                     maxHeight: mobileHeight,
                     width: mobileFloating ? undefined : '100%',
-                    bottom: mobileFloating ? 12 : 0,
+                    bottom: mobileFloating ? 'calc(12px + var(--vvb, 0px))' : 0,
                     transform: panelMode ? `translateX(${100 - drawerPosition}%)` : `translateY(${100 - drawerPosition}%)`,
                     transition: panelMode ? DRAWER_SLIDE_TRANSITION : undefined,
                     opacity: panelMode ? 1 : Math.min(1, drawerPosition / Math.max(10, restPosition)),

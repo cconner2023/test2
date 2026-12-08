@@ -1,13 +1,15 @@
 /**
  * useTrackingBoardData — real inputs for the Tracking Board.
  *
- *  - viewerId : the operating-as cluster (supervisingClinicId, else home). Its
- *               stations are the board's columns / groups; check-ins stamp it as
- *               origin; settings, sharing and reconcile act on it
- *  - viewerIds: the viewer + any of my other clusters (loans) it live-receives
- *               from. The board holds every casualty fanned to them; the origin
- *               filter offers exactly these
- *  - originFilter: render-only trackingClusterFilter, by check-in origin (null = all)
+ *  - viewerId : the operating-as cluster (supervisingClinicId, else home). THE
+ *               board's one scope: its stations are the columns / groups, it
+ *               holds what it checked in plus what was fanned to it, check-ins
+ *               stamp it as origin, settings / sharing / reconcile act on it.
+ *               A loan never blends in — switch operating-as to see that board
+ *  - origins  : clusters feeding the board (boardOrigins) = the origin filter's
+ *               options, viewer first. One of them → no filter to offer
+ *  - originFilter: render-only trackingClusterFilter, by check-in origin,
+ *               sanitized against `origins` (null = all)
  *  - clusters : tracking_cluster_directory RPC for the viewer (itself,
  *               its parent / children / siblings, live patient-chain clusters and
  *               live senders), cached per viewer in localStorage (names / UICs /
@@ -37,7 +39,7 @@ import { useCalendarStore } from '../stores/useCalendarStore'
 import { useInvalidation } from '../stores/useInvalidationStore'
 import { getAllLocalMapOverlays } from '../lib/offlineDb'
 import { clusterLabelParts } from '../Utilities/clusterLabel'
-import { buildClusters, derivePlaces, type TrackingNetwork } from '../Components/TrackingBoard/trackingModel'
+import { boardOrigins, buildClusters, derivePlaces, type TrackingNetwork } from '../Components/TrackingBoard/trackingModel'
 import type { LocalMapOverlay } from '../Types/MapOverlayTypes'
 import { createLogger } from '../Utilities/Logger'
 
@@ -236,24 +238,11 @@ export function useTrackingBoardData(isVisible: boolean) {
     return () => { cancelled = true }
   }, [isVisible, overlayGen])
 
-  // Clusters live-sending to the viewer (it sends AND we receive). Not
-  // receiving from a cluster = none of its stations, overlays or filter row.
+  // Clusters live-sending to the viewer (it sends AND we receive). Stations and
+  // overlays only — entries arrive by patient-chain fan-out, not by this flag.
   const senderKey = viewerRows.filter(r => r.theySend && r.iReceive).map(r => r.id).sort().join(',')
   const senders = useMemo(() => new Set(senderKey ? senderKey.split(',') : []), [senderKey])
 
-  // Board scope: the viewer + any of my other clusters (loans) it receives from.
-  // Entries fanned to them show; the origin filter offers exactly these.
-  const viewerIds = useMemo(
-    () => (viewerId ? [viewerId, ...reachable.filter(id => id !== viewerId && senders.has(id))] : []),
-    [viewerId, reachable, senders],
-  )
-  // Check-in origin narrowing; null = the whole scope. A selection that no
-  // longer matches it (loan ended, link dropped) reads as no filter.
-  const originFilter = useMemo(() => {
-    if (!filter) return null
-    const narrowed = viewerIds.filter(id => filter.includes(id))
-    return narrowed.length > 0 ? narrowed : null
-  }, [viewerIds, filter])
 
   // Own overlays + those of live senders aimed at the viewer. No link list yet
   // (first offline run) = own only — never every overlay that names us.
@@ -283,5 +272,16 @@ export function useTrackingBoardData(isVisible: boolean) {
     return { clusters, places }
   }, [rows, overlays, events, scopeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { viewerId, viewerIds, originFilter, net, events, overlays, links, setLink, relatedIds }
+  // Clusters feeding the board — the filter's options (one = nothing to filter).
+  const origins = useMemo(() => boardOrigins(events, net, viewerId, Date.now()), [events, net, viewerId])
+  // Check-in origin narrowing; null = the whole scope. A selection no longer in
+  // the options (operating-as switched, link dropped) reads as no filter.
+  const originFilter = useMemo(() => {
+    if (!filter || origins.length < 2) return null
+    const ids = origins.map(c => c.id)
+    const narrowed = ids.filter(id => filter.includes(id))
+    return narrowed.length > 0 && narrowed.length < ids.length ? narrowed : null
+  }, [origins, filter])
+
+  return { viewerId, origins, originFilter, net, events, overlays, links, setLink, relatedIds }
 }

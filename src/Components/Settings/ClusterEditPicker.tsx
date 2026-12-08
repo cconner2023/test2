@@ -1,5 +1,4 @@
-
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import { ArrowRightLeft, Check } from 'lucide-react'
 import { useAuth } from '../../Hooks/useAuth'
@@ -15,30 +14,36 @@ interface ClusterEditPickerProps {
 
 export function useClusterEditItem({ selectedClinicId, onSelect }: ClusterEditPickerProps): ContextMenuItem | null {
   const { profile, clinicId, surrogateClinicIds } = useAuth()
-  useClusterDirectoryVersion()
-  if (!clinicId || surrogateClinicIds.length === 0) return null
+  const directoryVersion = useClusterDirectoryVersion()
+  const loanKey = (profile.surrogateClinics ?? []).map(c => `${c.id}:${c.name}`).join('|')
+  const surrogateKey = surrogateClinicIds.join('|')
 
-  const loans = profile.surrogateClinics ?? []
-  const options = [
-    { id: clinicId, name: clusterLabel(clinicId, profile.clinicName) || 'Assigned' },
-    ...surrogateClinicIds.map((id) => ({
-      id,
-      name: clusterLabel(id, loans.find((c) => c.id === id)?.name) || 'Surrogate',
-    })),
-  ]
-  const current = options.find(o => o.id === selectedClinicId) ?? options[0]
+  return useMemo<ContextMenuItem | null>(() => {
+    if (!clinicId || surrogateClinicIds.length === 0) return null
 
-  return {
-    key: 'cluster',
-    label: `Editing: ${current.name}`,
-    icon: ArrowRightLeft,
-    submenu: options.map(o => ({
-      key: o.id,
-      label: o.name,
-      selected: o.id === current.id,
-      onAction: () => onSelect(o.id),
-    })),
-  }
+    const loans = profile.surrogateClinics ?? []
+    const options = [
+      { id: clinicId, name: clusterLabel(clinicId, profile.clinicName) || 'Assigned' },
+      ...surrogateClinicIds.map((id) => ({
+        id,
+        name: clusterLabel(id, loans.find((c) => c.id === id)?.name) || 'Surrogate',
+      })),
+    ]
+    const current = options.find(o => o.id === selectedClinicId) ?? options[0]
+
+    return {
+      key: 'cluster',
+      label: `Editing: ${current.name}`,
+      icon: ArrowRightLeft,
+      submenu: options.map(o => ({
+        key: o.id,
+        label: o.name,
+        selected: o.id === current.id,
+        onAction: () => onSelect(o.id),
+      })),
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clinicId, surrogateKey, loanKey, profile.clinicName, selectedClinicId, onSelect, directoryVersion])
 }
 
 export function ClusterEditButton({ selectedClinicId, onSelect }: ClusterEditPickerProps) {

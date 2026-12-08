@@ -5,6 +5,7 @@ import { IntakeForm } from './Components/Public/IntakeForm'
 import { OutsideInviteView } from './Components/Public/OutsideInviteView'
 import './intake.css'
 import { isFramed } from './lib/frameGuard'
+import { startViewportInsetTracking } from './lib/viewportInsets'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -34,6 +35,8 @@ function parseInvite(): { token: string; fragment: string } | null {
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('k') ?? ''
   return { token, fragment }
 }
+
+startViewportInsetTracking()
 
 const root = document.getElementById('intake-root')
 if (!root) throw new Error('intake-root mount node missing')

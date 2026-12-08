@@ -48,7 +48,7 @@ export function TrackingWidget() {
   const openTrackingEntry = useNavigationStore(s => s.openTrackingEntry)
   const openTrackingCheckIn = useNavigationStore(s => s.openTrackingCheckIn)
   const open = () => setShowTrackingBoardDrawer(true)
-  const { viewerId, viewerIds, originFilter, net, events } = useTrackingBoardData(true)
+  const { viewerId, originFilter, net, events } = useTrackingBoardData(true)
   const { updateEntry, deleteEntry } = useTrackingWrite()
   const ownRank = useAuthStore(s => s.profile?.rank) ?? ''
   const ownLast = useAuthStore(s => s.profile?.lastName) ?? ''
@@ -62,10 +62,10 @@ export function TrackingWidget() {
 
   const todayStart = useMemo(() => new Date(now).setHours(0, 0, 0, 0), [now])
   const rows = useMemo(() =>
-    boardEntries(events, net, viewerIds, now, originFilter)
+    boardEntries(events, net, viewerId, now, originFilter)
       .filter(e => !isComplete(e) || sinceAt(e) >= todayStart)
       .sort((a, b) => sinceAt(b) - sinceAt(a)),
-  [events, net, viewerIds, originFilter, now, todayStart])
+  [events, net, viewerId, originFilter, now, todayStart])
 
   const total = rows.length
   const shown = rows.slice(0, ROW_LIMIT)

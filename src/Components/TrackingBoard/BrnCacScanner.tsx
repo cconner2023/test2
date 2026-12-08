@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Image as ImageIcon, SwitchCamera, ScanLine } from 'lucide-react'
+import { Image as ImageIcon, SwitchCamera, ScanLine, Flashlight } from 'lucide-react'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -9,7 +9,24 @@ import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
 import type { StackNav, StackScreen } from '@/Components/stackNav'
 import { useCacScan, CAC_FORMATS, type CacCoach } from '@/Hooks/useCacScan'
 import { decodeImageBarcodeAs } from '@/Utilities/barcodeImageDecode'
+import { nativeDetector, detectTexts } from '@/Utilities/nativeBarcode'
 import { cacGuide, readCacBrn, type CacRead } from '@/Utilities/cacBarcode'
+
+async function readPhoto(file: File): Promise<CacRead> {
+  const native = await nativeDetector(['pdf417', 'code_39'])
+  if (native) {
+    let other: CacRead | null = null
+    try {
+      for (const text of await detectTexts(native, file)) {
+        const read = readCacBrn(text)
+        if (read.kind === 'brn') return read
+        other ??= read
+      }
+    } catch {}
+    if (other) return other
+  }
+  return readCacBrn((await decodeImageBarcodeAs(file, CAC_FORMATS)).text)
+}
 
 const PHOTO_HINT = 'No barcode found in that photo. Fill the frame with the card and hold steady.'
 
@@ -68,6 +85,7 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
 
   const {
     videoRef, aspect, frameWidth, coach, error, cameras, deviceId, selectCamera,
+    torchable, torchOn, toggleTorch,
   } = useCacScan({ active: isOpen && mode !== 'decoding' && !sub, onRead })
 
   const onPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -77,7 +95,7 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
     setMode('decoding')
     setPhotoHint('')
     try {
-      const read = readCacBrn((await decodeImageBarcodeAs(file, CAC_FORMATS)).text)
+      const read = await readPhoto(file)
       if (read.kind === 'brn') { accept(read.brn); return }
       setPhotoHint(read.kind === 'linear' ? COACH.linear : COACH.unknown)
     } catch {
@@ -101,6 +119,14 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
         label="Take a photo"
         onClick={() => { setMode('picking'); fileRef.current?.click() }}
       />
+      {torchable && (
+        <ActionButton
+          icon={Flashlight}
+          label="Light"
+          variant={torchOn ? 'success' : 'default'}
+          onClick={() => { void toggleTorch() }}
+        />
+      )}
       {cameras.length > 1 && (
         <ActionButton icon={SwitchCamera} label="Camera" onClick={() => drill(nav, 'camera')} />
       )}

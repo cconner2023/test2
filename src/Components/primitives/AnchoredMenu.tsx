@@ -12,6 +12,7 @@ import { Scrim } from '@/Components/primitives/Scrim'
 import { FooterPill, FooterSlotReset } from '@/Components/primitives/FooterPill'
 import { useOverlay } from '@/Hooks/useOverlay'
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport'
+import { visibleBottom } from '@/lib/viewportInsets'
 import { MenuItemButton, contextMenuItemVariant, type ContextMenuItem, type MenuCardRow, type SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 
 interface AnchoredMenuProps {
@@ -372,7 +373,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
 
   const vw = window.innerWidth
   const vTop = kb ? kb.top : 0
-  const vBot = kb ? kb.top + kb.height : window.innerHeight
+  const vBot = kb ? kb.top + kb.height : visibleBottom()
   const band = vBot - vTop
 
   const hasClone = !!row

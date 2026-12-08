@@ -79,7 +79,7 @@ import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
 import { MAP_SHEET_VH, MAP_SHEET_BODY_PX, SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet';
 import { useRestingBottom, remeasureRestingBottoms } from '../../Hooks/useRestingBottom';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
-import { useShareToChat } from '../Messages/ShareToChatPicker';
+import { useShareToChat } from '../Messages/ChatSendPicker';
 import { parseGPX, serializeGPX } from '../../lib/gpx';
 import { parseKML, serializeKML } from '../../lib/kml';
 import { registerAllImportedBasemaps, importMBTiles, deleteImportedBasemap, type MBTilesImportProgress } from '../../lib/mapImporters/mbtiles';

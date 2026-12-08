@@ -198,7 +198,7 @@ function MedevacFormInner({
     <div className="space-y-3">
 
       {showModeToggle && (
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end px-4">
           <ActionPill>
             {(['wartime', 'peacetime'] as MedevacMode[]).map(m => {
               const isActive = req.mode === m

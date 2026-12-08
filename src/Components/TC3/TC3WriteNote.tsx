@@ -311,9 +311,7 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
       </div>
 
       {!!encoded && !allMode && (
-        <div className="sticky bottom-4 z-10 flex justify-end px-4 pt-2 pointer-events-none">
-          <AddFab icon={Check} label={saveLabel} onClick={() => { void handleSave() }} />
-        </div>
+        <AddFab dock="sticky" icon={Check} label={saveLabel} onClick={() => { void handleSave() }} />
       )}
     </PaneSurface>
   )

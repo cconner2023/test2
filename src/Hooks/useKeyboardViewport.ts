@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fixedBottomGap, keyboardLift } from '@/lib/viewportInsets'
 
 export type KeyboardViewport = { top: number; bottom: number; height: number } | null
 
@@ -7,14 +8,11 @@ export function useKeyboardViewport(active: boolean): KeyboardViewport {
   useEffect(() => {
     const vv = window.visualViewport
     if (!active || !vv) { setKb(null); return }
-    let base = vv.height
-    let baseWidth = window.innerWidth
     const fit = () => {
-      if (window.innerWidth !== baseWidth) { baseWidth = window.innerWidth; base = vv.height }
-      base = Math.max(base, vv.height, document.documentElement.clientHeight)
-      if (base - vv.height <= 80) { setKb(p => (p ? null : p)); return }
+      const lift = keyboardLift(fixedBottomGap())
+      if (!lift) { setKb(p => (p ? null : p)); return }
       const top = Math.max(0, vv.offsetTop)
-      const bottom = Math.max(0, window.innerHeight - vv.offsetTop - vv.height)
+      const bottom = Math.round(lift)
       const height = vv.height
       setKb(p => (p && p.top === top && p.bottom === bottom && p.height === height ? p : { top, bottom, height }))
     }

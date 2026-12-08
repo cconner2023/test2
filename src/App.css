@@ -337,7 +337,8 @@
    JS in main.tsx overrides --sat on iOS 15 standalone where env() returns 0. */
 :root {
   --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
+  --vvb: 0px;
+  --sab: max(env(safe-area-inset-bottom, 0px), var(--vvb, 0px));
   --nav-h: 4rem;
 }
 

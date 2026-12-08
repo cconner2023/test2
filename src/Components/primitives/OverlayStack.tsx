@@ -123,7 +123,12 @@ interface OverlayStackProps {
   maxWidth?: number | string
   previewMaxHeight?: string
   zIndex?: number
+  /** Desktop PaneCard z-index — raise it to clear a host pane on a higher tier. */
+  desktopZIndex?: number
   loading?: boolean
+  /** A commit is in flight: the card collapses to the HUD loader and drops its
+   *  header actions until it resolves. */
+  busy?: boolean
   cardHost?: CardMorphHost
 }
 
@@ -143,7 +148,7 @@ function HostedStack({ isOpen, onClose, initial, screens, navRef, loading, cardH
 }
 
 export function OverlayStack(props: OverlayStackProps) {
-  const { isOpen, onClose, initial, screens, navRef, maxWidth, previewMaxHeight, zIndex, loading, cardHost } = props
+  const { isOpen, onClose, initial, screens, navRef, maxWidth, previewMaxHeight, zIndex, desktopZIndex, loading, busy, cardHost } = props
   if (cardHost) return <HostedStack {...props} cardHost={cardHost} />
   return (
     <PaneStack
@@ -153,9 +158,11 @@ export function OverlayStack(props: OverlayStackProps) {
       screens={screens}
       navRef={navRef}
       loading={loading}
+      busy={busy}
       width={typeof maxWidth === 'number' ? maxWidth : undefined}
       maxHeight={toSheetMaxHeight(previewMaxHeight)}
       zIndex={zIndex}
+      desktopZIndex={desktopZIndex}
     />
   )
 }

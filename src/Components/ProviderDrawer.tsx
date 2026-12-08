@@ -10,7 +10,6 @@ import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { AddFab } from '@/Components/primitives/AddFab'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard, PaneSurface } from '@/Components/primitives/PaneCard'
@@ -171,8 +170,8 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     if (selectedTemplateId === id) setSelectedTemplateId(null)
   }, [profile.providerNoteTemplates, persistTemplates, selectedTemplateId])
 
-  const handleTemplateEdit = useCallback((template: ProviderNoteTemplate, anchor: DOMRect) => {
-    setTemplateEditState({ mode: 'edit', anchor, template })
+  const handleTemplateEdit = useCallback((template: ProviderNoteTemplate) => {
+    setTemplateEditState({ mode: 'edit', template })
   }, [])
 
   const expandTemplateText = useCallback((text: string | undefined, abbrs: string[] | undefined, legacyAbbr: string | undefined, expanders: TextExpander[]): string => {
@@ -360,8 +359,8 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setPaneScreen(field === 'plan' ? { key: 'm-s-plan' } : { key: 'm-edit', params: { field } })
   }, [])
 
-  const handleNewTemplate = useCallback((anchor: DOMRect) => {
-    setTemplateEditState({ mode: 'new', anchor })
+  const handleNewTemplate = useCallback(() => {
+    setTemplateEditState({ mode: 'new' })
     if (!isMobile) setPaneScreen({ key: 'editor' })
   }, [isMobile])
 
@@ -397,7 +396,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const providerRestore = useNavigationStore(s => s.providerRestore)
   const clearProviderRestore = useNavigationStore(s => s.clearProviderRestore)
   const [finishOpen, setFinishOpen] = useState(false)
-  const [finishAnchor, setFinishAnchor] = useState<DOMRect | null>(null)
 
   useEffect(() => {
     if (!isVisible || !providerRestore) return
@@ -460,12 +458,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     opts.push(...exportOptions)
     return opts
   }, [savedNotes, encodedValue, handleSave, handleClose, exportOptions])
-
-  const finishRef = useRef<HTMLDivElement>(null)
-  const openFinish = () => {
-    setFinishAnchor(finishRef.current?.getBoundingClientRect() ?? null)
-    setFinishOpen(true)
-  }
 
   const { screens: templateEditorScreens } = useProviderTemplateEditorScreens({
     state: templateEditState,
@@ -714,7 +706,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
                   activeTemplateId={selectedTemplateId}
                   onSelect={handleApplyTemplate}
                   onView={(t) => { setSelectedTemplateId(t.id); setPaneScreen({ key: 'detail' }) }}
-                  onEdit={(t) => { handleTemplateEdit(t, new DOMRect()); setPaneScreen({ key: 'editor' }) }}
+                  onEdit={(t) => { handleTemplateEdit(t); setPaneScreen({ key: 'editor' }) }}
                   onDelete={(t) => handleTemplateDelete(t.id)}
                 />
               </div>
@@ -733,9 +725,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
                   </div>
                 </ContentWrapper>
               </div>
-              <div className="absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
-                <AddFab icon={ChevronRight} label="Next" onClick={goToOutput} />
-              </div>
+              <AddFab dock="pinned" icon={ChevronRight} label="Next" onClick={goToOutput} />
             </div>
 
             <PaneCard
@@ -770,11 +760,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
             </ContentWrapper>
         )}
 
-        {isMobile && (
-          <div className="absolute bottom-4 right-4 z-30 pb-[max(0rem,var(--sab,0px))] pointer-events-none">
-            <AddFab icon={ChevronRight} label="Next" onClick={goToOutput} />
-          </div>
-        )}
+        {isMobile && <AddFab dock="pinned" icon={ChevronRight} label="Next" onClick={goToOutput} />}
         {isMobile && paneStack.hasScreen && (
           <StackSheet stack={paneStack} isOpen={paneOpen && !outputOpen} onClose={closePane} maxHeight={80}>
             <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
@@ -786,11 +772,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           onClose={closePane}
           title={exportScreen ? exportFlow.title : 'Note Output'}
           onBack={exportScreen ? exportFlow.back : undefined}
-          actions={exportScreen ? exportFlow.actions : (
-            <div ref={finishRef} className="flex">
-              <PillButton icon={Check} iconSize={18} accent="success" onClick={openFinish} label="Finish" />
-            </div>
-          )}
+          actions={exportScreen ? exportFlow.actions : undefined}
           loading={exportFlow.loading}
           closeOnEsc={false}
           width={480}
@@ -798,9 +780,19 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           desktopZIndex={70}
         >
           {!exportScreen && (
-            <div className="px-4 py-3">
-              <ProviderNoteOutput previewNote={previewNote} encodedValue={encodedValue} />
-            </div>
+            <>
+              <div className="px-4 py-3">
+                <ProviderNoteOutput previewNote={previewNote} encodedValue={encodedValue} />
+              </div>
+              <AddFab
+                dock="sticky"
+                icon={Check}
+                label="Finish"
+                items={finishOptions}
+                menuHeader="Finish note"
+                onMenuOpenChange={setFinishOpen}
+              />
+            </>
           )}
           {exportScreen && exportFlow.body}
         </PaneSurface>
@@ -829,18 +821,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           onScanRest={barcodeImport.handleScan}
           onAddImage={barcodeImport.stageImage}
           onClose={barcodeImport.reset}
-        />
-
-        <AnchoredMenu
-          isOpen={finishOpen}
-          anchorRect={finishAnchor}
-          centered={!finishAnchor}
-          header={finishAnchor ? undefined : 'Finish note'}
-          align="right"
-          direction={finishAnchor ? 'auto' : 'down'}
-          layout="list"
-          items={finishOptions}
-          onClose={() => setFinishOpen(false)}
         />
 
         {isMobile && (

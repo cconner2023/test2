@@ -16,7 +16,7 @@ import { PrivacyPolicyPanel } from './PrivacyPolicyPanel';
 import { NoteContentPanel } from './NoteContentPanel';
 import { OverviewWidgetsPanel } from './OverviewWidgetsPanel';
 import { PlanPanel } from './PlanPanel';
-import { HeaderSlotContext, HeaderSlotMenu, HeaderSlotOutlet, useHeaderSlotStore } from './panelHeaderSlot';
+import { HeaderSlotAdd, HeaderSlotContext, HeaderSlotFab, HeaderSlotMenu, HeaderSlotOutlet, useHeaderSlotStore } from './panelHeaderSlot';
 import { TextTemplatesPanel } from './TextTemplatesPanel';
 import { ProviderTemplatesPanel } from './ProviderTemplatesPanel';
 import { ProfilePage } from './ProfilePage';
@@ -34,6 +34,7 @@ import { PanelFade } from '@/Components/primitives/PanelFade';
 import { PaneCard, PaneSlot } from '@/Components/primitives/PaneCard';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen';
+import { useScopedSupervisingClinic } from '../../Hooks/useScopedSupervisingClinic';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { SessionsDevicesPanel } from './SessionsDevicesPanel';
 import { ClinicPanel } from './ClinicPanel';
@@ -64,11 +65,22 @@ type DetailView =
 
 const CLOSED_PANE = { isOpen: false, title: '', onClose: () => {}, children: null };
 
+type AppContentPanel = Extract<DetailView, { kind: 'app-content' }>['panel'];
+
+const APP_CONTENT_TITLES: Record<AppContentPanel, string> = {
+    'plan-settings': 'Plan',
+    'text-templates': 'Text Templates',
+    'provider-templates': 'Provider Templates',
+};
+
+const isAppContentPanel = (p: string): p is AppContentPanel => p in APP_CONTENT_TITLES;
+
 export const Settings = ({
     isVisible,
     onClose,
     initialPanel,
 }: SettingsDrawerProps) => {
+    useScopedSupervisingClinic();
     const { setAvatar, setCustomImage } = useAvatar();
     const { themeName } = useTheme();
     const isMobile = useIsMobile();
@@ -129,7 +141,7 @@ export const Settings = ({
         : 'theme-picker' as const;
 
 
-    const [prevVisible, setPrevVisible] = useState(isVisible);
+    const [prevVisible, setPrevVisible] = useState(false);
     if (prevVisible !== isVisible) {
         setPrevVisible(isVisible);
         if (isVisible) {
@@ -142,6 +154,11 @@ export const Settings = ({
     if (prevClinicId !== clinicId) {
         setPrevClinicId(clinicId);
         setDetailView({ kind: 'none' });
+    }
+
+    if (!isMobile && isAppContentPanel(activePanel)) {
+        setDetailView({ kind: 'app-content', panel: activePanel });
+        setActivePanel('note-content');
     }
 
     const navigateCenter = useCallback((target: typeof activePanel) => {
@@ -306,44 +323,22 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
             case 'overview-widgets':        return { title: 'Mission Overview', ...backTo() };
             case 'theme-picker':            return { title: 'Appearance', ...backTo() };
             case 'storage':                 return { title: 'Local Storage', ...backTo() };
-            case 'text-templates': {
-                const doTemplatesBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
-                return {
-                    title: 'Text Templates',
-                    showBack: true as const,
-                    onBack: doTemplatesBack,
-                    rightContent: (
-                        <HeaderPill multi>
-                            <HeaderSlotOutlet store={contentHeaderSlot} />
-                            <HeaderSlotMenu store={contentHeaderSlot} align="right" />
-                            <PillButton icon={X} onClick={handleClose} label="Close" />
-                        </HeaderPill>
-                    ),
-                    hideDefaultClose: true,
-                };
-            }
-            case 'provider-templates': {
-                const doProvTemplatesBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
-                return {
-                    title: 'Provider Templates',
-                    showBack: true as const,
-                    onBack: doProvTemplatesBack,
-                };
-            }
+            case 'text-templates':
+            case 'provider-templates':
             case 'plan-settings': {
-                const doPlanBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
+                const doAppContentBack = () => { setNavDirection('back'); setActivePanel('note-content'); };
                 return {
-                    title: 'Plan',
+                    title: APP_CONTENT_TITLES[activePanel],
                     showBack: true as const,
-                    onBack: doPlanBack,
-                    rightContent: (
-                        <HeaderPill multi>
+                    onBack: doAppContentBack,
+                    rightContent: isMobile ? (
+                        <HeaderPill>
                             <HeaderSlotOutlet store={contentHeaderSlot} />
                             <HeaderSlotMenu store={contentHeaderSlot} align="right" />
                             <PillButton icon={X} onClick={handleClose} label="Close" />
                         </HeaderPill>
-                    ),
-                    hideDefaultClose: true,
+                    ) : undefined,
+                    hideDefaultClose: isMobile,
                 };
             }
             case 'clinic': {
@@ -483,7 +478,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             'theme-picker':     <ThemePickerPanel />,
                             'storage':          <StoragePanel />,
                             'plan-settings':    <HeaderSlotContext.Provider value={contentHeaderSlot}><PlanPanel /></HeaderSlotContext.Provider>,
-                            'provider-templates': <ProviderTemplatesPanel />,
+                            'provider-templates': <HeaderSlotContext.Provider value={contentHeaderSlot}><ProviderTemplatesPanel /></HeaderSlotContext.Provider>,
                             'text-templates': <HeaderSlotContext.Provider value={contentHeaderSlot}><TextTemplatesPanel /></HeaderSlotContext.Provider>,
                             'notification-settings': <NotificationSettingsPanel />,
                             'sessions-devices':     <SessionsDevicesPanel />,
@@ -516,25 +511,21 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                         );
                     }
                     if (shownDetail.kind === 'app-content') {
-                        const titleMap: Record<typeof shownDetail.panel, string> = {
-                            'plan-settings': 'Plan',
-                            'text-templates': 'Text Templates',
-                            'provider-templates': 'Provider Templates',
-                        };
                         return (<>
                             <PaneCard
                                 isOpen={detailOpen}
                                 onClose={closeDetail}
-                                title={titleMap[shownDetail.panel]}
+                                title={APP_CONTENT_TITLES[shownDetail.panel]}
                                 width={420}
                                 fill
                                 hidden={morphActive}
-                                actions={shownDetail.panel === 'provider-templates' ? undefined : (
+                                actions={
                                     <>
+                                        <HeaderSlotAdd store={contentHeaderSlot} />
                                         <HeaderSlotOutlet store={contentHeaderSlot} />
                                         <HeaderSlotMenu store={contentHeaderSlot} align="right" />
                                     </>
-                                )}
+                                }
                             >
                                 <HeaderSlotContext.Provider value={contentHeaderSlot}>
                                 <div key={shownDetail.panel} className="h-full" style={paneStyle}>
@@ -552,7 +543,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                     return null;
                 };
 
-                return (
+                return (<>
                     <div className={isMobile ? 'h-full overflow-y-auto overscroll-y-contain' : 'h-full'}>
                         {isMobile ? (
                             <PanelFade
@@ -578,7 +569,8 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             </div>
                         )}
                     </div>
-                );
+                    {isMobile && <HeaderSlotFab store={contentHeaderSlot} />}
+                </>);
             }}
         </BaseDrawer>
     </>

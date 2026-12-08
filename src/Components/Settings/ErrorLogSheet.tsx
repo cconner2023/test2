@@ -21,7 +21,7 @@ export function ErrorLogSheet({ onClose }: { onClose: () => void }) {
     return createPortal(
         <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center">
             <div className="absolute inset-0 bg-black/15" onClick={onClose} />
-            <div className="relative w-full sm:max-w-lg max-h-[80vh] flex flex-col bg-themewhite rounded-t-2xl sm:rounded-2xl shadow-2xl border border-tertiary/10 animate-surface-in pb-[env(safe-area-inset-bottom,0px)]">
+            <div className="relative w-full sm:max-w-lg max-h-[80vh] flex flex-col bg-themewhite rounded-t-2xl sm:rounded-2xl shadow-2xl border border-tertiary/10 animate-surface-in pb-[var(--sab,0px)]">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-tertiary/10">
                     <p className="text-sm font-semibold text-primary">{copied ? 'Copied' : 'Error Log'}</p>
                     <div className="flex items-center gap-2">

@@ -240,17 +240,15 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, i
   return (
     <div className="flex flex-col">
       {isEditMode && (
-        <div className="rounded-2xl overflow-hidden">
-          <TextInput
-            value={feature.label ?? ''}
-            onChange={handleLabelChange}
-            placeholder={
-              feature.type === 'waypoint' ? 'Waypoint name'
-                : feature.type === 'route' ? 'Route name'
-                : 'Area name'
-            }
-          />
-        </div>
+        <TextInput
+          value={feature.label ?? ''}
+          onChange={handleLabelChange}
+          placeholder={
+            feature.type === 'waypoint' ? 'Waypoint name'
+              : feature.type === 'route' ? 'Route name'
+              : 'Area name'
+          }
+        />
       )}
 
       {!isEditMode && (
@@ -343,9 +341,7 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, i
         title="9-line MEDEVAC"
         zIndex={Z.MODAL}
       >
-        <div className="p-2">
-          <MedevacForm value={medevacReq} onChange={handleMedevacChange} />
-        </div>
+        <MedevacForm value={medevacReq} onChange={handleMedevacChange} />
       </Sheet>
 
       {isEditMode && (

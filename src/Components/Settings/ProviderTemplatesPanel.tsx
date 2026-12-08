@@ -1,10 +1,10 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import { useUserProfile } from '../../Hooks/useUserProfile';
 import { useAuthStore } from '../../stores/useAuthStore';
 import type { UserTypes, ProviderNoteTemplate } from '../../Data/User';
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
 import { useCsvActionsItems } from './CsvActionsMenu';
+import { usePublishHeaderActions } from './panelHeaderSlot';
 import { exportProviderTemplatesCSV } from '../../Utilities/noteBlocksCSV';
 import { ProviderTemplateEditPopover, type EditState } from '../Provider/ProviderTemplateEditPopover';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
@@ -29,7 +29,6 @@ export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost 
     const orderSets = [...(clinicPlanOrderSets ?? []), ...(profile.planOrderSets ?? [])];
 
     const [editState, setEditState] = useState<EditState | null>(null);
-    const fabRef = useRef<HTMLDivElement>(null);
 
     const { items: csvItems, importDrawer } = useCsvActionsItems({
         kind: 'providerTemplates',
@@ -55,9 +54,15 @@ export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost 
         setEditState(null);
     }, [templates, handleUpdate]);
 
+    const addAction = useMemo(() => ({
+        items: [{ key: 'new', label: 'New template', icon: Plus, onAction: () => setEditState({ mode: 'new' }) }],
+    }), []);
+
+    usePublishHeaderActions(null, csvItems, addAction);
+
     return (
-        <div className="h-full overflow-y-auto">
-            <div className="px-5 pb-4 space-y-5 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
+        <div className="h-full overflow-y-auto overscroll-contain">
+            <div className="px-5 pb-24 space-y-5 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
                 <p className="text-[10pt] text-tertiary leading-relaxed">
                     Compose note skeletons with HPI, exam, assessment, and plan presets. Apply them to pre-fill fields.
                 </p>
@@ -65,7 +70,7 @@ export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost 
                 <section className="space-y-3">
                     <PageSectionHeader>Templates</PageSectionHeader>
 
-                    <div className="relative"><div className="rounded-xl bg-themewhite2 overflow-hidden">
+                    <div className="rounded-xl bg-themewhite2 overflow-hidden">
                         <div className="px-4 py-3">
                             {templates.length > 0 ? (
                                 <div className="space-y-0.5">
@@ -74,11 +79,7 @@ export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost 
                                             <button
                                                 key={t.id}
                                                 type="button"
-                                                onClick={(e) => setEditState({
-                                                    mode: 'edit',
-                                                    anchor: e.currentTarget.getBoundingClientRect(),
-                                                    template: t,
-                                                })}
+                                                onClick={() => setEditState({ mode: 'edit', template: t })}
                                                 className="w-full text-left py-2 px-2 rounded-lg cursor-pointer active:scale-[0.98] hover:bg-tertiary/5 transition-all"
                                             >
                                                 <p className="text-sm font-medium text-primary truncate">{t.name}</p>
@@ -95,23 +96,6 @@ export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost 
                                 </p>
                             )}
                         </div>
-                        </div>
-                        <OverlayActionMenu
-                            ref={fabRef}
-                            shadow="sm"
-                            items={[
-                                {
-                                    key: 'new',
-                                    label: 'New template',
-                                    icon: Plus,
-                                    onAction: () => fabRef.current && setEditState({
-                                        mode: 'new',
-                                        anchor: fabRef.current.getBoundingClientRect(),
-                                    }),
-                                },
-                                ...csvItems,
-                            ]}
-                        />
                     </div>
                 </section>
             </div>

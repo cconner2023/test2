@@ -4,6 +4,7 @@ import { createReader, decodeCanvas } from '@/Utilities/barcodeImageDecode'
 import {
   cacGuide, rectToPixels, readCacBrn, CAC_MIN_FRAME_WIDTH, type CacRead,
 } from '@/Utilities/cacBarcode'
+import { nativeDetector, detectTexts, type NativeDetector } from '@/Utilities/nativeBarcode'
 import { createLogger } from '@/Utilities/Logger'
 
 const logger = createLogger('useCacScan')
@@ -21,6 +22,10 @@ const BLUR_MIN = 4
 const BLUR_SUSTAIN_MS = 1200
 const AIM_SUSTAIN_MS = 400
 const DARK_MIN = 0.08
+const NATIVE_FORMATS = ['pdf417', 'code_39'] as const
+const NATIVE_ROI_EVERY = 2
+const RESCUE_MAX_WIDTH = 2560
+const RESCUE_MAX_HEIGHT = 1440
 
 export type CacCoach =
   | 'starting'
@@ -128,6 +133,8 @@ export function useCacScan({ active, onRead }: {
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const trackRef = useRef<MediaStreamTrack | null>(null)
+  const torchOnRef = useRef(false)
   const timerRef = useRef<number | null>(null)
   const runningRef = useRef(false)
   const onReadRef = useRef(onRead)
@@ -141,6 +148,22 @@ export function useCacScan({ active, onRead }: {
   const [frameWidth, setFrameWidth] = useState(0)
   const [coach, setCoach] = useState<CacCoach>('starting')
   const [error, setError] = useState<string | null>(null)
+  const [torchable, setTorchable] = useState(false)
+  const [torchOn, setTorchOn] = useState(false)
+
+  const toggleTorch = useCallback(async () => {
+    const track = trackRef.current
+    if (!track) return
+    const next = !torchOnRef.current
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] })
+      torchOnRef.current = next
+      setTorchOn(next)
+    } catch (err) {
+      logger.warn('torch toggle failed:', err)
+      setTorchable(false)
+    }
+  }, [])
 
   const selectCamera = useCallback((id: string) => {
     setDeviceId(id)
@@ -158,6 +181,7 @@ export function useCacScan({ active, onRead }: {
     const fullCtx = fullCanvas.getContext('2d')!
     const detach: Array<() => void> = []
     let reader: MultiFormatReader | null = null
+    let native: NativeDetector | null = null
 
     let tick = 1
     let startedAt = 0
@@ -179,6 +203,10 @@ export function useCacScan({ active, onRead }: {
         streamRef.current = null
       }
       if (videoRef.current) videoRef.current.srcObject = null
+      trackRef.current = null
+      torchOnRef.current = false
+      setTorchOn(false)
+      setTorchable(false)
     }
 
     const refreshCameras = async () => {
@@ -194,12 +222,29 @@ export function useCacScan({ active, onRead }: {
     }
 
     const attempt = (canvas: HTMLCanvasElement): CacRead | null => {
-      if (!reader) return null
+      reader ??= createReader(CAC_FORMATS)
       try {
         return readCacBrn(decodeCanvas(canvas, reader).text)
       } catch {
         return null
       }
+    }
+
+    const attemptNative = async (source: ImageBitmapSource): Promise<CacRead | null> => {
+      if (!native) return null
+      let other: CacRead | null = null
+      try {
+        for (const text of await detectTexts(native, source)) {
+          const read = readCacBrn(text)
+          if (read.kind === 'brn') return read
+          if (read.kind === 'unknown') logger.info('platform read is not a CAC, length', text.length)
+          other ??= read
+        }
+      } catch (err) {
+        logger.warn('platform detect failed, falling back to zxing:', err)
+        native = null
+      }
+      return other
     }
 
     const consume = (read: CacRead | null): boolean => {
@@ -211,7 +256,7 @@ export function useCacScan({ active, onRead }: {
       return onReadRef.current(read)
     }
 
-    const run = (): boolean => {
+    const run = async (): Promise<boolean> => {
       const video = videoRef.current
       if (!video || !video.videoWidth) return false
 
@@ -224,18 +269,29 @@ export function useCacScan({ active, onRead }: {
       roiCanvas.height = r.h
       roiCtx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h)
 
-      let done = consume(attempt(roiCanvas))
+      let done = false
 
-      if (!done && r.w < SHARPEN_MAX_ROI_W && tick % SHARPEN_EVERY === 0) {
-        sharpen2x(roiCanvas, sharpCanvas)
-        done = consume(attempt(sharpCanvas))
+      if (native) {
+        done = consume(await attemptNative(video))
+        if (!done && native && tick % NATIVE_ROI_EVERY === 0) {
+          done = consume(await attemptNative(roiCanvas))
+        }
       }
 
-      if (!done && tick % FULL_FRAME_EVERY === 0) {
-        fullCanvas.width = vw
-        fullCanvas.height = vh
-        fullCtx.drawImage(video, 0, 0)
-        done = consume(attempt(fullCanvas))
+      if (!native) {
+        if (!done) done = consume(attempt(roiCanvas))
+
+        if (!done && r.w < SHARPEN_MAX_ROI_W && tick % SHARPEN_EVERY === 0) {
+          sharpen2x(roiCanvas, sharpCanvas)
+          done = consume(attempt(sharpCanvas))
+        }
+
+        if (!done && tick % FULL_FRAME_EVERY === 0) {
+          fullCanvas.width = vw
+          fullCanvas.height = vh
+          fullCtx.drawImage(video, 0, 0)
+          done = consume(attempt(fullCanvas))
+        }
       }
 
       if (done) return true
@@ -258,15 +314,18 @@ export function useCacScan({ active, onRead }: {
 
     const loop = () => {
       if (cancelled || !runningRef.current) return
-      let done = false
-      try {
-        done = run()
-      } catch (err) {
-        logger.warn('scan tick failed:', err)
-      }
-      if (done) { stop(); return }
-      tick++
-      timerRef.current = window.setTimeout(loop, TICK_MS)
+      void (async () => {
+        let done = false
+        try {
+          done = await run()
+        } catch (err) {
+          logger.warn('scan tick failed:', err)
+        }
+        if (cancelled || !runningRef.current) return
+        if (done) { stop(); return }
+        tick++
+        timerRef.current = window.setTimeout(loop, TICK_MS)
+      })()
     }
 
     const fail = (message: string) => {
@@ -310,9 +369,33 @@ export function useCacScan({ active, onRead }: {
 
       try {
         const track = stream.getVideoTracks()[0]
-        try {
-          await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as unknown as MediaTrackConstraintSet] })
-        } catch {}
+        trackRef.current = track
+        const caps = (track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & {
+          torch?: boolean
+          focusMode?: string[]
+        }
+        const settled = track.getSettings().width ?? 0
+        logger.info('camera opened at', settled, 'max', caps.width?.max ?? '?')
+
+        if (settled && settled < CAC_MIN_FRAME_WIDTH && (caps.width?.max ?? 0) > settled) {
+          try {
+            await track.applyConstraints({
+              width: { ideal: Math.min(caps.width!.max!, RESCUE_MAX_WIDTH) },
+              height: { ideal: Math.min(caps.height?.max ?? RESCUE_MAX_HEIGHT, RESCUE_MAX_HEIGHT) },
+            })
+            logger.info('camera rescued to', track.getSettings().width ?? 0)
+          } catch (err) {
+            logger.warn('resolution rescue failed:', err)
+          }
+        }
+        if (cancelled) return
+
+        if (!caps.focusMode || caps.focusMode.includes('continuous')) {
+          try {
+            await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as unknown as MediaTrackConstraintSet] })
+          } catch {}
+        }
+        setTorchable(caps.torch === true)
         if (cancelled) return
 
         let video = videoRef.current
@@ -341,7 +424,8 @@ export function useCacScan({ active, onRead }: {
 
         void refreshCameras()
 
-        reader = createReader(CAC_FORMATS)
+        native = await nativeDetector([...NATIVE_FORMATS])
+        if (cancelled) return
         startedAt = Date.now()
         runningRef.current = true
         loop()
@@ -358,5 +442,8 @@ export function useCacScan({ active, onRead }: {
     }
   }, [active, deviceId])
 
-  return { videoRef, aspect, frameWidth, coach, error, cameras, deviceId, selectCamera }
+  return {
+    videoRef, aspect, frameWidth, coach, error, cameras, deviceId, selectCamera,
+    torchable, torchOn, toggleTorch,
+  }
 }

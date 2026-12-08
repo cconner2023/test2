@@ -22,6 +22,7 @@ import { useClinicGroupedMedics } from '../Hooks/useClinicGroupedMedics'
 import { getDisplayName } from '../Utilities/nameUtils'
 import { CategoryColorSettings } from './Calendar/CategoryColorSettings'
 import { SupervisorClinicFilterPanel, ClusterFilterPanel } from './SupervisorClinicSwitcher'
+import { useScopedSupervisingClinic } from '../Hooks/useScopedSupervisingClinic'
 import { useSubClusters } from '../Hooks/useSubClusters'
 import { toDateKey } from '../Utilities/dates'
 
@@ -31,6 +32,7 @@ interface CalendarDrawerProps {
 }
 
 export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
+    useScopedSupervisingClinic()
     const isMobile = useIsMobile()
     const { isSupervisorRole } = useAuth()
 

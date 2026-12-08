@@ -45,8 +45,8 @@ function resolveLegacyPlanText(t: ProviderNoteTemplate, orderSets: PlanOrderSet[
 }
 
 export type EditState =
-    | { mode: 'new'; anchor: DOMRect }
-    | { mode: 'edit'; anchor: DOMRect; template: ProviderNoteTemplate };
+    | { mode: 'new' }
+    | { mode: 'edit'; template: ProviderNoteTemplate };
 
 interface Props {
     state: EditState | null;
