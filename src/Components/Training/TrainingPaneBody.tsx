@@ -2,8 +2,6 @@ import type { ReactNode } from 'react'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { TaskRecords } from '../Settings/Supervisor/TaskRecords'
 import { RecordDetail } from '../Settings/Supervisor/RecordDetail'
-import { CertDetail } from '../Settings/Supervisor/CertDetail'
-import { CertCompose } from '../Settings/Supervisor/CertCompose'
 import { EvaluationStep } from '../Settings/Supervisor/EvaluationStep'
 import { AlgorithmEvaluateFlow } from '../Settings/Supervisor/AlgorithmEvaluateFlow'
 import { isEvaluableTaskId } from '../../Utilities/algorithmCompetency'
@@ -34,15 +32,11 @@ export function TrainingPaneBody({
   onOpenWeekRowMenu,
   onHeaderActions,
 }: TrainingPaneBodyProps) {
-  const isCertPane = pane.kind === 'cert' || pane.kind === 'cert-new'
-
   const errorBanner = paneError ? (
     <ErrorDisplay
       className="mx-4 mt-4"
       title={paneError}
-      message={isCertPane
-        ? 'Nothing was saved. The card is unchanged — try again when you are back on a connection.'
-        : 'Nothing was recorded. The grades below are still here — submit again.'}
+      message="Nothing was recorded. The grades below are still here — submit again."
     />
   ) : null
 
@@ -84,40 +78,6 @@ export function TrainingPaneBody({
           onDelete={actions.handleDeleteRecord}
           onHeaderActions={onHeaderActions}
         />
-      </>
-    )
-  }
-
-  if (pane.kind === 'cert') {
-    if (!actions.openCert) {
-      return (
-        <p className="px-4 py-12 text-sm text-tertiary text-center">
-          This certification is no longer on file.
-        </p>
-      )
-    }
-    return (
-      <>
-        {errorBanner}
-        <CertDetail
-          key={actions.openCert.cert.id}
-          holder={actions.openCert}
-          resolveName={scope.resolveName}
-          onSave={actions.handleSaveCert}
-          onVerify={actions.handleVerifyCert}
-          onRemind={actions.openCert.cert.exp_date ? actions.handleRemindCert : undefined}
-          onDelete={actions.handleDeleteCert}
-          onHeaderActions={onHeaderActions}
-        />
-      </>
-    )
-  }
-
-  if (pane.kind === 'cert-new') {
-    return (
-      <>
-        {errorBanner}
-        <CertCompose onSave={actions.handleCreateCert} onHeaderActions={onHeaderActions} />
       </>
     )
   }

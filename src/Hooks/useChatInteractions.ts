@@ -370,10 +370,12 @@ export function useChatInteractions({
       delete (forwarded as { replyTo?: unknown }).replyTo
       const preview = msg.plaintext
         || (content.type === 'file' ? content.name : content.type === 'image' ? 'Photo' : 'Voice message')
-      await sendStructured(medic.id, forwarded as MessageContent, crypto.randomUUID(), preview)
+      const ok = await sendStructured(medic.id, forwarded as MessageContent, crypto.randomUUID(), preview)
+      if (!ok) emitErrorToast('Couldn’t forward', `${medic.firstName ?? 'That user'} could not receive this message.`)
       return
     }
-    await sendMessage(medic.id, msg.plaintext)
+    const ok = await sendMessage(medic.id, msg.plaintext)
+    if (!ok) emitErrorToast('Couldn’t forward', `${medic.firstName ?? 'That user'} could not receive this message.`)
   }, [forwardingMessage, sendMessage, sendStructured])
 
   const closeForwardPicker = useCallback(() => {

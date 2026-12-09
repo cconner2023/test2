@@ -3,21 +3,25 @@ import type { CoverageSelection } from '../Settings/Supervisor/CoverageTasksView
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import type { TreeSelection } from './trainingSubject'
 
-export type TrainingStop = 'lib' | 'trn' | 'alg' | 'crt'
+export type TrainingStop = 'lib' | 'trn' | 'alg'
 export type SupervisorStop = Exclude<TrainingStop, 'lib'>
 
 export const TRAINING_STOPS: { id: TrainingStop; short: string; title: string }[] = [
   { id: 'lib', short: 'LIB', title: 'Knowledge Base' },
   { id: 'trn', short: 'TRN', title: 'Training' },
   { id: 'alg', short: 'ALG', title: 'Algorithms' },
-  { id: 'crt', short: 'CRT', title: 'Certs' },
 ]
 
 export const TRAINING_STOP_TITLES: Record<TrainingStop, string> = {
   lib: 'Knowledge Base',
   trn: 'Training',
   alg: 'Algorithms',
-  crt: 'Certifications',
+}
+
+export const TRAINING_STOP_GLYPH: Record<TrainingStop, string> = {
+  lib: 'M22 10v6M2 10l10-5 10 5-10 5z M6 12v5c3 3 9 3 12 0v-5',
+  trn: 'M9 2H15A1 1 0 0 1 16 3V5A1 1 0 0 1 15 6H9A1 1 0 0 1 8 5V3A1 1 0 0 1 9 2Z M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2 M9 14l2 2 4-4',
+  alg: 'M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2',
 }
 
 export function isSupervisorStop(stop: TrainingStop): stop is SupervisorStop {
@@ -29,13 +33,11 @@ export type CenterScreen =
   | { kind: 'area'; areaName: string }
   | { kind: 'drill'; selection: CoverageSelection }
   | { kind: 'algo-category'; category: string }
-  | { kind: 'cert'; title: string; certKey: string }
 
 export function screenTitle(screen: CenterScreen): string {
   if (screen.kind === 'list') return TRAINING_STOP_TITLES[screen.stop]
   if (screen.kind === 'area') return screen.areaName
   if (screen.kind === 'algo-category') return screen.category
-  if (screen.kind === 'cert') return screen.title
   return screen.selection.kind === 'ictl'
     ? screen.selection.task.title
     : screen.selection.algorithmName
@@ -46,8 +48,6 @@ export type PaneScreen =
   | { kind: 'evaluate-algorithm'; soldier: ClinicMedic; algorithmId: string; algorithmName: string }
   | { kind: 'record'; record: TaskRecord }
   | { kind: 'week'; start: number }
-  | { kind: 'cert'; certId: string; soldier: ClinicMedic }
-  | { kind: 'cert-new'; soldier: ClinicMedic }
 
 export function paneSoldierOf(pane: PaneScreen): ClinicMedic | null {
   if (pane.kind === 'week') return null
@@ -58,8 +58,6 @@ export function paneTitleOf(pane: PaneScreen): string {
   if (pane.kind === 'evaluate-task') return pane.taskTitle
   if (pane.kind === 'evaluate-algorithm') return pane.algorithmName
   if (pane.kind === 'week') return `Week of ${weekStartLabel(pane.start)}`
-  if (pane.kind === 'cert-new') return 'New certification'
-  if (pane.kind === 'cert') return 'Certification'
   return recordItemLabel(pane.record.completion.trainingItemId)
 }
 

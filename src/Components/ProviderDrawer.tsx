@@ -8,6 +8,7 @@ import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import { SearchInput } from '@/Components/primitives/SearchInput'
+import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives/SearchDropdown'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { AddFab } from '@/Components/primitives/AddFab'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -23,7 +24,7 @@ import { useProviderEncoded } from '../Hooks/useProviderEncoded'
 import { ProviderNote, MedicContextCard, MedicSectionFrame, type ProviderSection } from './Provider/ProviderNote'
 import { MEDIC_FIELD_TITLES, MEDIC_FIELD_KEYS, medicFieldText, type MedicField } from './Provider/medicFields'
 import { ProviderNoteOutput, providerNoteTitle, useProviderNoteOutput } from './Provider/ProviderNoteOutput'
-import { ProviderTemplateTree } from './Provider/ProviderTemplateTree'
+import { ProviderTemplateTree, templateFieldPreview } from './Provider/ProviderTemplateTree'
 import { TemplateDetailBody } from './Provider/ProviderTemplateDetail'
 import { TextSectionEditor } from './Provider/ProviderPaneSections'
 import { usePEPaneScreens, PECenter, PEBody } from './Provider/ProviderPESections'
@@ -129,7 +130,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const { profile, updateProfile, syncProfileField } = useUserProfile()
   const { orderTags: planOrderTags, instructionTags: planInstructionTags, orderSets: planOrderSets } = useMergedNoteContent()
   const templates = profile.providerNoteTemplates ?? []
-  const orderSetsForExport = profile.planOrderSets ?? []
+  const orderSetsForExport = planOrderSets
 
   const [templateDrawerOpen, setTemplateDrawerOpen] = useState(false)
 
@@ -243,12 +244,12 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
 
     let planText = expandTemplateText(template.planText, template.planExpanderAbbrs, template.planExpanderAbbr, expanders)
     if (!planText && template.planOrderSetId) {
-      const orderSet = (profile.planOrderSets ?? []).find(os => os.id === template.planOrderSetId)
+      const orderSet = planOrderSets.find(os => os.id === template.planOrderSetId)
       if (orderSet) planText = generatePlanFromOrderSet(orderSet)
     }
     setPlanNote(planText)
     setPlanState(planText ? parsePlanState(planText, planOrderTags, planInstructionTags) : null)
-  }, [profile.textExpanders, profile.planOrderSets, expandTemplateText, generatePlanFromOrderSet, planOrderTags, planInstructionTags])
+  }, [profile.textExpanders, planOrderSets, expandTemplateText, generatePlanFromOrderSet, planOrderTags, planInstructionTags])
 
   const seedPe = useCallback((restored: PEState | null, text: string | undefined) => {
     const next = restored ?? (text ? parsePEText(text, 'A') : null)
@@ -563,7 +564,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
           icon={Pencil}
           iconSize={16}
           label="Edit"
-          onClick={() => { handleTemplateEdit(selectedTemplate, new DOMRect()); nav.push('editor') }}
+          onClick={() => { handleTemplateEdit(selectedTemplate); nav.push('editor') }}
         />
       ) : null,
       rightFooter: selectedTemplate ? (
@@ -577,7 +578,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         </FooterPill>
       ) : undefined,
       render: () => selectedTemplate
-        ? <TemplateDetailBody template={selectedTemplate} expanders={profile.textExpanders ?? []} orderSets={profile.planOrderSets} />
+        ? <TemplateDetailBody template={selectedTemplate} expanders={profile.textExpanders ?? []} orderSets={planOrderSets} />
         : null,
     },
     's-cc': {
@@ -625,6 +626,12 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const desktopHeaderRight = (
     <HeaderPill>
       <PillButton icon={ScanLine} iconSize={20} onClick={handleExpandImport} label="Import Medic Note" />
+      <ProviderTemplateMenu
+        templates={templates}
+        orderSets={orderSetsForExport}
+        onNew={handleNewTemplate}
+        variant="header"
+      />
       <PillButton icon={X} onClick={handleClose} label="Close" />
     </HeaderPill>
   )
@@ -635,6 +642,47 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   ], [handleExpandImport])
 
   const headerTitle = providerNoteTitle(importedMedicNote, chiefComplaint) || 'Blank Note'
+
+  const templateHits = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase()
+    if (isMobile || !q) return []
+    return templates.filter(t =>
+      t.name.toLowerCase().includes(q) || templateFieldPreview(t).toLowerCase().includes(q),
+    )
+  }, [isMobile, templateSearch, templates])
+
+  const templateDropdown = useMemo(() => {
+    if (isMobile || !templateSearch.trim()) return null
+    return (
+      <SearchDropdownCard ariaLabel="Template search results">
+        {templateHits.length === 0 ? (
+          <div className="px-4 py-6 text-center">
+            <p className="text-[10pt] text-primary">No templates for "{templateSearch.trim()}"</p>
+            <p className="text-[9pt] text-tertiary mt-1">Try a template name or section</p>
+          </div>
+        ) : (
+          <SearchDropdownGroup
+            title="Templates"
+            trailing={<span className="text-[9pt] text-tertiary">{templateHits.length}</span>}
+          >
+            {templateHits.map(t => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => { setTemplateSearch(''); handleApplyTemplate(t) }}
+                className="w-full flex items-center gap-2 py-2 pl-4 pr-4 text-left border-l-2 border-l-transparent hover:bg-secondary/5 transition-colors"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[10pt] font-medium text-primary truncate">{t.name}</span>
+                  <span className="block text-[9pt] text-tertiary truncate mt-0.5">{templateFieldPreview(t)}</span>
+                </span>
+              </button>
+            ))}
+          </SearchDropdownGroup>
+        )}
+      </SearchDropdownCard>
+    )
+  }, [isMobile, templateSearch, templateHits, handleApplyTemplate])
 
   const headerConfig = useMemo(() => {
     if (isMobile) {
@@ -650,10 +698,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     }
     return {
       title: headerTitle,
+      search: { value: templateSearch, onChange: setTemplateSearch, placeholder: 'Search templates', dropdown: templateDropdown },
       rightContent: desktopHeaderRight,
       hideDefaultClose: true,
     }
-  }, [isMobile, desktopHeaderRight, mobileHeaderItems, headerTitle])
+  }, [isMobile, desktopHeaderRight, mobileHeaderItems, headerTitle, templateSearch, templateDropdown])
 
   const providerNote = (
     <ProviderNote
@@ -685,29 +734,15 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         {!isMobile ? (
           <div className="flex h-full">
             <DesktopRail>
-              <div className="shrink-0 px-3 pt-2 pb-1 flex items-center gap-2">
-                <SearchInput
-                  value={templateSearch}
-                  onChange={setTemplateSearch}
-                  placeholder="Search templates"
-                  className="flex-1 min-w-0"
-                />
-                <ProviderTemplateMenu
-                  templates={templates}
-                  orderSets={orderSetsForExport}
-                  onNew={handleNewTemplate}
-                  variant="gear"
-                />
-              </div>
               <div className="flex-1 min-h-0 overflow-y-auto">
                 <ProviderTemplateTree
                   templates={templates}
-                  searchQuery={templateSearch}
                   activeTemplateId={selectedTemplateId}
                   onSelect={handleApplyTemplate}
                   onView={(t) => { setSelectedTemplateId(t.id); setPaneScreen({ key: 'detail' }) }}
                   onEdit={(t) => { handleTemplateEdit(t); setPaneScreen({ key: 'editor' }) }}
                   onDelete={(t) => handleTemplateDelete(t.id)}
+                  onNew={handleNewTemplate}
                 />
               </div>
             </DesktopRail>
@@ -854,6 +889,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
               onSelect={(t) => { handleApplyTemplate(t); setTemplateDrawerOpen(false) }}
               onEdit={handleTemplateEdit}
               onDelete={(t) => handleTemplateDelete(t.id)}
+              onNew={handleNewTemplate}
             />
           </Sheet>
         )}

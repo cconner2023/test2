@@ -736,13 +736,10 @@ export function MessageBubble({
               {renderContent()}
               <div className={`flex items-center gap-1 mt-0.5 ${isImage && !isVoice ? 'px-1.5' : ''} ${isOwn ? 'text-white/60' : 'text-tertiary'}`}>
                 <p className="text-[9pt]">{formatTime(message.createdAt)}</p>
-                {isOwn && message.messageType === 'request' && (
-                  <span className="text-[9pt] italic">Pending</span>
-                )}
-                {isOwn && message.messageType !== 'request' && message.status === 'sending' && (
+                {isOwn && message.status === 'sending' && (
                   <Clock size={10} className="opacity-60" />
                 )}
-                {isOwn && message.messageType !== 'request' && message.status === 'delivered' && (
+                {isOwn && message.status === 'delivered' && (
                   <span className="flex items-center gap-0.5">
                     <CheckCheck size={10} className="opacity-60" />
                     {message.groupId && (message.deliveredTo?.length ?? 0) > 0 && (
@@ -750,7 +747,7 @@ export function MessageBubble({
                     )}
                   </span>
                 )}
-                {isOwn && message.messageType !== 'request' && message.status !== 'sending' && message.status !== 'delivered' && (
+                {isOwn && message.status !== 'sending' && message.status !== 'delivered' && (
                   <Check size={10} className="opacity-60" />
                 )}
               </div>

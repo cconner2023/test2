@@ -198,7 +198,7 @@ export function invalidateDeltaCache(key: string): void {
   mem.delete(key)
 }
 
-/** Drop every memory snapshot whose key starts with `prefix` (e.g. 'cert:'). Pair
+/** Drop every memory snapshot whose key starts with `prefix`. Pair
  *  with the persistence layer's clearAll() to force a fresh cold fetch on next read —
  *  used after a mutation that can't target a single key (no scope id in hand). */
 export function invalidateDeltaCacheByPrefix(prefix: string): void {

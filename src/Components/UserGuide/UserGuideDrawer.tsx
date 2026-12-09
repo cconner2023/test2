@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { X, List } from 'lucide-react';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
 import { Sheet } from '@/Components/primitives/Sheet';
@@ -10,6 +9,8 @@ import { USER_GUIDE_VERSION } from '@/Data/UserGuide';
 import { UserGuideTree } from './UserGuideTree';
 import { UserGuideBody } from './UserGuideBody';
 import { useUserGuideNav } from './useUserGuideNav';
+import { SearchResults } from '../SearchResults';
+import type { SearchResultType } from '@/Types/CatTypes';
 
 interface UserGuideDrawerProps {
     isVisible: boolean;
@@ -22,7 +23,7 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
     const [tocOpen, setTocOpen] = useState(false);
 
     const {
-        query, setQuery, searching, visibleChapters, activeId,
+        query, setQuery, searchHits, visibleChapters, activeId,
         expandedChapters, expandedSections, toggleChapter, toggleSection,
         jumpTo, bodyScrollRef,
     } = useUserGuideNav(isVisible);
@@ -38,11 +39,39 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
         onClose();
     }, [onClose, setQuery]);
 
+    const searchResults = useMemo<SearchResultType[]>(
+        () => searchHits.map(hit => ({
+            type: 'guide-section' as const,
+            id: `guide:${hit.id}`,
+            icon: '📘',
+            text: hit.title,
+            data: { guideSectionId: hit.id, subtitle: hit.context },
+        })),
+        [searchHits],
+    );
+
     const headerConfig = useMemo(() => {
         if (!isMobile) {
             return {
                 title: 'User Guide',
                 hideDefaultClose: true,
+                search: {
+                    value: query,
+                    onChange: setQuery,
+                    placeholder: 'Search the guide',
+                    dropdown: (
+                        <SearchResults
+                            results={searchResults}
+                            searchTerm={query}
+                            onResultClick={(r) => {
+                                const id = r.data?.guideSectionId;
+                                if (!id) return;
+                                setQuery('');
+                                handleJump(id);
+                            }}
+                        />
+                    ),
+                },
                 rightContent: (
                     <HeaderPill>
                         <PillButton icon={X} onClick={handleClose} label="Close" />
@@ -64,11 +93,7 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
                 </div>
             ),
         };
-    }, [isMobile, handleClose]);
-
-    const emptyState = visibleChapters.length === 0 && (
-        <p className="text-[10pt] text-tertiary text-center py-16">No sections match “{query}”.</p>
-    );
+    }, [isMobile, handleClose, query, setQuery, searchResults, handleJump]);
 
     return (
         <>
@@ -89,13 +114,12 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
                         className="h-full overflow-y-auto"
                         style={{ paddingTop: 'var(--drawer-header-h, 3.5rem)' }}
                     >
-                        {emptyState || <UserGuideBody chapters={visibleChapters} isMobile onAction={onAction} />}
+                        <UserGuideBody chapters={visibleChapters} isMobile onAction={onAction} />
                         <p className="text-[9pt] text-tertiary text-center pb-10">User Guide · v{USER_GUIDE_VERSION}</p>
                     </div>
                 ) : (
                     <div className="h-full flex">
                         <DesktopRail>
-                            <RailSearchRow value={query} onChange={setQuery} placeholder="Search the guide" />
                             <div className="flex-1 min-h-0 overflow-y-auto">
                                 <UserGuideTree
                                     chapters={visibleChapters}
@@ -105,13 +129,12 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
                                     onToggleChapter={toggleChapter}
                                     onToggleSection={toggleSection}
                                     onJump={handleJump}
-                                    expandAll={searching}
                                 />
                             </div>
                         </DesktopRail>
                         <div className="relative flex-1 min-w-0">
                             <div ref={bodyScrollRef} className="h-full overflow-y-auto">
-                                {emptyState || <UserGuideBody chapters={visibleChapters} isMobile={false} onAction={onAction} />}
+                                <UserGuideBody chapters={visibleChapters} isMobile={false} onAction={onAction} />
                                 <p className="text-[9pt] text-tertiary text-center pb-10">User Guide · v{USER_GUIDE_VERSION}</p>
                             </div>
                         </div>
@@ -135,7 +158,6 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
                             onToggleChapter={toggleChapter}
                             onToggleSection={toggleSection}
                             onJump={handleJump}
-                            expandAll={searching}
                         />
                     </div>
                 </Sheet>

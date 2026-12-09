@@ -1,11 +1,10 @@
 import { useMemo } from 'react';
-import { TextCursorInput, Layers, Building2 } from 'lucide-react';
+import { Building2, TextCursorInput } from 'lucide-react';
 import type { TextExpander } from '../../Data/User';
-import { isFlatTemplate } from '../../Utilities/templateParser';
-import { SelectBox } from './contentPrimitives';
-
-export const hasBranches = (e: TextExpander): boolean =>
-    !!(e.template && e.template.length > 0 && !isFlatTemplate(e.template));
+import { EmptyState } from '@/Components/primitives/EmptyState';
+import { PageSectionHeader } from '@/Components/primitives/Section';
+import { RowMoreButton } from '@/Components/primitives/ListItemRow';
+import { rowRect } from './contentPrimitives';
 
 export const expansionPreview = (e: TextExpander): string => {
     if (e.template && e.template.length > 0) {
@@ -14,7 +13,7 @@ export const expansionPreview = (e: TextExpander): string => {
                 case 'text': return n.content;
                 case 'step': return `[${n.label}]`;
                 case 'choice': return `[${n.label}]`;
-                case 'branch': return `[${n.triggerField}]`;
+                case 'branch': return `[${n.label || n.triggerField}]`;
             }
         }).join(' - ');
     }
@@ -23,24 +22,14 @@ export const expansionPreview = (e: TextExpander): string => {
 
 interface TextExpanderManagerProps {
     expanders: TextExpander[];
-    onCardTap: (expander: TextExpander, el: HTMLElement) => void;
-    filter: string;
+    filter?: string;
     clinicAbbrSet?: Set<string>;
-    isSupervisorRole?: boolean;
-    selectMode?: boolean;
-    selected?: Set<string>;
-    onToggleSelect?: (expander: TextExpander) => void;
+    onTapRow: (expander: TextExpander, rect: DOMRect) => void;
+    onMore: (expander: TextExpander, rect: DOMRect) => void;
 }
 
 export const TextExpanderManager = ({
-    expanders,
-    onCardTap,
-    filter,
-    clinicAbbrSet,
-    isSupervisorRole = false,
-    selectMode = false,
-    selected,
-    onToggleSelect,
+    expanders, filter = '', clinicAbbrSet, onTapRow, onMore,
 }: TextExpanderManagerProps) => {
     const lc = filter.trim().toLowerCase();
     const visible = useMemo(() => {
@@ -51,58 +40,49 @@ export const TextExpanderManager = ({
         );
     }, [expanders, lc]);
 
-    return (
-        <section className="space-y-3">
-            <div className="rounded-xl bg-themewhite2 overflow-hidden">
-                <div className="px-2 py-2">
-                    {visible.length > 0 ? (
-                        <div className="divide-y divide-tertiary/8">
-                            {visible.map(e => {
-                                const isTemplate = hasBranches(e);
-                                const isClinic = clinicAbbrSet?.has(e.abbr.toLowerCase()) ?? false;
-                                const canEdit = !isClinic || isSupervisorRole;
-                                const selectable = selectMode && canEdit;
-                                const checked = selected?.has(e.abbr) ?? false;
-                                const Icon = isTemplate ? Layers : TextCursorInput;
-                                const iconBg = isClinic ? 'bg-tertiary/10' : isTemplate ? 'bg-themepurple/15' : 'bg-themeblue2/15';
-                                const iconColor = isClinic && !isSupervisorRole ? 'text-tertiary' : isTemplate ? 'text-themepurple' : 'text-themeblue2';
+    if (visible.length === 0) {
+        return (
+            <EmptyState
+                variant="surface"
+                icon={<TextCursorInput className="w-6 h-6" />}
+                title="No matches"
+                className="py-10"
+            />
+        );
+    }
 
-                                return (
-                                    <div
-                                        key={e.abbr}
-                                        role="button"
-                                        onClick={(ev) => {
-                                            if (selectMode) { if (selectable) onToggleSelect?.(e); return; }
-                                            onCardTap(e, ev.currentTarget);
-                                        }}
-                                        className={`flex items-start gap-3 py-2 px-2 rounded-lg transition-colors ${
-                                            selectMode && !canEdit ? 'opacity-50' : 'cursor-pointer active:scale-[0.98] hover:bg-themeblue3/5'
-                                        }`}
-                                    >
-                                        {selectable && <span className="pt-2"><SelectBox checked={checked} /></span>}
-                                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
-                                            <Icon size={14} className={iconColor} />
+    return (
+        <section>
+            <PageSectionHeader>Templates</PageSectionHeader>
+            <div className="rounded-xl bg-themewhite2 overflow-hidden">
+                <div className="divide-y divide-primary/5">
+                    {visible.map(e => {
+                        const isClinic = clinicAbbrSet?.has(e.abbr.toLowerCase()) ?? false;
+                        return (
+                            <div
+                                key={e.abbr}
+                                data-list-row
+                                className="w-full flex items-center gap-3 py-3 px-4 hover:bg-secondary/5 transition-all"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={(ev) => onTapRow(e, rowRect(ev.currentTarget))}
+                                    className="flex items-start gap-2 flex-1 min-w-0 text-left active:scale-[0.99] transition-transform"
+                                >
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                            <p className="text-sm font-medium text-primary truncate">{e.abbr}</p>
+                                            {isClinic && (
+                                                <Building2 size={12} className="text-themeblue2 shrink-0" aria-label="Cluster" />
+                                            )}
                                         </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-1.5">
-                                                <p className="text-sm font-medium text-primary truncate">{e.abbr}</p>
-                                                {isClinic && (
-                                                    <Building2 size={12} className="text-themeblue2 shrink-0" aria-label="Cluster" />
-                                                )}
-                                            </div>
-                                            <p className="text-[9pt] text-tertiary mt-0.5 leading-relaxed">
-                                                {expansionPreview(e)}
-                                            </p>
-                                        </div>
+                                        <p className="text-[9pt] text-tertiary mt-0.5 break-words">{expansionPreview(e)}</p>
                                     </div>
-                                );
-                            })}
-                        </div>
-                    ) : (
-                        <p className="text-[10pt] text-tertiary py-8 text-center">
-                            {lc ? 'No matches' : 'No templates yet — tap + to add one.'}
-                        </p>
-                    )}
+                                </button>
+                                <RowMoreButton onMore={(rect) => onMore(e, rect)} />
+                            </div>
+                        );
+                    })}
                 </div>
             </div>
         </section>

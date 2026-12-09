@@ -42,6 +42,7 @@ export function TrainingSelfPlane({ insets = DEFAULT_INSETS, onSelectLane }: Tra
         level={0}
         explode={false}
         insets={insets}
+        reserve={insets}
         selectedBuildingId={null}
         selectedStemId={null}
         selectedGroupId={null}

@@ -1,89 +1,74 @@
-import { Building2 } from 'lucide-react';
-import { useMemo } from 'react';
 import type { PlanOrderSet, PlanBlockKey } from '../../Data/User';
 import { PLAN_ORDER_CATEGORIES } from '../../Data/User';
 import { planTagDisplay } from '@/Utilities/medTag';
+import { EmptyState } from '@/Components/primitives/EmptyState';
 import { PageSectionHeader } from '@/Components/primitives/Section';
-import { SelectBox } from './contentPrimitives';
+import { RowMoreButton } from '@/Components/primitives/ListItemRow';
+import { rowRect } from './contentPrimitives';
+import { Plus } from 'lucide-react';
 
 const ALL_PLAN_BLOCK_KEYS: PlanBlockKey[] = [...PLAN_ORDER_CATEGORIES, 'instructions'];
 
 export const orderSetTags = (os: PlanOrderSet): string[] =>
     ALL_PLAN_BLOCK_KEYS.flatMap(k => (os.presets[k] ?? []).map(t => planTagDisplay(k, t)));
 
+export const filterOrderSets = (orderSets: PlanOrderSet[], filter: string): PlanOrderSet[] => {
+    const lc = filter.trim().toLowerCase();
+    if (!lc) return orderSets;
+    return orderSets.filter(os =>
+        os.name.toLowerCase().includes(lc) ||
+        orderSetTags(os).some(t => t.toLowerCase().includes(lc))
+    );
+};
+
 interface OrderSetManagerProps {
     orderSets: PlanOrderSet[];
-    clinicOrderSetIds: Set<string>;
-    isSupervisorRole?: boolean;
-    filter?: string;
-    onTapRow: (os: PlanOrderSet, el: HTMLElement) => void;
-    selectMode?: boolean;
-    selectedIds?: Set<string>;
-    onToggleSelect?: (os: PlanOrderSet) => void;
+    onAdd?: () => void;
+    onTapRow: (os: PlanOrderSet, rect: DOMRect) => void;
+    onMore: (os: PlanOrderSet, rect: DOMRect) => void;
 }
 
-export const OrderSetManager = ({
-    orderSets, clinicOrderSetIds, isSupervisorRole, filter = '', onTapRow,
-    selectMode = false, selectedIds, onToggleSelect,
-}: OrderSetManagerProps) => {
-    const lc = filter.trim().toLowerCase();
-    const visibleSets = useMemo(() => {
-        if (!lc) return orderSets;
-        return orderSets.filter(os =>
-            os.name.toLowerCase().includes(lc) ||
-            orderSetTags(os).some(t => t.toLowerCase().includes(lc))
-        );
-    }, [orderSets, lc]);
+export const OrderSetManager = ({ orderSets, onAdd, onTapRow, onMore }: OrderSetManagerProps) => {
+    if (orderSets.length === 0 && !onAdd) return null;
 
     return (
         <section>
             <PageSectionHeader>Order Sets</PageSectionHeader>
-            <div className="rounded-xl bg-themewhite2 overflow-hidden">
-                <div className="px-4 py-3">
-                    {visibleSets.length > 0 ? (
-                        <div className="space-y-0.5">
-                            {visibleSets.map(os => {
-                                const tags = orderSetTags(os);
-                                const isClinic = clinicOrderSetIds.has(os.id);
-                                const canEdit = !isClinic || (isSupervisorRole ?? false);
-                                const selectable = selectMode && canEdit;
-                                const checked = selectedIds?.has(os.id) ?? false;
-                                return (
+            {orderSets.length === 0 ? (
+                <EmptyState
+                    title="No order sets yet"
+                    action={{ icon: Plus, label: 'New order set', onClick: () => onAdd?.() }}
+                />
+            ) : (
+                <div className="rounded-xl bg-themewhite2 overflow-hidden">
+                    <div className="divide-y divide-primary/5">
+                        {orderSets.map(os => {
+                            const tags = orderSetTags(os);
+                            return (
+                                <div
+                                    key={os.id}
+                                    data-list-row
+                                    className="w-full flex items-center gap-3 py-3 px-4 hover:bg-secondary/5 transition-all"
+                                >
                                     <button
-                                        key={os.id}
                                         type="button"
-                                        disabled={selectMode && !canEdit}
-                                        onClick={(e) => {
-                                            if (selectMode) { if (selectable) onToggleSelect?.(os); return; }
-                                            onTapRow(os, e.currentTarget);
-                                        }}
-                                        className="w-full text-left py-2 px-2 rounded-lg cursor-pointer active:scale-[0.98] disabled:active:scale-100 disabled:opacity-50 hover:bg-tertiary/5 transition-all"
+                                        onClick={(e) => onTapRow(os, rowRect(e.currentTarget))}
+                                        className="flex items-start gap-2 flex-1 min-w-0 text-left active:scale-[0.99] transition-transform"
                                     >
-                                        <div className="flex items-center gap-2.5">
-                                            {selectable && <SelectBox checked={checked} />}
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-center">
-                                                    <p className="text-sm font-medium text-primary truncate">{os.name}</p>
-                                                    {isClinic && (
-                                                        <Building2 size={12} className="text-themeblue2 shrink-0 ml-1.5" aria-label="Cluster" />
-                                                    )}
-                                                </div>
-                                                {tags.length > 0 && (
-                                                    <p className="text-[9pt] text-tertiary mt-0.5 pl-0.5 break-words">{tags.join(', ')}</p>
-                                                )}
-                                            </div>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-sm font-medium text-primary truncate">{os.name}</p>
+                                            {tags.length > 0 && (
+                                                <p className="text-[9pt] text-tertiary mt-0.5 break-words">{tags.join(', ')}</p>
+                                            )}
                                         </div>
                                     </button>
-                                );
-                            })}
-                        </div>
-                    ) : (
-                        <p className="text-[10pt] text-tertiary py-4 text-center">
-                            {lc ? 'No matches' : 'No order sets configured'}
-                        </p>
-                    )}
+                                    <RowMoreButton onMore={(rect) => onMore(os, rect)} />
+                                </div>
+                            );
+                        })}
+                    </div>
                 </div>
-            </div>
+            )}
         </section>
     );
 };

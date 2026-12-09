@@ -1,29 +1,31 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import { Check, User, Building2, TextCursorInput, Layers } from 'lucide-react';
+import { useState, useCallback, useEffect, useMemo, type ReactNode } from 'react';
+import { Check, Trash2 } from 'lucide-react';
 import { PillButton } from '@/Components/primitives/HeaderPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import { ContentStack } from './contentPrimitives';
 import type { TextExpander } from '../../Data/User';
 import type { TemplateNode } from '../../Data/TemplateTypes';
-import type { FieldInfo } from '../../Utilities/templateParser';
-import { templateNodesToFieldText, parseFieldText, isFlatTemplate } from '../../Utilities/templateParser';
 import {
-    TemplateNodeList,
-    AddStepHeader,
-    makeTemplateScreens,
+    StepFields,
+    StepListEditor,
+    StepsFooter,
+    getList,
+    setList,
     makeNode,
+    nodeTypeLabel,
+    pathKey,
+    pruneSteps,
+    trimEnds,
+    type ListPath,
 } from './TemplateBuilder';
-import { FieldTextEditor, type FieldEditorHandle } from './FieldTextEditor';
-import { InsertFieldForm, FieldInsertButton, buildFieldInfo, emptyInsertDraft, type InsertDraft, type FieldType } from './InsertFieldButton';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import type { StackNav } from '@/Components/stackNav';
-import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
-import { TextInput } from '@/Components/primitives/FormInputs';
+import { TextInput, PickerInput } from '@/Components/primitives/FormInputs';
 
 export type ExpanderScope = 'personal' | 'clinic';
 
 export type TextExpanderEditState =
-    | { mode: 'new'; type: 'simple' | 'template'; anchor: DOMRect | null; source: ExpanderScope; seed?: TextExpander }
+    | { mode: 'new'; anchor: DOMRect | null; source: ExpanderScope; seed?: TextExpander }
     | { mode: 'edit'; expander: TextExpander; anchor: DOMRect | null; source: ExpanderScope };
 
 interface Props {
@@ -35,12 +37,15 @@ interface Props {
     cardHost?: CardMorphHost;
 }
 
-const initialModeFromState = (state: TextExpanderEditState | null): 'simple' | 'template' => {
-    if (!state) return 'simple';
-    if (state.mode === 'new') return state.type;
-    const tpl = state.expander.template;
-    if (tpl && tpl.length > 0 && !isFlatTemplate(tpl)) return 'template';
-    return 'simple';
+const SCOPE_OPTIONS = [
+    { value: 'personal', label: 'Personal' },
+    { value: 'clinic', label: 'Cluster' },
+] as const;
+
+const seedSteps = (seed: TextExpander): TemplateNode[] => {
+    if (seed.template && seed.template.length > 0) return seed.template;
+    if (seed.expansion) return [{ type: 'text', content: seed.expansion }];
+    return [];
 };
 
 export const TextExpanderEditPopover = ({
@@ -52,44 +57,22 @@ export const TextExpanderEditPopover = ({
     const originalSource = state?.source ?? 'personal';
 
     const [abbr, setAbbr] = useState('');
-    const [mode, setMode] = useState<'simple' | 'template'>('simple');
     const [source, setSource] = useState<ExpanderScope>('personal');
-    const [expansion, setExpansion] = useState('');
-    const [fields, setFields] = useState<Record<string, FieldInfo>>({});
-    const [templateNodes, setTemplateNodes] = useState<TemplateNode[]>([]);
+    const [steps, setSteps] = useState<TemplateNode[]>([]);
+    const [selection, setSelection] = useState<Record<string, number>>({});
     const [abbrError, setAbbrError] = useState('');
-
-    const navRef = useRef<StackNav | null>(null);
-
-    const fieldEditorRef = useRef<FieldEditorHandle>(null);
-    const [insertDraft, setInsertDraft] = useState<InsertDraft>(emptyInsertDraft);
-    const insertFormStage = insertDraft.type !== null;
-    const pickInsertType = useCallback((t: FieldType) => setInsertDraft(d => ({ ...d, type: t })), []);
-    const closeInsert = useCallback(() => setInsertDraft(emptyInsertDraft), []);
-    const commitInsert = useCallback(() => {
-        const built = buildFieldInfo(insertDraft);
-        if (!built) return;
-        closeInsert();
-        requestAnimationFrame(() => fieldEditorRef.current?.insertField(built.label, built.field));
-    }, [insertDraft, closeInsert]);
 
     useEffect(() => {
         if (!state) return;
-        const seed = state.mode === 'edit'
-            ? state.expander
-            : state.seed ?? { abbr: '', expansion: '' };
-        const flatResult = seed.template?.length && isFlatTemplate(seed.template)
-            ? templateNodesToFieldText(seed.template)
-            : null;
+        const seed = state.mode === 'edit' ? state.expander : state.seed ?? { abbr: '', expansion: '' };
         setAbbr(seed.abbr ?? '');
-        setMode(initialModeFromState(state));
         setSource(state.source);
-        setExpansion(flatResult?.text ?? seed.expansion ?? '');
-        setFields(flatResult?.fields ?? {});
-        setTemplateNodes(seed.template ?? []);
+        setSteps(seedSteps(seed));
+        setSelection({});
         setAbbrError('');
-        setInsertDraft(emptyInsertDraft);
     }, [state]);
+
+    const body = useMemo(() => trimEnds(pruneSteps(steps)), [steps]);
 
     const handleSave = useCallback(() => {
         if (!state) return;
@@ -106,136 +89,142 @@ export const TextExpanderEditPopover = ({
             return;
         }
 
-        if (mode === 'simple' && !expansion.trim()) return;
-        if (mode === 'template' && templateNodes.length === 0) return;
+        if (body.length === 0) return;
 
-        let entry: TextExpander;
-        if (mode === 'template') {
-            entry = { abbr: trimmed, expansion: '', template: templateNodes };
-        } else {
-            const hasFields = Object.keys(fields).some(
-                label => expansion.includes(`[${label}]`),
-            );
-            if (hasFields) {
-                const nodes = parseFieldText(expansion, fields);
-                entry = { abbr: trimmed, expansion: '', template: nodes };
-            } else {
-                entry = { abbr: trimmed, expansion: expansion.trim() };
-            }
-        }
+        const only = body.length === 1 ? body[0] : null;
+        const entry: TextExpander = only && only.type === 'text'
+            ? { abbr: trimmed, expansion: only.content }
+            : { abbr: trimmed, expansion: '', template: body };
 
         onSave(entry, source, isNew ? undefined : editing?.abbr, isNew ? undefined : originalSource);
-    }, [state, abbr, mode, source, originalSource, expansion, fields, templateNodes, existingAbbrs, editing, isNew, onSave]);
+    }, [state, abbr, source, originalSource, body, existingAbbrs, editing, isNew, onSave]);
 
-    const saveDisabled = mode === 'simple'
-        ? !expansion.trim() || !abbr.trim()
-        : templateNodes.length === 0 || !abbr.trim();
+    const selectedAt = useCallback((path: ListPath) => selection[pathKey(path)] ?? -1, [selection]);
+    const select = useCallback((path: ListPath, index: number) =>
+        setSelection(prev => ({ ...prev, [pathKey(path)]: index })), []);
 
-    const scopeWord = source === 'clinic' ? 'Cluster' : 'Personal';
-    const kindWord = mode === 'template' ? 'template' : 'shortcut';
-    const titleText = isNew
-        ? (isSupervisorRole ? `New ${scopeWord} ${kindWord}` : `New ${kindWord}`)
-        : (isSupervisorRole ? `Edit ${scopeWord} ${kindWord}` : `Edit ${kindWord}`);
+    const writeList = useCallback((path: ListPath, next: TemplateNode[]) =>
+        setSteps(prev => setList(prev, path, next)), []);
 
-    const modifierItems: ContextMenuItem[] = [];
-    if (isSupervisorRole) {
-        modifierItems.push({
-            key: 'scope',
-            label: source === 'clinic' ? 'Cluster' : 'Personal',
-            icon: source === 'clinic' ? Building2 : User,
-            submenu: [
-                { key: 'personal', label: 'Personal', icon: User, selected: source === 'personal', onAction: () => setSource('personal') },
-                { key: 'clinic', label: 'Cluster', icon: Building2, selected: source === 'clinic', onAction: () => setSource('clinic') },
-            ],
-        });
-    }
-    modifierItems.push({
-        key: 'type',
-        label: mode === 'template' ? 'Template' : 'Simple',
-        icon: mode === 'template' ? Layers : TextCursorInput,
-        submenu: [
-            { key: 'simple', label: 'Simple', icon: TextCursorInput, selected: mode === 'simple', onAction: () => setMode('simple') },
-            { key: 'template', label: 'Template', icon: Layers, selected: mode === 'template', onAction: () => setMode('template') },
-        ],
-    });
+    const openStep = useCallback((path: ListPath, index: number, nav: StackNav, fresh?: boolean) => {
+        select(path, index);
+        nav.push('step', { path, index, fresh });
+    }, [select]);
 
-    const handleAddRoot = useCallback((type: TemplateNode['type']) => {
-        setTemplateNodes(prev => [...prev, makeNode(type)]);
-        navRef.current?.push('tpl-node', { path: [], index: templateNodes.length });
-    }, [templateNodes.length]);
+    const addStep = useCallback((path: ListPath, type: TemplateNode['type'], nav: StackNav) => {
+        const index = getList(steps, path).length;
+        setSteps(prev => setList(prev, path, [...getList(prev, path), makeNode(type)]));
+        openStep(path, index, nav, true);
+    }, [steps, openStep]);
 
-    const templateScreens = makeTemplateScreens({
-        nodes: templateNodes,
-        onChange: setTemplateNodes,
-        navRef,
-    });
+    const removeStep = useCallback((path: ListPath, index: number) => {
+        writeList(path, getList(steps, path).filter((_, i) => i !== index));
+        const current = selectedAt(path);
+        select(path, index === current ? -1 : current > index ? current - 1 : current);
+    }, [steps, writeList, selectedAt, select]);
 
-    const insertValid = !!buildFieldInfo(insertDraft);
+    const saveDisabled = body.length === 0 || !abbr.trim();
+
+    const headerFields: ReactNode = (
+        <>
+            {isSupervisorRole && (
+                <PickerInput
+                    value={source}
+                    onChange={(v) => setSource(v as ExpanderScope)}
+                    options={SCOPE_OPTIONS}
+                    placeholder="Scope"
+                />
+            )}
+            <TextInput
+                value={abbr}
+                onChange={(v) => { setAbbr(v); setAbbrError(''); }}
+                placeholder="e.g. htn, sob, cva"
+                hint={abbrError || null}
+            />
+        </>
+    );
+
+    const renderQueue = (path: ListPath, nav: StackNav) => (
+        <StepListEditor
+            nodes={getList(steps, path)}
+            selected={selectedAt(path)}
+            onOpen={(index) => openStep(path, index, nav)}
+            onSelect={(index) => select(path, index)}
+            onChange={(next) => writeList(path, next)}
+            header={path.length === 0 ? headerFields : undefined}
+        />
+    );
+
+    const renderFooter = (path: ListPath, nav: StackNav) =>
+        <StepsFooter onAdd={(type) => addStep(path, type, nav)} />;
+
+    type StepParams = { path: ListPath; index: number; fresh?: boolean };
 
     const screens = {
-        shortcut: {
-            title: insertFormStage ? 'Insert field' : titleText,
-            onBack: insertFormStage ? () => closeInsert() : undefined,
-            headerLeft: insertFormStage ? undefined : <OverlayHeaderMenu items={modifierItems} align="left" />,
-            footer: insertFormStage || mode !== 'simple' ? undefined : (
-                <FieldInsertButton type={insertDraft.type} onPick={pickInsertType} />
+        steps: {
+            title: isNew ? 'New template' : 'Edit template',
+            footer: (_p: unknown, nav: StackNav) => renderFooter([], nav),
+            headerActions: !saveDisabled
+                ? <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />
+                : undefined,
+            render: (_p: unknown, nav: StackNav) => renderQueue([], nav),
+        },
+        path: {
+            title: (p: { path: ListPath }) => {
+                const last = p.path[p.path.length - 1];
+                return last ? `Path: ${last.option}` : 'Path';
+            },
+            footer: (p: { path: ListPath }, nav: StackNav) => renderFooter(p.path, nav),
+            headerActions: (_p: { path: ListPath }, nav: StackNav) => (
+                <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={() => nav.pop()} />
             ),
-            headerActions: insertFormStage ? (
-                insertValid && <PillButton icon={Check} iconSize={18} accent="success" label="Insert" onClick={commitInsert} />
-            ) : (
-                <>
-                    {mode === 'template' && <AddStepHeader onPick={handleAddRoot} />}
-                    {!saveDisabled && <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />}
-                </>
+            render: (p: { path: ListPath }, nav: StackNav) => renderQueue(p.path, nav),
+        },
+        step: {
+            title: (p: StepParams) => {
+                const node = getList(steps, p.path)[p.index];
+                if (!node) return 'Step';
+                return `${p.fresh ? 'Insert' : 'Edit'} ${nodeTypeLabel(node.type)}`;
+            },
+            headerLeft: (p: StepParams, nav: StackNav) => (
+                <OverlayHeaderMenu
+                    align="left"
+                    items={[{
+                        key: 'delete',
+                        label: 'Delete',
+                        icon: Trash2,
+                        destructive: true,
+                        onAction: () => { removeStep(p.path, p.index); nav.pop(); },
+                    }]}
+                />
             ),
-            render: (_: unknown, nav: StackNav) => (
-                <div className="px-4 pb-3 space-y-3">
-                    <div className={insertFormStage ? 'hidden' : ''}>
-                        <TextInput
-                            value={abbr}
-                            onChange={(v) => { setAbbr(v); setAbbrError(''); }}
-                            placeholder="e.g. htn, sob, cva"
-                            hint={abbrError || null}
+            headerActions: (_p: StepParams, nav: StackNav) => (
+                <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={() => nav.pop()} />
+            ),
+            render: (p: StepParams, nav: StackNav) => {
+                const list = getList(steps, p.path);
+                const node = list[p.index];
+                if (!node) return null;
+                return (
+                    <div className="pb-8">
+                        <StepFields
+                            node={node}
+                            onChange={(next) => writeList(p.path, list.map((n, i) => i === p.index ? next : n))}
+                            root={steps}
+                            onDrill={(option) => nav.push('path', { path: [...p.path, { index: p.index, option }] })}
                         />
                     </div>
-
-                    {mode === 'simple' ? (
-                        <>
-                            <div className={`rounded-xl bg-themewhite2 px-3 py-2.5${insertFormStage ? ' hidden' : ''}`}>
-                                <FieldTextEditor
-                                    ref={fieldEditorRef}
-                                    hidden={insertFormStage}
-                                    value={expansion}
-                                    onChange={setExpansion}
-                                    fields={fields}
-                                    onFieldsChange={setFields}
-                                    placeholder="Text that replaces the shortcut..."
-                                />
-                            </div>
-                            {insertFormStage && (
-                                <InsertFieldForm draft={insertDraft} onChange={setInsertDraft} />
-                            )}
-                        </>
-                    ) : (
-                        <TemplateNodeList
-                            nodes={templateNodes}
-                            showFab={false}
-                            onEdit={(index) => nav.push('tpl-node', { path: [], index })}
-                        />
-                    )}
-                </div>
-            ),
+                );
+            },
         },
-        ...templateScreens,
     };
 
     return (
         <ContentStack
             isOpen={isOpen}
             onClose={onClose}
-            initial={{ key: 'shortcut' }}
+            initial={{ key: 'steps' }}
             screens={screens}
-            navRef={navRef}
             cardHost={cardHost}
         />
     );

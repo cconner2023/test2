@@ -10,7 +10,8 @@ import { PaneCard } from '@/Components/primitives/PaneCard'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3CardColumn } from './TC3CardColumn'
-import { CasualtyList } from './CasualtyList'
+import { CasualtyList, CasualtyRailRow, casualtyName } from './CasualtyList'
+import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives/SearchDropdown'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { orderByPriority, buildCasualtyStops } from './casualtyOrder'
 import { TC3DetailContext, type TC3DetailValue } from './TC3DetailContext'
@@ -23,6 +24,7 @@ interface TC3DrawerProps {
 export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3DrawerProps) {
   const isMobile = useIsMobile()
   const [rosterOpen, setRosterOpen] = useState(false)
+  const [rosterQuery, setRosterQuery] = useState('')
 
   const card = useTC3Store((s) => s.card)
   const casualtyQueue = useTC3Store((s) => s.casualtyQueue)
@@ -46,6 +48,27 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
       if (id !== card.id) restoreFromQueue(id)
     },
     [card.id, restoreFromQueue],
+  )
+
+  const rosterHits = useMemo(() => {
+    const q = rosterQuery.trim().toLowerCase()
+    if (isMobile || !q) return []
+    const all = orderByPriority([
+      { card, isActive: true },
+      ...casualtyQueue.map((e) => ({ card: e.card, isActive: false })),
+    ])
+    const labels = new Map(buildCasualtyStops(all.map((r) => r.card)).map((st) => [st.id, st.label]))
+    return all
+      .map((r) => ({ ...r, code: labels.get(r.card.id) ?? '' }))
+      .filter((r) => `${r.code} ${casualtyName(r.card)} ${r.card.casualty.battleRosterNo}`.toLowerCase().includes(q))
+  }, [card, casualtyQueue, rosterQuery, isMobile])
+
+  const handleRosterPick = useCallback(
+    (cardId: string, isActive: boolean) => {
+      setRosterQuery('')
+      if (!isActive) restoreFromQueue(cardId)
+    },
+    [restoreFromQueue],
   )
 
   const paneRef = useRef<HTMLDivElement>(null)
@@ -102,6 +125,33 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
     : {
         title: 'TC3',
         hideDefaultClose: true,
+        search: {
+          value: rosterQuery,
+          onChange: setRosterQuery,
+          placeholder: 'Search casualties',
+          dropdown: rosterQuery.trim() ? (
+            <SearchDropdownCard ariaLabel="Casualty search results">
+              {rosterHits.length === 0 ? (
+                <div className="px-4 py-6 text-center">
+                  <p className="text-[10pt] text-primary">No casualties match "{rosterQuery.trim()}"</p>
+                  <p className="text-[9pt] text-tertiary mt-1">Try a name or battle roster number</p>
+                </div>
+              ) : (
+                <SearchDropdownGroup title="Casualties">
+                  {rosterHits.map((r) => (
+                    <CasualtyRailRow
+                      key={r.card.id}
+                      card={r.card}
+                      code={r.code}
+                      active={r.isActive}
+                      onClick={() => handleRosterPick(r.card.id, r.isActive)}
+                    />
+                  ))}
+                </SearchDropdownGroup>
+              )}
+            </SearchDropdownCard>
+          ) : null,
+        },
         rightContent: (
           <HeaderPill>
             {rosterActions}

@@ -15,6 +15,7 @@ export interface ActionRowProps {
   label: string
   onClick?: () => void
   tone?: ActionRowTone
+  iconSize?: number
   pad?: string
   press?: string
   divider?: boolean
@@ -28,6 +29,7 @@ export function ActionRow({
   label,
   onClick,
   tone = 'default',
+  iconSize = 16,
   pad = 'px-4 py-3',
   press = 'active:scale-95',
   divider = false,
@@ -39,7 +41,7 @@ export function ActionRow({
   const content = (
     <>
       <span className="truncate">{label}</span>
-      <Icon size={16} className="shrink-0" />
+      <Icon size={iconSize} className="shrink-0" />
     </>
   )
 

@@ -280,6 +280,7 @@ export const NoteHPIEditor = ({
                 }}
                 onDismissDropdown={dismissDropdown}
                 onEndSession={endSession}
+                anchorRef={inputRef}
             />
         )}
     </div>

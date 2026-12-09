@@ -6,9 +6,8 @@
  */
 
 export const supabaseTables = {
-  profiles:              { owner: 'auth',      readers: ['authService', 'certificationService', 'supervisorService', 'feedbackService', 'activityHeartbeat', 'adminService'], writers: ['authService', 'certificationService', 'activityHeartbeat'] },
+  profiles:              { owner: 'auth',      readers: ['authService', 'supervisorService', 'feedbackService', 'activityHeartbeat', 'adminService'], writers: ['authService', 'activityHeartbeat'] },
   clinics:               { owner: 'admin',     readers: ['authService', 'cryptoService', 'supervisorService', 'adminService'], writers: ['adminService'] },
-  certifications:        { owner: 'settings',  readers: ['certificationService'], writers: ['certificationService'] },
   account_requests:      { owner: 'admin',     readers: ['adminService', 'accountRequestService'], writers: ['accountRequestService', 'adminService'] },
   signal_key_bundles:    { owner: 'messaging', readers: ['signal/signalService'], writers: ['signal/signalService', 'signal/vaultDevice', 'signal/clinicVaultDevice'] },
   signal_messages:       { owner: 'messaging', readers: ['signal/vaultDevice', 'signal/clinicVaultDevice', 'signal/supabaseTransport'], writers: ['signal/supabaseTransport'] },

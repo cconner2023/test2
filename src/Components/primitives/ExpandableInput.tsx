@@ -216,7 +216,7 @@ export function ExpandableInput({
         onClick,
         placeholder,
         className: `${className} flex-1 min-w-0`,
-        style: touch && hasSuggestions ? { scrollMarginBottom: EXPANDER_BAR_H } : undefined,
+        style: touch && (hasSuggestions || templateSession.isActive) ? { scrollMarginBottom: EXPANDER_BAR_H } : undefined,
         role: 'combobox' as const,
         'aria-expanded': hasSuggestions,
         'aria-autocomplete': 'list' as const,
@@ -275,6 +275,7 @@ export function ExpandableInput({
                     }}
                     onDismissDropdown={dismissDropdown}
                     onEndSession={endSession}
+                    anchorRef={inputRef}
                 />
             )}
             {showTemplatesTrigger && !hasSuggestions && (
@@ -291,7 +292,7 @@ export function ExpandableInput({
                         style={{ borderRadius: touch ? 12 : 10 }}
                         className={`relative shrink-0 flex items-center justify-center active:scale-95 transition-all duration-200 ${TOUCH_HIT} ${
                             touch ? 'w-11 h-11' : 'w-9 h-9'
-                        } ${pickerOpen ? 'bg-themeblue2/20 text-primary' : 'bg-themewhite2 text-themeblue1'}`}
+                        } ${pickerOpen ? 'bg-themeblue2 text-white' : 'bg-themeblue3 text-white'}`}
                     >
                         <Brackets size={touch ? 22 : 20} />
                     </button>

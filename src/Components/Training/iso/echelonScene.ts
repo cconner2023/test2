@@ -5,12 +5,13 @@ import type { ClinicMedic } from '../../../Types/SupervisorTestTypes'
 export const PAD_W = 100
 export const PAD_H = 64
 export const LEVEL_GAP = 56
-export const BUILDING_TOP = 12
 export const STEM_INSET = 0.14
 export const STEM_SPREAD = 0.72
 export const FOCUS_RECT_FRACTION = 0.4
 export const FOCUS_CELLS = 2.2
 export const FOCUS_SPAN_FRACTION = 0.18
+export const USER_CELL = 11
+export const ROOM_GAP = 2.5
 
 export const SELF_LEVEL = 0
 export const SUBORDINATE_LEVEL = -1
@@ -92,25 +93,6 @@ export function stemWindow(count: number, rect: SceneRect): { w: number; h: numb
   }
 }
 
-function gridRects(count: number, box: SceneRect, gap: number): SceneRect[] {
-  if (count <= 0) return []
-  const { cols, rows } = packGrid(count, box)
-  const cellW = (box.w - gap * (cols + 1)) / cols
-  const cellH = (box.h - gap * (rows + 1)) / rows
-  const out: SceneRect[] = []
-  for (let i = 0; i < count; i++) {
-    const c = i % cols
-    const r = Math.floor(i / cols)
-    out.push({
-      x: box.x + gap + c * (cellW + gap),
-      y: box.y + gap + r * (cellH + gap),
-      w: Math.max(cellW, 4),
-      h: Math.max(cellH, 4),
-    })
-  }
-  return out
-}
-
 function stemSpots(count: number, rect: SceneRect): [number, number][] {
   if (count <= 0) return []
   const { cols, rows } = packGrid(count, rect)
@@ -124,6 +106,80 @@ function stemSpots(count: number, rect: SceneRect): [number, number][] {
     ])
   }
   return out
+}
+
+function boxFor(area: number): SceneRect {
+  const aspect = PAD_W / PAD_H
+  let w = Math.sqrt(Math.max(area, USER_CELL * USER_CELL) * aspect)
+  let h = w / aspect
+  const k = Math.min(1, (PAD_W - 6) / w, (PAD_H - 6) / h)
+  w *= k
+  h *= k
+  return { x: (PAD_W - w) / 2, y: (PAD_H - h) / 2, w, h }
+}
+
+function worstAspect(areas: number[], length: number): number {
+  let sum = 0
+  for (const a of areas) sum += a
+  const thick = sum / length
+  if (thick <= 0) return Infinity
+  let worst = 1
+  for (const a of areas) {
+    const ext = a / thick
+    if (ext <= 0) return Infinity
+    worst = Math.max(worst, thick / ext, ext / thick)
+  }
+  return worst
+}
+
+function treemap(tiles: { id: string; weight: number }[], box: SceneRect): Map<string, SceneRect> {
+  const out = new Map<string, SceneRect>()
+  let total = 0
+  for (const t of tiles) total += t.weight
+  if (tiles.length === 0 || total <= 0) return out
+  const scale = (box.w * box.h) / total
+  const queue = [...tiles].sort((a, b) => b.weight - a.weight).map(t => ({ id: t.id, area: t.weight * scale }))
+  let x = box.x
+  let y = box.y
+  let w = box.w
+  let h = box.h
+  let i = 0
+  while (i < queue.length) {
+    const vertical = w >= h
+    const length = Math.max(vertical ? h : w, 0.001)
+    const row = [queue[i]]
+    i += 1
+    while (i < queue.length) {
+      const now = worstAspect(row.map(r => r.area), length)
+      const next = worstAspect([...row.map(r => r.area), queue[i].area], length)
+      if (next > now) break
+      row.push(queue[i])
+      i += 1
+    }
+    let rowArea = 0
+    for (const r of row) rowArea += r.area
+    const thick = Math.min(rowArea / length, vertical ? w : h)
+    let along = 0
+    for (const r of row) {
+      const ext = (r.area / Math.max(rowArea, 1e-6)) * length
+      out.set(
+        r.id,
+        vertical
+          ? { x, y: y + along, w: thick, h: ext }
+          : { x: x + along, y, w: ext, h: thick },
+      )
+      along += ext
+    }
+    if (vertical) { x += thick; w -= thick } else { y += thick; h -= thick }
+    if (w <= 0.001 || h <= 0.001) break
+  }
+  return out
+}
+
+function inset(rect: SceneRect, by: number): SceneRect {
+  const dx = Math.min(by, rect.w / 3)
+  const dy = Math.min(by, rect.h / 3)
+  return { x: rect.x + dx, y: rect.y + dy, w: rect.w - 2 * dx, h: rect.h - 2 * dy }
 }
 
 function publishedAt(iso: string | undefined): string | null {
@@ -146,12 +202,13 @@ export function buildEchelonScene(input: {
   const { clinicName, medics, subClusters, childClusters, childRosters } = input
   const knownIds = new Set(subClusters.map(s => s.id))
 
-  const sections: { id: string; name: string; members: ClinicMedic[] }[] = []
+  const allSections: { id: string; name: string; members: ClinicMedic[] }[] = []
   const hq = medics.filter(m => !m.subClusterId || !knownIds.has(m.subClusterId))
-  sections.push({ id: HQ_SUB_CLUSTER_ID, name: 'HQ', members: hq })
+  allSections.push({ id: HQ_SUB_CLUSTER_ID, name: 'HQ', members: hq })
   for (const sc of subClusters) {
-    sections.push({ id: sc.id, name: sc.name, members: medics.filter(m => m.subClusterId === sc.id) })
+    allSections.push({ id: sc.id, name: sc.name, members: medics.filter(m => m.subClusterId === sc.id) })
   }
+  const sections = allSections.filter(sc => sc.members.length > 0)
 
   const levels: SceneLevel[] = [
     {
@@ -166,6 +223,9 @@ export function buildEchelonScene(input: {
   const buildings: SceneBuilding[] = []
   const stems: SceneStem[] = []
 
+  const selfBox = medics.length > 0
+    ? boxFor(medics.length * USER_CELL * USER_CELL)
+    : { x: 3, y: 3, w: PAD_W - 6, h: PAD_H - 6 }
   const selfGroup: SceneGroup = {
     id: 'self',
     level: SELF_LEVEL,
@@ -173,16 +233,15 @@ export function buildEchelonScene(input: {
     clinicId: null,
     readOnly: false,
     asOf: null,
-    x: 3,
-    y: 3,
-    w: PAD_W - 6,
-    h: PAD_H - 6,
+    ...selfBox,
   }
   groups.push(selfGroup)
 
-  const sectionRects = gridRects(sections.length, selfGroup, 5)
-  sections.forEach((section, i) => {
-    const rect = sectionRects[i]
+  const sectionRects = treemap(sections.map(sc => ({ id: sc.id, weight: sc.members.length })), selfBox)
+  sections.forEach(section => {
+    const tile = sectionRects.get(section.id)
+    if (!tile) return
+    const rect = inset(tile, ROOM_GAP / 2)
     const id = `sec:${section.id}`
     buildings.push({
       id,
@@ -220,9 +279,15 @@ export function buildEchelonScene(input: {
       readOnly: true,
     })
 
-    const lane = gridRects(childClusters.length, { x: 2, y: 4, w: PAD_W - 4, h: PAD_H - 8 }, 4)
-    childClusters.forEach((child, i) => {
-      const rect = lane[i]
+    const childCount = (child: ChildClinicCard) => Math.max(1, child.summary?.medic_count ?? child.medicCount ?? 0)
+    let childUsers = 0
+    for (const child of childClusters) childUsers += childCount(child)
+    const laneBox = boxFor(childUsers * USER_CELL * USER_CELL)
+    const lane = treemap(childClusters.map(c => ({ id: c.clinicId, weight: childCount(c) })), laneBox)
+    childClusters.forEach(child => {
+      const tile = lane.get(child.clinicId)
+      if (!tile) return
+      const rect = inset(tile, ROOM_GAP / 2)
       const groupId = `child:${child.clinicId}`
       groups.push({
         id: groupId,

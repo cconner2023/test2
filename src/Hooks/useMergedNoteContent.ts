@@ -59,9 +59,6 @@ export function useMergedNoteContent() {
                 name: null,
                 content: {
                     textExpanders: profile?.textExpanders ?? [],
-                    planOrderSets: profile?.planOrderSets ?? [],
-                    planOrderTags: profile?.planOrderTags ?? null,
-                    planInstructionTags: profile?.planInstructionTags ?? [],
                 },
             },
         ];
@@ -81,7 +78,7 @@ export function useMergedNoteContent() {
         }
         return list;
     }, [
-        profile?.textExpanders, profile?.planOrderSets, profile?.planOrderTags, profile?.planInstructionTags,
+        profile?.textExpanders,
         homeSubscribed, homeClinicName,
         clinicTextExpanders, clinicPlanOrderSets, clinicPlanOrderTags, clinicPlanInstructionTags,
         loanContents,

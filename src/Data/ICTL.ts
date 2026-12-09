@@ -1,37 +1,9 @@
-/**
- * Individual Critical Task List (ICTL) — 68W Combat Medic Specialist, Skill Level 1.
- *
- * Approved / effective 08 Apr 2026 (JBSA Fort Sam Houston / MEDCoE). 32 critical tasks
- * across 5 subject areas. This is a SEPARATE artifact from the STP soldier's-manual roster
- * in TrainingTaskList.ts (`stp68wTraining`) — the STP list is the broader content + algorithm
- * substrate; the ICTL is the Army's approved critical-task subset the unit tracks proficiency
- * against. The two lists are intentionally decoupled and share only the task-number key, so a
- * completion recorded under a task number is visible to whichever list references it.
- *
- * Titles here are the ICTL titles as published (which differ from the older STP titles for
- * "crossing" tasks that kept their number but were renamed/rescoped). The doctrinal-typo
- * "Cricothyriodotomy" in the source PDF is corrected to "Cricothyroidotomy" here.
- *
- * 081-000-0125 and the sixteen other shared numbers: the ICTL reassigns this one to "Treat
- * Massive Hemorrhage" while the STP roster's entry is "Maintain a Nasogastric Tube". RESOLVED
- * 2026-07-29/31 — the STP-side row of every collision now carries a `(b)` suffix in both
- * TrainingTaskList and TrainingData, so a bare number belongs to the ICTL alone; historical
- * events are re-pointed at fold time by aliasTrainingItemId (see trainingItemAlias.ts). Evaluation
- * resolves through getEvaluableTaskData, where the ICTL packet wins over the legacy STP entry.
- */
-
 import type { stp68wTrainingTypes } from './TrainingTaskList'
 
 export const ICTL_MOS = '68W'
 export const ICTL_SKILL_LEVEL = 'SL1'
 export const ICTL_DUTY_POSITION = 'SQF'
 export const ICTL_APPROVED_DATE = '2026-04-08'
-
-/**
- * The approved 68W SL1 ICTL (08 Apr 2026), grouped by subject area. Shares the STP list's
- * shape (`stp68wTrainingTypes[]`) so existing task-list consumers can iterate it identically;
- * the single top-level entry's `skillLevel` names the list rather than a soldier's-manual tier.
- */
 export const ictl68wSL1: stp68wTrainingTypes[] = [
   {
     skillLevel: '68W SL1 ICTL (08 Apr 2026)',
@@ -97,12 +69,10 @@ export const ictl68wSL1: stp68wTrainingTypes[] = [
   },
 ]
 
-/** Flat set of all task numbers on the ICTL — for O(1) "is this task critical?" checks. */
 export const ictlTaskIds: ReadonlySet<string> = new Set(
   ictl68wSL1.flatMap(g => g.subjectArea.flatMap(a => a.tasks.map(t => t.id))),
 )
 
-/** True if `taskId` is on the approved 68W SL1 ICTL. */
 export function isIctlTask(taskId: string): boolean {
   return ictlTaskIds.has(taskId)
 }

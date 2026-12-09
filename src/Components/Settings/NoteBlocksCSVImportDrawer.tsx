@@ -30,12 +30,13 @@ const NOUN: Record<NoteBlocksCSVKind, string> = {
 }
 
 export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: Props) {
-  const { ctx, canImport, scopeSelectable, importParsedTo, clusterTargets } = useNoteBlocksCsvImport()
+  const { ctx, canImport, scopeSelectable, personalAllowed, importParsedTo, clusterTargets } = useNoteBlocksCsvImport()
   const upload = useUploadTask<NoteBlocksCsvParse>()
 
   const [step, setStep] = useState<Step>('pick')
   const [parsed, setParsed] = useState<NoteBlocksCsvParse | null>(null)
-  const [targets, setTargets] = useState<Set<string>>(new Set(['personal']))
+  const defaultTarget = personalAllowed(kind) ? 'personal' : (clusterTargets[0]?.id ?? 'personal')
+  const [targets, setTargets] = useState<Set<string>>(new Set([defaultTarget]))
   const [results, setResults] = useState<string[]>([])
   const [pickError, setPickError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -45,10 +46,10 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
     upload.clear()
     setStep('pick')
     setParsed(null)
-    setTargets(new Set(['personal']))
+    setTargets(new Set([defaultTarget]))
     setResults([])
     setPickError(null)
-  }, [upload])
+  }, [upload, defaultTarget])
 
   const handleClose = useCallback(() => { reset(); onClose() }, [reset, onClose])
 
@@ -86,7 +87,7 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
   const importable = parsed?.previews.length ?? 0
   const issues = [...(parsed?.errors ?? []), ...(parsed?.warnings ?? [])]
   const showTargets = scopeSelectable(kind) && clusterTargets.length > 0
-  const targetIds = showTargets ? [...targets] : ['personal']
+  const targetIds = showTargets ? [...targets] : [defaultTarget]
 
   const task = upload.task
 
@@ -129,7 +130,11 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
           {!canImport(kind) ? (
             <div className="bg-amber-50 border border-amber-200 rounded-xl text-[10pt] text-amber-800 p-3 flex gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>You don’t have permission to import {noun} for this cluster.</span>
+              <span>
+                {personalAllowed(kind)
+                  ? `You don’t have permission to import ${noun} for this cluster.`
+                  : `${noun[0].toUpperCase()}${noun.slice(1)} live in a cluster — you need a cluster you can manage to import them.`}
+              </span>
             </div>
           ) : (
             <>
@@ -198,7 +203,7 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
           {importable > 0 && showTargets && (
             <Section title="Add to">
               <SectionCard>
-                {targetRow('personal', 'My personal blocks', User)}
+                {personalAllowed(kind) && targetRow('personal', 'My personal blocks', User)}
                 {clusterTargets.map(c => targetRow(c.id, c.name, Building2))}
               </SectionCard>
             </Section>

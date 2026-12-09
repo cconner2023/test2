@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { PANEL_TARGET, type SettingsItem } from './SettingsTypes';
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { useAuth } from '../../Hooks/useAuth';
 import type { MainSettingsPanelProps } from './MainSettingsPanel';
@@ -16,8 +15,6 @@ export function SettingsRail({
     activeId,
 }: MainSettingsPanelProps) {
     const { isAuthenticated } = useAuth();
-    const [query, setQuery] = useState('');
-    const q = query.trim().toLowerCase();
 
     const profileLabel = isAuthenticated ? 'Profile' : 'Sign In';
 
@@ -25,19 +22,17 @@ export function SettingsRail({
         const top: Option[] = [];
         const secs: { label: string; items: Option[] }[] = [];
         let current: { label: string; items: Option[] } | null = null;
-        const match = (it: Option) =>
-            !q || it.label.toLowerCase().includes(q) || (it.subtitle?.toLowerCase().includes(q) ?? false);
         for (const item of settingsOptions) {
             if (item.type === 'header') {
                 current = { label: item.label, items: [] };
                 secs.push(current);
-            } else if (!item.disabled && match(item)) {
+            } else if (!item.disabled) {
                 if (current) current.items.push(item);
                 else top.push(item);
             }
         }
         return { topItems: top, sections: secs.filter((s) => s.items.length > 0) };
-    }, [settingsOptions, q]);
+    }, [settingsOptions]);
 
     const row = (key: string, label: string, active: boolean, onClick: () => void, trailing?: React.ReactNode) => (
         <button
@@ -68,14 +63,10 @@ export function SettingsRail({
         </>,
     );
 
-    const showProfile = !q || profileLabel.toLowerCase().includes(q);
-    const noMatches = q && topItems.length === 0 && sections.length === 0 && !showProfile;
-
     return (
         <DesktopRail>
-            <RailSearchRow value={query} onChange={setQuery} placeholder="Search settings…" />
             <div className="flex-1 min-h-0 overflow-y-auto py-1">
-                {showProfile && row('profile', profileLabel, activeId === 'user-profile', onProfileClick)}
+                {row('profile', profileLabel, activeId === 'user-profile', onProfileClick)}
                 {topItems.map(renderOption)}
                 {sections.map((section) => (
                     <div key={section.label}>
@@ -83,9 +74,6 @@ export function SettingsRail({
                         {section.items.map(renderOption)}
                     </div>
                 ))}
-                {noMatches && (
-                    <p className="px-4 py-6 text-center text-[10pt] text-tertiary">No matches</p>
-                )}
             </div>
             <div className="shrink-0 px-4 py-2.5 border-t border-tertiary/10 flex items-center justify-between">
                 <span className="text-[9pt] text-tertiary">Version {__APP_VERSION__}</span>

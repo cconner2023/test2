@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, type ReactNode } from 'react'
 import { Pencil, X, Trash2, List, Plus } from 'lucide-react'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
@@ -52,6 +52,10 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
     const [enrollAutoStart, setEnrollAutoStart] = useState(false)
     const [pendingEnrollNew, setPendingEnrollNew] = useState<LocalPropertyItem | null>(null)
     const [showLabelSheet, setShowLabelSheet] = useState(false)
+    const [searchQuery, setSearchQuery] = useState('')
+    const [searchOpen, setSearchOpen] = useState(false)
+    const [searchDropdown, setSearchDropdown] = useState<ReactNode>(null)
+    const closeSearch = useCallback(() => { setSearchQuery(''); setSearchOpen(false) }, [])
     const { exportLabels, labelPreview, downloadLabels, clearLabelPreview, status: labelExportStatus } = usePropertyLabelExport()
     const addItemTriggerRef = useRef<(() => void) | null>(null)
     const addLocationTriggerRef = useRef<(() => void) | null>(null)
@@ -204,6 +208,14 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
 
     const desktopHeader = {
         title: 'Property Book',
+        search: {
+            value: searchQuery,
+            onChange: setSearchQuery,
+            placeholder: 'Search items, serials, locations',
+            open: searchOpen,
+            onOpenChange: setSearchOpen,
+            dropdown: searchDropdown,
+        },
         rightContent: (
             <HeaderPill>
                 <HeaderMenuPill icon={Plus} label="Add" items={addItems} />
@@ -299,6 +311,10 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
                         onRegisterOpenCustody={(t) => { openCustodyTriggerRef.current = t }}
                         onRegisterOpenShortages={(t) => { openShortagesTriggerRef.current = t }}
                         onRegisterFocusItem={(t) => { focusItemTriggerRef.current = t }}
+                        searchQuery={searchQuery}
+                        searchOpen={searchOpen}
+                        onCloseSearch={closeSearch}
+                        onSearchDropdownChange={setSearchDropdown}
                     />
                 )}
             </div>

@@ -1,15 +1,31 @@
-import { useMemo } from 'react';
-import { UserPlus, Pill, ScanLine, FlaskConical, CalendarCheck, ClipboardList, Building2 } from 'lucide-react';
+import { UserPlus, Pill, ScanLine, FlaskConical, CalendarCheck, ClipboardList, Plus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { PlanOrderTags, PlanBlockKey } from '../../Data/User';
 import { PLAN_ORDER_CATEGORIES } from '../../Data/User';
 import { planTagDisplay } from '@/Utilities/medTag';
-import { ListGroupLabel, PageSectionHeader } from '@/Components/primitives/Section';
-import { SelectBox } from './contentPrimitives';
+import { EmptyState } from '@/Components/primitives/EmptyState';
+import { CardGroupBand, PageSectionHeader } from '@/Components/primitives/Section';
+import { RowMoreButton } from '@/Components/primitives/ListItemRow';
+import { rowRect } from './contentPrimitives';
 
-const ALL_KEYS: PlanBlockKey[] = [...PLAN_ORDER_CATEGORIES, 'instructions'];
+export const ALL_PLAN_TAG_KEYS: PlanBlockKey[] = [...PLAN_ORDER_CATEGORIES, 'instructions'];
 
-export const tagSelKey = (key: PlanBlockKey, tag: string) => `${key}\u0000${tag}`;
+export type PlanTagsByKey = Record<PlanBlockKey, string[]>;
+
+export const filterPlanTags = (
+    orderTags: PlanOrderTags, instructionTags: string[], filter: string,
+): PlanTagsByKey => {
+    const lc = filter.trim().toLowerCase();
+    const out = {} as PlanTagsByKey;
+    for (const key of ALL_PLAN_TAG_KEYS) {
+        const all = key === 'instructions' ? instructionTags : (orderTags[key] ?? []);
+        out[key] = lc ? all.filter(t => t.toLowerCase().includes(lc)) : all;
+    }
+    return out;
+};
+
+export const countPlanTags = (tagsByKey: PlanTagsByKey): number =>
+    ALL_PLAN_TAG_KEYS.reduce((n, k) => n + tagsByKey[k].length, 0);
 
 export const CATEGORY_META: Record<PlanBlockKey, { label: string; icon: LucideIcon; color: string; bg: string }> = {
     referral:     { label: 'Referral',      icon: UserPlus,      color: 'text-themeblue2',    bg: 'bg-themeblue2/15' },
@@ -21,87 +37,51 @@ export const CATEGORY_META: Record<PlanBlockKey, { label: string; icon: LucideIc
 };
 
 interface PlanTagManagerProps {
-    orderTags: PlanOrderTags;
-    instructionTags: string[];
-    clinicTagSets: Record<string, Set<string>>;
-    isSupervisorRole?: boolean;
-    filter?: string;
-    onTapTag: (key: PlanBlockKey, tag: string, el: HTMLElement) => void;
-    selectMode?: boolean;
-    selected?: Set<string>;
-    onToggleSelect?: (key: PlanBlockKey, tag: string) => void;
+    tagsByKey: PlanTagsByKey;
+    onAdd?: () => void;
+    onTapTag: (key: PlanBlockKey, tag: string, rect: DOMRect) => void;
+    onMoreTag: (key: PlanBlockKey, tag: string, rect: DOMRect) => void;
 }
 
-export const PlanTagManager = ({
-    orderTags, instructionTags, clinicTagSets, isSupervisorRole, filter = '', onTapTag,
-    selectMode = false, selected, onToggleSelect,
-}: PlanTagManagerProps) => {
-    const lc = filter.trim().toLowerCase();
-    const tagsByKey = useMemo(() => {
-        const out: Record<string, string[]> = {};
-        for (const key of ALL_KEYS) {
-            const all = key === 'instructions' ? instructionTags : (orderTags[key] ?? []);
-            out[key] = lc ? all.filter(t => t.toLowerCase().includes(lc)) : all;
-        }
-        return out;
-    }, [orderTags, instructionTags, lc]);
-
-    const visibleCategories = ALL_KEYS.filter(k => tagsByKey[k].length > 0);
+export const PlanTagManager = ({ tagsByKey, onAdd, onTapTag, onMoreTag }: PlanTagManagerProps) => {
+    const visibleCategories = ALL_PLAN_TAG_KEYS.filter(k => tagsByKey[k].length > 0);
+    if (visibleCategories.length === 0 && !onAdd) return null;
 
     return (
         <section>
             <PageSectionHeader>Plan Tags</PageSectionHeader>
-            <div className="rounded-xl bg-themewhite2 overflow-hidden">
-                {visibleCategories.length > 0 ? (
-                    <div className="p-2 space-y-2">
-                        {visibleCategories.map(key => {
-                            const meta = CATEGORY_META[key];
-                            const tags = tagsByKey[key];
-                            return (
-                                <div key={key} className="overflow-hidden">
-                                    <div className="border-b border-primary/6">
-                                        <ListGroupLabel>{meta.label}</ListGroupLabel>
+            {visibleCategories.length === 0 ? (
+                <EmptyState
+                    title="No plan tags yet"
+                    action={{ icon: Plus, label: 'New tag', onClick: () => onAdd?.() }}
+                />
+            ) : (
+                <div className="rounded-xl bg-themewhite2 overflow-hidden">
+                    {visibleCategories.map((key, idx) => (
+                        <div key={key}>
+                            <CardGroupBand first={idx === 0}>{CATEGORY_META[key].label}</CardGroupBand>
+                            <div className="divide-y divide-primary/5">
+                                {tagsByKey[key].map((tag, i) => (
+                                    <div
+                                        key={i}
+                                        data-list-row
+                                        className="w-full flex items-center gap-3 py-3 px-4 hover:bg-secondary/5 transition-all"
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={(e) => onTapTag(key, tag, rowRect(e.currentTarget))}
+                                            className="flex items-center gap-2 flex-1 min-w-0 text-left active:scale-[0.99] transition-transform"
+                                        >
+                                            <span className="text-sm text-primary min-w-0 break-words">{planTagDisplay(key, tag)}</span>
+                                        </button>
+                                        <RowMoreButton onMore={(rect) => onMoreTag(key, tag, rect)} />
                                     </div>
-                                    <div>
-                                        {tags.map((tag, i) => {
-                                            const isClinic = clinicTagSets[key]?.has(tag) ?? false;
-                                            const canEdit = !isClinic || (isSupervisorRole ?? false);
-                                            const selectable = selectMode && canEdit;
-                                            const isSelected = selected?.has(tagSelKey(key, tag)) ?? false;
-                                            return (
-                                                <button
-                                                    key={i}
-                                                    type="button"
-                                                    disabled={selectMode && !canEdit}
-                                                    onClick={(e) => {
-                                                        if (selectMode) { if (selectable) onToggleSelect?.(key, tag); return; }
-                                                        onTapTag(key, tag, e.currentTarget);
-                                                    }}
-                                                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left border-b border-primary/6 last:border-0 hover:bg-themeblue3/5 active:scale-[0.99] disabled:active:scale-100 disabled:opacity-50 transition-colors"
-                                                >
-                                                    <span className="flex items-center gap-2.5 min-w-0">
-                                                        {selectable && <SelectBox checked={isSelected} />}
-                                                        <span className="text-sm text-primary min-w-0 break-words">{planTagDisplay(key, tag)}</span>
-                                                    </span>
-                                                    {isClinic && (
-                                                        <Building2 size={12} className="text-themeblue2 shrink-0" aria-label="Cluster" />
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                ) : (
-                    <div className="px-4 py-6">
-                        <p className="text-sm text-tertiary text-center">
-                            {lc ? 'No matches' : 'No tags configured'}
-                        </p>
-                    </div>
-                )}
-            </div>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
         </section>
     );
 };

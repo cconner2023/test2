@@ -2,7 +2,6 @@ import { memo, useMemo, useState } from 'react'
 import { FileText, RotateCcw, Trash2, Check } from 'lucide-react'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { SearchInput } from '@/Components/primitives/SearchInput'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { SwipeActionRow } from '@/Components/primitives/SwipeActionRow'
@@ -13,7 +12,7 @@ import { formatDtg } from '../../Utilities/propertyDates'
 import type { TC3Card } from '../../Types/TC3Types'
 import { orderByPriority, buildCasualtyStops, bandOf, BAND_META } from './casualtyOrder'
 
-function casualtyName(card: TC3Card): string {
+export function casualtyName(card: TC3Card): string {
   return [card.casualty.lastName, card.casualty.firstName].filter(Boolean).join(', ')
 }
 
@@ -52,12 +51,13 @@ function CasualtyCard({ card, code, selected, onMore }: { card: TC3Card; code: s
   )
 }
 
-function CasualtyRailRow({ card, code, active = false, onMore }: { card: TC3Card; code: string; active?: boolean; onMore?: (rect: DOMRect) => void }) {
+export function CasualtyRailRow({ card, code, active = false, onMore, onClick }: { card: TC3Card; code: string; active?: boolean; onMore?: (rect: DOMRect) => void; onClick?: () => void }) {
   const { meta, note, stamp } = casualtyFace(card)
   const top = 'text-[10pt] font-mono font-medium text-primary'
   return (
     <ListItemRow
       as="div"
+      onClick={onClick}
       className={`px-4 py-2.5 cursor-pointer ${active ? 'bg-themeblue3/10' : 'hover:bg-primary/3'}`}
       center={
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
@@ -168,9 +168,7 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
 
   return (
     <div className={`flex flex-col min-h-0${variant === 'pane' ? ' h-full' : ''}`}>
-      {variant === 'pane' ? (
-        <RailSearchRow value={query} onChange={setQuery} placeholder="Search casualties…" />
-      ) : (
+      {variant !== 'pane' && (
         <div className="shrink-0 px-3 pt-3 pb-2">
           <SearchInput value={query} onChange={setQuery} placeholder="Search casualties…" />
         </div>

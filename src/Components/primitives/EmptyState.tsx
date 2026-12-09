@@ -10,12 +10,13 @@ interface EmptyStateAction {
 }
 
 interface EmptyStateProps {
-    variant?: 'card' | 'gate'
+    variant?: 'card' | 'gate' | 'surface'
     surface?: 'drawer' | 'sheet' | 'overlay'
     icon?: ReactNode
     title: string
     subtitle?: string
     action?: EmptyStateAction
+    onTap?: () => void
     className?: string
     bordered?: boolean
 }
@@ -27,6 +28,7 @@ export const EmptyState = ({
     title,
     subtitle,
     action,
+    onTap,
     className = '',
     bordered = true,
 }: EmptyStateProps) => {
@@ -39,6 +41,28 @@ export const EmptyState = ({
                 <p className="text-[10pt] font-medium text-secondary mb-1">{title}</p>
                 {subtitle && <p className="text-[10pt] text-tertiary text-center">{subtitle}</p>}
             </div>
+        )
+    }
+
+    if (variant === 'surface') {
+        const column = `flex flex-col items-center gap-2 px-6 text-tertiary ${className}`
+        const body = (
+            <>
+                {icon}
+                <p className="text-[10pt] text-center">{title}</p>
+                {subtitle && <p className="text-[10pt] text-center">{subtitle}</p>}
+            </>
+        )
+        return onTap ? (
+            <button
+                type="button"
+                onClick={onTap}
+                className={`${column} active:scale-95 transition-transform`}
+            >
+                {body}
+            </button>
+        ) : (
+            <div className={column}>{body}</div>
         )
     }
 

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listClinicMembers } from '../../lib/supervisorService'
-import { getExpirationStatus } from '../Certifications/certHelpers'
 import { clinicMemberName } from '../Settings/Supervisor/supervisorHelpers'
 import { buildEchelonScene, type ChildRosterRow, type EchelonScene, type SceneBuilding, type SceneStem } from './iso/echelonScene'
 import type { BuildingValue, IsoCalloutLine, StemValue } from './iso/TrainingIsoCanvas'
-import { paneSoldierOf, TRAINING_STOP_TITLES, type PaneScreen, type TrainingStop } from './trainingScreens'
+import { paneSoldierOf, TRAINING_STOP_GLYPH, TRAINING_STOP_TITLES, type PaneScreen, type TrainingStop } from './trainingScreens'
 import { subjectClinicId, type TreeSelection } from './trainingSubject'
 import type { SupervisorScope } from './useSupervisorScope'
 
@@ -12,6 +11,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 
 export interface TrainingCanvasModel {
   scene: EchelonScene
+  markGlyph: string
   childRosters: Record<string, ChildRosterRow[]>
   stemValue: (stem: SceneStem) => StemValue
   buildingValue: (building: SceneBuilding) => BuildingValue
@@ -61,14 +61,6 @@ export function useTrainingCanvas(input: {
     [scope.teamMetrics.soldierReadiness],
   )
 
-  const expiredByUser = useMemo(() => {
-    const out = new Set<string>()
-    for (const cert of scope.certs) {
-      if (getExpirationStatus(cert.exp_date) === 'expired') out.add(cert.user_id)
-    }
-    return out
-  }, [scope.certs])
-
   const childSummaryById = useMemo(
     () => new Map(scope.childClusters.map(c => [c.clinicId, c.summary])),
     [scope.childClusters],
@@ -82,7 +74,7 @@ export function useTrainingCanvas(input: {
       const row = summary?.soldiers?.find(s => s.user_id === stem.refId)
       if (!row) return { v: 0.08, label: '—', tone: 'dim', dash: true }
       if (row.exempt) return { v: 0.08, label: 'N/R', tone: 'dim' }
-      const v = (stop === 'crt' ? row.cert_pct ?? 0 : row.readiness_pct ?? 0) / 100
+      const v = (row.readiness_pct ?? 0) / 100
       const open = (row.overdue_count ?? 0) > 0
       return { v, label: pct(v), tone: open ? 'hot' : 'ink', open }
     }
@@ -94,21 +86,16 @@ export function useTrainingCanvas(input: {
       for (const v of runCountsForSoldier(stem.refId).values()) n += v
       return { v: Math.min(1, n / 16), label: String(n), tone: 'ink' }
     }
-    if (stop === 'crt') {
-      const expired = expiredByUser.has(stem.refId)
-      const v = entry.compliancePercent / 100
-      return { v, label: pct(v), tone: expired ? 'hot' : 'ink', open: expired }
-    }
     const v = entry.readinessPercent / 100
     const open = entry.overdueCount > 0
     return { v, label: pct(v), tone: open ? 'hot' : 'ink', open }
-  }, [stop, readinessById, expiredByUser, childSummaryById, runCountsForSoldier])
+  }, [stop, readinessById, childSummaryById, runCountsForSoldier])
 
   const buildingValue = useCallback((building: SceneBuilding): BuildingValue => {
     if (building.clinicId) {
       const summary = childSummaryById.get(building.clinicId)
       if (!summary) return { v: 0, label: '—', hot: false }
-      const v = (stop === 'crt' ? summary.cert_pct : summary.readiness_pct) / 100
+      const v = summary.readiness_pct / 100
       return { v, label: pct(v), hot: false }
     }
     const members = scene.stems.filter(s => s.buildingId === building.id)
@@ -169,6 +156,7 @@ export function useTrainingCanvas(input: {
 
   return {
     scene,
+    markGlyph: TRAINING_STOP_GLYPH[stop],
     childRosters,
     stemValue,
     buildingValue,

@@ -50,15 +50,18 @@ export function useNoteBlocksCsvImport() {
   // Resolution maps for the parser — built from THIS device's world.
   const ctx = useMemo<CsvParseCtx>(() => {
     const orderSetIdByName = new Map<string, string>()
-    for (const s of [...(clinicPlanOrderSets ?? []), ...(profile.planOrderSets ?? [])]) {
+    for (const s of clinicPlanOrderSets ?? []) {
       orderSetIdByName.set(s.name.trim().toLowerCase(), s.id)
     }
     return { orderSetIdByName }
-  }, [clinicPlanOrderSets, profile.planOrderSets])
+  }, [clinicPlanOrderSets])
 
-  /** Whether this user can import the given kind at all. All remaining kinds
-   *  (templates / orderSets / providerTemplates) are self-importable. */
-  const canImport = useCallback((_kind: NoteBlocksCSVKind): boolean => true, [])
+  const personalAllowed = useCallback((kind: NoteBlocksCSVKind): boolean => kind !== 'orderSets', [])
+
+  const canImport = useCallback(
+    (kind: NoteBlocksCSVKind): boolean => kind !== 'orderSets' || clusterTargets.length > 0,
+    [clusterTargets],
+  )
 
   /** Whether a personal/clinic scope toggle is meaningful for this kind. */
   const scopeSelectable = useCallback((kind: NoteBlocksCSVKind): boolean => {
@@ -68,6 +71,7 @@ export function useNoteBlocksCsvImport() {
   const importParsed = useCallback(async (parsed: NoteBlocksCsvParse, scope: IngestScope): Promise<string> => {
     if (parsed.kind === 'templates' || parsed.kind === 'orderSets') {
       const bundle = noteBlocksToBundle(parsed.data ?? {}, clinicName ?? 'cluster', new Date().toISOString())
+      if (parsed.kind === 'orderSets' && scope === 'personal') return 'Order sets and tags import into a cluster.'
       return summarizeIngest(ingest(bundle, scopeSelectable(parsed.kind) ? scope : 'personal'))
     }
 
@@ -109,5 +113,5 @@ export function useNoteBlocksCsvImport() {
     return lines
   }, [importParsed, clinicName, ingest, ingestToClinic, clusterTargets])
 
-  return { ctx, canImport, scopeSelectable, importParsed, importParsedTo, clusterTargets }
+  return { ctx, canImport, scopeSelectable, personalAllowed, importParsed, importParsedTo, clusterTargets }
 }

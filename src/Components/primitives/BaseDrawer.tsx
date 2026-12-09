@@ -11,6 +11,7 @@ import { drawerShift, useDrawerPushStore, type DrawerSide } from '@/stores/useDr
 import { ComponentCard, ShellCardContext } from '@/Components/primitives/ComponentCard';
 import type { ShellSearchScope } from '@/Hooks/search/searchScope';
 import { DrawerTravelContext, type DrawerTravel } from '@/Components/primitives/BaseOverlay';
+import { HeaderSearch, type HeaderSearchConfig } from '@/Components/primitives/HeaderSearch';
 
 type DrawerRenderProp = (handleClose: () => void) => ReactNode;
 
@@ -25,6 +26,7 @@ interface DrawerHeaderConfig {
     rightContentFill?: boolean;
     extraRow?: ReactNode;
     titleNode?: ReactNode;
+    search?: HeaderSearchConfig;
 }
 
 function DrawerHeader({
@@ -38,6 +40,7 @@ function DrawerHeader({
     rightContentFill = false,
     extraRow,
     titleNode,
+    search,
     onClose,
     isMobile,
     headerFaded,
@@ -51,8 +54,9 @@ function DrawerHeader({
         : (glass ? 'pt-2.5 pb-4' : 'py-2.5');
     const horizontalPad = isMobile ? 'px-4' : 'px-5';
     const desktopBorder = !isMobile && !glass && !headerFaded ? ' border-b border-tertiary/10' : '';
+    const showSearch = !!search && !isMobile;
     return (
-        <div className={`shrink-0 ${glass ? 'relative' : 'bg-themewhite'}${desktopBorder}`}>
+        <div className={`shrink-0 ${glass || showSearch ? 'relative' : ''}${glass ? '' : ' bg-themewhite'}${showSearch ? ' z-30' : ''}${desktopBorder}`}>
             {glass && <GlassBand edge="top" className="inset-0" />}
             {isMobile && !mobileFullScreen && (
                 <div className="flex justify-center pt-1.5 pb-1" data-drag-zone style={{ touchAction: 'none' }}>
@@ -60,7 +64,7 @@ function DrawerHeader({
                 </div>
             )}
             <div
-                className="overflow-hidden"
+                className={showSearch && !headerFaded ? 'overflow-visible' : 'overflow-hidden'}
                 data-drag-zone
                 style={{
                     touchAction: 'none',
@@ -73,7 +77,7 @@ function DrawerHeader({
             >
                 <div className={`${horizontalPad} ${verticalPad}`}>
                     <div className="flex items-center justify-between">
-                        <div className={`flex items-center gap-2 min-w-0 transition-all duration-200${rightContentFill ? ' w-0 overflow-hidden' : ''}`}>
+                        <div className={`flex items-center gap-2 min-w-0 transition-all duration-200${showSearch ? ' max-w-[45%]' : ''}${rightContentFill ? ' w-0 overflow-hidden' : ''}`}>
                             {leftContent && <div className="shrink-0">{leftContent}</div>}
                             <div
                                 className="shrink-0 overflow-hidden transition-all duration-200"
@@ -97,7 +101,8 @@ function DrawerHeader({
                                 </span>
                             )}
                         </div>
-                        <div className={`flex items-center gap-2${rightContentFill ? ' flex-1 min-w-0' : rightContent ? ' flex-1 min-w-0 justify-end' : ' shrink-0'}`}>
+                        {showSearch && <HeaderSearch {...search!} className="flex-1 ml-4 mr-2" />}
+                        <div className={`flex items-center gap-2${showSearch ? ' shrink-0' : rightContentFill ? ' flex-1 min-w-0' : rightContent ? ' flex-1 min-w-0 justify-end' : ' shrink-0'}`}>
                             {rightContent}
                             {!hideDefaultClose && (
                                 <HeaderPill>
@@ -481,6 +486,7 @@ export function BaseDrawer({
                                 rightContentFill={header.rightContentFill}
                                 extraRow={header.extraRow}
                                 titleNode={header.titleNode}
+                                search={header.search}
                                 onClose={handleClose}
                                 isMobile={useMobileLayout}
                                 headerFaded={headerFaded}

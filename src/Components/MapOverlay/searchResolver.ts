@@ -5,6 +5,7 @@ export interface SearchResult {
   lat: number;
   lng: number;
   label: string;
+  detail?: string;
   zoom?: number;
   /** Nominatim relevance score (0–1). Absent for exact-input matches
    *  (MGRS / UTM / lat-lng), which are always treated as high confidence. */
@@ -88,28 +89,36 @@ function tryLatLng(query: string): SearchResult | null {
   return { lat, lng, label: `${lat.toFixed(5)}, ${lng.toFixed(5)}`, zoom: 15 };
 }
 
-async function tryNominatim(query: string): Promise<SearchResult | null> {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
+export async function searchAddresses(query: string, limit = 6): Promise<SearchResult[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=${limit}&q=${encodeURIComponent(q)}`;
   try {
     const res = await fetch(url, {
       headers: { 'Accept-Language': 'en' },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const data = await res.json();
-    if (!data.length) return null;
-    const { lat, lon, display_name, importance } = data[0];
-    const short = display_name.split(',').slice(0, 2).join(',').trim();
-    const imp = typeof importance === 'number' ? importance : parseFloat(importance);
-    return {
-      lat: parseFloat(lat),
-      lng: parseFloat(lon),
-      label: short,
-      zoom: 14,
-      importance: Number.isFinite(imp) ? imp : undefined,
-    };
+    if (!Array.isArray(data)) return [];
+    return data.map((entry: { lat: string; lon: string; display_name: string; importance?: number | string }) => {
+      const imp = typeof entry.importance === 'number' ? entry.importance : parseFloat(String(entry.importance));
+      return {
+        lat: parseFloat(entry.lat),
+        lng: parseFloat(entry.lon),
+        label: entry.display_name.split(',').slice(0, 2).join(',').trim(),
+        detail: entry.display_name,
+        zoom: 14,
+        importance: Number.isFinite(imp) ? imp : undefined,
+      };
+    }).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng));
   } catch {
-    return null;
+    return [];
   }
+}
+
+async function tryNominatim(query: string): Promise<SearchResult | null> {
+  const [first] = await searchAddresses(query, 1);
+  return first ?? null;
 }
 
 export function resolveExact(query: string): SearchResult | null {

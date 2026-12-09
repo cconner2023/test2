@@ -35,7 +35,6 @@ describe('attachment padding', () => {
     expect(isPaddedKey('m/abc')).toBe(true)
     expect(isPaddedKey('v/abc')).toBe(true)
     expect(isPaddedKey('p/abc')).toBe(false)
-    expect(isPaddedKey('p/cert/a/b')).toBe(false)
     expect(isPaddedKey('user/uuid.enc')).toBe(false)
   })
 })

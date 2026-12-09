@@ -325,7 +325,7 @@ export function Sheet({
                         left: FLOAT_INSET,
                         right: FLOAT_INSET,
                         bottom: isPuck && !kb ? 'max(0.5rem, calc(var(--sab, 0px) + 0.5rem))' : FLOAT_BOTTOM,
-                        ...(kb ? { ['--vvb' as string]: '0px' } : {}),
+                        ...(kb ? { ['--sab' as string]: '0px' } : {}),
                         transform: translate,
                     }}
                 >
@@ -373,7 +373,7 @@ export function Sheet({
                         left: FLOAT_INSET,
                         right: FLOAT_INSET,
                         bottom: FLOAT_BOTTOM,
-                        ...(kb ? { ['--vvb' as string]: '0px' } : {}),
+                        ...(kb ? { ['--sab' as string]: '0px' } : {}),
                         maxHeight: heightCap,
                         minHeight: `min(${minHeight}svh, ${maxHeight}svh, calc(${viewportCap}))`,
                         transform: translate,

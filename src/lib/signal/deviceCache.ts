@@ -1,7 +1,7 @@
 /**
  * localStorage cache for the caller's own registered-device list.
  *
- * SessionsDevicesPanel previously showed a full-screen loader on every open while
+ * LinkedDevicesSection previously showed a full-screen loader on every open while
  * fetchOwnDevicesWithRole round-tripped — the list is tiny and changes rarely, so
  * a blocking spinner on a re-open is the wrong treatment. We cache the last-known
  * list per user, paint it instantly, then reconcile with a background fetch.

@@ -1,6 +1,8 @@
 import { Children, createContext, useContext, type ReactNode } from 'react'
 import { HeaderPill, useDesktopChrome } from '@/Components/primitives/HeaderPill'
 
+export const FOOTER_ACTION_MAX = 3
+
 export type FooterSlotMode = 'none' | 'row' | 'header'
 
 const FooterSlotContext = createContext<FooterSlotMode>('none')
@@ -46,6 +48,16 @@ export function FooterPill({ side = 'left', className = '', children }: FooterPi
         </div>
       </FooterSlotContext.Provider>
     )
+  }
+
+  if (import.meta.env.DEV) {
+    const count = Children.toArray(children).filter(Boolean).length
+    if (count > FOOTER_ACTION_MAX) {
+      console.warn(
+        `[FooterPill] left slot holds ${count} actions, past the ${FOOTER_ACTION_MAX} cap. ` +
+        'Hand them to FooterActions as items — it collapses them into one menu row.',
+      )
+    }
   }
 
   return (

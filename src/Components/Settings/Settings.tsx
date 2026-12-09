@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import { Palette, Shield, Lock, MessageSquare, Bell, Stethoscope, Scale, X, Building2, Radio, LayoutDashboard, HardDrive, Smartphone } from 'lucide-react';
+import { Palette, Shield, Lock, MessageSquare, Bell, Stethoscope, Scale, X, Building2, Radio, LayoutDashboard, HardDrive } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
 import { useIsMobile } from '../../Hooks/useIsMobile';
 import { ChildClinicRosterCard } from './Supervisor/ChildClinicRosterSheet';
@@ -25,7 +25,9 @@ import { useAuth } from '../../Hooks/useAuth';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { clearServiceWorkerCaches } from '../../lib/cacheService';
 import { deleteOwnAccount } from '../../lib/authService';
-import { PANEL, PANEL_TARGET, settingsRowText, type PanelId, type SettingsItem, type SettingsPanelTarget } from './SettingsTypes';
+import { PANEL, PANEL_TARGET, SETTINGS_DESTINATIONS, settingsRowText, type PanelId, type SettingsItem, type SettingsPanelTarget } from './SettingsTypes';
+import { useSettingsSearchResults } from '@/Hooks/search/useSettingsSearchResults';
+import { SearchResults } from '@/Components/SearchResults';
 import { useBetaFlag } from '../../lib/betaFeatures';
 import { MainSettingsPanel } from './MainSettingsPanel';
 import { SettingsRail } from './SettingsRail';
@@ -36,7 +38,6 @@ import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen';
 import { useScopedSupervisingClinic } from '../../Hooks/useScopedSupervisingClinic';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { SessionsDevicesPanel } from './SessionsDevicesPanel';
 import { ClinicPanel } from './ClinicPanel';
 import { LoRaPanel } from './LoRaPanel';
 import { ThemePickerPanel } from './ThemePickerPanel';
@@ -48,7 +49,7 @@ import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/cluste
 
 
 const WIDE_PANELS = new Set<string>([
-    'clinic', 'pin-setup', 'sessions-devices', 'storage',
+    'clinic', 'pin-setup', 'storage',
     'overview-widgets', 'theme-picker', 'avatar-picker', 'release-notes', 'note-content',
 ]);
 
@@ -84,7 +85,7 @@ export const Settings = ({
     const { setAvatar, setCustomImage } = useAvatar();
     const { themeName } = useTheme();
     const isMobile = useIsMobile();
-    const [activePanel, setActivePanel] = useState<'main' | 'release-notes' | 'avatar-picker' | 'user-profile' | 'pin-setup' | 'notification-settings' | 'feedback' | 'note-content' | 'privacy-policy' | 'sessions-devices' | 'clinic' | 'lora' | 'plan-settings' | 'text-templates' | 'provider-templates' | 'overview-widgets' | 'theme-picker' | 'storage' | 'feature-votes'>('main');
+    const [activePanel, setActivePanel] = useState<'main' | 'release-notes' | 'avatar-picker' | 'user-profile' | 'pin-setup' | 'notification-settings' | 'feedback' | 'note-content' | 'privacy-policy' | 'clinic' | 'lora' | 'plan-settings' | 'text-templates' | 'provider-templates' | 'overview-widgets' | 'theme-picker' | 'storage' | 'feature-votes'>('main');
     const [detailView, setDetailView] = useState<DetailView>({ kind: 'none' });
     const detailOpen = detailView.kind !== 'none';
     const shownDetail = useHeldWhileOpen(detailOpen, detailView);
@@ -118,6 +119,7 @@ export const Settings = ({
     const whisperNetVisible = useBetaFlag('whisperNet');
     const hasUnvotedCycle = useFeatureVotesStore(selectHasUnvotedActiveCycle);
     const [clinicAddingMember, setClinicAddingMember] = useState(false);
+    const [railQuery, setRailQuery] = useState('');
 
     const isSupabaseConnected = isVisible && channelSubscribed;
 
@@ -167,6 +169,14 @@ export const Settings = ({
         setClinicAddingMember(false);
     }, []);
 
+    const searchResults = useSettingsSearchResults(railQuery);
+    const openSearchHit = useCallback((panel: string | undefined) => {
+        const dest = SETTINGS_DESTINATIONS.find((d) => d.panel === panel);
+        if (!dest) return;
+        setRailQuery('');
+        navigateCenter(dest.panel);
+    }, [navigateCenter]);
+
 const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         if (id === PANEL.CLOSE) { closeDrawer(); return; }
         if (id === PANEL.BACK_TO_MAIN) {
@@ -198,12 +208,6 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
         });
 
         const items: SettingsItem[] = [];
-
-        if (isAuthenticated) {
-            items.push(
-                opt(PANEL.SESSIONS_DEVICES, <Smartphone size={20} />),
-            );
-        }
 
         if (isAuthenticated && clinicId && (isSupervisorRole || isDevRole)) {
             items.push({ type: 'header', label: 'Clusters' });
@@ -313,7 +317,6 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
             case 'feature-votes':       return { title: 'Feature Votes', ...backTo() };
             case 'avatar-picker':       return { title: 'Choose Avatar', ...backTo() };
             case 'user-profile':        return { title: 'Profile', ...backTo() };
-            case 'sessions-devices':    return { title: 'Linked Devices', ...backTo() };
             case 'lora':                return { title: 'WhisperNet', ...backTo() };
             case 'pin-setup':           return { title: 'Security', ...backTo() };
             case 'notification-settings': return { title: 'Notifications', ...backTo() };
@@ -365,8 +368,25 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
     }, [activePanel, backTo, handleClose, isSupervisorRole, isMobile, contentHeaderSlot]);
 
     const drawerHeader = useMemo(
-        () => (isMobile || !headerConfig ? headerConfig : { ...headerConfig, title: 'Settings' }),
-        [isMobile, headerConfig],
+        () => (isMobile || !headerConfig
+            ? headerConfig
+            : {
+                ...headerConfig,
+                title: 'Settings',
+                search: {
+                    value: railQuery,
+                    onChange: setRailQuery,
+                    placeholder: 'Search settings',
+                    dropdown: (
+                        <SearchResults
+                            results={searchResults}
+                            searchTerm={railQuery}
+                            onResultClick={(r) => openSearchHit(r.data?.settingsPanel)}
+                        />
+                    ),
+                },
+            }),
+        [isMobile, headerConfig, railQuery, searchResults, openSearchHit],
     );
 
     return (<>
@@ -481,7 +501,6 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             'provider-templates': <HeaderSlotContext.Provider value={contentHeaderSlot}><ProviderTemplatesPanel /></HeaderSlotContext.Provider>,
                             'text-templates': <HeaderSlotContext.Provider value={contentHeaderSlot}><TextTemplatesPanel /></HeaderSlotContext.Provider>,
                             'notification-settings': <NotificationSettingsPanel />,
-                            'sessions-devices':     <SessionsDevicesPanel />,
                             'lora':                 <LoRaPanel />,
                             'pin-setup':            <PinSetupPanel />,
                             'clinic': (

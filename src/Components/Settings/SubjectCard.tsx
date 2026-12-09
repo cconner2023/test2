@@ -7,7 +7,6 @@ export interface SubjectCardProps {
   title: string
   subtitle?: ReactNode
   readinessPercent?: number
-  compliancePercent?: number
   stat?: { title?: string; label: string; percent: number; value?: string }
   onActivate?: (rect: DOMRect) => void
   actionIcon?: LucideIcon
@@ -24,7 +23,6 @@ export function SubjectCard({
   title,
   subtitle,
   readinessPercent,
-  compliancePercent,
   onActivate,
   actionIcon: ActionIcon = Pencil,
   actionLabel = 'Edit',
@@ -93,10 +91,9 @@ export function SubjectCard({
             />
           </div>
         ) : (
-          (readinessPercent != null || compliancePercent != null) && (
+          readinessPercent != null && (
             <div className="flex flex-col gap-1.5 mt-3 px-4">
-              {readinessPercent != null && <FillBar label="Readiness" percent={readinessPercent} />}
-              {compliancePercent != null && <FillBar label="Compliance" percent={compliancePercent} />}
+              <FillBar label="Readiness" percent={readinessPercent} />
             </div>
           )
         )}

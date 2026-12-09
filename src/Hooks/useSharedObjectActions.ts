@@ -55,8 +55,10 @@ export function useSharedObjectActions() {
       const b = res.data
       const ctx = { clinicId, userId: user.id, now: new Date().toISOString() }
       if (b.kind === 'note-blocks') {
-        ingest(b, scope)
-        markIngested(c.contentHash)
+        const r = ingest(b, scope)
+        const added = r.added.templates + r.added.orderSets + r.added.tags
+        const scopeBlocked = scope === 'personal' && added === 0 && (r.skipped.orderSets + r.skipped.tags) > 0
+        if (!scopeBlocked) markIngested(c.contentHash)
       } else if (b.kind === 'calendar-event') {
         const event = bundleToEvent(b, ctx)
         await writeEvent(event)

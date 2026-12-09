@@ -18,6 +18,7 @@ import type { OverviewWidgetId } from '../../Data/User'
 import { OVERVIEW_WIDGET_META } from '../../Data/User'
 import { GESTURE_THRESHOLDS } from '../../Utilities/GestureUtils'
 import { useMessagingStore } from '../../stores/useMessagingStore'
+import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
 import { useLongPress } from '../../Hooks/useLongPress'
 import { getDisplayName } from '../../Utilities/nameUtils'
@@ -165,7 +166,7 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   const unreadCounts = useMessagingStore(s => s.unreadCounts)
   const pinnedKeysArr = useMessagingStore(s => s.pinnedConversationKeys)
   const togglePinConversation = useMessagingStore(s => s.togglePinConversation)
-  const deleteConversation = useMessagingStore(s => s.deleteConversation)
+  const deleteConversation = useMessagesContext()?.deleteConversation
   const localUserId = useMessagingStore(s => s.localUserId)
   const openMessagesConversation = useNavigationStore(s => s.openMessagesConversation)
   const { medics } = useClinicMedics()
@@ -294,10 +295,10 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
       <ConfirmDialog
         visible={!!pendingDeleteKey}
         title="Permanently delete this conversation?"
-        subtitle="All messages in this conversation will be removed from this device."
+        subtitle="All messages in this conversation will be removed from your devices."
         confirmLabel="Delete"
         variant="danger"
-        onConfirm={() => { if (pendingDeleteKey) deleteConversation(pendingDeleteKey); setPendingDeleteKey(null) }}
+        onConfirm={() => { if (pendingDeleteKey) void deleteConversation?.(pendingDeleteKey); setPendingDeleteKey(null) }}
         onCancel={() => setPendingDeleteKey(null)}
       />
     </div>

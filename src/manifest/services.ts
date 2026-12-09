@@ -32,13 +32,6 @@ export const services = {
               'approveRequest', 'rejectRequest', 'resendStatusToken',
               'submitProfileChangeRequest'],
   },
-  certificationService: {
-    path: 'lib/certificationService.ts',
-    tables: { reads: ['certifications'], writes: ['certifications', 'profiles'] },
-    idb: [],
-    exports: ['fetchCertifications', 'syncPrimaryToProfile', 'createCertification',
-              'updateCertification', 'deleteCertification'],
-  },
   feedbackService: {
     path: 'lib/feedbackService.ts',
     tables: { reads: ['feedback', 'profiles'], writes: ['feedback'] },

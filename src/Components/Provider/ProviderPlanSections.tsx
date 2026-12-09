@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import { Check, X, RotateCcw, GripVertical } from 'lucide-react';
-import { SearchInput } from '@/Components/primitives/SearchInput';
+import { SearchInput, useSearchGate } from '@/Components/primitives/SearchInput';
 import { CounterInput } from '@/Components/primitives/FormInputs';
 import { PillButton } from '@/Components/primitives/HeaderPill';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
@@ -223,7 +223,8 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
   onAdditionalChange: (value: string) => void;
   onMedQtyChange: (tag: string, next: number) => void;
 }) {
-  const [search, setSearch] = useState('');
+  const poolCount = ALL_BLOCK_KEYS.reduce((n, key) => n + (allTags[key]?.length ?? 0), 0);
+  const { show: showSearch, query: search, setQuery: setSearch } = useSearchGate(poolCount);
   const additional = planState.additional ?? '';
 
   const selectedFlat: SelectedEntry[] = ALL_BLOCK_KEYS.flatMap(key =>
@@ -236,7 +237,9 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
 
   return (
     <div className="space-y-3">
-      <SearchInput value={search} onChange={setSearch} placeholder="Search items" className="w-full" />
+      {showSearch && (
+        <SearchInput value={search} onChange={setSearch} placeholder="Search items" className="w-full" />
+      )}
 
       <div>
         <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Free Text</p>

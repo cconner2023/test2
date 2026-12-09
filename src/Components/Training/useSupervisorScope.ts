@@ -11,8 +11,6 @@ import {
   rollupTrainingActivity,
   rollupEncounterReads,
   rollupEncounterActivity,
-  buildCertTitleRows,
-  type CertTitleRow,
   type EncounterCategoryRollup,
   type FlatTask,
   type IctlCategoryRow,
@@ -22,7 +20,6 @@ import {
 import type { EchelonActivityWeek } from '../../lib/echelonSummary'
 import type { TrainingCompletionUI } from '../../lib/trainingService'
 import type { AuditEvent } from '../../lib/auditTypes'
-import type { Certification } from '../../Data/User'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import type { TreeSelection } from './trainingSubject'
 
@@ -41,7 +38,6 @@ export interface SupervisorScope {
   clinicName: string | null | undefined
   clinicUnitName: string | null | undefined
   teamMetrics: TeamMetrics
-  certs: Certification[]
   trainingEvents: AuditEvent[]
   tests: TrainingCompletionUI[]
   testableTaskMap: Map<string, FlatTask[]>
@@ -55,13 +51,11 @@ export interface SupervisorScope {
   childClusters: ChildClinicCard[]
   scopeMedics: ClinicMedic[]
   scopeIds: Set<string>
-  scopeCerts: Certification[]
   isChildScope: boolean
   categoryRows: IctlCategoryRow[]
   activity: TrainingActivityWeek[]
   encounterWeeks: TrainingActivityWeek[]
   encounterCatalog: EncounterCategoryRollup[]
-  certRows: CertTitleRow[]
   childTraining: ChildTrainingView | null
   subjectLabel: string
   exportStem: string
@@ -80,7 +74,6 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
     teamMetrics,
     competencyMatrix,
     trainingEvents,
-    certs,
     testableTaskMap,
     testsForSoldier,
     readsForSoldier,
@@ -137,16 +130,6 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
   const encounterCatalog = useMemo(
     () => rollupEncounterReads(trainingEvents, scopeIds).categories,
     [trainingEvents, scopeIds],
-  )
-
-  const scopeCerts = useMemo(
-    () => certs.filter(c => scopeIds.has(c.user_id)),
-    [certs, scopeIds],
-  )
-
-  const certRows = useMemo(
-    () => buildCertTitleRows(scopeMedics, scopeCerts),
-    [scopeMedics, scopeCerts],
   )
 
   const childTraining = useMemo<ChildTrainingView | null>(() => {
@@ -220,7 +203,6 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
     clinicName,
     clinicUnitName,
     teamMetrics,
-    certs,
     trainingEvents,
     tests,
     testableTaskMap,
@@ -234,13 +216,11 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
     childClusters,
     scopeMedics,
     scopeIds,
-    scopeCerts,
     isChildScope,
     categoryRows,
     activity,
     encounterWeeks,
     encounterCatalog,
-    certRows,
     childTraining,
     subjectLabel,
     exportStem,

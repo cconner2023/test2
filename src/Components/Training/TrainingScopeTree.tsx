@@ -16,7 +16,6 @@ interface TrainingScopeTreeProps {
   statById: Map<string, SoldierReadinessEntry>
   selection: TreeSelection
   onSelect: (selection: TreeSelection) => void
-  searchQuery?: string
   childClusters?: ChildClinicCard[]
 }
 
@@ -28,7 +27,6 @@ export function TrainingScopeTree({
   statById,
   selection,
   onSelect,
-  searchQuery = '',
   childClusters = [],
 }: TrainingScopeTreeProps) {
   const [rootCollapsed, setRootCollapsed] = useState(false)
@@ -37,10 +35,7 @@ export function TrainingScopeTree({
 
   const { subClusters } = useSubClusters()
 
-  const q = searchQuery.trim().toLowerCase()
-  const searching = q.length > 0
   const sortedMedics = [...medics]
-    .filter(m => !q || formatMedicName(m).toLowerCase().includes(q))
     .sort((a, b) => {
       const ae = !!statById.get(a.id)?.exempt
       const be = !!statById.get(b.id)?.exempt
@@ -62,7 +57,6 @@ export function TrainingScopeTree({
     groupById.get(key)!.medics.push(m)
   }
   const grouped = subClusters.length > 0
-  const visibleGroups = searching ? groups.filter(g => g.medics.length > 0) : groups
 
   const toggleGroup = (id: string) => {
     setCollapsedGroups(prev => {
@@ -73,7 +67,7 @@ export function TrainingScopeTree({
     })
   }
 
-  const rootOpen = searching || !rootCollapsed
+  const rootOpen = !rootCollapsed
 
   const renderSoldier = (medic: ClinicMedic) => {
     const loan = medic.isLoanedIn
@@ -100,14 +94,10 @@ export function TrainingScopeTree({
         onSelect={() => onSelect({ type: 'cluster' })}
       />
 
-      {searching && sortedMedics.length === 0 && (
-        <p className="px-4 py-3 text-[10pt] text-tertiary">No personnel match "{searchQuery.trim()}"</p>
-      )}
-
       {rootOpen && !grouped && sortedMedics.map(m => renderSoldier(m))}
 
-      {rootOpen && grouped && visibleGroups.map(group => {
-        const collapsed = !searching && collapsedGroups.has(group.id)
+      {rootOpen && grouped && groups.map(group => {
+        const collapsed = collapsedGroups.has(group.id)
         return (
           <div key={group.id}>
             <PersonnelGroupBand
@@ -123,7 +113,7 @@ export function TrainingScopeTree({
         )
       })}
 
-      {!searching && childClusters.length > 0 && (
+      {childClusters.length > 0 && (
         <>
           <PersonnelGroupBand
             label="Subordinate Clusters"

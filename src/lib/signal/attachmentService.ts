@@ -7,8 +7,7 @@
  *
  * Two stores:
  *   r2     Cloudflare R2 via presigned URLs from the attachment-sign edge function.
- *          Object keys are m/<hex> (message, 21-day lifecycle), p/<hex> (permanent),
- *          p/cert/<holder>/<certId> (deterministic, overwritten on replace).
+ *          Object keys are m/<hex> (message, 21-day lifecycle) and p/<hex> (permanent).
  *   legacy Supabase Storage bucket message-attachments, path {userId}/{uuid}.enc.
  *          A ref without store:'r2' is legacy and must keep decrypting until the
  *          bucket is retired; no new writes go there once callers pass a class.
@@ -33,9 +32,8 @@ const LEGACY_BUCKET = 'message-attachments'
 
 /** Plaintext caps. attachment-sign enforces the same limits on the padded size. */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
-export const MAX_CERT_BYTES = 10 * 1024 * 1024
 
-export type AttachmentClass = 'm' | 'p' | 'cert'
+export type AttachmentClass = 'm' | 'p'
 export type AttachmentStore = 'r2'
 
 /** attachment-sign failure reasons, plus 'network' for a failed R2 transfer. */
@@ -55,11 +53,6 @@ export interface UploadResult {
 export interface UploadOptions {
   /** Omit for the legacy Supabase path. */
   class?: AttachmentClass
-  /** cert only: the certificate holder and certification id that form the key. */
-  holder?: string
-  certId?: string
-  /** Reuse an existing AES key (cert documents keep theirs in certifications.doc_key). */
-  keyBase64?: string
   /** p only: the table whose *_ref column will point at this key, so the nightly sweep
    *  can delete it once nothing does. Omit for objects referenced from encrypted payloads. */
   refTable?: 'profiles' | 'property_locations' | 'property_items'
@@ -94,7 +87,7 @@ async function sign<T>(body: Record<string, unknown>): Promise<Result<T, Attachm
   return ok(data as T)
 }
 
-/** Delete R2 objects the caller owns (or, for certs, may manage). Legacy paths are ignored. */
+/** Delete R2 objects the caller owns. Legacy paths are ignored. */
 export async function deleteAttachments(keys: string[]): Promise<Result<string[], AttachmentFailure>> {
   const r2Keys = keys.filter(k => /^[mp]\//.test(k))
   if (r2Keys.length === 0) return ok([])
@@ -102,12 +95,6 @@ export async function deleteAttachments(keys: string[]): Promise<Result<string[]
   if (!res.ok) return res
   await deleteCachedCiphertext(res.data.deleted)
   return ok(res.data.deleted)
-}
-
-/** Whether a cert document exists and the caller may read it. */
-export async function certDocumentExists(key: string): Promise<Result<boolean, AttachmentFailure>> {
-  const res = await sign<{ exists: Record<string, boolean> }>({ action: 'head', keys: [key] })
-  return res.ok ? ok(res.data.exists[key] === true) : res
 }
 
 // ---- Upload (encrypt + store) ----
@@ -148,11 +135,6 @@ function putWithProgress(
   })
 }
 
-async function importKey(keyBase64: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', base64ToBytes(keyBase64) as BufferSource,
-    { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
-}
-
 /**
  * Encrypt a blob and upload it. With opts.class the bytes go to R2; without it,
  * to the legacy Supabase bucket (kept only until every caller passes a class).
@@ -163,14 +145,11 @@ export async function uploadEncryptedAttachment(
   opts: UploadOptions = {},
 ): Promise<Result<UploadResult, string>> {
   try {
-    const cap = opts.class === 'cert' ? MAX_CERT_BYTES : MAX_ATTACHMENT_BYTES
-    if (blob.size > cap) return err('size')
+    if (blob.size > MAX_ATTACHMENT_BYTES) return err('size')
 
-    const key = opts.keyBase64
-      ? await importKey(opts.keyBase64)
-      : await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
     const plainBytes = new Uint8Array(await blob.arrayBuffer())
-    const keyBase64 = opts.keyBase64 ?? bytesToBase64(new Uint8Array(await crypto.subtle.exportKey('raw', key)))
+    const keyBase64 = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey('raw', key)))
 
     if (!opts.class) {
       const combined = await aesGcmEncrypt(key, plainBytes)
@@ -193,7 +172,6 @@ export async function uploadEncryptedAttachment(
       action: 'put',
       class: opts.class,
       size: combined.byteLength,
-      ...(opts.class === 'cert' ? { holder: opts.holder, certId: opts.certId } : {}),
       ...(opts.refTable ? { refTable: opts.refTable } : {}),
     })
     if (!put.ok) return err(put.error)
@@ -206,7 +184,7 @@ export async function uploadEncryptedAttachment(
       return err('network')
     }
 
-    if (opts.class !== 'cert') await putCachedCiphertext(cacheKeyFor(put.data.key), combined)
+    await putCachedCiphertext(cacheKeyFor(put.data.key), combined)
 
     logger.info(`Uploaded attachment ${put.data.key} (${combined.byteLength} bytes)`)
     return ok({ path: put.data.key, key: keyBase64, store: 'r2', size: plainBytes.byteLength })
@@ -219,14 +197,14 @@ export async function uploadEncryptedAttachment(
 
 // ---- Download (fetch + decrypt) ----
 
-export async function attachmentIsLocal(path: string, store?: AttachmentStore, version?: string): Promise<boolean> {
+export async function attachmentIsLocal(path: string, store?: AttachmentStore): Promise<boolean> {
   if (store !== 'r2') return false
-  return hasCachedCiphertext(cacheKeyFor(path, version))
+  return hasCachedCiphertext(cacheKeyFor(path))
 }
 
 /** Fetch the stored ciphertext for one object, cache first. */
-async function fetchCiphertext(path: string, store?: AttachmentStore, version?: string): Promise<Result<Uint8Array, string>> {
-  const cacheKey = cacheKeyFor(path, version)
+async function fetchCiphertext(path: string, store?: AttachmentStore): Promise<Result<Uint8Array, string>> {
+  const cacheKey = cacheKeyFor(path)
   const cached = await getCachedCiphertext(cacheKey)
   if (cached) return ok(cached)
   const fetched = await fetchRemote(path, store)
@@ -261,11 +239,9 @@ export async function downloadDecryptedAttachment(
   keyBase64: string,
   store?: AttachmentStore,
   mime?: string,
-  /** Required for cert documents (overwritten in place): certifications.updated_at. */
-  version?: string,
 ): Promise<Result<Blob, string>> {
   try {
-    const fetched = await fetchCiphertext(path, store, version)
+    const fetched = await fetchCiphertext(path, store)
     if (!fetched.ok) {
       logger.warn('Download failed:', fetched.error)
       return fetched

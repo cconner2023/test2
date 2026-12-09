@@ -6,9 +6,6 @@
  * R2 Class B read on re-render; there is deliberately no service-worker route for R2
  * because presigned URLs change on every signature and would never hit.
  *
- * Object keys are immutable except cert documents (p/cert/...), which are overwritten on
- * replace: callers pass a version (certifications.updated_at) that becomes part of the
- * cache key so a replaced card is not served stale.
  *
  * Own database rather than a store in offlineDb so the cache can be dropped without a
  * schema bump on the main store. Sizes live in a separate meta store so LRU eviction can
@@ -38,8 +35,7 @@ function db(): Promise<IDBPDatabase<CacheDB>> {
   return dbPromise
 }
 
-export const cacheKeyFor = (objectKey: string, version?: string) =>
-  version ? `${objectKey}@${version}` : objectKey
+export const cacheKeyFor = (objectKey: string) => objectKey
 
 export async function getCachedCiphertext(cacheKey: string): Promise<Uint8Array | null> {
   try {
@@ -82,15 +78,9 @@ export async function deleteCachedCiphertext(objectKeys: string[]): Promise<void
   try {
     const d = await db()
     const tx = d.transaction(['blobs', 'meta'], 'readwrite')
-    // Cert entries carry an @version suffix, so match by prefix.
-    let cursor = await tx.objectStore('meta').openCursor()
-    while (cursor) {
-      const k = cursor.key as string
-      if (objectKeys.some(o => k === o || k.startsWith(`${o}@`))) {
-        await tx.objectStore('blobs').delete(k)
-        await cursor.delete()
-      }
-      cursor = await cursor.continue()
+    for (const k of objectKeys) {
+      await tx.objectStore('blobs').delete(k)
+      await tx.objectStore('meta').delete(k)
     }
     await tx.done
   } catch { /* best-effort */ }

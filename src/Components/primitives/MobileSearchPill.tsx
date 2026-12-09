@@ -1,7 +1,7 @@
 /**
  * THE mobile collapsing search bar — the third of the app's three search
- * styles (the others are NavTop's desktop pill and RailSearchRow; don't add a
- * fourth). A round Search button that expands a pill-shaped field beside
+ * styles (the others are NavTop's desktop pill and HeaderSearch, the same pill
+ * in a drawer header; don't add a fourth). A round Search button that expands a pill-shaped field beside
  * itself, used where a full-screen mobile panel covers the main search and the
  * query has to scope to that panel instead.
  *

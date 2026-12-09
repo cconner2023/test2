@@ -44,8 +44,9 @@ it), so footer rows read as the last rows of the card.
   A commit takes `variant="confirm"` (green, matches `PillButton accent="success"`).
 - `FooterPill` — one slot of an action footer. LEFT is a row list: it publishes footer
   context (`useFooterSlot`) and stacks its children as hairline-divided rows. Takes
-  destructive and secondary actions, danger first, two by convention; overflow goes to the
-  header ellipsis (`OverlayHeaderMenu`). RIGHT holds the single primary (or the dismiss
+  destructive and secondary actions, danger first, two by convention and three at most
+  (`FOOTER_ACTION_MAX`; a fourth child dev-warns) — past that use `FooterActions`, or send
+  the overflow to the header ellipsis (`OverlayHeaderMenu`). RIGHT holds the single primary (or the dismiss
   X) — that one is enforced, a second child dev-warns — as our icon primitive — never a label, never a row — and takes its chrome from where
   it lands: inside a `DesktopChrome` header (the mobile `StackSheet` hands `rightFooter`
   to the Sheet's `rightContent`) it is a `HeaderPill`, so it reads as part of the sheet
@@ -53,6 +54,11 @@ it), so footer rows read as the last rows of the card.
   tiles — no capsule, nothing raised. `FooterSlotReset` turns both renderings off for anything mounted from
   inside a footer (`AnchoredMenu` already does it). `ActionPill` and `HeaderPill` do not
   belong in a footer slot.
+- `FooterActions` — **the** action list for a footer LEFT slot. Self-consolidates by count,
+  the way `OverlayActionMenu` does for a card corner: 0 → nothing, up to `FOOTER_ACTION_MAX`
+  → `ActionButton` rows in a `FooterPill`, past it → one row (`collapseIcon` /
+  `collapseLabel`, e.g. `Plus` / "Add step") opening an anchored list menu. Takes
+  `ContextMenuItem[]`, so the same items work in a header ellipsis.
 - `ActionPill` — on-surface action cluster. `placement="overlay"` rides a card's top edge
   (`-translate-y-1/2`); `placement="inline"` sits in flow. Use for custom clusters
   `OverlayActionMenu` can't express.
@@ -61,6 +67,10 @@ it), so footer rows read as the last rows of the card.
   ellipsis opening an anchored menu. Never hand-roll `w-9 h-9 rounded-full` corner buttons.
 - `HeaderPill` — the header icon row: a capsule on mobile, bare icons under `DesktopChrome`.
   Its `PillButton` atom is 44px on touch regardless of `compact`, 36px (32 compact) on desktop.
+  A panel drawer's header right content is **add, ellipsis, close** — `HeaderPill`[add (a `Plus`
+  `PillButton`, or `HeaderMenuPill icon={Plus}` for several add actions) · `HeaderMenuPill`
+  ellipsis for the secondary actions · `X` `PillButton`] with `hideDefaultClose`. Settings is an
+  ellipsis item, never a bare gear in the header (Property, Messages, Tracking Board).
 - `AddFab` — floating add button. Its tray is `SliderRail`'s track and its button is that
   rail's thumb, so a FAB parked beside an island reads as a one-stop rail. Pass `items`
   for an add menu: the FAB opens its own `AnchoredMenu` (list layout, rising above it) —
@@ -105,8 +115,10 @@ it), so footer rows read as the last rows of the card.
   accent circle. `DatePickerInput` is a picker (AnchoredMenu anchored to the row, chrome
   mirroring LocationPicker); `DatePickerPane` is the same body in a standalone pane. Reach
   for `DatePickerCalendar` directly only when you want the bare grid with no mode switch.
-- Standalone: `SearchInput` · `MobileSearchPill` (the mobile collapsing search, for a panel that
-  covers `MobileGlobalSearch`) · `ExpandableInput` (multiline + text-expander/template
+- Standalone: `SearchInput` · `HeaderSearch` (THE desktop panel search: the NavTop pill in a drawer
+  header, passed as `BaseDrawer`'s `header.search`, with its results card anchored under it — a split
+  view searches from its header, never from its `DesktopRail`) · `MobileSearchPill` (the mobile
+  collapsing search, for a panel that covers `MobileGlobalSearch`) · `ExpandableInput` (multiline + text-expander/template
   machinery — note editors only; plain multi-line fields want `TextArea`) · `PinKeypad` · `SignaturePad`
 
 **Containers / overlays**
@@ -127,7 +139,7 @@ it), so footer rows read as the last rows of the card.
 - `ScanFrame` / `ScanSweepLine` / `ScanStatusPill` — the reticle, sweep line and status caption
   over a camera feed.
 - `PanelFade` — ColumnA's panel motion (opacity + 12px directional shift, `PANEL_MS`) for a stack that mounts only the active panel. Replaces a per-navigation slide.
-- `DesktopRail` — the desktop left rail of a rail/detail split; the detail floats as a `PaneCard` over the main pane.
+- `DesktopRail` — the desktop left rail of a rail/detail split; the detail floats as a `PaneCard` over the main pane. It holds a scroller only: the panel's search lives in the drawer header (`header.search` → `HeaderSearch`).
 - `PaneHeader` — the header row for a `side="right"` detail pane: optional back, eyebrow/title/subtitle,
   `leading` slot, `actions` slot (pass a `HeaderPill`). A detail pane owns its own chrome — do NOT hoist a
   pane's title or back into the drawer header, which names the drawer, not the pane.
@@ -139,6 +151,11 @@ it), so footer rows read as the last rows of the card.
 
 **Feedback / status**
 - `EmptyState` — `variant="card"` (SectionCard chrome + overlay ActionPill corner action) / `variant="gate"` (icon+title+subtitle access gate).
+  / `variant="surface"` (concept glyph + one tertiary line, the whole column a button when
+  given `onTap` — the whole-surface state, rule 18). With an `action` the card renders as the
+  dashed add card (`GradientDashedBorder` + the action glyph, no title) and hands its own
+  element back so the caller can anchor a menu — that one is for an empty section, not a
+  whole surface.
 - `ConfirmDialog` · `ErrorDisplay` (inline notice, incl. sync strip) · `TopBanner` (top-drop toast/prompt) · `ErrorPill` · `LoadingOverlay` · `LoadingSpinner` · `HudLoader` · `Skeleton`
 - `Chip`
 
@@ -216,6 +233,22 @@ No → **morph** with `PaneStack` (or `OverlayStack` with a `cardHost`) — a de
     covers the control; never lift it further.
 16. **No counts or "All …" titles in list headers.** The header names the list, it doesn't
     tally it.
+17. **Footer actions cap at three.** A footer LEFT slot is a short row list, not a palette:
+    hand `FooterActions` the `ContextMenuItem[]` and it renders rows up to
+    `FOOTER_ACTION_MAX` (3), then collapses the whole set into ONE row that opens an
+    anchored menu (`collapseIcon`/`collapseLabel` name the collapsed row — `Plus` /
+    "Add step", never a bare ellipsis for an add verb). A fourth child handed straight to
+    `FooterPill` dev-warns. Four labelled rows push the body off a phone sheet, and four
+    unlabelled circles are worse: `title=` never shows on iOS Safari, which has no hover.
+18. **Empty states have three scopes.** A whole surface that *represents a concept* — panel,
+    page, pane or sheet — matches the tracking board's: `EmptyState variant="surface"`, a
+    centered concept glyph over one 10pt tertiary line, the whole column tappable (`onTap`)
+    when there is something to add ("No X exist yet. Tap to add one") and inert when a filter
+    narrowed it to nothing ("No matches"). An empty SECTION inside an otherwise populated
+    surface takes the dashed-border add card instead (`variant="card"` + `action`). A pane or
+    sheet that is an EDIT surface gets neither: its add verb is the footer action
+    (`FooterActions`) and the empty body stays silent — no line repeating what the footer
+    already says. Canonical: `TrackingBoard/TrackingBoardDrawer.tsx`.
 
 ## Adding a primitive
 

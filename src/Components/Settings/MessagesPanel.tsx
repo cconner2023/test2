@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect, useCallback, memo, useImperativeHandle, forwardRef, useMemo } from 'react'
-import { clusterLabel } from '../../Utilities/clusterLabel'
 import type { ReactNode } from 'react'
 import { Trash2, Headset, Play, MessageSquare, ChevronRight, ChevronDown, Pin, Check, Send, Users } from 'lucide-react'
 import { useSpring, animated } from '@react-spring/web'
@@ -7,7 +6,6 @@ import { MobilePageHeader, ConversationTitlePill, ConversationActionsReserve } f
 import { CardMorphSheet } from '@/Components/primitives/CardMorphSheet'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 import { ConversationIntroCard } from '../Messages/ConversationIntroCard'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
@@ -78,10 +76,6 @@ interface MessagesPanelProps {
   onSelectPeer: (medic: ClinicMedic) => void
   onSelectGroup: (group: GroupInfo) => void
   onBack?: () => void
-  searchQuery: string
-  onSearchClear: () => void
-  onSearchChange: (value: string) => void
-  onOpenSettings?: () => void
   lens?: MessagingLens
   onLensChange?: (lens: MessagingLens) => void
   scrollToMessageId?: string | null
@@ -188,8 +182,6 @@ interface ConversationPaneProps {
   onSelectGroup: (group: GroupInfo) => void
   deleteConversation: (conversationKey: string) => void
   loading?: boolean
-  searchQuery: string
-  onSearchClear: () => void
 }
 
 function ConversationPane({
@@ -202,8 +194,6 @@ function ConversationPane({
   onSelectGroup,
   deleteConversation,
   loading,
-  searchQuery,
-  onSearchClear,
 }: ConversationPaneProps) {
   const { user } = useAuth()
   const userId = user?.id ?? null
@@ -361,47 +351,6 @@ function ConversationPane({
   }, [ownFiltered, subClusters])
   const ownGrouped = subClusters.length > 0
 
-  const searchResults = useMemo(() => {
-    if (!searchQuery.trim()) return null
-    const q = searchQuery.toLowerCase()
-    const allMedics = selfMedic ? [selfMedic as typeof medics[0], ...medics] : medics
-    const matchedMedics = allMedics.filter(m =>
-      m.firstName?.toLowerCase().includes(q) ||
-      m.lastName?.toLowerCase().includes(q) ||
-      m.rank?.toLowerCase().includes(q) ||
-      m.credential?.toLowerCase().includes(q) ||
-      m.clinicName?.toLowerCase().includes(q) ||
-      (!!m.clinicName && clusterLabel(m.clinicId, m.clinicName).toLowerCase().includes(q)) ||
-      [m.rank, m.lastName].filter(Boolean).join(' ').toLowerCase().includes(q)
-    )
-    const matchedGroups = Object.values(groups).filter(g => !g.systemType && displayGroupName(g.name).toLowerCase().includes(q))
-
-    const alreadyMatched = new Set<string>([
-      ...matchedMedics.map(m => m.id),
-      ...matchedGroups.map(g => g.groupId),
-    ])
-    const medicMap = new Map(medics.map(m => [m.id, m]))
-    if (selfMedic) medicMap.set(selfMedic.id, selfMedic as typeof medics[0])
-    const messageMatches: { conversationKey: string; type: 'contact' | 'group'; medic?: typeof medics[0]; group?: typeof groups[string]; matchedText: string }[] = []
-    for (const [key, msgs] of Object.entries(conversations)) {
-      if (alreadyMatched.has(key)) continue
-      for (const msg of msgs) {
-        if (msg.threadId || msg.messageType === 'request-accepted') continue
-        if (msg.plaintext?.toLowerCase().includes(q)) {
-          messageMatches.push({
-            conversationKey: key,
-            type: groups[key] ? 'group' : 'contact',
-            medic: medicMap.get(key),
-            group: groups[key],
-            matchedText: msg.plaintext,
-          })
-          break
-        }
-      }
-    }
-    return { medics: matchedMedics, groups: matchedGroups, messages: messageMatches }
-  }, [searchQuery, medics, groups, conversations, selfMedic])
-
   if (firstLoad) {
     return (
       <div className="flex flex-col">
@@ -415,225 +364,149 @@ function ConversationPane({
     <div className="flex flex-col">
       {!signalReady && <ErrorDisplay type="sync" strip message="Setting up encryption…" />}
       <div className="pt-1 pb-28 md:pb-10">
-        {searchResults ? (
-          <div>
-            {searchResults.groups.length > 0 && (
-              <>
-                <ListGroupLabel>Groups</ListGroupLabel>
-                {searchResults.groups.map(group => (
+        {selfMedic && (() => {
+          const selfTarget: PreviewTarget = { key: userId!, type: 'contact', medic: selfMedic, hasConversation: !!conversations[userId!]?.length, isPinned: false }
+          const selfItem = <ContactListItem medic={selfMedic} lastMessage={activityPreview(lastActivityMessage(conversations[userId!]))} unreadCount={0} onClick={() => {}} />
+          const selfRow = selfTarget.hasConversation
+            ? <ContactListItem medic={selfMedic} lastMessage={activityPreview(lastActivityMessage(conversations[userId!]))} unreadCount={0} onClick={() => {}} onMore={(rect) => openMenu(rect, selfItem, selfTarget)} />
+            : selfItem
+          return (
+            <div>
+              {isMobile ? (
+                <LongPressRow
+                  faceKey={selfMedic.id}
+                  onClick={() => onSelectPeer(selfMedic)}
+                  onLongPress={(rect) => openMenu(rect, selfItem, selfTarget)}
+                >
+                  {selfRow}
+                </LongPressRow>
+              ) : (
+                <div
+                  onClick={() => onSelectPeer(selfMedic)}
+                  onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.getBoundingClientRect(), selfItem, selfTarget) }}
+                  style={{ cursor: 'pointer' }}
+                >
+                  {selfRow}
+                </div>
+              )}
+            </div>
+          )
+        })()}
+        {recentEntries.length > 0 && (
+          <>
+            <ListGroupLabel>Recent</ListGroupLabel>
+            {recentEntries.map(entry => {
+              const msgs = conversations[entry.key]
+              const lastMsg = lastActivityMessage(msgs)
+              const isPinned = pinnedKeys.has(entry.key)
+
+              const handleTap = () => {
+                if (entry.type === 'group' && entry.group) onSelectGroup(entry.group)
+                else if (entry.type === 'contact' && entry.medic) onSelectPeer(entry.medic)
+              }
+
+              const renderItem = (onMore?: (rect: DOMRect) => void) => entry.type === 'group' && entry.group ? (
+                <GroupListItem
+                  group={entry.group}
+                  lastMessage={activityPreview(lastMsg)}
+                  unreadCount={unreadCounts[entry.key] ?? 0}
+                  onClick={() => {}}
+                  onMore={onMore}
+                />
+              ) : entry.type === 'contact' && entry.medic ? (
+                <ContactListItem
+                  medic={entry.medic}
+                  lastMessage={activityPreview(lastMsg)}
+                  unreadCount={unreadCounts[entry.key] ?? 0}
+                  unavailable={unavailableIds.has(entry.key)}
+                  unavailableReason={unavailableIds.get(entry.key)}
+                  onClick={() => {}}
+                  onMore={onMore}
+                />
+              ) : null
+
+              const listItem = renderItem()
+              if (!listItem) return null
+
+              const entryTarget: PreviewTarget = { key: entry.key, type: entry.type, medic: entry.medic, group: entry.group, hasConversation: true, isPinned }
+              const rowItem = renderItem((rect) => openMenu(rect, listItem, entryTarget))
+
+              return isMobile ? (
+                <LongPressRow
+                  key={entry.key}
+                  faceKey={entry.key}
+                  onClick={handleTap}
+                  onLongPress={(rect) => openMenu(rect, listItem, entryTarget)}
+                >
+                  {rowItem}
+                </LongPressRow>
+              ) : (
+                <div
+                  key={entry.key}
+                  onClick={handleTap}
+                  onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.getBoundingClientRect(), listItem, entryTarget) }}
+                  style={{ cursor: 'pointer' }}
+                >
+                  {rowItem}
+                </div>
+              )
+            })}
+          </>
+        )}
+
+        <div>
+          <div className="mx-3 my-2 border-b border-primary/10" />
+
+          {ownFiltered.length > 0 && (
+            <>
+              <ListGroupLabel>My Cluster</ListGroupLabel>
+              {ownGrouped
+                ? ownGroups.map(g => renderRosterGroup(g.id, g.name, g.medics))
+                : ownFiltered.map(renderContactRow)}
+            </>
+          )}
+
+          {nearbyClinicNames.map(clinicName => {
+            const filtered = nearbyByClinic[clinicName].filter(m => !activeConversationIds.has(m.id))
+            if (filtered.length === 0) return null
+            return renderRosterGroup(`clinic:${clinicName}`, clinicName, filtered)
+          })}
+        </div>
+
+        {(() => {
+          const filtered = sortedGroups.filter(g => {
+            const msgs = conversations[g.groupId]
+            const hasVisible = msgs?.some(m => m.messageType !== 'request-accepted' && !m.threadId)
+            return !hasVisible
+          })
+          return filtered.length > 0 ? (
+            <>
+              <div className="mx-3 my-2 border-b border-primary/10" />
+              <ListGroupLabel>Groups</ListGroupLabel>
+              {filtered.map(group => {
+                const item = <GroupListItem group={group} unreadCount={0} onClick={() => {}} />
+                const target: PreviewTarget = { key: group.groupId, type: 'group', group, hasConversation: false, isPinned: false }
+                return isMobile ? (
+                  <LongPressRow
+                    key={group.groupId}
+                    faceKey={group.groupId}
+                    onClick={() => onSelectGroup(group)}
+                    onLongPress={(rect) => openMenu(rect, item, target)}
+                  >
+                    {item}
+                  </LongPressRow>
+                ) : (
                   <GroupListItem
                     key={group.groupId}
                     group={group}
-                    lastMessage={activityPreview(lastActivityMessage(conversations[group.groupId]))}
-                    unreadCount={unreadCounts[group.groupId] ?? 0}
-                    onClick={() => { onSearchClear(); onSelectGroup(group) }}
+                    unreadCount={0}
+                    onClick={() => onSelectGroup(group)}
                   />
-                ))}
-              </>
-            )}
-            {searchResults.medics.length > 0 && (
-              <>
-                <ListGroupLabel>Contacts</ListGroupLabel>
-                {searchResults.medics.map(medic => (
-                  <ContactListItem
-                    key={medic.id}
-                    medic={medic}
-                    lastMessage={activityPreview(lastActivityMessage(conversations[medic.id]))}
-                    unreadCount={unreadCounts[medic.id] ?? 0}
-                    unavailable={unavailableIds.has(medic.id)}
-                    unavailableReason={unavailableIds.get(medic.id)}
-                    onClick={() => { onSearchClear(); onSelectPeer(medic) }}
-                  />
-                ))}
-              </>
-            )}
-            {searchResults.messages.length > 0 && (
-              <>
-                <ListGroupLabel>Messages</ListGroupLabel>
-                {searchResults.messages.map(match => {
-                  if (match.type === 'group' && match.group) {
-                    return (
-                      <GroupListItem
-                        key={match.conversationKey}
-                        group={match.group}
-                        lastMessage={match.matchedText}
-                        unreadCount={unreadCounts[match.conversationKey] ?? 0}
-                        onClick={() => { onSearchClear(); onSelectGroup(match.group!) }}
-                      />
-                    )
-                  }
-                  if (match.medic) {
-                    return (
-                      <ContactListItem
-                        key={match.conversationKey}
-                        medic={match.medic}
-                        lastMessage={match.matchedText}
-                        unreadCount={unreadCounts[match.conversationKey] ?? 0}
-                        unavailable={unavailableIds.has(match.conversationKey)}
-                        unavailableReason={unavailableIds.get(match.conversationKey)}
-                        onClick={() => { onSearchClear(); onSelectPeer(match.medic!) }}
-                      />
-                    )
-                  }
-                  return null
-                })}
-              </>
-            )}
-            {searchResults.groups.length === 0
-             && searchResults.medics.length === 0
-             && searchResults.messages.length === 0 && (
-              <p className="text-[10pt] text-tertiary px-3 py-4 text-center">
-                No results in your conversations. Use New Message to find anyone on the Medical Operations app.
-              </p>
-            )}
-          </div>
-        ) : (
-          <>
-            {selfMedic && (() => {
-              const selfTarget: PreviewTarget = { key: userId!, type: 'contact', medic: selfMedic, hasConversation: !!conversations[userId!]?.length, isPinned: false }
-              const selfItem = <ContactListItem medic={selfMedic} lastMessage={activityPreview(lastActivityMessage(conversations[userId!]))} unreadCount={0} onClick={() => {}} />
-              const selfRow = selfTarget.hasConversation
-                ? <ContactListItem medic={selfMedic} lastMessage={activityPreview(lastActivityMessage(conversations[userId!]))} unreadCount={0} onClick={() => {}} onMore={(rect) => openMenu(rect, selfItem, selfTarget)} />
-                : selfItem
-              return (
-                <div>
-                  {isMobile ? (
-                    <LongPressRow
-                      faceKey={selfMedic.id}
-                      onClick={() => onSelectPeer(selfMedic)}
-                      onLongPress={(rect) => openMenu(rect, selfItem, selfTarget)}
-                    >
-                      {selfRow}
-                    </LongPressRow>
-                  ) : (
-                    <div
-                      onClick={() => onSelectPeer(selfMedic)}
-                      onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.getBoundingClientRect(), selfItem, selfTarget) }}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {selfRow}
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
-            {recentEntries.length > 0 && (
-              <>
-                <ListGroupLabel>Recent</ListGroupLabel>
-                {recentEntries.map(entry => {
-                  const msgs = conversations[entry.key]
-                  const lastMsg = lastActivityMessage(msgs)
-                  const isPinned = pinnedKeys.has(entry.key)
-
-                  const handleTap = () => {
-                    if (entry.type === 'group' && entry.group) onSelectGroup(entry.group)
-                    else if (entry.type === 'contact' && entry.medic) onSelectPeer(entry.medic)
-                  }
-
-                  const renderItem = (onMore?: (rect: DOMRect) => void) => entry.type === 'group' && entry.group ? (
-                    <GroupListItem
-                      group={entry.group}
-                      lastMessage={activityPreview(lastMsg)}
-                      unreadCount={unreadCounts[entry.key] ?? 0}
-                      onClick={() => {}}
-                      onMore={onMore}
-                    />
-                  ) : entry.type === 'contact' && entry.medic ? (
-                    <ContactListItem
-                      medic={entry.medic}
-                      lastMessage={activityPreview(lastMsg)}
-                      unreadCount={unreadCounts[entry.key] ?? 0}
-                      unavailable={unavailableIds.has(entry.key)}
-                      unavailableReason={unavailableIds.get(entry.key)}
-                      onClick={() => {}}
-                      onMore={onMore}
-                    />
-                  ) : null
-
-                  const listItem = renderItem()
-                  if (!listItem) return null
-
-                  const entryTarget: PreviewTarget = { key: entry.key, type: entry.type, medic: entry.medic, group: entry.group, hasConversation: true, isPinned }
-                  const rowItem = renderItem((rect) => openMenu(rect, listItem, entryTarget))
-
-                  return isMobile ? (
-                    <LongPressRow
-                      key={entry.key}
-                      faceKey={entry.key}
-                      onClick={handleTap}
-                      onLongPress={(rect) => openMenu(rect, listItem, entryTarget)}
-                    >
-                      {rowItem}
-                    </LongPressRow>
-                  ) : (
-                    <div
-                      key={entry.key}
-                      onClick={handleTap}
-                      onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.getBoundingClientRect(), listItem, entryTarget) }}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {rowItem}
-                    </div>
-                  )
-                })}
-              </>
-            )}
-
-            <div>
-              <div className="mx-3 my-2 border-b border-primary/10" />
-
-              {ownFiltered.length > 0 && (
-                <>
-                  <ListGroupLabel>My Cluster</ListGroupLabel>
-                  {ownGrouped
-                    ? ownGroups.map(g => renderRosterGroup(g.id, g.name, g.medics))
-                    : ownFiltered.map(renderContactRow)}
-                </>
-              )}
-
-              {nearbyClinicNames.map(clinicName => {
-                const filtered = nearbyByClinic[clinicName].filter(m => !activeConversationIds.has(m.id))
-                if (filtered.length === 0) return null
-                return renderRosterGroup(`clinic:${clinicName}`, clinicName, filtered)
+                )
               })}
-            </div>
-
-            {(() => {
-              const filtered = sortedGroups.filter(g => {
-                const msgs = conversations[g.groupId]
-                const hasVisible = msgs?.some(m => m.messageType !== 'request-accepted' && !m.threadId)
-                return !hasVisible
-              })
-              return filtered.length > 0 ? (
-                <>
-                  <div className="mx-3 my-2 border-b border-primary/10" />
-                  <ListGroupLabel>Groups</ListGroupLabel>
-                  {filtered.map(group => {
-                    const item = <GroupListItem group={group} unreadCount={0} onClick={() => {}} />
-                    const target: PreviewTarget = { key: group.groupId, type: 'group', group, hasConversation: false, isPinned: false }
-                    return isMobile ? (
-                      <LongPressRow
-                        key={group.groupId}
-                        faceKey={group.groupId}
-                        onClick={() => onSelectGroup(group)}
-                        onLongPress={(rect) => openMenu(rect, item, target)}
-                      >
-                        {item}
-                      </LongPressRow>
-                    ) : (
-                      <GroupListItem
-                        key={group.groupId}
-                        group={group}
-                        unreadCount={0}
-                        onClick={() => onSelectGroup(group)}
-                      />
-                    )
-                  })}
-                </>
-              ) : null
-            })()}
-          </>
-        )}
+            </>
+          ) : null
+        })()}
       </div>
 
       <AnchoredMenu
@@ -1044,7 +917,7 @@ function GroupChatDetail({
 }
 
 
-export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelProps>(function MessagesPanel({ view, selectedPeerId, selectedGroupId, onSelectPeer, onSelectGroup, onBack, searchQuery, onSearchClear, onSearchChange, onOpenSettings, lens = 'chat', onLensChange, scrollToMessageId, onScrollConsumed, registerThreadBack }, ref) {
+export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelProps>(function MessagesPanel({ view, selectedPeerId, selectedGroupId, onSelectPeer, onSelectGroup, onBack, lens = 'chat', onLensChange, scrollToMessageId, onScrollConsumed, registerThreadBack }, ref) {
   const messagesCtx = useMessagesContext()
   const { medics, loading } = useClinicMedics()
   const callActions = useCallActions()
@@ -1398,13 +1271,11 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
     onSelectGroup,
     deleteConversation,
     loading,
-    searchQuery,
-    onSearchClear,
   }
 
   const renderPane = () =>
     lens === 'calls'
-      ? <CallsPane entries={callHistory} onRedial={handleRedial} searchQuery={searchQuery} />
+      ? <CallsPane entries={callHistory} onRedial={handleRedial} />
       : <ConversationPane {...conversationPaneProps} />
 
   return (
@@ -1415,13 +1286,6 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
         </div>
       )}
       <DesktopRail mdOnly className="overflow-hidden">
-        <RailSearchRow
-          value={searchQuery}
-          onChange={onSearchChange}
-          placeholder="Search..."
-          onSettings={onOpenSettings}
-          settingsLabel="Messaging settings"
-        />
         {onLensChange && (
           <div className="shrink-0 border-b border-primary/10 pb-1">
             {(['chat', 'calls'] as const).map(l => (

@@ -83,7 +83,6 @@ export interface EchelonActivityWeek {
 export interface EchelonSoldierReadiness {
   user_id: string
   readiness_pct: number
-  cert_pct: number
   overdue_count: number
   /** ICTLs held per subject area. The denominator is the matching
    *  EchelonCategoryRow.tasks — it is identical for every soldier, so repeating
@@ -103,8 +102,6 @@ export interface EchelonReadinessSummary {
   parent_clinic_id: string
   /** Team training readiness — computeTeamMetrics.teamReadinessPercent. */
   readiness_pct: number
-  /** Cert compliance — computeTeamMetrics.certCompliancePercent. */
-  cert_pct: number
   /** Count of subject areas below full coverage (subjectAreaGaps < 100%). */
   coverage_gap_count: number
   /** Assigned personnel count at compute time. */
@@ -114,7 +111,7 @@ export interface EchelonReadinessSummary {
    *  patient data — so it stays inside the de-identified-aggregate echelon shape.
    *  Optional for back-compat with summaries fanned before this field existed. */
   encounters_today?: number
-  /** Per-soldier rows behind readiness_pct / cert_pct. Optional for back-compat
+  /** Per-soldier rows behind readiness_pct. Optional for back-compat
    *  with summaries fanned before attribution landed — an older summary expands
    *  to nothing and the cluster still shows its rollup. */
   soldiers?: EchelonSoldierReadiness[]
@@ -149,7 +146,7 @@ export function summaryValueKey(s: EchelonReadinessSummary): string {
   const soldiers = (s.soldiers ?? [])
     .map((r) => {
       const areas = (r.areas ?? []).map((a) => `${a.area}=${a.passed}`).sort().join('+')
-      return `${r.user_id}:${r.readiness_pct}:${r.cert_pct}:${r.overdue_count}:${r.exempt ? 'x' : ''}:${areas}`
+      return `${r.user_id}:${r.readiness_pct}:${r.overdue_count}:${r.exempt ? 'x' : ''}:${areas}`
     })
     .sort()
     .join(',')
@@ -163,7 +160,6 @@ export function summaryValueKey(s: EchelonReadinessSummary): string {
   return [
     s.source_clinic_id,
     s.readiness_pct,
-    s.cert_pct,
     s.coverage_gap_count,
     s.medic_count,
     s.encounters_today ?? 0,

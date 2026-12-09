@@ -1,6 +1,4 @@
-import { Star, CheckCircle, UserPlus } from 'lucide-react'
-import type { Certification } from '../../Data/User'
-import { getExpirationStatus, certBadgeColors } from '../Certifications/certHelpers'
+import { UserPlus } from 'lucide-react'
 
 /** Format a timestamp as a human-readable relative time string */
 export const formatLastActive = (isoString: string | null): string => {
@@ -68,26 +66,3 @@ export const SupervisorCreatedBadge = () => (
     Sup
   </span>
 )
-
-/** Inline cert badges for user cards */
-export function CertBadges({ certs }: { certs: Certification[] }) {
-  if (certs.length === 0) return null
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      {certs.map((cert) => {
-        const status = getExpirationStatus(cert.exp_date)
-        const color = certBadgeColors[status]
-        return (
-          <span
-            key={cert.id}
-            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9pt] md:text-[9pt] font-medium border ${color}`}
-          >
-            {cert.title}
-            {cert.is_primary && <Star size={8} className="fill-current" />}
-            {cert.verified && <CheckCircle size={8} />}
-          </span>
-        )
-      })}
-    </div>
-  )
-}

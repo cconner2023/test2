@@ -29,6 +29,7 @@ import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { PaneStack } from '@/Components/primitives/PaneStack'
+import { CardGroupBand } from '@/Components/primitives/Section'
 import type { StackScreen } from '@/Components/stackNav'
 import { HQ_BUCKET } from '../Utilities/subCluster'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
@@ -253,8 +254,6 @@ export function ClusterRosterSection<T>({
     return items
   }, [canManage, addActions, openAdd])
 
-  const headerBase = 'w-full flex items-center gap-2 py-2 px-4 text-left bg-secondary/5 border-primary/5'
-
   return (
     <section className={className}>
       <div className="pb-2">
@@ -283,26 +282,15 @@ export function ClusterRosterSection<T>({
             )
             if (g.bare) return <div key={g.id}>{rows}</div>
 
-            const border = idx === 0 ? 'border-b' : 'border-y'
-            const label = (
-              <span className="flex-1 min-w-0 truncate text-[9pt] font-medium text-tertiary uppercase tracking-wide">
-                {g.name}
-              </span>
-            )
             return (
               <div key={g.id}>
-                {canManage && g.subUnit ? (
-                  <button
-                    type="button"
-                    aria-label={`Edit ${g.name}`}
-                    onClick={() => openEdit(g.subUnit!)}
-                    className={`${headerBase} ${border} active:scale-[0.99] hover:bg-themeblue2/5 transition-all`}
-                  >
-                    {label}
-                  </button>
-                ) : (
-                  <div className={`${headerBase} ${border}`}>{label}</div>
-                )}
+                <CardGroupBand
+                  first={idx === 0}
+                  ariaLabel={`Edit ${g.name}`}
+                  onClick={canManage && g.subUnit ? () => openEdit(g.subUnit!) : undefined}
+                >
+                  {g.name}
+                </CardGroupBand>
                 {rows}
               </div>
             )

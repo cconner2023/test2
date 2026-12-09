@@ -3,13 +3,12 @@ import { useUserProfile } from '../../Hooks/useUserProfile';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useEditableClinicContent } from '../../Hooks/useEditableClinicContent';
 import type { UserTypes, TextExpander } from '../../Data/User';
-import { Check, Trash2, CheckSquare, TextCursorInput, Layers } from 'lucide-react';
-import { SearchInput } from '@/Components/primitives/SearchInput';
-import { PillButton } from '@/Components/primitives/HeaderPill';
+import { TextCursorInput } from 'lucide-react';
+import { EmptyState } from '@/Components/primitives/EmptyState';
+import { SearchInput, useSearchGate } from '@/Components/primitives/SearchInput';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
-import { TextExpanderManager, expansionPreview, hasBranches } from './TextExpanderManager';
+import { TextExpanderManager, expansionPreview } from './TextExpanderManager';
 import { ContentStack, useRowMenu, itemMenuItems } from './contentPrimitives';
 import { usePublishHeaderActions } from './panelHeaderSlot';
 import { exportTemplatesCSV } from '../../Utilities/noteBlocksCSV';
@@ -18,8 +17,6 @@ import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { useClusterEditItem } from './ClusterEditPicker';
 import { useNoteBlocksTransferItems } from './NoteBlocksTransferMenu';
 import { useNoteBlocksTransfer } from '../../Hooks/useNoteBlocksTransfer';
-
-const EMPTY_ITEMS: ContextMenuItem[] = [];
 
 export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const { profile, updateProfile, syncProfileField } = useUserProfile();
@@ -31,7 +28,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
     const clinicTextExpanders = clinicContent.textExpanders;
 
     const textExpanders = profile.textExpanders ?? [];
-    const [filter, setFilter] = useState('');
 
     const allExpanders = useMemo(() => {
         return [...clinicTextExpanders, ...textExpanders];
@@ -60,8 +56,8 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
         syncProfileField(dbFields);
     }, [updateProfile, syncProfileField]);
 
-    const startNew = useCallback((type: 'simple' | 'template') => {
-        setEditState({ mode: 'new', type, anchor: null, source: 'personal' });
+    const startNew = useCallback(() => {
+        setEditState({ mode: 'new', anchor: null, source: 'personal' });
     }, []);
 
     const isClinicItem = useCallback((e: TextExpander) => clinicAbbrSet.has(e.abbr.toLowerCase()), [clinicAbbrSet]);
@@ -114,6 +110,7 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
         if (personal.some(x => abbrs.has(x.abbr))) handleUpdate({ textExpanders: personal.filter(x => !abbrs.has(x.abbr)) });
     }, [clinicTextExpanders, editingClinicId, writeClinic, profile.textExpanders, handleUpdate]);
 
+    const search = useSearchGate(allExpanders.length);
     const rowMenu = useRowMenu();
     const [viewing, setViewing] = useState<TextExpander | null>(null);
     const itemActions = useCallback((e: TextExpander, withOpen: boolean): ContextMenuItem[] => itemMenuItems({
@@ -125,68 +122,55 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
         onDelete: () => { setViewing(null); deleteItems(new Set([e.abbr])); },
     }), [canEditItem, startEdit, transfer, deleteItems]);
 
-    const [selectMode, setSelectMode] = useState(false);
-    const [selected, setSelected] = useState<Set<string>>(new Set());
-    const [confirmDelete, setConfirmDelete] = useState(false);
-    const exitSelect = useCallback(() => { setSelectMode(false); setSelected(new Set()); }, []);
-    const hasEditable = allExpanders.some(canEditItem);
-
-    const addItems = useMemo<ContextMenuItem[]>(() => [
-        { key: 'new-simple', label: 'New shortcut', icon: TextCursorInput, onAction: () => startNew('simple') },
-        { key: 'new-template', label: 'New template', icon: Layers, onAction: () => startNew('template') },
-    ], [startNew]);
     const moreItems = useMemo<ContextMenuItem[]>(() => [
-        ...(hasEditable ? [{ key: 'multiselect', label: 'Multiselect', icon: CheckSquare, onAction: () => setSelectMode(true) }] : []),
         ...(clusterItem ? [clusterItem] : []),
         ...transferItems,
-    ], [hasEditable, clusterItem, transferItems]);
-    const addAction = useMemo(() => ({ items: addItems }), [addItems]);
+    ], [clusterItem, transferItems]);
+    const addAction = useMemo(() => ({ onClick: startNew, label: 'New template' }), [startNew]);
 
-    usePublishHeaderActions(
-        selectMode ? (
-            <>
-                {selected.size > 0 && (
-                    <PillButton icon={Trash2} iconSize={18} variant="danger" label={`Delete ${selected.size}`} onClick={() => setConfirmDelete(true)} />
-                )}
-                <PillButton icon={Check} iconSize={18} label="Done" onClick={exitSelect} />
-            </>
-        ) : null,
-        selectMode ? EMPTY_ITEMS : moreItems,
-        selectMode ? null : addAction,
-    );
+    usePublishHeaderActions(null, moreItems, addAction);
 
     return (
         <>
             <div className="h-full overflow-y-auto overscroll-contain">
-            <div className="px-3 pb-2 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
-                <SearchInput
-                    value={filter}
-                    onChange={setFilter}
-                    placeholder="Search shortcuts..."
-                />
+            <div className="pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
+                {search.show && (
+                    <div className="px-3 pb-2">
+                        <SearchInput
+                            value={search.query}
+                            onChange={search.setQuery}
+                            placeholder="Search templates..."
+                        />
+                    </div>
+                )}
             </div>
             <div className="px-5 py-4 pb-24 space-y-5">
                     <p className="text-[10pt] text-tertiary leading-relaxed">
-                        {selectMode ? 'Select shortcuts to delete.' : 'Autotext shortcuts that expand abbreviations as you type in your notes.'}
-                        {!selectMode && clinicTextExpanders.length > 0 && (
-                            <span className="text-tertiary"> Includes cluster-wide shortcuts.</span>
+                        Autotext templates that expand abbreviations as you type in your notes.
+                        {clinicTextExpanders.length > 0 && (
+                            <span className="text-tertiary"> Includes cluster-wide templates.</span>
                         )}
                     </p>
 
-                    <TextExpanderManager
-                        expanders={allExpanders}
-                        clinicAbbrSet={clinicAbbrSet}
-                        onCardTap={(e, el) => rowMenu.open(el, itemActions(e, true))}
-                        filter={filter}
-                        isSupervisorRole={isSupervisorRole}
-                        selectMode={selectMode}
-                        selected={selected}
-                        onToggleSelect={(e) => setSelected(prev => {
-                            const n = new Set(prev);
-                            n.has(e.abbr) ? n.delete(e.abbr) : n.add(e.abbr);
-                            return n;
-                        })}
-                    />
+                    {allExpanders.length === 0 ? (
+                        <EmptyState
+                            variant="surface"
+                            icon={<TextCursorInput className="w-6 h-6" />}
+                            title="No text templates exist yet. Tap to add one"
+                            onTap={startNew}
+                            className="w-full py-16"
+                        />
+                    ) : (
+                        <TextExpanderManager
+                            expanders={allExpanders}
+                            clinicAbbrSet={clinicAbbrSet}
+                            filter={search.query}
+                            onTapRow={(e, rect) => canEditItem(e)
+                                ? startEdit(e)
+                                : rowMenu.open(rect, itemActions(e, true))}
+                            onMore={(e, rect) => rowMenu.open(rect, itemActions(e, true))}
+                        />
+                    )}
             </div>
             </div>
 
@@ -203,9 +187,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
                         headerLeft: <OverlayHeaderMenu items={viewing ? itemActions(viewing, false) : []} align="left" />,
                         render: () => viewing ? (
                             <div className="px-4 pb-4 space-y-2">
-                                <p className="text-[9pt] font-semibold uppercase tracking-wider text-tertiary">
-                                    {hasBranches(viewing) ? 'Template' : 'Shortcut'}
-                                </p>
                                 <p className="text-sm text-primary whitespace-pre-wrap break-words rounded-xl bg-themewhite2 px-3 py-2.5">
                                     {expansionPreview(viewing)}
                                 </p>
@@ -213,19 +194,6 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
                         ) : null,
                     },
                 }}
-            />
-
-            <ConfirmDialog
-                visible={confirmDelete}
-                variant="danger"
-                title={`Delete ${selected.size} item${selected.size === 1 ? '' : 's'}?`}
-                confirmLabel="Delete"
-                onConfirm={() => {
-                    deleteItems(selected);
-                    setConfirmDelete(false);
-                    exitSelect();
-                }}
-                onCancel={() => setConfirmDelete(false)}
             />
 
             <TextExpanderEditPopover

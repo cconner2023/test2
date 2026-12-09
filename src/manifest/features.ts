@@ -12,8 +12,8 @@ export const features = {
   admin: {
     label: 'Admin Panel',
     store: 'useInvalidationStore',
-    services: ['adminService', 'certificationService', 'accountRequestService'],
-    tables: ['profiles', 'account_requests', 'clinics', 'user_devices', 'certifications'],
+    services: ['adminService', 'accountRequestService'],
+    tables: ['profiles', 'account_requests', 'clinics', 'user_devices'],
     idb: [],
     components: 'Components/Admin/',
     drawer: { id: 'showAdminDrawer', wrapper: 'AdminDrawer.tsx' },
@@ -76,13 +76,13 @@ export const features = {
     label: 'Settings & Profile',
     store: null, // touches many stores but owns none
     services: [
-      'supabase', 'authService', 'accountRequestService', 'certificationService',
+      'supabase', 'authService', 'accountRequestService',
       'trainingService', 'feedbackService', 'soundService', 'pinService',
       'offlineDb', 'cacheService', 'featureFlags',
       'signal/signalService', 'signal/deviceService', 'signal/keyManager',
       'signal/backupService', 'signal/groupTypes', 'signal/transportTypes',
     ],
-    tables: ['profiles', 'certifications', 'feedback',
+    tables: ['profiles', 'feedback',
              'signal_key_bundles', 'user_devices'],
     idb: [],
     components: 'Components/Settings/',
@@ -132,15 +132,15 @@ export const features = {
     label: 'Training — Library · Supervision · Completions',
     store: 'useTrainingStore',
     services: [
-      'featureFlags', 'supervisorService', 'trainingService', 'certificationService',
-      'certDocumentService', 'auditService', 'offlineDb', 'syncService',
+      'featureFlags', 'supervisorService', 'trainingService',
+      'auditService', 'offlineDb', 'syncService',
     ],
-    tables: ['certifications', 'profiles', 'clinics'],
+    tables: ['profiles', 'clinics'],
     idb: ['packagebackend-offline:auditLog', 'packagebackend-offline:trainingCalendarLinks'],
     components: 'Components/Training/',
     drawer: { id: 'showKnowledgeBase', wrapper: 'Training/TrainingPanel.tsx' },
     hooks: ['useTrainingCompletions', 'useEchelonSummaries', 'useSubClusters'],
-    note: 'RELEASED 2026-12-06 (FEATURE_STAGE.knowledgeBase = released); dev-gated 2026-12-03 to 12-06 while the merge finished. Everything the gate covers is now visible to all users: the nav entry, Ctrl+Alt+K, ?view=kb/training, every KB-hosted search result (kb-entry/medication/training/screener/calculator/roster-member), the triage MEDCOM+STP sections, the imported-note Open 9-Line hand-off and the KB user-guide sections. Set FEATURE_STAGE.knowledgeBase back to \'dev\' to pull it. One panel, four stops: LIB (reference library) + TRN/ALG/CRT (supervision), merged 2026-12. The KnowledgeBase and Supervisor features were separate entries until then; showKnowledgeBase is still the only flag that opens it and the kb:<view>:<targetId> search contract is unchanged. Event-sourced: completions are a fold over audit_log domain=training events. training_completions table DROPPED. Writes emit-only; reads = foldTrainingState (offline read-through cache). calendar_origin_id lives in the trainingCalendarLinks IDB projection, not events.',
+    note: 'RELEASED 2026-12-06 (FEATURE_STAGE.knowledgeBase = released); dev-gated 2026-12-03 to 12-06 while the merge finished. Everything the gate covers is now visible to all users: the nav entry, Ctrl+Alt+K, ?view=kb/training, every KB-hosted search result (kb-entry/medication/training/screener/calculator/roster-member), the triage MEDCOM+STP sections, the imported-note Open 9-Line hand-off and the KB user-guide sections. Set FEATURE_STAGE.knowledgeBase back to \'dev\' to pull it. One panel, three stops: LIB (reference library) + TRN/ALG (supervision), merged 2026-12; the CRT (certifications) stop was removed 2026-12-08 with the certifications table. The KnowledgeBase and Supervisor features were separate entries until then; showKnowledgeBase is still the only flag that opens it and the kb:<view>:<targetId> search contract is unchanged. Event-sourced: completions are a fold over audit_log domain=training events. training_completions table DROPPED. Writes emit-only; reads = foldTrainingState (offline read-through cache). calendar_origin_id lives in the trainingCalendarLinks IDB projection, not events.',
   },
 
   noteImport: {

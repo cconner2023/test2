@@ -11,6 +11,11 @@ export interface Band {
   b: number
 }
 
+export interface Size {
+  w: number
+  h: number
+}
+
 export interface IsoAngles {
   ca: number
   sa: number
@@ -20,6 +25,7 @@ export interface IsoAngles {
 
 export const MAX_YAW = (36 * Math.PI) / 180
 export const MAX_PITCH = (56 * Math.PI) / 180
+export const SIN_MAX_PITCH = Math.sin(MAX_PITCH)
 export const MIN_SCALE = 1
 export const MAX_SCALE = 60
 export const TAP_SLOP = 6
@@ -54,14 +60,13 @@ export function project(
   z: number,
   cam: Cam,
   a: IsoAngles,
-  band: Band,
+  size: Size,
 ): [number, number] {
-  const { cx, cy } = bandCenter(band)
   const dx = x - cam.x
   const dy = y - cam.y
   const rx = dx * a.ca - dy * a.sa
   const ry = dx * a.sa + dy * a.ca
-  return [cx + rx * cam.s, cy + (ry * a.cp - z * a.sp) * cam.s]
+  return [size.w / 2 + rx * cam.s, size.h / 2 + (ry * a.cp - z * a.sp) * cam.s]
 }
 
 export function projectPoint(
@@ -70,13 +75,13 @@ export function projectPoint(
   z: number,
   cam: Cam,
   a: IsoAngles,
-  band: Band,
+  size: Size,
 ): string {
-  const [px, py] = project(x, y, z, cam, a, band)
+  const [px, py] = project(x, y, z, cam, a, size)
   return `${px.toFixed(1)},${py.toFixed(1)}`
 }
 
-export function fitFrame(frame: Frame, t: number, band: Band): Cam {
+export function fitFrame(frame: Frame, t: number, band: Band, size: Size): Cam {
   const { rect, z0, z1 } = frame
   const a = isoAngles(t)
   const cx = rect.x + rect.w / 2
@@ -111,10 +116,12 @@ export function fitFrame(frame: Frame, t: number, band: Band): Cam {
   const s = clampScale(frame.targeted ? Math.min(Math.max(fit, areaFit), tightFit) : fit)
   const mx = (maxX + minX) / 2
   const my = (maxY + minY) / 2
-  const ry = my / Math.max(a.cp, 0.3)
+  const { cx: bx, cy: by } = bandCenter(band)
+  const u = mx - (bx - size.w / 2) / s
+  const v = (my - (by - size.h / 2) / s) / Math.max(a.cp, 0.3)
   return {
-    x: cx + mx * a.ca + ry * a.sa,
-    y: cy - mx * a.sa + ry * a.ca,
+    x: cx + u * a.ca + v * a.sa,
+    y: cy - u * a.sa + v * a.ca,
     s,
   }
 }

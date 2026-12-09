@@ -5,7 +5,6 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackNav, StackScreen } from '@/Components/stackNav'
-import { liftSnapshot, type LiftSnapshot } from '../liftPress'
 
 
 export function ContentStack({ isOpen, onClose, initial, screens, cardHost, navRef }: {
@@ -23,23 +22,26 @@ export function ContentStack({ isOpen, onClose, initial, screens, cardHost, navR
 }
 
 export function useRowMenu() {
-  const [menu, setMenu] = useState<(LiftSnapshot & { items: ContextMenuItem[] }) | null>(null)
-  const open = useCallback((el: HTMLElement, items: ContextMenuItem[]) => {
+  const [menu, setMenu] = useState<{ rect: DOMRect; items: ContextMenuItem[] } | null>(null)
+  const open = useCallback((rect: DOMRect, items: ContextMenuItem[]) => {
     if (items.length === 0) return
-    setMenu({ ...liftSnapshot(el), items })
+    setMenu({ rect, items })
   }, [])
   const node: ReactNode = menu ? (
     <AnchoredMenu
       isOpen
       anchorRect={menu.rect}
-      row={<div dangerouslySetInnerHTML={{ __html: menu.html }} />}
       onClose={() => setMenu(null)}
       layout="list"
+      align="right"
       items={menu.items}
     />
   ) : null
   return { open, node }
 }
+
+export const rowRect = (el: HTMLElement): DOMRect =>
+  ((el.closest('[data-list-row]') as HTMLElement | null) ?? el).getBoundingClientRect()
 
 export function itemMenuItems({ onOpen, onEdit, onShare, onExport, onDelete, canEdit }: {
   onOpen?: () => void

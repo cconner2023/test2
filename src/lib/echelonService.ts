@@ -12,7 +12,6 @@
  */
 
 import { supabase } from './supabase'
-import { fetchClinicCertifications } from './certificationService'
 import { loadAuditByClinicDomain } from './auditService'
 import { foldTrainingState, liveTrainingEvents } from './trainingFold'
 import { createLogger } from '../Utilities/Logger'
@@ -25,7 +24,6 @@ import {
   rollupTrainingActivity,
 } from '../Components/Settings/Supervisor/supervisorHelpers'
 import { countAlgorithmRuns } from '../Utilities/algorithmStp'
-import { getExpirationStatus } from '../Components/Certifications/certHelpers'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
 import type { EchelonReadinessSummary } from './echelonSummary'
 
@@ -81,7 +79,7 @@ function mapMedicRow(p: {
 
 /**
  * Compute this clinic's de-identified readiness summary from its OWN decrypted
- * data (roster + audit_log training fold + certs), mirroring useSupervisorData →
+ * data (roster + audit_log training fold), mirroring useSupervisorData →
  * computeTeamMetrics. Returns null when the clinic has no assigned medics (the
  * "no active users, cannot compute" case) or the roster read fails.
  *
@@ -104,11 +102,7 @@ export async function computeReadinessSummary(
       .map(mapMedicRow)
     if (medics.length === 0) return null
 
-    const userIds = medics.map((m) => m.id)
-    const [certs, rawEvents] = await Promise.all([
-      fetchClinicCertifications(userIds),
-      loadAuditByClinicDomain(clinicId, 'training'),
-    ])
+    const rawEvents = await loadAuditByClinicDomain(clinicId, 'training')
     // Fold once for readiness; count encounters from the SAME raw events (the
     // fold collapses repeat reads, so it can't give occurrence totals). The
     // counted set is void-filtered — what a parent echelon is published must
@@ -125,13 +119,8 @@ export async function computeReadinessSummary(
 
     const testableTaskMap = buildTestableTaskMap()
     const overdueItems = (userId: string) => {
-      const userCerts = certs.filter((c) => c.user_id === userId)
-      const expiredCerts = userCerts.filter((c) => {
-        const s = getExpirationStatus(c.exp_date)
-        return s === 'expired' || s === 'expiring'
-      })
       const failedTests = folded.filter((t) => t.userId === userId && t.result === 'NO_GO')
-      return { expiredCerts, failedTests }
+      return { failedTests }
     }
 
     // Folded ONCE and handed to both consumers. A matrix row is per-soldier and
@@ -139,7 +128,7 @@ export async function computeReadinessSummary(
     // soldier's areas are three readings of one computation — they cannot
     // disagree with each other or with the child's own Training pane.
     const matrix = buildCompetencyMatrix(medics, folded, testableTaskMap, runCountsFor)
-    const m = computeTeamMetrics(medics, folded, certs, testableTaskMap, overdueItems, runCountsFor, matrix)
+    const m = computeTeamMetrics(medics, folded, testableTaskMap, overdueItems, runCountsFor, matrix)
     const coverage_gap_count = m.subjectAreaGaps.filter((g) => g.coveragePercent < 100).length
 
     // The category roster the parent will render. `tasks` is the per-soldier
@@ -169,7 +158,6 @@ export async function computeReadinessSummary(
       source_clinic_id: clinicId,
       parent_clinic_id: parentClinicId,
       readiness_pct: m.teamReadinessPercent,
-      cert_pct: m.certCompliancePercent,
       coverage_gap_count,
       medic_count: m.totalMedics,
       encounters_today,
@@ -179,7 +167,6 @@ export async function computeReadinessSummary(
       soldiers: m.soldierReadiness.map((s) => ({
         user_id: s.soldierId,
         readiness_pct: s.readinessPercent,
-        cert_pct: s.compliancePercent,
         overdue_count: s.overdueCount,
         areas: areasBySoldier.get(s.soldierId),
         ...(s.exempt ? { exempt: true } : {}),

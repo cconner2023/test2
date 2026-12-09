@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { X, Plus } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
@@ -9,7 +9,6 @@ import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { MiniCalendar } from './Calendar/MiniCalendar'
 import { DatePickerPane } from '@/Components/primitives/FormInputs'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PersonnelRow, PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
 import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
@@ -20,16 +19,23 @@ import { useAuth } from '../Hooks/useAuth'
 import { useClinicMedics } from '../Hooks/useClinicMedics'
 import { useClinicGroupedMedics } from '../Hooks/useClinicGroupedMedics'
 import { getDisplayName } from '../Utilities/nameUtils'
+import { SearchResults } from './SearchResults'
 import { CategoryColorSettings } from './Calendar/CategoryColorSettings'
 import { SupervisorClinicFilterPanel, ClusterFilterPanel } from './SupervisorClinicSwitcher'
 import { useScopedSupervisingClinic } from '../Hooks/useScopedSupervisingClinic'
 import { useSubClusters } from '../Hooks/useSubClusters'
 import { toDateKey } from '../Utilities/dates'
+import type { ClinicMedic } from '../Types/SupervisorTestTypes'
+import type { SearchResultType } from '../Types/CatTypes'
 
 interface CalendarDrawerProps {
     isVisible: boolean
     onClose: () => void
 }
+
+const medicMatches = (medic: ClinicMedic, q: string) =>
+    getDisplayName(medic).toLowerCase().includes(q)
+    || (medic.credential?.toLowerCase().includes(q) ?? false)
 
 export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
     useScopedSupervisingClinic()
@@ -94,19 +100,31 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
     ) : null
 
     const HQ_GROUP_ID = '__hq__'
-    const searchedMedics = ownClinicMedics.filter(medic => {
-        const q = rosterSearchQuery.trim().toLowerCase()
-        if (!q) return true
-        return getDisplayName(medic).toLowerCase().includes(q)
-            || (medic.credential?.toLowerCase().includes(q) ?? false)
-    })
+    const rosterQuery = rosterSearchQuery.trim().toLowerCase()
+    const railMedics = isMobile && rosterQuery
+        ? ownClinicMedics.filter(m => medicMatches(m, rosterQuery))
+        : ownClinicMedics
+    const rosterHits = useMemo(
+        () => (isMobile || !rosterQuery ? [] : ownClinicMedics.filter(m => medicMatches(m, rosterQuery))),
+        [isMobile, rosterQuery, ownClinicMedics],
+    )
+    const rosterResults = useMemo<SearchResultType[]>(
+        () => rosterHits.map(m => ({
+            type: 'roster-member' as const,
+            id: `ros:${m.id}`,
+            icon: '🎖️',
+            text: getDisplayName(m),
+            data: { memberId: m.id, subtitle: m.credential ?? undefined },
+        })),
+        [rosterHits],
+    )
     const knownSubIds = new Set(subClusters.map(s => s.id))
     const groupOrder: { id: string; name: string }[] = [
         { id: HQ_GROUP_ID, name: 'HQ / Unassigned' },
         ...subClusters.map(s => ({ id: s.id, name: s.name })),
     ]
-    const groupBuckets = new Map<string, typeof searchedMedics>(groupOrder.map(g => [g.id, []]))
-    for (const m of searchedMedics) {
+    const groupBuckets = new Map<string, ClinicMedic[]>(groupOrder.map(g => [g.id, []]))
+    for (const m of railMedics) {
         const key = m.subClusterId && knownSubIds.has(m.subClusterId) ? m.subClusterId : HQ_GROUP_ID
         groupBuckets.get(key)!.push(m)
     }
@@ -115,7 +133,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         .map(g => ({ ...g, medics: groupBuckets.get(g.id)! }))
         .filter(g => g.medics.length > 0)
 
-    const renderMedicRow = (medic: typeof searchedMedics[number]) => {
+    const renderMedicRow = (medic: ClinicMedic) => {
         const isSelected = personnelFilter.includes(medic.id)
         return (
             <PersonnelRow
@@ -146,7 +164,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 <span className="text-[10pt] font-medium text-primary truncate flex-1">All Personnel</span>
             </button>
 
-            {!grouped && <div>{searchedMedics.map(renderMedicRow)}</div>}
+            {!grouped && <div>{railMedics.map(renderMedicRow)}</div>}
 
             {grouped && visibleGroups.map(group => {
                 const ids = group.medics.map(m => m.id)
@@ -185,6 +203,23 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
             searchScope="calendar"
             header={{
                 title: isMobile ? '' : 'Calendar',
+                search: viewMode === 'troops' ? undefined : {
+                    value: rosterSearchQuery,
+                    onChange: setRosterSearchQuery,
+                    placeholder: 'Search personnel',
+                    dropdown: (
+                        <SearchResults
+                            results={rosterResults}
+                            searchTerm={rosterSearchQuery}
+                            onResultClick={(r) => {
+                                const hit = rosterHits.find(m => m.id === r.data?.memberId)
+                                if (!hit) return
+                                setRosterSearchQuery('')
+                                togglePersonnelFilter(hit.id)
+                            }}
+                        />
+                    ),
+                },
                 rightContentFill: isMobile,
                 rightContent: isMobile ? (
                     <div className="flex items-center w-full gap-2">
@@ -230,11 +265,6 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 <div className="flex absolute inset-0 overflow-hidden">
                     {!isMobile && viewMode !== 'troops' && (
                         <DesktopRail>
-                            <RailSearchRow
-                                value={rosterSearchQuery}
-                                onChange={setRosterSearchQuery}
-                                placeholder="Search personnel"
-                            />
                             <div className="shrink-0">
                                 <MiniCalendar
                                     selectedDate={selectedDate}

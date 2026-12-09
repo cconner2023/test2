@@ -52,7 +52,6 @@ import { SignOutForm, type SignOutFormHandle } from './SignOutForm'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard, PaneSlot, type PaneSide } from '@/Components/primitives/PaneCard'
 import { useEscBackout } from '../../Hooks/useEscBackout'
@@ -80,6 +79,10 @@ interface PropertyPanelProps {
   onRegisterOpenCustody?: (trigger: () => void) => void
   onRegisterOpenShortages?: (trigger: () => void) => void
   onRegisterFocusItem?: (trigger: (itemId: string) => void) => void
+  searchQuery?: string
+  searchOpen?: boolean
+  onCloseSearch?: () => void
+  onSearchDropdownChange?: (node: ReactNode) => void
 }
 
 type CardSpec = {
@@ -153,6 +156,10 @@ export const PropertyPanel = memo(function PropertyPanel({
   onRegisterOpenCustody,
   onRegisterOpenShortages,
   onRegisterFocusItem,
+  searchQuery = '',
+  searchOpen = false,
+  onCloseSearch,
+  onSearchDropdownChange,
 }: PropertyPanelProps) {
   const store = usePropertyStore(
     useShallow((s) => ({
@@ -384,19 +391,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       )}
     </div>
   ) : null
-  const [desktopSearch, setDesktopSearch] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const searchRowRef = useRef<HTMLDivElement>(null)
-  const searchInputRef = useRef<HTMLInputElement>(null)
-  const closeSearch = useCallback(() => { setDesktopSearch(''); setSearchOpen(false); searchInputRef.current?.blur() }, [])
-  useEffect(() => {
-    if (!searchOpen) return
-    const onDown = (e: PointerEvent) => {
-      if (!searchRowRef.current?.contains(e.target as Node)) setSearchOpen(false)
-    }
-    document.addEventListener('pointerdown', onDown)
-    return () => document.removeEventListener('pointerdown', onDown)
-  }, [searchOpen])
   const [propertyTab, setPropertyTab] = useState<'map' | 'custody'>('map')
   const [showLocations, setShowLocations] = useState(false)
   const [showScanner, setShowScanner] = useState(false)
@@ -673,6 +667,26 @@ export const PropertyPanel = memo(function PropertyPanel({
     setSignInIntent(null)
     setSelectedRecord(null)
   }, [clearDA2062Preview])
+
+  useEffect(() => {
+    if (isMobile || !onSearchDropdownChange) return
+    const searching = searchQuery.trim().length > 0
+    onSearchDropdownChange(searchOpen && searching ? (
+      <PropertySearchOverlay
+        isVisible
+        value={searchQuery}
+        items={store.items}
+        locations={visibleLocations}
+        holders={store.holders}
+        receipts={receipts}
+        receiptItemsById={receiptItemsById}
+        showReceipts={showAccountability}
+        onSelectItem={(item) => { onCloseSearch?.(); clearDetailSurfaces(); handleSelectItem(item) }}
+        onOpenLocation={(loc) => { onCloseSearch?.(); clearDetailSurfaces(); mapRef.current?.navigateToZone(loc.id) }}
+        onSelectReceiptItem={(item) => { onCloseSearch?.(); clearDetailSurfaces(); handleLocateReceiptItem(item) }}
+      />
+    ) : null)
+  }, [isMobile, onSearchDropdownChange, onCloseSearch, searchQuery, searchOpen, store.items, store.holders, visibleLocations, receipts, receiptItemsById, showAccountability, clearDetailSurfaces, handleSelectItem, handleLocateReceiptItem])
 
   const openCustody = useCallback(() => {
     setMobileItem(null)
@@ -1124,9 +1138,6 @@ export const PropertyPanel = memo(function PropertyPanel({
   })
 
   if (!isMobile) {
-    const desktopSearching = desktopSearch.trim().length > 0
-
-
     const baseCard: CardSpec | null = editLocationTarget ? {
       key: `location-form:${editLocationTarget.loc?.id ?? 'new'}`,
       title: editLocationTarget.loc ? 'Edit Location' : 'New Location',
@@ -1388,31 +1399,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       <>
         <div ref={panelRef} className="flex h-full relative">
           <DesktopRail>
-            <RailSearchRow
-              rowRef={searchRowRef}
-              inputRef={searchInputRef}
-              value={desktopSearch}
-              onChange={(v) => { setDesktopSearch(v); setSearchOpen(true) }}
-              onFocus={() => setSearchOpen(true)}
-              onKeyDown={(e) => { if (e.key === 'Escape') { setSearchOpen(false); searchInputRef.current?.blur() } }}
-              placeholder="Search items, serials, locations"
-              onCancel={searchOpen || desktopSearching ? closeSearch : undefined}
-              dropdown={searchOpen && desktopSearching ? (
-                <PropertySearchOverlay
-                  isVisible
-                  value={desktopSearch}
-                  items={store.items}
-                  locations={visibleLocations}
-                  holders={store.holders}
-                  receipts={receipts}
-                  receiptItemsById={receiptItemsById}
-                  showReceipts={showAccountability}
-                  onSelectItem={(item) => { closeSearch(); clearDetailSurfaces(); handleSelectItem(item) }}
-                  onOpenLocation={(loc) => { closeSearch(); clearDetailSurfaces(); mapRef.current?.navigateToZone(loc.id) }}
-                  onSelectReceiptItem={(item) => { closeSearch(); clearDetailSurfaces(); handleLocateReceiptItem(item) }}
-                />
-              ) : null}
-            />
             <div className="flex-1 min-h-0 overflow-y-auto">
               {accountabilityNav}
               {sectionHeader('Zones')}

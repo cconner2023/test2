@@ -4,8 +4,6 @@ import { getTaskData, isTaskTestable } from '../../../Data/TrainingData'
 import { ictlAreas, isIctlTaskTestable, ICTL_LEVEL_NAME } from '../../../Utilities/ictlEvaluation'
 import { ictlAdtmcAlgorithms, ictlAdtmcCategories, hasAdtmcCriteria } from '../../../Utilities/ictlAdtmc'
 import type { TrainingCompletionUI } from '../../../lib/trainingService'
-import type { Certification } from '../../../Data/User'
-import { getExpirationStatus, type ExpirationStatus } from '../../Certifications/certHelpers'
 import {
   listAllAlgorithms,
   buildAlgorithmCategoryMap,
@@ -410,7 +408,6 @@ export interface TeamMetrics {
   totalMedics: number
   ratedMedics: number
   teamReadinessPercent: number
-  certCompliancePercent: number
   soldierReadiness: SoldierReadinessEntry[]
   subjectAreaGaps: SubjectAreaGap[]
 }
@@ -418,27 +415,8 @@ export interface TeamMetrics {
 export interface SoldierReadinessEntry {
   soldierId: string
   readinessPercent: number
-  compliancePercent: number
   overdueCount: number
-  certTotal: number
-  certValid: number
   exempt?: boolean
-}
-
-export function rollupReadiness(
-  entries: SoldierReadinessEntry[],
-): { readinessPercent: number; compliancePercent: number } {
-  if (entries.length === 0) return { readinessPercent: 0, compliancePercent: 100 }
-  const rated = entries.filter(e => !e.exempt)
-  const readinessPercent = rated.length > 0
-    ? Math.round(rated.reduce((s, e) => s + e.readinessPercent, 0) / rated.length)
-    : 0
-  const certTotal = entries.reduce((s, e) => s + e.certTotal, 0)
-  const certValid = entries.reduce((s, e) => s + e.certValid, 0)
-  return {
-    readinessPercent,
-    compliancePercent: certTotal > 0 ? Math.round((certValid / certTotal) * 100) : 100,
-  }
 }
 
 export interface SubjectAreaGap {
@@ -681,9 +659,8 @@ export function buildIctlCategoryRows(
 export function computeTeamMetrics(
   medics: ClinicMedic[],
   tests: TrainingCompletionUI[],
-  certs: Certification[],
   testableTaskMap: Map<string, FlatTask[]>,
-  overdueItemsFn: (userId: string) => { expiredCerts: Certification[]; failedTests: TrainingCompletionUI[] },
+  overdueItemsFn: (userId: string) => { failedTests: TrainingCompletionUI[] },
   runCountsFor: (userId: string) => Map<string, number>,
   prebuiltMatrix?: SoldierCompetency[],
 ): TeamMetrics {
@@ -694,20 +671,11 @@ export function computeTeamMetrics(
     const sc = matrix.find(s => s.soldierId === m.id)
     const readinessPercent = sc && sc.overallTotal > 0
       ? Math.round((sc.overallPassed / sc.overallTotal) * 100) : 0
-    const { expiredCerts, failedTests } = overdueItemsFn(m.id)
-    const soldierCerts = certs.filter(c => c.user_id === m.id)
-    const soldierValidCerts = soldierCerts.filter(c => getExpirationStatus(c.exp_date) === 'valid')
-    const compliancePercent = soldierCerts.length > 0
-      ? Math.round((soldierValidCerts.length / soldierCerts.length) * 100) : 100
+    const { failedTests } = overdueItemsFn(m.id)
     return {
       soldierId: m.id,
       readinessPercent,
-      compliancePercent,
-      overdueCount: isTrainingExempt(m)
-        ? expiredCerts.length
-        : expiredCerts.length + failedTests.length,
-      certTotal: soldierCerts.length,
-      certValid: soldierValidCerts.length,
+      overdueCount: isTrainingExempt(m) ? 0 : failedTests.length,
       ...(isTrainingExempt(m) ? { exempt: true } : {}),
     }
   })
@@ -719,11 +687,6 @@ export function computeTeamMetrics(
           .reduce((sum, s) => sum + s.readinessPercent, 0) / rated.length,
       )
     : 0
-
-  const allMedicCerts = certs.filter(c => medics.some(m => m.id === c.user_id))
-  const validCerts = allMedicCerts.filter(c => getExpirationStatus(c.exp_date) === 'valid')
-  const certCompliancePercent = allMedicCerts.length > 0
-    ? Math.round((validCerts.length / allMedicCerts.length) * 100) : 100
 
   const subjectAreaGaps: SubjectAreaGap[] = []
   for (const [areaName, tasks] of testableTaskMap) {
@@ -758,87 +721,7 @@ export function computeTeamMetrics(
     totalMedics: medics.length,
     ratedMedics: rated.length,
     teamReadinessPercent,
-    certCompliancePercent,
     soldierReadiness,
     subjectAreaGaps,
   }
-}
-
-export interface CertTitleRow {
-  title: string
-  key: string
-  held: number
-  total: number
-  valid: number
-  expiring: number
-  expired: number
-  unverified: number
-  pct: number
-}
-
-export interface CertHolder {
-  soldier: ClinicMedic
-  cert: Certification
-  status: ExpirationStatus
-}
-
-export function certTitleKey(title: string): string {
-  return title.trim().toLowerCase().replace(/\s+/g, ' ')
-}
-
-export function buildCertTitleRows(medics: ClinicMedic[], certs: Certification[]): CertTitleRow[] {
-  const inScope = new Set(medics.map(m => m.id))
-  const groups = new Map<string, CertTitleRow & { holders: Set<string> }>()
-
-  for (const c of certs) {
-    if (!inScope.has(c.user_id)) continue
-    const key = certTitleKey(c.title)
-    if (!key) continue
-    const row = groups.get(key) ?? {
-      title: c.title.trim(),
-      key,
-      held: 0,
-      total: medics.length,
-      valid: 0,
-      expiring: 0,
-      expired: 0,
-      unverified: 0,
-      pct: 0,
-      holders: new Set<string>(),
-    }
-    row.holders.add(c.user_id)
-    const status = getExpirationStatus(c.exp_date)
-    if (status === 'expired') row.expired++
-    else if (status === 'expiring') row.expiring++
-    else row.valid++
-    if (!c.verified) row.unverified++
-    groups.set(key, row)
-  }
-
-  return [...groups.values()]
-    .map(({ holders, ...row }) => ({
-      ...row,
-      held: holders.size,
-      pct: row.total > 0 ? Math.round((row.valid / row.total) * 100) : 0,
-    }))
-    .sort((a, b) => a.title.localeCompare(b.title))
-}
-
-export function collectCertHolders(
-  medics: ClinicMedic[],
-  certs: Certification[],
-  titleKey: string,
-): CertHolder[] {
-  const order: Record<ExpirationStatus, number> = { expired: 0, expiring: 1, none: 2, valid: 3 }
-  const byUser = new Map(medics.map(m => [m.id, m]))
-  const holders: CertHolder[] = []
-  for (const c of certs) {
-    const soldier = byUser.get(c.user_id)
-    if (!soldier || certTitleKey(c.title) !== titleKey) continue
-    holders.push({ soldier, cert: c, status: getExpirationStatus(c.exp_date) })
-  }
-  return holders.sort(
-    (a, b) => order[a.status] - order[b.status]
-      || formatMedicName(a.soldier).localeCompare(formatMedicName(b.soldier)),
-  )
 }

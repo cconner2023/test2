@@ -45,9 +45,6 @@ export const hooks = {
   // ─── Training ──────────────────────────────────────────────────
   useTrainingCompletions: { path: 'Hooks/useTrainingCompletions.ts', stores: ['useTrainingStore'], services: ['trainingService', 'offlineDb', 'syncService'], purpose: 'Training CRUD, offline-first IDB, Supabase sync' },
 
-  // ─── Certifications ────────────────────────────────────────────
-  useCertifications:      { path: 'Hooks/useCertifications.ts',      stores: ['useAuthStore'], services: ['certificationService'], purpose: 'Certification CRUD, primary cert sync' },
-
   // ─── Clinic ────────────────────────────────────────────────────
   useClinicMedics:        { path: 'Hooks/useClinicMedics.ts',        stores: ['useAuthStore'], services: ['supabase', 'clinicUsersCache'], purpose: 'Fetch medics from same + associated clinics' },
   useClinicGroupedMedics: { path: 'Hooks/useClinicGroupedMedics.ts', stores: ['useAuthStore'], services: [], purpose: 'Group medics into own-clinic and nearby buckets' },

@@ -1,30 +1,4 @@
-/**
- * ICTL training content — the detailed, GO/NO-GO evaluable packet behind each task on the
- * 68W SL1 ICTL (see ICTL.ts for the task roster). SEPARATE from the STP content store
- * (TrainingData.ts) so the legacy STP tasks keep their authored content untouched while the
- * ICTL evaluation path reads the approved ICTL packets. Both stores key by task number.
- *
- * Source of truth = the MEDCoE ICTL task PDFs (Report Date on each). Content is transcribed
- * verbatim from the approved packet: conditions, standards, warnings/cautions, performance
- * steps, the graded GO/NO-GO performance measures, and the packet's Knowledges / Skills /
- * Supporting References tables.
- *
- * TCCC MODULE DEPENDENCY (containment): modern ICTL packets roll granular technique up into a
- * single measure like "Treated open wound IAW JTS Wound Management Skill Sheet" and defer the
- * actual step detail to a shared TCCC training module (see TcccModules.ts). Those steps are NOT
- * in the task PDF — they come from the module's source, authored once and referenced by many
- * tasks. A performance step that defers this way carries `tcccModuleRef` pointing at a module
- * (or one of its sections); the task itself carries a bare `tcccModuleRef` naming the complete
- * TCCC component it rolls up (the "View TCCC task" deep-link target). TCCC ⊂ ICTL: the module
- * is a partial gradable component of the ICTL total.
- *
- * PROVENANCE / FIDELITY. Task packets here are verbatim from the approved MEDCoE PDF; TCCC
- * module content is NOT necessarily (it may be transcribed from didactic prose — see
- * TcccModules.ts, which carries `source`/`derived`). Never let derived module content migrate
- * up into a task packet's verbatim fields — the packet stays verbatim.
- */
 
-/** A packet "Supporting Reference" row (DD Form 1380, TCCC Guidelines, a TCCC module, etc.). */
 export interface IctlReference {
   /** Reference ID column, e.g. "Module 17: Wound Management", "TCCC Guidelines 2024". */
   refId: string
@@ -101,11 +75,6 @@ export interface IctlTaskData {
   /** Measure numbers that are graded (mirrors TaskTrainingData.gradedSteps). */
   gradedMeasures: string[]
 
-  /**
-   * Bare TCCC module key this task rolls up as its complete TCCC component (the "View TCCC
-   * task" deep-link target). Section-scoped detail is referenced per-step via
-   * IctlPerformanceStep.tcccModuleRef; this task-level ref names the module as a whole.
-   */
   tcccModuleRef?: string
 
   knowledges?: IctlKnowledge[]
@@ -1407,9 +1376,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Verbatim per the 081-000-0125 note: "causalities" and "Guidelines guidelines" in Conditions
-    // are the packet's own. TAB C of the JTS memo records TCCC-CMC skills met = N/A for this ICT
-    // ("does not include casualty collection point measures"), which is why it has no module ref.
+
     taskNumber: '081-000-0055',
     title: 'Perform Casualty Triage',
     status: 'Approved',
@@ -2249,9 +2216,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Task-level DANGER/WARNING/CAUTION are all "None", but the packet hangs four statements off
-    // individual treatment branches instead — attached to steps 2a, 2b, 2c and 2f. Packet title is
-    // "...With Environmental Injury"; the roster says "...Casualty With Environmental Injury".
+
     taskNumber: '081-000-0003',
     title: 'Treat a Patient With Environmental Injury',
     status: 'Approved',
@@ -2377,7 +2342,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: ['081-COM-1001'],
   },
   {
-    // Standards reads "(JST CPG)" for JTS — the packet's own transposition. Verbatim.
+
     taskNumber: '081-68W-0167',
     title: 'Employ Telemedicine',
     status: 'Approved',
@@ -2495,9 +2460,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Verbatim per the 081-000-0125 note: "thorughout", "evaculation", "Solider" (twice), "when
-    // indicates", and the lower-case sentence fragment "while adhering to..." in Standards are the
-    // packet's own. Measures 1/3 are also published in present tense against past-tense steps.
+
     taskNumber: '081-68W-0283',
     title: 'Conduct Patient Transfer',
     status: 'Approved',
@@ -2618,9 +2581,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Conditions reads "foodborn, and wate born" where Standards reads "foodborne, and wasteborne".
-    // Both as published. The only non-clinical task on the roster — it grades a medic advising a
-    // commander and running a Field Sanitation Team, not treating a patient.
+
     taskNumber: '081-68W-0005',
     title: 'Conduct Unit Field Sanitation Measures',
     status: 'Approved',
@@ -2748,11 +2709,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: ['081-68M-1100', '081-COM-1053'],
   },
   {
-    // NO tcccModuleRef, deliberately, despite listing 25 TCCC modules in its reference table — the
-    // whole point of PCC is that it spans the entire curriculum, so no single module is "the"
-    // rolled-up component. Same reasoning as 0108 and 0231. Note those references are the Combat
-    // PARAMEDIC/Provider series, a different track from the Combat Medic/Corpsman modules the
-    // trauma packets cite, which is why they are not mapped to entries in TcccModules.ts.
+
     taskNumber: '081-000-1020',
     title: 'Perform Prolonged Casualty Care',
     status: 'Approved',
@@ -2892,10 +2849,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // ⚠️ MEASURE 4 GRADES TIGHTER THAN STEP 4 TEACHES. Step 4's note says estimate TBSA "to the
-    // nearest 10% using the Rule of Nines"; measure 4 scores it "within 5% of the correct amount."
-    // That is an internal inconsistency in the approved packet, reproduced as published — do not
-    // reconcile it here. Flag it to the proponent, not to this file.
+
     taskNumber: '081-000-0044',
     title: 'Treat a Patient With Burn Injuries',
     status: 'Approved',
@@ -3015,13 +2969,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // ⚠️ STEPS 3/4 CITE THE *STP* NUMBER FOR ADMINISTER BLOOD PRODUCTS, NOT THE ICTL ONE.
-    // They read "task ID: 081-000-3054". That number is real — it is Administer Blood Products on
-    // the STP roster (TrainingTaskList.ts, Skill Level 1 / Fluid Management, no authored content).
-    // The ICTL's own number for the same task is 081-000-1025, authored above. So this is a
-    // cross-roster reference, not a phantom: the packet was drafted against STP numbering and the
-    // citation was never renumbered. Reproduced as published; it still will not resolve if
-    // anything links ICTL task numbers programmatically. Proponent question.
+
     taskNumber: '081-000-0037',
     title: 'Treat a Patient With Chest Injury',
     status: 'Approved',
@@ -3100,13 +3048,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // NO tcccModuleRef, despite Module 13 being the primary reference. TAB C of the JTS memo
-    // records TCCC-CMC skill(s) met = N/A for this ICT, so there is no gradable TCCC component to
-    // roll up — a task-level ref would falsely claim one. Module 13 is captured as a reference row
-    // instead, and no TcccModules stub was added because nothing would point at it.
-    // Verbatim notes: Conditions cites 081-000-0049 as "Treat a combat casualty" where the roster
-    // titles it "Perform Tactical Combat Casualty Care"; the reference table lists JTS CPGs twice,
-    // once correctly and once as "Joint Trama System (JTS)"; "CEntral" and "Beterans" as published.
+
     taskNumber: '081-000-0040',
     title: 'Treat a Patient with Head Injury',
     status: 'Approved',
@@ -3251,20 +3193,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // THE MASTER TASK. Fifteen measures, one per TCCC phase/MARCH-PAWS letter, each deferring to a
-    // different CMC module — twenty-one modules cited in all.
-    //
-    // ONE task-level tcccModuleRef (Module 05) and NO step-level refs, deliberately. Module 05 is
-    // the only primary reference; the Evaluation Guidance names its skill sheet as the instrument
-    // the evaluator scores this task with; and TAB C lists the ICT's single skill met as "Tactical
-    // Trauma Assessment". Wiring a ref per step would mean minting a dozen more empty stubs and
-    // would misrepresent twenty reference rows as twenty rolled-up components. Same call as 1020.
-    //
-    // Verbatim: steps 7 and its measure read "JST TCCC CMC Module 12"; step 14b reads "task if:"
-    // for "task id:"; measure 12 says "Wound Dressings" where step 12 says "Wound management";
-    // measure 13 appends ": Fractures in TFC" that the step lacks. Step 1f's trailing line is
-    // labelled "Cue:" in the packet, not "Note:" — the schema has no per-step cue, so it is
-    // carried as the step's note.
+
     taskNumber: '081-000-0049',
     title: 'Perform Tactical Combat Casualty Care',
     status: 'Approved',
@@ -3480,17 +3409,7 @@ export const ictlTaskData: IctlTaskData[] = [
     ],
   },
   {
-    // THE ADTMC ROOT TASK. Stated prerequisite of nine other authored packets (0165, 0168, 0239,
-    // 0240, 0245, 0246, 0248, 0249, 0251) — it is the general screening pass those all branch off.
-    //
-    // ⚠️ ONLY PACKET ON THE ROSTER WITH SUB-LETTERED PERFORMANCE MEASURES. Measures 1, 5 and 6
-    // carry their own a/b/c rows in the GO/NO-GO table. They are reproduced as measure rows
-    // numbered '1a', '5a', ... but gradedMeasures stays the seven top-level numbers, mirroring how
-    // performanceSteps carries substeps that gradedMeasures does not.
-    //
-    // Verbatim: Conditions reads "in a operational or garrison environment"; Notes reads "All
-    // obstacle to care must be documented"; the reference table lists MEDCOM Pam 40-7-21 twice,
-    // the second row tagged with Step Number "2." and primary:No. All as published.
+
     taskNumber: '081-68W-0250',
     title: 'Treat a Patient With General Medical Complaint',
     status: 'Approved',
@@ -3639,7 +3558,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Standards reads "in accordance with IAW MEDCOM Pam 40-7-21" — the redundancy is the packet's.
+
     taskNumber: '081-68W-0249',
     title: 'Treat a Patient With Musculoskeletal Complaint',
     status: 'Approved',
@@ -3719,8 +3638,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Step 1 reads "Perform focus assessment" where its measure reads "Performed focused
-    // assessment"; protocol labels C2 and C4 are printed without a space after the colon. Verbatim.
+
     taskNumber: '081-68W-0239',
     title: 'Treat a Patient with Gastrointestinal Complaint',
     status: 'Approved',
@@ -3834,18 +3752,7 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Step 3a's red-flag note is word-for-word the one at 081-68W-0240 step 3a, and that is
-    // CORRECT, not a copy-paste slip: the eye and ear are neurologic end organs, so the findings
-    // overlap both complaint families. Sudden vision loss is a stroke/raised-ICP presentation;
-    // "severe ear pain WITH neurological symptoms" is named as neurologic on its face; airway
-    // compromise is the emergency in an F-4 (drowsiness/confusion) or F-6 (minor TBI) patient; and
-    // penetrating orbital trauma is a route to intracranial injury. Shared disposition criteria
-    // across ADTMC families are the design, not a defect — do not "scope" this note to neuro.
-    // (The sentence is truncated relative to 0240, which closes "...require immediate provider
-    // evaluation." Reproduced as published either way.)
-    //
-    // Packet title spells it "Neuropsychiatric"; the ICTL.ts roster spells it "Neuropsychatric".
-    // Packet wins here, roster keeps its own — same split as 0122 and 0251.
+
     taskNumber: '081-68W-1059',
     title: 'Treat a Patient with Neuropsychiatric Complaint',
     status: 'Approved',

@@ -28,6 +28,7 @@ import { reEncryptVaultKeys } from '../../lib/signal/vaultDevice';
 import { copyText, copyImage } from '../../Utilities/clipboardUtils';
 import { downloadBlob } from '../../Utilities/downloadUtils';
 import { SettingsPage, SettingsColumn } from './SettingsPage';
+import { LinkedDevicesSection } from './LinkedDevicesSection';
 
 interface ProfilePageProps {
     onAvatarClick: () => void;
@@ -404,9 +405,14 @@ export const ProfilePage = ({
                         />
                     )}
                     </div>
+                </section>
 
+                <LinkedDevicesSection className="order-2" />
+
+                <section className="order-3">
+                    <PageSectionHeader>Account</PageSectionHeader>
                     {deletePhase === 'pin' ? (
-                        <SectionCard className="mt-3">
+                        <SectionCard>
                             <div className="px-4 py-5 flex flex-col items-center">
                                 <PinKeypad
                                     onSubmit={handlePinSubmit}
@@ -422,14 +428,14 @@ export const ProfilePage = ({
                             </div>
                         </SectionCard>
                     ) : deletePhase === 'processing' ? (
-                        <SectionCard className="mt-3">
+                        <SectionCard>
                             <div className="flex items-center justify-center py-8">
                                 <p className={`${CARD_EMPTY} animate-pulse`}>Deleting account...</p>
                             </div>
                         </SectionCard>
                     ) : (
                         <>
-                            <SectionCard className="mt-3">
+                            <SectionCard>
                                 <SettingsRow
                                     ref={profileRowRef}
                                     icon={Pencil}

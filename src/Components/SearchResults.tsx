@@ -1,9 +1,3 @@
-// Components/SearchResults.tsx — the lifted search dropdown.
-//
-// Renders as a floating card anchored directly under the search row that owns
-// it (NavTop pill on desktop, the collapsing bar on mobile). It overlays the
-// page instead of replacing it — callers position it (absolute, under the
-// row); this component owns only the card chrome, rows and states.
 import { useState, useEffect, useMemo } from 'react';
 import {
     LayoutGrid, Stethoscope, ListTree, Pill, GraduationCap, ClipboardCheck,
@@ -12,6 +6,7 @@ import {
 } from 'lucide-react';
 import type { SearchResultType } from "../Types/CatTypes";
 import { SkeletonRows } from '@/Components/primitives/Skeleton';
+import { SearchDropdownCard } from '@/Components/primitives/SearchDropdown';
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs';
 import { kbCategories } from '../Data/KnowledgeBaseCategories'
 import { SEARCH_BUCKETS, bucketOf, type SearchBucket } from '@/Hooks/search/searchScope'
@@ -22,6 +17,8 @@ export interface SearchResultsProps {
     onResultClick: (result: SearchResultType) => void
     isSearching?: boolean
     className?: string
+    blankState?: React.ReactNode
+    footer?: React.ReactNode
 }
 
 // Per-type avatar: icon + tint for the leading circle, label for the fallback subtitle.
@@ -104,12 +101,44 @@ function subtitleFor(result: SearchResultType): string {
     return label ? `${label} · ${detail}` : detail
 }
 
+export function SearchResultRow({
+    icon: Icon,
+    tint = 'bg-themewhite2 text-tertiary',
+    text,
+    subtitle,
+    onClick,
+}: {
+    icon: LucideIcon
+    tint?: string
+    text: string
+    subtitle?: string
+    onClick: () => void
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-themewhite2 active:bg-themewhite2 transition-colors"
+        >
+            <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${tint}`}>
+                <Icon className="w-[18px] h-[18px]" />
+            </span>
+            <span className="flex-1 min-w-0">
+                <span className="block text-[11pt] text-primary truncate">{text}</span>
+                {subtitle && <span className="block text-[9pt] text-tertiary truncate mt-0.5">{subtitle}</span>}
+            </span>
+        </button>
+    )
+}
+
 export function SearchResults({
     results,
     searchTerm,
     onResultClick,
     isSearching = false,
     className = '',
+    blankState,
+    footer,
 }: SearchResultsProps) {
     // Refining a query keeps the previous results on screen; the skeleton is only for
     // a search with nothing to show yet.
@@ -133,8 +162,14 @@ export function SearchResults({
         [results, scope],
     )
 
-    // Nothing typed → no dropdown.
-    if (!searchTerm.trim()) return null
+    if (!searchTerm.trim()) {
+        if (!blankState && !footer) return null
+        return (
+            <SearchDropdownCard selfScroll className={`pt-1 ${className}`} footer={footer}>
+                {blankState && <div className="min-h-0 overflow-y-auto overscroll-contain pb-2">{blankState}</div>}
+            </SearchDropdownCard>
+        )
+    }
 
     const presentScopes = SCOPES.filter(s => counts[s.key] > 0)
 
@@ -162,24 +197,16 @@ export function SearchResults({
                 )}
                 <div className="min-h-0 overflow-y-auto overscroll-contain pb-2">
                     {visible.map((result, index) => {
-                        const { icon: Icon, tint } = TYPE_CONFIG[result.type] ?? FALLBACK_TYPE
+                        const { icon, tint } = TYPE_CONFIG[result.type] ?? FALLBACK_TYPE
                         return (
-                            <button
-                                type="button"
+                            <SearchResultRow
                                 key={`${result.type}-${result.id}-${result.data?.categoryId || 0}-${index}`}
-                                // No preventDefault on mousedown: the pick must blur the field so
-                                // the mobile bars drop their focused state and resume scroll-collapse.
+                                icon={icon}
+                                tint={tint}
+                                text={result.text}
+                                subtitle={subtitleFor(result)}
                                 onClick={() => onResultClick(result)}
-                                className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-themewhite2 active:bg-themewhite2 transition-colors"
-                            >
-                                <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${tint}`}>
-                                    <Icon className="w-[18px] h-[18px]" />
-                                </span>
-                                <span className="flex-1 min-w-0">
-                                    <span className="block text-[11pt] text-primary truncate">{result.text}</span>
-                                    <span className="block text-[9pt] text-tertiary truncate mt-0.5">{subtitleFor(result)}</span>
-                                </span>
-                            </button>
+                            />
                         )
                     })}
                 </div>
@@ -188,11 +215,8 @@ export function SearchResults({
     }
 
     return (
-        <div
-            className={`flex flex-col max-h-[min(70vh,560px)] rounded-2xl bg-themewhite border border-primary/6 shadow-lg overflow-hidden pt-1 animate-surface-in-down ${className}`}
-            aria-label="Search results"
-        >
+        <SearchDropdownCard selfScroll className={`pt-1 ${className}`} footer={footer}>
             {body}
-        </div>
+        </SearchDropdownCard>
     )
 }

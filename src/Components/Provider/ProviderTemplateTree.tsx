@@ -1,28 +1,23 @@
 import { useMemo, useRef, useState } from 'react'
-import { Eye, Pencil, Trash2, MoreHorizontal, FileInput } from 'lucide-react'
+import { Eye, Pencil, Trash2, MoreHorizontal, FileInput, LayoutTemplate } from 'lucide-react'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { liftPressHandlers, type LiftPressState } from '../liftPress'
 import type { ProviderNoteTemplate } from '../../Data/User'
 
 interface ProviderTemplateTreeProps {
   templates: ProviderNoteTemplate[]
-  /** Filter rows to templates whose name or field summary matches this query. */
   searchQuery?: string
-  /** Highlighted row (desktop: the template open in the right-pane detail). */
   activeTemplateId?: string | null
-  /** Row tap — applies the template (desktop: fills the center note; mobile: apply + close). */
   onSelect: (template: ProviderNoteTemplate) => void
-  /** Context-menu "View" — open the template's read-only detail (desktop pane). Omit to hide. */
   onView?: (template: ProviderNoteTemplate) => void
-  /** Context-menu "Edit" — open the editor. Anchor = the row's rect (mobile popover position). */
   onEdit?: (template: ProviderNoteTemplate) => void
-  /** Context-menu "Delete". */
   onDelete?: (template: ProviderNoteTemplate) => void
+  onNew?: () => void
 }
 
-/** One-line summary of which note sections a template fills — used for search matching. */
-function fieldPreview(t: ProviderNoteTemplate): string {
+export function templateFieldPreview(t: ProviderNoteTemplate): string {
   return [
     (t.hpiExpanderAbbrs?.length || t.hpiExpanderAbbr || t.hpiText) ? 'HPI' : null,
     t.peBlockKeys?.length ? `PE (${t.peBlockKeys.length})` : (t.peExpanderAbbrs?.length || t.peExpanderAbbr || t.peText) ? 'PE' : null,
@@ -31,14 +26,6 @@ function fieldPreview(t: ProviderNoteTemplate): string {
   ].filter(Boolean).join(' · ') || 'Empty template'
 }
 
-/**
- * Flat, tree-styled list of note templates — the provider analogue of
- * PropertyLocationTree / MapOverlayTree. Single-line name rows (no icon); a row
- * tap APPLIES the template. Place · View · Edit · Delete ride a lifted context
- * menu opened by the always-visible ellipsis, right-click, or long-press — same
- * primitive across platforms. Templates are flat (no hierarchy), so there are no
- * chevrons or nesting.
- */
 export function ProviderTemplateTree({
   templates,
   searchQuery,
@@ -47,28 +34,36 @@ export function ProviderTemplateTree({
   onView,
   onEdit,
   onDelete,
+  onNew,
 }: ProviderTemplateTreeProps) {
   const q = (searchQuery ?? '').trim().toLowerCase()
   const shown = useMemo(() => {
     if (!q) return templates
     return templates.filter(t =>
-      t.name.toLowerCase().includes(q) || fieldPreview(t).toLowerCase().includes(q),
+      t.name.toLowerCase().includes(q) || templateFieldPreview(t).toLowerCase().includes(q),
     )
   }, [templates, q])
 
-  // One press is active at a time — a single ref bucket serves every row.
   const pressRef = useRef<LiftPressState | null>(null)
   const [menu, setMenu] = useState<{ template: ProviderNoteTemplate; rect: DOMRect } | null>(null)
 
   if (shown.length === 0) {
+    const narrowed = templates.length > 0
     return (
-      <div className="px-6 py-8 text-center text-[10pt] text-tertiary">
-        {q ? 'No matches.' : 'No templates yet.'}
-      </div>
+      <EmptyState
+        variant="surface"
+        icon={<LayoutTemplate className="w-6 h-6" />}
+        title={narrowed
+          ? 'No matches'
+          : onNew
+            ? 'No note templates exist yet. Tap to add one'
+            : 'No note templates exist yet'}
+        onTap={narrowed ? undefined : onNew}
+        className="w-full py-10"
+      />
     )
   }
 
-  // Always visible (no hover reveal) so users can see the row has actions.
   const ellipsisCls = 'w-7 h-7 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all shrink-0'
 
   return (

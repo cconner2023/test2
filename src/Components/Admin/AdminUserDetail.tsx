@@ -1,7 +1,7 @@
 /**
  * AdminUserDetail -- detailed view for a single user in the admin panel.
  *
- * View: profile card, clusters, certifications. The header ellipsis
+ * View: profile card, clusters. The header ellipsis
  * holds Edit first, then the action set shared with the Directory tree
  * (useUserActions), Delete included — Delete lives there only.
  * Edit swaps the body in place for the form (Tracking / Calendar idiom): header
@@ -10,13 +10,11 @@
  * header actions and completion.
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Building2, ChevronRight, ChevronLeft, Check, RefreshCw, Trash2, Home, Plus, ArrowRightLeft, Pencil, type LucideIcon } from 'lucide-react'
-import type { Certification } from '../../Data/User'
 import { credentials, components, ranksByComponent } from '../../Data/User'
 import type { Component } from '../../Data/User'
 import { UserRow } from '../UserRow'
-import { AdminCertsSection } from './AdminCertsSection'
 import { TextInput, PickerInput, MultiPickerInput, PasswordInput } from '@/Components/primitives/FormInputs'
 import { UicPinInput } from '@/Components/DomainInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
@@ -56,7 +54,6 @@ import {
 } from '../../lib/adminService'
 import type { AdminUser, AdminClinic } from '../../lib/adminService'
 import { ClinicPickerInput } from './AdminPickers'
-import { fetchAllCertifications } from '../../lib/certificationService'
 import { fetchClinicSubClusters, adminSetMemberSubCluster } from '../../lib/subClusterService'
 import { supabase } from '../../lib/supabase'
 import { useAuthStore } from '../../stores/useAuthStore'
@@ -152,7 +149,6 @@ export function AdminUserDetail({
 
   // ── Data state ──────────────────────────────────────────────────────
   const [clinics, setClinics] = useState<AdminClinic[]>([])
-  const [allCerts, setAllCerts] = useState<Certification[]>([])
   const [viewLoanClinicIds, setViewLoanClinicIds] = useState<string[]>([])
 
   // ── UI state ────────────────────────────────────────────────────────
@@ -220,11 +216,6 @@ export function AdminUserDetail({
   const [createPassword, setCreatePassword] = useState('')
 
   // ── Derived data ────────────────────────────────────────────────────
-  const userCerts = useMemo(() => {
-    if (!user) return []
-    return allCerts.filter((cert) => cert.user_id === user.id)
-  }, [allCerts, user])
-
   const componentRanks = (editComponent ? ranksByComponent[editComponent as Component] : []) ?? []
 
   // ── Data loading ────────────────────────────────────────────────────
@@ -239,14 +230,12 @@ export function AdminUserDetail({
       setClinics(clinicData)
       return
     }
-    const [userData, clinicData, certData, loanData] = await Promise.all([
+    const [userData, clinicData, loanData] = await Promise.all([
       listAllUsers(),
       listClinics(),
-      fetchAllCertifications(),
       user?.id ? listUserLoans(user.id) : Promise.resolve<string[]>([]),
     ])
     setClinics(clinicData)
-    setAllCerts(certData)
     setViewLoanClinicIds(loanData)
 
     // Sync user prop with latest data so parent stays current
@@ -968,17 +957,6 @@ export function AdminUserDetail({
           },
         }}
       />
-
-      {!isCreateMode && !editing && !busy && (
-        <div className="mt-4">
-          <SectionHeader>Certifications</SectionHeader>
-          <AdminCertsSection
-            userId={user!.id}
-            certs={userCerts}
-            onChanged={loadData}
-          />
-        </div>
-      )}
 
       {userActionOverlays}
 

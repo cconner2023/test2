@@ -7,6 +7,7 @@ import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
 import { StackNavContext } from '@/Components/stackNav'
 
 export const TimeInput = ({
@@ -424,6 +425,7 @@ export const PickerInput = ({
   searchable?: boolean
 }) => {
   const stackNav = useContext(StackNavContext)
+  const { trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -490,7 +492,7 @@ export const PickerInput = ({
           onClick={open}
           aria-haspopup={asMenu ? 'listbox' : undefined}
           aria-expanded={asMenu ? visible : undefined}
-          className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm
+          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        value ? 'text-primary' : 'text-tertiary'
                      }`}
@@ -671,6 +673,7 @@ export function TimePickerInput({
   required?: boolean
 }) {
   const cell = useWheelCell()
+  const { trailingInset } = useRowDensity()
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const display = splitHHMM(value) ? value : ''
@@ -683,7 +686,7 @@ export function TimePickerInput({
           onClick={() => setOpen(true)}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
+          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
             display ? 'text-primary' : 'text-tertiary'
           }`}
         >
@@ -1166,6 +1169,7 @@ export const DatePickerInput = ({
   minDate?: string
   maxDate?: string
 }) => {
+  const { trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const [mode, setMode] = useState<DateMode>('wheel')
   const { draft, setDraft, reseed } = useDateDraft(value, minDate, maxDate)
@@ -1185,7 +1189,7 @@ export const DatePickerInput = ({
           onClick={() => { reseed(); setMode('wheel'); setVisible(true) }}
           aria-haspopup="dialog"
           aria-expanded={visible}
-          className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm
+          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        display ? 'text-primary' : 'text-tertiary'
                      }`}
@@ -1315,6 +1319,7 @@ export const MultiPickerInput = ({
   label?: string
 }) => {
   const stackNav = useContext(StackNavContext)
+  const { trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
 
@@ -1369,7 +1374,7 @@ export const MultiPickerInput = ({
         <button
           type="button"
           onClick={open}
-          className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm
+          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        value.length > 0 ? 'text-primary' : 'text-tertiary'
                      }`}

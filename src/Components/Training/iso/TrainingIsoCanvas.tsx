@@ -10,15 +10,16 @@ import {
   project,
   projectPoint,
   settled,
+  SIN_MAX_PITCH,
   springK,
   TAP_SLOP,
   type Band,
   type Cam,
   type Frame,
   type IsoAngles,
+  type Size,
 } from './isoCamera'
 import {
-  BUILDING_TOP,
   levelZ,
   PAD_H,
   PAD_W,
@@ -27,6 +28,7 @@ import {
   type EchelonScene,
   type SceneBuilding,
   type SceneGroup,
+  type SceneRect,
   type SceneStem,
 } from './echelonScene'
 
@@ -78,17 +80,25 @@ export interface TrainingIsoCanvasHandle {
   zoomBy: (factor: number) => void
 }
 
+export interface FrameReserve {
+  left?: number
+  right?: number
+  top?: number
+  bottom?: number
+}
+
 export interface TrainingIsoCanvasProps {
   scene: EchelonScene
   level: number
   explode: boolean
   insets: IsoInsets
+  reserve?: FrameReserve
+  markGlyph?: string
   selectedBuildingId: string | null
   selectedStemId: string | null
   selectedGroupId: string | null
   stemValue?: (stem: SceneStem) => StemValue
   buildingValue?: (building: SceneBuilding) => BuildingValue
-  sheetInset?: number
   callout: IsoCalloutLine[] | null
   ringPlan?: IsoRingPlan | null
   selectedRingKey?: string | null
@@ -146,6 +156,8 @@ const RING_SPAN = 0.36
 const RING_OUTER = 1.06
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 const UNIT_GLYPH = 'M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z M12 22V12 M3.29 7L12 12L20.71 7 M7.5 4.27L16.5 9.27'
+const WALL_PX_MIN = 4
+const WALL_PX_MAX = 7
 const STEM_BOX = 16.5
 const BUILDING_BOX = 19
 const DEFAULT_STEM_VALUE: StemValue = { v: 0, label: '', tone: 'dim' }
@@ -154,6 +166,8 @@ const defaultStemValue = () => DEFAULT_STEM_VALUE
 const defaultBuildingValue = () => DEFAULT_BUILDING_VALUE
 const noop = () => {}
 const STEM_ALLOWANCE = 56
+const PAD = 12
+const OVERVIEW_MARGIN = 0.04
 const STEM_MIN_PX = 24
 const STEM_SPAN_PX = 28
 const STEM_ZOOM_HEADROOM = 1.6
@@ -170,12 +184,13 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   level,
   explode,
   insets,
+  reserve = {},
+  markGlyph = UNIT_GLYPH,
   selectedBuildingId,
   selectedStemId,
   selectedGroupId,
   stemValue = defaultStemValue,
   buildingValue = defaultBuildingValue,
-  sheetInset = 0,
   callout,
   ringPlan,
   selectedRingKey,
@@ -207,11 +222,14 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   const pointsRef = useRef(new Map<number, { x: number; y: number }>())
   const pinchRef = useRef<{ dist: number; s: number } | null>(null)
   const reducedRef = useRef(false)
+  const queuedRef = useRef<{ target: Frame; smooth: boolean } | null>(null)
+  const queuedRafRef = useRef<number | null>(null)
+  const readyRef = useRef(false)
   const [tick, setTick] = useState(0)
   const [palette, setPalette] = useState<Palette>(FALLBACK_PALETTE)
 
-  const live = useRef({ scene, level, insets, sheetInset, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan })
-  live.current = { scene, level, insets, sheetInset, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan }
+  const live = useRef({ scene, level, insets, reserve, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan })
+  live.current = { scene, level, insets, reserve, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan }
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -252,7 +270,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     return sc.stems.some(st => st.level === lv) ? STEM_ALLOWANCE : 0
   }, [])
 
-  const scaleBand = useCallback((): Band => {
+  const chromeRect = useCallback((): Band => {
     const { w, h } = sizeRef.current
     const i = live.current.insets
     const top = i.top + headroom()
@@ -265,13 +283,32 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [headroom])
 
   const band = useCallback((): Band => {
-    const full = scaleBand()
-    const sheet = Math.max(0, live.current.sheetInset)
-    if (sheet <= 0) return full
-    return { ...full, b: Math.max(full.b - sheet, full.t + 40) }
-  }, [scaleBand])
+    const { w, h } = sizeRef.current
+    const r = live.current.reserve
+    const side = (v: number | undefined) => Math.max(PAD, v ?? 0)
+    const left = Math.min(side(r.left), w / 2)
+    const right = Math.max(w - side(r.right), left + 40)
+    const top = side(r.top) + headroom()
+    return {
+      l: left,
+      r: right,
+      t: top,
+      b: Math.max(h - side(r.bottom), top + 40),
+    }
+  }, [headroom])
 
   const zOf = useCallback((index: number): number => levelZ(index, eTRef.current), [])
+
+  const marginRect = useCallback((rects: SceneRect[]): SceneRect | null => {
+    if (rects.length === 0) return null
+    const minX = Math.min(...rects.map(r => r.x))
+    const minY = Math.min(...rects.map(r => r.y))
+    const maxX = Math.max(...rects.map(r => r.x + r.w))
+    const maxY = Math.max(...rects.map(r => r.y + r.h))
+    const mx = (maxX - minX) * OVERVIEW_MARGIN
+    const my = (maxY - minY) * OVERVIEW_MARGIN
+    return { x: minX - mx, y: minY - my, w: maxX - minX + 2 * mx, h: maxY - minY + 2 * my }
+  }, [])
 
   const memberCount = useCallback((buildingId: string): number => {
     const { scene: sc } = live.current
@@ -283,17 +320,9 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   const stackRect = useCallback((): Frame => {
     const { scene: sc } = live.current
     const zs = sc.levels.map(l => zOf(l.index))
-    const groups = sc.groups
-    const rect = groups.length > 0
-      ? {
-          x: Math.min(...groups.map(g => g.x)) - 2,
-          y: Math.min(...groups.map(g => g.y)) - 2,
-          w: Math.max(...groups.map(g => g.x + g.w)) - Math.min(...groups.map(g => g.x)) + 4,
-          h: Math.max(...groups.map(g => g.y + g.h)) - Math.min(...groups.map(g => g.y)) + 10,
-        }
-      : { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }
-    return { rect, z0: Math.min(0, ...zs), z1: Math.max(0, ...zs) + BUILDING_TOP }
-  }, [zOf])
+    const rect = marginRect(sc.groups) ?? { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }
+    return { rect, z0: Math.min(0, ...zs), z1: Math.max(0, ...zs) }
+  }, [marginRect, zOf])
 
   const overviewRect = useCallback((): Frame => {
     const { scene: sc, level: lv, ringPlan: rp } = live.current
@@ -307,26 +336,17 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       const cy = g.y + g.h / 2
       return { rect: { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, z0, z1: z0 }
     }
-    if (groups.length > 0) {
-      const minX = Math.min(...groups.map(g => g.x))
-      const minY = Math.min(...groups.map(g => g.y))
-      const maxX = Math.max(...groups.map(g => g.x + g.w))
-      const maxY = Math.max(...groups.map(g => g.y + g.h))
-      return {
-        rect: { x: minX - 2, y: minY - 2, w: maxX - minX + 4, h: maxY - minY + 10 },
-        z0,
-        z1: z0 + BUILDING_TOP,
-      }
-    }
-    return { rect: { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }, z0, z1: z0 + BUILDING_TOP }
-  }, [stackRect, zOf])
+    const rect = marginRect(groups)
+    if (rect) return { rect, z0, z1: z0 }
+    return { rect: { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }, z0, z1: z0 }
+  }, [marginRect, stackRect, zOf])
 
   const stemFrame = useCallback((stem: SceneStem, building: SceneBuilding): Frame => {
     const win = stemWindow(memberCount(building.id), building)
     const x = Math.min(Math.max(stem.x - win.w / 2, building.x), building.x + building.w - win.w)
     const y = Math.min(Math.max(stem.y - win.h / 2, building.y), building.y + building.h - win.h)
     const z0 = zOf(building.level)
-    return { rect: { x, y, w: win.w, h: win.h }, z0, z1: z0 + BUILDING_TOP }
+    return { rect: { x, y, w: win.w, h: win.h }, z0, z1: z0 }
   }, [memberCount, zOf])
 
   const focusRect = useCallback((): Frame => {
@@ -341,14 +361,14 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       const b = sc.buildings.find(x => x.id === bid)
       if (b) {
         const z0 = zOf(b.level)
-        return { rect: { x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 }, z0, z1: z0 + BUILDING_TOP, targeted: true }
+        return { rect: { x: b.x, y: b.y, w: b.w, h: b.h }, z0, z1: z0, targeted: true }
       }
     }
     if (gid) {
       const g = sc.groups.find(x => x.id === gid)
       if (g) {
         const z0 = zOf(g.level)
-        return { rect: { x: g.x - 2, y: g.y - 2, w: g.w + 4, h: g.h + 4 }, z0, z1: z0 + BUILDING_TOP, targeted: true }
+        return { rect: { x: g.x, y: g.y, w: g.w, h: g.h }, z0, z1: z0, targeted: true }
       }
     }
     return overviewRect()
@@ -365,18 +385,18 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       if (area >= bestArea) continue
       bestArea = area
       const z0 = zOf(b.level)
-      best = { rect: { x: b.x, y: b.y, w: win.w, h: win.h }, z0, z1: z0 + BUILDING_TOP }
+      best = { rect: { x: b.x, y: b.y, w: win.w, h: win.h }, z0, z1: z0 }
     }
     return best
   }, [memberCount, zOf])
 
   const scaleBounds = useCallback((): { min: number; max: number } => {
-    const view = scaleBand()
-    const min = fitFrame(overviewRect(), tRef.current, view).s
+    const view = band()
+    const min = fitFrame(overviewRect(), tRef.current, view, sizeRef.current).s
     const tight = tightestFrame()
-    const max = tight ? fitFrame(tight, tRef.current, view).s * STEM_ZOOM_HEADROOM : min * 6
+    const max = tight ? fitFrame(tight, tRef.current, view, sizeRef.current).s * STEM_ZOOM_HEADROOM : min * 6
     return { min, max: Math.max(min, max) }
-  }, [scaleBand, overviewRect, tightestFrame])
+  }, [band, overviewRect, tightestFrame])
 
   const clampS = useCallback((s: number): number => {
     const { min, max } = scaleBounds()
@@ -395,7 +415,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       if (Math.abs(tTRef.current - tRef.current) > 0.0005) {
         tRef.current += (tTRef.current - tRef.current) * k
         if (!dragRef.current?.moved) {
-          const fitted = fitFrame(focusRect(), tRef.current, scaleBand())
+          const fitted = fitFrame(focusRect(), tRef.current, band(), sizeRef.current)
           fitted.s = clampS(fitted.s)
           camTRef.current = fitted
           camRef.current = { ...fitted }
@@ -422,31 +442,62 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       rafRef.current = requestAnimationFrame(step)
     }
     rafRef.current = requestAnimationFrame(step)
-  }, [scaleBand, clampS, focusRect])
+  }, [band, clampS, focusRect])
 
   useEffect(() => () => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
   }, [])
 
-  const refit = useCallback((snap: boolean) => {
-    const next = fitFrame(focusRect(), tRef.current, scaleBand())
+  const sceneKey = useMemo(() => {
+    const rect = (r: SceneRect & { id: string }) => `${r.id}@${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}`
+    return `${scene.groups.map(rect).join('|')}/${scene.buildings.map(rect).join('|')}`
+  }, [scene.groups, scene.buildings])
+
+  const applyQueued = useCallback(() => {
+    queuedRafRef.current = null
+    const q = queuedRef.current
+    if (!q) return
+    const size = sizeRef.current
+    if (size.w === 0 || size.h === 0) return
+    queuedRef.current = null
+    const next = fitFrame(q.target, tRef.current, band(), size)
     next.s = clampS(next.s)
     camTRef.current = next
-    if (snap) camRef.current = { ...next }
+    if (!q.smooth || !readyRef.current) camRef.current = { ...next }
+    readyRef.current = true
     kick()
-  }, [scaleBand, clampS, focusRect, kick])
+  }, [band, clampS, kick])
+
+  const frame = useCallback((target: Frame, smooth: boolean) => {
+    queuedRef.current = { target, smooth }
+    if (queuedRafRef.current == null) queuedRafRef.current = requestAnimationFrame(applyQueued)
+  }, [applyQueued])
+
+  const cancelFrame = useCallback(() => {
+    queuedRef.current = null
+    if (queuedRafRef.current != null) cancelAnimationFrame(queuedRafRef.current)
+    queuedRafRef.current = null
+  }, [])
+
+  const refit = useCallback(() => { frame(focusRect(), true) }, [frame, focusRect])
+
+  useEffect(() => {
+    if (queuedRef.current && queuedRafRef.current == null) queuedRafRef.current = requestAnimationFrame(applyQueued)
+  })
+
+  useEffect(() => () => cancelFrame(), [cancelFrame])
 
   useEffect(() => { stackRef.current = explode; eTRef.current = explode ? 1 : 0; kick() }, [explode, kick])
   useEffect(() => { stackRef.current = false }, [level])
   useEffect(() => { tTRef.current = tilt; kick() }, [tilt, kick])
-  useEffect(() => { refit(false) }, [fitKey, refit])
-  useEffect(() => { refit(true) }, [refit])
+  useEffect(() => { refit() }, [fitKey, sceneKey, refit])
 
   const zoomBy = useCallback((factor: number) => {
+    cancelFrame()
     camTRef.current = { ...camTRef.current, s: clampS(camTRef.current.s * factor) }
     kick()
-  }, [clampS, kick])
+  }, [cancelFrame, clampS, kick])
 
   useImperativeHandle(ref, () => ({ zoomBy }), [zoomBy])
 
@@ -461,12 +512,13 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     pointsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     svgRef.current?.setPointerCapture(e.pointerId)
     if (pointsRef.current.size >= 2) {
+      cancelFrame()
       dragRef.current = null
       pinchRef.current = { dist: pinchDistance(), s: camTRef.current.s }
       return
     }
     dragRef.current = { x: e.clientX, y: e.clientY, cam: { ...camTRef.current }, moved: false }
-  }, [locked, pinchDistance])
+  }, [cancelFrame, locked, pinchDistance])
 
   const onPointerMove = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {
     if (locked) {
@@ -490,13 +542,14 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     const dx = e.clientX - drag.x
     const dy = e.clientY - drag.y
     if (!drag.moved && Math.hypot(dx, dy) <= TAP_SLOP) return
+    if (!drag.moved) cancelFrame()
     drag.moved = true
     const panned = panFrom(drag.cam, dx, dy, tRef.current)
     camTRef.current = { ...camTRef.current, x: panned.x, y: panned.y }
     camRef.current.x = panned.x
     camRef.current.y = panned.y
     kick()
-  }, [clampS, kick, locked, pinchDistance])
+  }, [cancelFrame, clampS, kick, locked, pinchDistance])
 
   const onPointerUp = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {
     pointsRef.current.delete(e.pointerId)
@@ -532,7 +585,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     }
     if (levelIdx != null) {
       const next = Number(levelIdx)
-      if (next === live.current.level && stackRef.current) { stackRef.current = false; refit(false) }
+      if (next === live.current.level && stackRef.current) { stackRef.current = false; refit() }
       onSelectLevel(next)
     }
   }, [onBackdrop, onSelectBuilding, onSelectGroup, onSelectLevel, onSelectRing, onSelectStem, refit])
@@ -572,7 +625,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     const cam = camRef.current
     const e = eRef.current
     const a: IsoAngles = isoAngles(tRef.current)
-    const view = band()
+    const view = chromeRect()
+    const size: Size = sizeRef.current
     const time = timeRef.current
     const out: string[] = []
     const ink = `rgba(${pal.primary},`
@@ -608,8 +662,13 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
         `</g>`
       )
     }
-    const P = (x: number, y: number, z: number) => project(x, y, z, cam, a, view)
-    const pt = (x: number, y: number, z: number) => projectPoint(x, y, z, cam, a, view)
+    const lift = a.sp / SIN_MAX_PITCH
+    const wall = (v: number) =>
+      ((WALL_PX_MIN + Math.max(0, Math.min(1, v)) * (WALL_PX_MAX - WALL_PX_MIN)) * lift) / Math.max(cam.s, 0.001)
+    const levelRect = (index: number): SceneRect =>
+      marginRect(scene.groups.filter(g => g.level === index)) ?? { x: 0, y: 0, w: PAD_W, h: PAD_H }
+    const P = (x: number, y: number, z: number) => project(x, y, z, cam, a, size)
+    const pt = (x: number, y: number, z: number) => projectPoint(x, y, z, cam, a, size)
 
     out.push(
       `<defs><filter id="isoGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`,
@@ -617,7 +676,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
 
     if (chrome && dots) {
       out.push(
-        `<path d="${dots}" transform="${planeMatrix(cam, a, view, 0)}" fill="none" stroke="${dim}0.28)" stroke-width="1.4" stroke-linecap="square" vector-effect="non-scaling-stroke" pointer-events="none"/>`,
+        `<path d="${dots}" transform="${planeMatrix(cam, a, size, 0)}" fill="none" stroke="${dim}0.28)" stroke-width="1.4" stroke-linecap="square" vector-effect="non-scaling-stroke" pointer-events="none"/>`,
       )
     }
 
@@ -633,11 +692,12 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       const z0 = levelZ(lv.index, e)
       const alpha = lv.index === level ? 1 : 0.22 + 0.33 * e
 
+      const lr = levelRect(lv.index)
       if (chrome && e > 0.02) {
         out.push(
           `<polygon ${lv.index === level
             ? 'pointer-events="none"'
-            : `data-iso-level="${lv.index}" style="cursor:pointer"`} points="${pt(-3, -3, z0)} ${pt(PAD_W + 3, -3, z0)} ${pt(PAD_W + 3, PAD_H + 3, z0)} ${pt(-3, PAD_H + 3, z0)}" fill="${blue}${(0.05 * e).toFixed(3)})" stroke="${dim}${(0.45 * alpha).toFixed(2)})"/>`,
+            : `data-iso-level="${lv.index}" style="cursor:pointer"`} points="${pt(lr.x, lr.y, z0)} ${pt(lr.x + lr.w, lr.y, z0)} ${pt(lr.x + lr.w, lr.y + lr.h, z0)} ${pt(lr.x, lr.y + lr.h, z0)}" fill="${blue}${(0.05 * e).toFixed(3)})" stroke="${dim}${(0.45 * alpha).toFixed(2)})"/>`,
         )
       }
 
@@ -657,19 +717,20 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
             `<polygon data-iso-group="${group.id}" points="${pad}" fill="${blue}${((groupSel ? 0.08 : 0.03) * ga).toFixed(3)})" stroke="${dim}${((groupSel ? 0.7 : 0.3) * ga).toFixed(2)})" stroke-dasharray="${groupSel ? '' : '3 4'}" style="cursor:pointer"/>`,
           )
           let ticks = ''
+          const tickLen = Math.min(group.w, group.h) * 0.045
           for (const [x, y, sx, sy] of [
             [group.x, group.y, 1, 1],
             [group.x + group.w, group.y, -1, 1],
             [group.x + group.w, group.y + group.h, -1, -1],
             [group.x, group.y + group.h, 1, -1],
           ]) {
-            ticks += `M${pt(x + sx * 2.5, y, z0)}L${pt(x, y, z0)}L${pt(x, y + sy * 2.5, z0)}`
+            ticks += `M${pt(x + sx * tickLen, y, z0)}L${pt(x, y, z0)}L${pt(x, y + sy * tickLen, z0)}`
           }
           out.push(`<path d="${ticks}" fill="none" stroke="${ink}${(0.6 * ga).toFixed(2)})" stroke-width="1.4" pointer-events="none"/>`)
 
           const la = ga * (group.name === lv.name ? 1 - e : 1)
           if (la > 0.15) {
-            const [lx, ly] = P(group.x - 1, group.y + group.h + 7, z0)
+            const [lx, ly] = P(group.x - group.w * 0.01, group.y + group.h * 1.12, z0)
             const fs = h > 0 && cam.s / h > GROUP_LABEL_VIEW_SCALE ? 10.5 : 9
             const tap = `data-iso-group="${group.id}" style="cursor:pointer"`
             out.push(
@@ -687,7 +748,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
           const ccx = group.x + group.w / 2
           const ccy = group.y + group.h / 2
           const RD = Math.min(group.w, group.h) * RING_SPAN
-          const m = planeMatrix(cam, a, view, z0)
+          const m = planeMatrix(cam, a, size, z0)
 
           const plane: string[] = []
           const ringLabels: string[] = []
@@ -784,7 +845,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
           const value = buildingValue(building)
           const sel = selectedBuildingId === building.id
           const ba = ga * (selectedBuildingId && !sel && e < 0.5 ? 0.5 : 1)
-          const height = Math.max(0.3, 3 + Math.max(0, Math.min(1, value.v)) * 9)
+          const height = wall(value.v)
           const base: [number, number][] = [
             [building.x, building.y],
             [building.x + building.w, building.y],
@@ -802,11 +863,6 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
             out.push(
               `<polygon data-iso-building="${building.id}" points="${pt(c[0], c[1], z0)} ${pt(d[0], d[1], z0)} ${pt(d[0], d[1], z0 + height)} ${pt(c[0], c[1], z0 + height)}" fill="${blue}${(0.1 * ba).toFixed(3)})" stroke="${dim}${(lineA * 0.6).toFixed(2)})" stroke-width="0.8" style="cursor:pointer"/>`,
             )
-            let floors = ''
-            for (let hh = 2.2; hh < height - 0.6; hh += 2.2) {
-              floors += `M${pt(c[0], c[1], z0 + hh)}L${pt(d[0], d[1], z0 + hh)}`
-            }
-            if (floors) out.push(`<path d="${floors}" stroke="${dim}${(0.16 * ba).toFixed(2)})" stroke-width="0.7" pointer-events="none"/>`)
           }
           const roof = base.map(([x, y]) => pt(x, y, z0 + height)).join(' ')
           out.push(
@@ -835,7 +891,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
           const showStems = lv.index === level
           if (!showStems) {
             const [gx, gy] = P(building.x + building.w / 2, building.y + building.h / 2, z0 + height)
-            out.push(glyph(UNIT_GLYPH, gx, gy - 12, BUILDING_BOX, value.hot ? `${hot}1)` : `${ink}0.9)`, plate, `data-iso-building="${building.id}" style="cursor:pointer"`, false))
+            out.push(glyph(markGlyph, gx, gy - 12, BUILDING_BOX, value.hot ? `${hot}1)` : `${ink}0.9)`, plate, `data-iso-building="${building.id}" style="cursor:pointer"`, false))
             continue
           }
 
@@ -871,7 +927,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
             const by = y1 - STEM_BOX / 2 - 2
             out.push(
               glyph(
-                UNIT_GLYPH,
+                markGlyph,
                 x1,
                 by,
                 STEM_BOX,
@@ -920,8 +976,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       }
 
       if (e > 0.02) {
-        const [bx, by] = P(PAD_W + 3, -3, z0)
-        const [bx2, by2] = P(PAD_W + 3, PAD_H + 3, z0)
+        const [bx, by] = P(lr.x + lr.w, lr.y, z0)
+        const [bx2, by2] = P(lr.x + lr.w, lr.y + lr.h, z0)
         const x = Math.min(Math.max(bx, bx2) + 16, view.r - 10)
         const r0 = Math.min(by, by2)
         const r1 = Math.max(by, by2)
@@ -941,7 +997,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
 
     return out.join('')
   }, [
-    tick, dots, scene, level, band, palette, selectedBuildingId, selectedStemId, selectedGroupId,
+    tick, dots, scene, level, chromeRect, marginRect, markGlyph, palette, selectedBuildingId, selectedStemId, selectedGroupId,
     stemValue, buildingValue, callout, ringPlan, selectedRingKey, chrome,
   ])
 
@@ -964,8 +1020,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   )
 })
 
-function planeMatrix(cam: Cam, a: IsoAngles, band: Band, z: number): string {
-  const { cx, cy } = { cx: (band.l + band.r) / 2, cy: (band.t + band.b) / 2 }
+function planeMatrix(cam: Cam, a: IsoAngles, size: Size, z: number): string {
+  const { cx, cy } = { cx: size.w / 2, cy: size.h / 2 }
   const A = cam.s * a.ca
   const B = cam.s * a.sa * a.cp
   const C = -cam.s * a.sa

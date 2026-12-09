@@ -6,7 +6,7 @@
  *  - `bordered`: rounded-full pill with shadow; reserved for NavTop and other top-level chrome.
  */
 import { Search, X } from 'lucide-react'
-import { forwardRef, useRef, type KeyboardEvent } from 'react'
+import { forwardRef, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
 interface SearchInputProps {
     value: string
@@ -107,3 +107,12 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
         )
     },
 )
+
+export const SEARCH_GATE = 15
+
+export function useSearchGate(count: number, threshold: number = SEARCH_GATE) {
+    const [query, setQuery] = useState('')
+    const show = count >= threshold
+    useEffect(() => { if (!show) setQuery('') }, [show])
+    return { show, query: show ? query : '', setQuery }
+}

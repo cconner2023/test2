@@ -7,6 +7,7 @@ import { SideNav } from './Components/SideNav'
 import { NavRail } from './Components/NavRail'
 import { SearchResults } from './Components/SearchResults'
 import { MobileGlobalSearch } from './Components/MobileGlobalSearch'
+import { useShellSearchStore } from './stores/useShellSearchStore'
 import { ThemeProvider, parseThemeId, useTheme } from './Utilities/ThemeContext'
 import { AvatarProvider } from './Utilities/AvatarContext'
 import { AlgorithmPage } from './Components/AlgorithmPage'
@@ -566,6 +567,7 @@ case 'mapOverlay':
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const closeMobileSearch = useCallback(() => {
     setMobileSearchOpen(false)
+    useShellSearchStore.getState().takeover?.onClose?.()
     search.clearSearch()
   }, [search.clearSearch])
   const handleMobileSearchPick = useCallback((result: SearchResultType) => {

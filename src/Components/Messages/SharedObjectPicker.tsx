@@ -78,10 +78,9 @@ export function SharedObjectPicker({
     return merged.filter(t => { const k = t.abbr.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true })
   }, [clinicContent.textExpanders, profile.textExpanders])
   const orderSets = useMemo<PlanOrderSet[]>(() => {
-    const merged = [...clinicContent.planOrderSets, ...(profile.planOrderSets ?? [])]
     const seen = new Set<string>()
-    return merged.filter(o => { if (seen.has(o.id)) return false; seen.add(o.id); return true })
-  }, [clinicContent.planOrderSets, profile.planOrderSets])
+    return clinicContent.planOrderSets.filter(o => { if (seen.has(o.id)) return false; seen.add(o.id); return true })
+  }, [clinicContent.planOrderSets])
 
   // Property store only inits when its drawer opens; lazy-fetch clinic items the
   // first time the user drills into Property with an empty cache.

@@ -1,14 +1,14 @@
-
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Smartphone, Monitor, LogOut, Shield, QrCode } from 'lucide-react'
-import { EmptyState } from '@/Components/primitives/EmptyState'
+import { Smartphone, Monitor, LogOut, Shield, QrCode, Trash2 } from 'lucide-react'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
-import { SectionCard } from '@/Components/primitives/Section'
+import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section'
+import { CARD_EMPTY } from '@/Components/primitives/rowDensity'
 import { SettingsRow } from './SettingsToggleRow'
-import { SettingsPage, SettingsColumn } from './SettingsPage'
+import { RowMoreButton } from '@/Components/primitives/ListItemRow'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { useBarcodeScanner } from '../../Hooks/useBarcodeScanner'
 import { useLinkerBroadcast } from '../../Hooks/useDeviceLink'
 import { useAuth } from '../../Hooks/useAuth'
@@ -21,7 +21,7 @@ import { loadCachedDevices, saveCachedDevices } from '../../lib/signal/deviceCac
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { UI_TIMING } from '../../Utilities/constants'
 
-export function SessionsDevicesPanel() {
+export function LinkedDevicesSection({ className = '' }: { className?: string }) {
   const { user } = useAuth()
   const deviceRole = useAuthStore((s) => s.deviceRole)
 
@@ -35,6 +35,7 @@ export function SessionsDevicesPanel() {
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false)
   const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [deviceMenu, setDeviceMenu] = useState<{ rect: DOMRect; device: DeviceWithRole } | null>(null)
   const signOut = useAuthStore((s) => s.signOut)
 
   const [addPhase, setAddPhase] = useState<'idle' | 'scanning' | 'confirm' | 'sending'>('idle')
@@ -179,30 +180,6 @@ export function SessionsDevicesPanel() {
   const isPrimary = deviceRole === 'primary'
   const otherDevicesExist = devices.some((d) => d.deviceId !== localDeviceId)
 
-  if (error && devices.length === 0) {
-    return (
-      <div className="px-5 py-4">
-        <ErrorDisplay type="error" message={error} />
-      </div>
-    )
-  }
-
-  if (loading && devices.length === 0) {
-    return (
-      <SettingsPage className="h-full">
-        <div className="@4xl/page:col-start-2">
-          <SectionCard>
-            <SkeletonRows count={3} />
-          </SectionCard>
-        </div>
-      </SettingsPage>
-    )
-  }
-
-  if (!loading && devices.length === 0) {
-    return <EmptyState title="No devices registered" className="h-full" />
-  }
-
   const startScan = () => {
     setAddPhase('scanning')
     requestAnimationFrame(() => {
@@ -210,61 +187,19 @@ export function SessionsDevicesPanel() {
     })
   }
 
-  return (
-    <>
-      <SettingsPage className="h-full">
-        <SettingsColumn>
-        <div className="order-1 space-y-3 empty:hidden">
-        {addPhase === 'scanning' && (
-          <SectionCard>
-            <div className="px-4 py-3 space-y-2">
-              <p className="text-[10pt] text-tertiary">
-                Scan the QR code shown on the new device's login screen.
-              </p>
-              <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
-                <video
-                  ref={qrVideoRef}
-                  className="absolute inset-0 w-full h-full object-cover"
-                  playsInline
-                  muted
-                />
-                {!qrIsScanning && !qrScanError && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <p className="text-[10pt] text-tertiary">Starting camera…</p>
-                  </div>
-                )}
-              </div>
-              {qrScanError && (
-                <p className="text-[10pt] text-themeredred">{qrScanError}</p>
-              )}
-              <button
-                onClick={() => { qrStopScanning(); setAddPhase('idle'); qrClearResult() }}
-                className="w-full py-2 text-[10pt] text-tertiary active:opacity-70 transition-opacity"
-              >
-                Cancel
-              </button>
-            </div>
-          </SectionCard>
-        )}
-
-        {status && <ErrorDisplay type={status.type} message={status.message} />}
-
-        {addPhase === 'idle' && (
-          <SectionCard>
-            <SettingsRow
-              icon={QrCode}
-              label="Link a device"
-              subtitle="Scan a QR code shown on another device's login screen"
-              onClick={startScan}
-              onBg="bg-themeblue2/10"
-            />
-          </SectionCard>
-        )}
-        </div>
-        </SettingsColumn>
-
-        <SettingsColumn>
-        <div className="relative order-2">
+  const deviceList = () => {
+    if (loading && devices.length === 0) {
+      return <SectionCard><SkeletonRows count={3} /></SectionCard>
+    }
+    if (devices.length === 0) {
+      return (
+        <SectionCard>
+          <p className={`${CARD_EMPTY} px-4 py-5 text-center`}>No devices registered</p>
+        </SectionCard>
+      )
+    }
+    return (
+      <div className="relative">
         <SectionCard>
           {devices.map((device, idx) => {
             const isCurrent = device.deviceId === localDeviceId
@@ -272,23 +207,20 @@ export function SessionsDevicesPanel() {
             const activity = activityInfo(device.lastActiveAt)
             const shortId = device.deviceId.slice(0, 8)
 
-            const handleTap = () => {
-              if (isCurrent) setConfirmSignOut(true)
-              else setPendingRemoveId(device.deviceId)
-            }
-
             return (
+              <div key={device.deviceId} data-list-row>
               <SettingsRow
-                key={device.deviceId}
                 icon={isVault ? Shield
                   : /Mac|Windows|Linux/i.test(device.deviceLabel || '') ? Monitor
                   : Smartphone}
                 tone="neutral"
                 on={!isVault}
                 label={device.deviceLabel || 'Unknown'}
-                onClick={isVault ? undefined : handleTap}
                 disabled={isVault}
                 divided={idx > 0}
+                trailing={isVault ? undefined : (
+                  <RowMoreButton onMore={(rect) => setDeviceMenu({ rect, device })} />
+                )}
                 subtitle={
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className={`inline-block w-1.5 h-1.5 rounded-full ${activity.color}`} />
@@ -303,6 +235,7 @@ export function SessionsDevicesPanel() {
                   </span>
                 }
               />
+              </div>
             )
           })}
         </SectionCard>
@@ -316,9 +249,82 @@ export function SessionsDevicesPanel() {
             />
           </ActionPill>
         )}
-        </div>
-        </SettingsColumn>
-      </SettingsPage>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <section className={className}>
+        <PageSectionHeader>Linked Devices</PageSectionHeader>
+
+        {error && devices.length === 0 ? (
+          <ErrorDisplay type="error" message={error} />
+        ) : (
+          <div className="space-y-3">
+            {addPhase === 'scanning' && (
+              <SectionCard>
+                <div className="px-4 py-3 space-y-2">
+                  <p className="text-[10pt] text-tertiary">
+                    Scan the QR code shown on the new device's login screen.
+                  </p>
+                  <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
+                    <video
+                      ref={qrVideoRef}
+                      className="absolute inset-0 w-full h-full object-cover"
+                      playsInline
+                      muted
+                    />
+                    {!qrIsScanning && !qrScanError && (
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <p className="text-[10pt] text-tertiary">Starting camera…</p>
+                      </div>
+                    )}
+                  </div>
+                  {qrScanError && (
+                    <p className="text-[10pt] text-themeredred">{qrScanError}</p>
+                  )}
+                  <button
+                    onClick={() => { qrStopScanning(); setAddPhase('idle'); qrClearResult() }}
+                    className="w-full py-2 text-[10pt] text-tertiary active:opacity-70 transition-opacity"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </SectionCard>
+            )}
+
+            {status && <ErrorDisplay type={status.type} message={status.message} />}
+
+            {addPhase === 'idle' && (
+              <SectionCard>
+                <SettingsRow
+                  icon={QrCode}
+                  label="Link a device"
+                  subtitle="Scan a QR code shown on another device's login screen"
+                  onClick={startScan}
+                  onBg="bg-themeblue2/10"
+                />
+              </SectionCard>
+            )}
+
+            {deviceList()}
+          </div>
+        )}
+      </section>
+
+      <AnchoredMenu
+        isOpen={!!deviceMenu}
+        anchorRect={deviceMenu?.rect ?? null}
+        layout="list"
+        align="right"
+        items={deviceMenu ? (
+          deviceMenu.device.deviceId === localDeviceId
+            ? [{ key: 'signout', label: 'Sign out this device', icon: LogOut, destructive: true, onAction: () => setConfirmSignOut(true) }]
+            : [{ key: 'remove', label: 'Remove device', icon: Trash2, destructive: true, onAction: () => setPendingRemoveId(deviceMenu.device.deviceId) }]
+        ) : []}
+        onClose={() => setDeviceMenu(null)}
+      />
 
       <ConfirmDialog
         visible={confirmLogoutAll}

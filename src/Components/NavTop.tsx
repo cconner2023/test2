@@ -6,9 +6,11 @@ import type { NavTopProps } from "../Types/NavTopTypes";
 import { useAuth } from "../Hooks/useAuth";
 import { useTotalUnread } from "../stores/useMessagingStore";
 import { useFeatureVotesStore, selectHasUnvotedActiveCycle } from "../stores/useFeatureVotesStore";
+import { useShellSearchStore } from "../stores/useShellSearchStore";
 
 export function NavTop({ search, import: importProps, actions, ui }: NavTopProps) {
     const { isAuthenticated } = useAuth()
+    const shellSearch = useShellSearchStore(s => s.takeover)
     const totalUnread = useTotalUnread()
     const hasUnvotedCycle = useFeatureVotesStore(selectHasUnvotedActiveCycle)
 
@@ -43,6 +45,8 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
         mobileSearchOpen = false,
         shell,
     } = ui
+
+    const takeover = isMobile ? shellSearch : null
 
     // Refs and computed values
     const internalInputRef = useRef<HTMLInputElement>(null);
@@ -236,21 +240,47 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         className={`flex-1 min-w-0 flex items-center h-[3rem] rounded-full bg-themewhite border border-themeblue3/20 shadow-xs focus-within:border-themeblue1/40 transition-[clip-path,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${mobileSearchOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
                         style={{ clipPath: mobileSearchOpen ? 'inset(0 0 0 0 round 9999px)' : 'inset(0 50% 0 50% round 9999px)' }}
                     >
-                        <input
-                            ref={inputRef}
-                            type="search"
-                            placeholder="Search"
-                            value={searchInput}
-                            tabIndex={mobileSearchOpen ? 0 : -1}
-                            aria-label="Search"
-                            onChange={(e) => onSearchChange(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key !== 'Escape') return
-                                if (hasSearchInput) onSearchChange('')
-                                else onSearchClose?.()
-                            }}
-                            className="flex-1 min-w-0 h-full bg-transparent outline-none text-sm text-primary placeholder:text-tertiary px-4 [&::-webkit-search-cancel-button]:hidden"
-                        />
+                        {takeover?.fieldNode ? (
+                            <div className="flex-1 min-w-0 h-full flex items-center px-3">{takeover.fieldNode}</div>
+                        ) : (
+                            <input
+                                ref={inputRef}
+                                type="search"
+                                enterKeyHint={takeover ? 'search' : undefined}
+                                placeholder={takeover?.placeholder ?? "Search"}
+                                value={takeover ? takeover.value : searchInput}
+                                tabIndex={mobileSearchOpen ? 0 : -1}
+                                aria-label={takeover?.placeholder ?? "Search"}
+                                onChange={(e) => (takeover ? takeover.onChange(e.target.value) : onSearchChange(e.target.value))}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && takeover?.onSubmit) {
+                                        e.preventDefault()
+                                        takeover.onSubmit()
+                                        return
+                                    }
+                                    if (e.key !== 'Escape') return
+                                    if (takeover) {
+                                        if (takeover.value.trim()) takeover.onChange('')
+                                        else onSearchClose?.()
+                                        return
+                                    }
+                                    if (hasSearchInput) onSearchChange('')
+                                    else onSearchClose?.()
+                                }}
+                                className="flex-1 min-w-0 h-full bg-transparent outline-none text-sm text-primary placeholder:text-tertiary px-4 [&::-webkit-search-cancel-button]:hidden"
+                            />
+                        )}
+                        {takeover?.onClear && (
+                            <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={takeover.onClear}
+                                className="shrink-0 w-10 h-10 mr-1 rounded-full flex items-center justify-center text-tertiary active:scale-95"
+                                aria-label="Leave entry mode"
+                            >
+                                <X style={{ width: 18, height: 18 }} />
+                            </button>
+                        )}
                     </div>
                     <button
                         type="button"

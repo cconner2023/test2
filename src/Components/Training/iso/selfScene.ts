@@ -1,7 +1,7 @@
 import { PAD_H, PAD_W, SELF_LEVEL, type EchelonScene, type SceneGroup } from './echelonScene'
 import type { IsoRing, IsoRingPlan, IsoTone } from './TrainingIsoCanvas'
 
-export type SelfLaneKey = 'trn' | 'alg' | 'crt'
+export type SelfLaneKey = 'trn' | 'alg'
 
 export interface SelfLaneItem {
   refId: string

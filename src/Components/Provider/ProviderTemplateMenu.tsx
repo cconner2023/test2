@@ -1,4 +1,4 @@
-import { Settings, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useCsvActionsItems } from '../Settings/CsvActionsMenu'
@@ -14,7 +14,7 @@ export function ProviderTemplateMenu({
   templates: ProviderNoteTemplate[]
   orderSets: PlanOrderSet[]
   onNew: () => void
-  variant: 'gear' | 'ellipsis'
+  variant: 'header' | 'ellipsis'
 }) {
   const { items: csvItems, importDrawer } = useCsvActionsItems({
     kind: 'providerTemplates',
@@ -29,8 +29,8 @@ export function ProviderTemplateMenu({
 
   return (
     <>
-      {variant === 'gear'
-        ? <HeaderMenuPill items={items} icon={Settings} label="Template actions" />
+      {variant === 'header'
+        ? <HeaderMenuPill items={items} label="Template actions" />
         : <HeaderMenuPill items={items} label="Template actions" side="left" />}
       {importDrawer}
     </>

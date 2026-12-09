@@ -4,14 +4,16 @@ import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { ComponentCard } from '@/Components/primitives/ComponentCard'
 import { PaneSurface, PaneCard } from '@/Components/primitives/PaneCard'
 import { PaneStack } from '@/Components/primitives/PaneStack'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { GlassBand } from '@/Components/primitives/GlassBand'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import { AddFab } from '@/Components/primitives/AddFab'
+import { PlayingCardsFan } from '../navIcons'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useEscBackout } from '../../Hooks/useEscBackout'
@@ -33,11 +35,14 @@ import {
     draftFromEntry, draftIsValid, draftIsDirty, emptyDraft, type TrackingEditDraft, TrackingBoardScope,
 } from './TrackingBoardPanel'
 import {
-    boardEntries, moveData, transitData, draftData, newTrackingData, originUic,
+    boardEntries, moveData, transitData, draftData, newTrackingData, originUic, placeLabel,
     type TrackingTarget,
 } from './trackingModel'
+import { SearchResults } from '../SearchResults'
+import type { SearchResultType } from '../../Types/CatTypes'
 import { TrackingCardSheet } from './TrackingCardSheet'
 import { BrnCacScanner } from './BrnCacScanner'
+import { emitErrorToast } from '../../lib/errorFeedback'
 import type { LinkedFeatureRef } from '../../Types/MissionTypes'
 
 interface TrackingBoardDrawerProps {
@@ -49,6 +54,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     useScopedSupervisingClinic()
     const isMobile = useIsMobile()
     const { viewerId, origins, originFilter, net, events, links, setLink, relatedIds } = useTrackingBoardData(isVisible)
+    const hydrated = useCalendarStore(s => s.hydrated)
     const trackingClusterFilter = useCalendarStore(s => s.trackingClusterFilter)
     const setTrackingClusterFilter = useCalendarStore(s => s.setTrackingClusterFilter)
     const now = useMemo(() => Date.now(), [isVisible, events]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -61,7 +67,11 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const scope = useMemo(() => ({ net, viewerId }), [net, viewerId])
     const board = useMemo(() => boardEntries(events, net, viewerId, now, originFilter), [events, net, viewerId, now, originFilter])
     const [query, setQuery] = useState('')
-    const entries = useMemo(() => (isMobile ? board : filterEntries(board, query)), [board, query, isMobile])
+    const entries = board
+    const searchHits = useMemo(
+        () => (isMobile || !query.trim() ? [] : filterEntries(board, query)),
+        [board, query, isMobile],
+    )
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const selected = useMemo(() => board.find(e => e.id === selectedId) ?? null, [board, selectedId])
     const lastSelected = useRef<TrackingEntry | null>(null)
@@ -70,7 +80,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const [checkInDraft, setCheckInDraft] = useState<TrackingEditDraft | null>(null)
     const [checkInQueue, setCheckInQueue] = useState<TrackingEditDraft[]>([])
     const [checkInSeq, setCheckInSeq] = useState(0)
-    const [checkInBusy, setCheckInBusy] = useState(false)
     const [showCacScan, setShowCacScan] = useState(false)
     const showCheckIn = !!checkInDraft
     const [category, setCategory] = useState<TrackingCategory>('all')
@@ -104,12 +113,22 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         }
     }
 
+    const searchResults = useMemo<SearchResultType[]>(
+        () => searchHits.map(e => ({
+            type: 'tracking-entry' as const,
+            id: `trk:${e.id}`,
+            icon: '🗂️',
+            text: e.brnLabel,
+            data: { trackingEntryId: e.id, subtitle: placeLabel(net, e) },
+        })),
+        [searchHits, net],
+    )
     const openEntry = (e: TrackingEntry) => {
         setSelectedId(e.id)
         setEditDraft(null)
         setMoreRect(null)
         setShowSettings(false)
-        if (!checkInBusy) discardCheckIn()
+        discardCheckIn()
     }
     const detailMenuItems = selected ? buildTrackingMenuItems(selected, {
         onMove: (e, to) => { void runAction(() => moveEntry(e, to)) },
@@ -167,19 +186,22 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         if (gone) discardDraftAttachments(gone)
         setCheckInQueue(q => q.filter((_, j) => j !== i))
     }
-    const saveCheckIn = async () => {
+    const saveCheckIn = () => {
         if (!viewerId || !checkInCanSave) return
-        setCheckInBusy(true)
-        try {
-            for (const d of checkInDrafts) {
-                const at = Date.now()
-                await checkIn(viewerId, draftData(newTrackingData(d.brn, at), { ...d, comments: [] }, me, at), userId)
-            }
-            setCheckInQueue([])
-            setCheckInDraft(null)
-        } finally {
-            setCheckInBusy(false)
-        }
+        const drafts = checkInDrafts
+        const at = Date.now()
+        const payloads = drafts.map(d => draftData(newTrackingData(d.brn, at), { ...d, comments: [] }, me, at))
+        setCheckInQueue([])
+        setCheckInDraft(null)
+        setShowCacScan(false)
+        void checkIn(viewerId, payloads, userId).then(failed => {
+            if (failed.length === 0) return
+            const which = failed.map(d => d.brn).filter(Boolean).join(', ')
+            emitErrorToast(
+                failed.length > 1 ? `Couldn’t check in ${failed.length} BRNs` : 'Couldn’t check in',
+                `${which || 'The check-in'} stayed on this device. It sends when the connection is back.`,
+            )
+        })
     }
 
     const clear = () => { setSelectedId(null); setMoreRect(null); setEditDraft(null) }
@@ -276,33 +298,32 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         </PaneSurface>
     )
 
-    const closeCheckIn = () => { if (!checkInBusy) discardCheckIn() }
+    const closeCheckIn = () => { discardCheckIn() }
     const canStage = !!checkInDraft && draftIsValid(checkInDraft)
     const batch = checkInDrafts.length
     const checkInSurface = (
         <PaneStack
             isOpen={showCheckIn}
             onClose={closeCheckIn}
-            loading={checkInBusy}
             maxHeight={80}
             zIndex={1200}
             initial={{ key: 'checkin' }}
             screens={{
                 checkin: {
                     title: batch > 1 ? `Check in · ${batch}` : 'Check in',
-                    footer: checkInBusy ? undefined : (
+                    footer: (
                         <FooterPill>
                             <ActionButton icon={ScanLine} label="Scan a CAC" onClick={() => setShowCacScan(true)} />
                             {canStage && <ActionButton icon={Plus} label="Add another BRN" onClick={stageCheckIn} />}
                         </FooterPill>
                     ),
-                    headerActions: !checkInBusy && checkInCanSave ? (
+                    headerActions: checkInCanSave ? (
                         <PillButton
                             icon={Check}
                             iconSize={18}
                             accent="success"
                             label={batch > 1 ? `Check in ${batch}` : 'Check in'}
-                            onClick={() => { void saveCheckIn() }}
+                            onClick={saveCheckIn}
                         />
                     ) : undefined,
                     render: () => (
@@ -322,6 +343,22 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     )
 
     const openCheckIn = () => { clear(); setShowSettings(false); setCheckInQueue([]); setCheckInSeq(n => n + 1); setCheckInDraft(emptyDraft()) }
+
+    const emptyPane = (shown: number) => {
+        if (!hydrated || shown > 0) return null
+        const narrowed = board.length > 0
+        return (
+            <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+                <EmptyState
+                    variant="surface"
+                    icon={<PlayingCardsFan className="w-6 h-6" />}
+                    title={narrowed ? 'No BRNs here' : 'No tracking board items exist yet. Tap to add one'}
+                    onTap={narrowed ? undefined : openCheckIn}
+                    className={narrowed ? '' : 'pointer-events-auto'}
+                />
+            </div>
+        )
+    }
 
     const cardEntry = selected ?? lastSelected.current
     const liveDraft = editDraft ?? (selected ? draftFromEntry(selected) : null)
@@ -390,6 +427,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                         <TrackingCardList entries={cards} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
                     </div>
                 </div>
+                        {emptyPane(cards.length)}
                 <div
                     className="absolute bottom-0 inset-x-0 z-10 flex justify-end px-6 pt-8 pointer-events-none"
                     style={{ paddingBottom: 'max(1.5rem, calc(var(--sab,0px) + 1.5rem))' }}
@@ -414,9 +452,29 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             onClose={handleClose}
             header={{
                 title: 'Tracking Board',
+                search: {
+                    value: query,
+                    onChange: setQuery,
+                    placeholder: 'Search entries',
+                    dropdown: (
+                        <SearchResults
+                            results={searchResults}
+                            searchTerm={query}
+                            onResultClick={(r) => {
+                                const hit = searchHits.find(e => e.id === r.data?.trackingEntryId)
+                                if (!hit) return
+                                setQuery('')
+                                openEntry(hit)
+                            }}
+                        />
+                    ),
+                },
+                hideDefaultClose: true,
                 rightContent: (
                     <HeaderPill>
                         <PillButton icon={Plus} onClick={openCheckIn} label="Check in" />
+                        <HeaderMenuPill items={[{ key: 'settings', label: 'Tracking board settings', icon: Settings, onAction: openSettings }]} />
+                        <PillButton icon={X} onClick={handleClose} label="Close" />
                     </HeaderPill>
                 ),
             }}
@@ -425,7 +483,6 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             <div className="relative h-full">
                 <div className="flex absolute inset-0 overflow-hidden">
                     <DesktopRail>
-                        <RailSearchRow value={query} onChange={setQuery} placeholder="Search..." onSettings={openSettings} settingsLabel="Tracking board settings" />
                         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
                             <SupervisorClinicFilterPanel />
                             {clusterFilterPanel}
@@ -443,6 +500,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
 
                     <div className="relative flex-1 min-w-0 bg-themewhite">
                         <TrackingGrid entries={entries} now={now} activeId={activeId} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
+                            {emptyPane(entries.length)}
                         {paneCard}
                         {checkInSurface}
                         {settingsSurface}

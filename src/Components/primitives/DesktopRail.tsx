@@ -5,8 +5,9 @@ const DESKTOP_RAIL_W = 280
 
 /**
  * THE desktop left rail container (Calendar, Map, Property, Tracking Board,
- * Messaging, User Guide). One width, one hairline, one surface. Callers compose
- * the contents: RailSearchRow on top, then their own list/scroller.
+ * Messaging, Training, TC3, User Guide). One width, one hairline, one surface.
+ * Callers compose the contents: their own list/scroller. The panel's search is
+ * not in here — it rides the drawer header as BaseDrawer's `header.search`.
  *
  * `mdOnly` hides the rail below md for callers that render it unconditionally
  * and rely on CSS breakpoints (Messaging) rather than an isMobile branch.

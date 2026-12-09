@@ -8,8 +8,6 @@ import {
   type AlgorithmCompetency,
   type SubjectAreaCompetency,
 } from '../Components/Settings/Supervisor/supervisorHelpers'
-import { getExpirationStatus } from '../Components/Certifications/certHelpers'
-import type { Certification } from '../Data/User'
 import type { TrainingCompletionUI } from '../lib/trainingService'
 
 /**
@@ -22,21 +20,13 @@ import type { TrainingCompletionUI } from '../lib/trainingService'
  * top of the desktop settings rail (the structural twin of the supervisor rail's
  * SubjectCard). A second hand-rolled copy of the derivation is exactly how the
  * self view and the supervisor view drift apart.
- *
- * CERTS ARE AN ARGUMENT, NOT AN INTERNAL FETCH. Compliance needs them, but
- * ProfilePage already owns a live cert list (it edits them), so fetching a second
- * copy in here would make a freshly added cert move one surface and not the
- * other. The caller passes whichever list it owns.
  */
 export interface SelfReadiness {
   readinessPercent: number
-  compliancePercent: number
   tasksGo: number
   tasksTotal: number
   algorithmsTrained: number
   algorithmsTotal: number
-  certsValid: number
-  certsTotal: number
   /** Open + completed training assignments (not the graded tests). */
   assignments: TrainingCompletionUI[]
   areas: SubjectAreaCompetency[]
@@ -47,7 +37,7 @@ export interface SelfReadiness {
   exempt: boolean
 }
 
-export function useSelfReadiness(certs: Certification[]): SelfReadiness {
+export function useSelfReadiness(): SelfReadiness {
   const userId = useAuthStore(s => s.user?.id ?? null)
   const exempt = useAuthStore(s => s.isProviderRole)
   const { completions, algorithmRunCounts } = useTrainingCompletions()
@@ -83,22 +73,12 @@ export function useSelfReadiness(certs: Certification[]): SelfReadiness {
     ? Math.round((soldierComp.overallPassed / soldierComp.overallTotal) * 100)
     : 0
 
-  // No certs on file reads as compliant, not as a 0% failure — a medic who has
-  // not entered any is not out of date, they are unenrolled.
-  const certsValid = certs.filter(c => getExpirationStatus(c.exp_date) === 'valid').length
-  const compliancePercent = certs.length > 0
-    ? Math.round((certsValid / certs.length) * 100)
-    : 100
-
   return {
     readinessPercent,
-    compliancePercent,
     tasksGo: soldierComp.overallPassed,
     tasksTotal: soldierComp.overallTotal,
     algorithmsTrained: algorithmCompetency.filter(a => a.status === 'trained').length,
     algorithmsTotal: algorithmCompetency.length,
-    certsValid,
-    certsTotal: certs.length,
     assignments,
     areas: soldierComp.areas,
     algorithms: algorithmCompetency,

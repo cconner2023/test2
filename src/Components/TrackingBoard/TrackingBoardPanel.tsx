@@ -719,7 +719,7 @@ export function BrnSheetHead({ entry, only }: { entry: TrackingEntry; only?: 'ti
           {uic && <span className="text-[15pt] font-mono font-bold tracking-wide text-primary"> · {uic}</span>}
         </p>
       )}
-      {only !== 'title' && <p className={`${only ? '' : 'mt-0.5 '}min-w-0 truncate text-[9.5pt] text-tertiary`}>{left}</p>}
+      {only !== 'title' && <p className={`${only ? '' : 'mt-0.5 '}min-w-0 truncate text-[15pt] text-primary`}>{left}</p>}
     </>
   )
 }
@@ -1000,7 +1000,7 @@ function CommentThread({ items, onLongPress, editingKey, editText, onEditTextCha
           <div key={i.key}>
             {showDay && (
               <div className="flex justify-center my-2">
-                <span className="text-[9pt] font-medium text-tertiary px-2.5 py-0.5 rounded-full bg-themewhite2">
+                <span className="text-[9pt] font-medium text-tertiary">
                   {formatDtg(new Date(i.at).toISOString())}
                 </span>
               </div>
@@ -1104,7 +1104,9 @@ export function TrackingCheckInFields({ draft, onChange }: {
 }) {
   return (
     <>
-      <BrnPinInput value={draft.brn} onChange={brn => onChange({ ...draft, brn })} spread autoFocus />
+      <div className="-mx-4">
+        <BrnPinInput value={draft.brn} onChange={brn => onChange({ ...draft, brn })} spread autoFocus />
+      </div>
       <div className="mt-3">
         <DraftConversation draft={draft} onChange={onChange} />
       </div>
@@ -1271,8 +1273,8 @@ export function TrackingEditForm({ entry, draft, onChange }: {
   onChange: (d: TrackingEditDraft) => void
 }) {
   return (
-    <div className="space-y-4">
-      <SectionCard>
+    <div>
+      <div className="-mx-4">
         <BrnPinInput
           value={draft.brn}
           base={entry?.brn}
@@ -1280,12 +1282,11 @@ export function TrackingEditForm({ entry, draft, onChange }: {
           spread
           autoFocus={!entry}
         />
-      </SectionCard>
+      </div>
 
-      <section>
-        <PageSectionHeader>Activity</PageSectionHeader>
+      <div className="mt-4">
         <DraftConversation entry={entry} draft={draft} onChange={onChange} />
-      </section>
+      </div>
     </div>
   )
 }
@@ -1303,14 +1304,13 @@ export function TrackingSheetForm({ entry, draft, onChange }: {
     sentRef.current = sent
   }, [sent])
   return (
-    <div className="space-y-4">
-      <SectionCard>
+    <div>
+      <div className="-mx-4">
         <BrnPinInput value={draft.brn} base={entry.brn} onChange={brn => onChange({ ...draft, brn })} spread />
-      </SectionCard>
-      <section>
-        <PageSectionHeader>Activity</PageSectionHeader>
+      </div>
+      <div className="mt-4">
         <DraftConversation entry={entry} draft={draft} onChange={onChange} composer={false} />
-      </section>
+      </div>
       <div ref={endRef} />
     </div>
   )

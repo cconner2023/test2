@@ -4,7 +4,7 @@ import type { ReactNode, Ref } from 'react'
  * FOUR LABELS, EACH NAMED FOR WHERE IT GOES — NOT FOR ITS DEPTH.
  *
  * <PageSectionHeader> names a top-level block of a scrolling page (Profile,
- * Certifications, Readiness) — quiet tertiary, widest tracking, so it reads as a
+ * Readiness) — quiet tertiary, widest tracking, so it reads as a
  * divider rather than as content. <SectionHeader> names a group INSIDE one of
  * those blocks (Training Competency, Timeline) — primary colour, tighter
  * tracking. Those two only read as a hierarchy while both stay in their lane;
@@ -83,6 +83,33 @@ export function ListGroupLabel({ children, inset = true }: { children: ReactNode
         }`}>
             {children}
         </p>
+    )
+}
+
+const CARD_GROUP_BAND = 'w-full flex items-center gap-2 py-2 px-4 text-left bg-secondary/5 border-primary/5'
+
+export function CardGroupBand({ children, first = false, onClick, ariaLabel }: {
+    children: ReactNode
+    first?: boolean
+    onClick?: () => void
+    ariaLabel?: string
+}) {
+    const border = first ? 'border-b' : 'border-y'
+    const label = (
+        <span className="flex-1 min-w-0 truncate text-[9pt] font-medium text-tertiary uppercase tracking-wide">
+            {children}
+        </span>
+    )
+    if (!onClick) return <div className={`${CARD_GROUP_BAND} ${border}`}>{label}</div>
+    return (
+        <button
+            type="button"
+            aria-label={ariaLabel}
+            onClick={onClick}
+            className={`${CARD_GROUP_BAND} ${border} active:scale-[0.99] hover:bg-themeblue2/5 transition-all`}
+        >
+            {label}
+        </button>
     )
 }
 

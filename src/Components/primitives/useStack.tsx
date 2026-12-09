@@ -119,10 +119,10 @@ export function useStack({
   // Resolved renderer per frame — for the mount-preserving LayeredStackBody. Each
   // frame's render closure runs while it's the base too (it's always mounted), so a
   // base form keeps rendering (hidden) under a drilled selector.
-  const frames = stack.map((f) => {
+  const frames = stack.map((f, i) => {
     const s = f.screen ?? screens[f.key]
     return {
-      key: f.key,
+      key: `${f.key}#${i}`,
       render: (filter = '') => (s ? s.render(f.params, nav, filter) : null),
     }
   })

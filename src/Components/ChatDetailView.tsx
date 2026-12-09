@@ -467,6 +467,10 @@ export function ChatDetailView({
 
   const composerThreadId = activeThreadId ?? replyingTo?.originId ?? replyingTo?.id ?? undefined
 
+  const sendFailureReason = requestFlow?.status === 'sent'
+    ? `${requestFlow.peerName ?? 'This user'} hasn’t accepted your request yet, so nothing more can be sent until they do.`
+    : 'The message did not send. Try again.'
+
   const handleSend = useCallback(async () => {
     const trimmed = text.trim()
     if (sending) return
@@ -483,7 +487,7 @@ export function ChatDetailView({
         : content.label
       const sent = await sendStructured(conversationId, content, crypto.randomUUID(), preview, threadId ? { threadId } : undefined)
       if (!sent) {
-        emitErrorToast('Couldn’t send', 'The message did not send. Try again.')
+        emitErrorToast('Couldn’t send', sendFailureReason)
         return
       }
       // Sent: the object now belongs to the message, so release without deleting.
@@ -502,9 +506,10 @@ export function ChatDetailView({
       playSendSound()
     } else {
       setText(trimmed)
+      emitErrorToast('Couldn’t send', sendFailureReason)
     }
     inputRef.current?.focus()
-  }, [text, sending, sendMessage, conversationId, composerThreadId, fileUpload.task, releaseStaged, stagedContent, sendStructured])
+  }, [text, sending, sendMessage, conversationId, composerThreadId, fileUpload.task, releaseStaged, stagedContent, sendStructured, sendFailureReason])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
@@ -595,8 +600,9 @@ export function ChatDetailView({
     if (result && sendVoice) {
       const success = await sendVoice(conversationId, result, composerThreadId ? { threadId: composerThreadId } : undefined)
       if (success) { setReplyingTo(null); playSendSound() }
+      else emitErrorToast('Couldn’t send', sendFailureReason)
     }
-  }, [stopRecording, sendVoice, conversationId, composerThreadId, setReplyingTo])
+  }, [stopRecording, sendVoice, conversationId, composerThreadId, setReplyingTo, sendFailureReason])
 
   // Swipe-back gestures for mobile navigation
   const mainSwipeBack = useSwipeBack(onBack)
@@ -975,13 +981,19 @@ export function ChatDetailView({
         <div className="px-4 pt-3 pb-28">
           {pinnedRoot ? (rootMsg && renderThreadRoot(rootMsg)) : introCard}
           {listMsgs.length === 0 ? (
-            pinnedRoot || introCard ? null : (
+            pinnedRoot || introCard || blockedReason ? null : (
               <div className="flex items-center justify-center h-full">
                 <p className="text-[10pt] text-tertiary">{emptyLabel}</p>
               </div>
             )
           ) : (
             listMsgs.map((msg, idx) => bubbleRow(msg, idx))
+          )}
+          {blockedReason && (
+            <div className={`flex px-1 mt-0.5 ${listMsgs.length === 0 ? 'justify-center'
+              : listMsgs[listMsgs.length - 1].senderId === userId ? 'justify-end' : 'justify-start'}`}>
+              <p className="text-[9pt] text-tertiary max-w-[80%]">{blockedReason}</p>
+            </div>
           )}
         </div>
       </div>
@@ -1011,13 +1023,6 @@ export function ChatDetailView({
       {/* Zoom/crop review step between picking an image and sending it. */}
       {media.editor}
       {sendFilePicker}
-      {!showThread && blockedReason && (
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-center px-6 pointer-events-none">
-          <p className="text-[10pt] text-tertiary text-center max-w-[90%]">
-            {blockedReason}
-          </p>
-        </div>
-      )}
       {contextMenu && contextMsg && (() => {
         const isOwn = contextMsg.senderId === userId
         const isMedia = contextMsg.content?.type === 'image' || contextMsg.content?.type === 'voice' || contextMsg.content?.type === 'file'

@@ -1,28 +1,28 @@
-import { useRef } from 'react';
-import { Plus, Trash2, Type, TextCursor, ChevronDown, GitBranch, Check, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, GitBranch, Plus, TextCursor, Type, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { TemplateNode, TextNode, StepNode, ChoiceNode, BranchNode } from '../../Data/TemplateTypes';
 import { getChoiceLabels, findChoiceByLabel } from '../../Utilities/templateEngine';
-import type { StackNav, StackScreen } from '@/Components/stackNav';
-import { ActionButton } from '@/Components/primitives/ActionButton';
-import { ActionPill } from '@/Components/primitives/ActionPill';
-import { TextInput, TextArea, PickerInput } from '@/Components/primitives/FormInputs';
-import { PillButton } from '@/Components/primitives/HeaderPill';
-import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
-import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
+import { FooterActions } from '@/Components/primitives/FooterActions';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
+import { ListItemRow } from '@/Components/primitives/ListItemRow';
+import { PillButton } from '@/Components/primitives/HeaderPill';
+import { TextInput, TextArea, PickerInput } from '@/Components/primitives/FormInputs';
+import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity';
+import { SettingsToggleRow } from './SettingsToggleRow';
 
 
-export const HINT = {
+const HINT = {
     text: 'Static text to insert',
     label: 'Field label',
     options: 'Options (one per line)',
     linkedChoice: 'Link to a Choice field',
-    emptyList: 'No steps yet — add one below',
 } as const;
 
 export type Seg = { index: number; option: string };
 export type ListPath = Seg[];
+
+export const pathKey = (path: ListPath): string =>
+    path.map(s => `${s.index}:${s.option}`).join('/');
 
 export const getList = (root: TemplateNode[], path: ListPath): TemplateNode[] => {
     let nodes = root;
@@ -55,28 +55,90 @@ export const makeNode = (type: TemplateNode['type']): TemplateNode => {
     }
 };
 
-export const addTemplateNode = (
-    root: TemplateNode[],
-    onChange: (nodes: TemplateNode[]) => void,
-    path: ListPath,
-    type: TemplateNode['type'],
-): number => {
-    const list = getList(root, path);
-    onChange(setList(root, path, [...list, makeNode(type)]));
-    return list.length;
+const isInlineBranch = (node: BranchNode): boolean => !!(node.label || node.options?.length);
+
+const branchResolves = (nodes: TemplateNode[], index: number): boolean => {
+    const node = nodes[index];
+    if (node.type !== 'branch') return true;
+    if (isInlineBranch(node) || !node.triggerField) return true;
+    const triggerAt = nodes.findIndex(n => n.type === 'choice' && n.label === node.triggerField);
+    return triggerAt === -1 || triggerAt < index;
 };
 
-export const pathEq = (a: ListPath, b: ListPath): boolean =>
-    a.length === b.length && a.every((seg, i) => seg.index === b[i].index && seg.option === b[i].option);
+const moveStep = (nodes: TemplateNode[], from: number, to: number): TemplateNode[] => {
+    const next = [...nodes];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    return next;
+};
 
-const nodeIcon = (type: TemplateNode['type']) => {
-    switch (type) {
-        case 'text':   return Type;
-        case 'step':   return TextCursor;
-        case 'choice': return ChevronDown;
-        case 'branch': return GitBranch;
+const canMoveStep = (nodes: TemplateNode[], from: number, to: number): boolean => {
+    if (to < 0 || to >= nodes.length) return false;
+    const next = moveStep(nodes, from, to);
+    return next.every((_, i) => branchResolves(next, i));
+};
+
+export const pruneSteps = (nodes: TemplateNode[]): TemplateNode[] => {
+    const out: TemplateNode[] = [];
+    for (const node of nodes) {
+        switch (node.type) {
+            case 'text':
+                if (node.content.trim()) out.push(node);
+                break;
+            case 'step':
+                if (node.label.trim()) out.push({ ...node, label: node.label.trim() });
+                break;
+            case 'choice': {
+                const options = node.options.map(o => o.trim()).filter(Boolean);
+                if (node.label.trim() && options.length > 0) {
+                    out.push({ ...node, label: node.label.trim(), options });
+                }
+                break;
+            }
+            case 'branch': {
+                const inline = isInlineBranch(node);
+                if (!inline && !node.triggerField) break;
+                const branches: Record<string, TemplateNode[]> = {};
+                for (const [option, children] of Object.entries(node.branches)) {
+                    branches[option] = pruneSteps(children);
+                }
+                const options = node.options?.map(o => o.trim()).filter(Boolean);
+                out.push(inline
+                    ? { ...node, options, branches }
+                    : { ...node, branches });
+                break;
+            }
+        }
     }
+    return out;
 };
+
+export const trimEnds = (nodes: TemplateNode[]): TemplateNode[] => {
+    const out = [...nodes];
+    const first = out[0];
+    if (first?.type === 'text') {
+        const content = first.content.replace(/^\s+/, '');
+        if (content) out[0] = { ...first, content };
+        else out.shift();
+    }
+    const last = out[out.length - 1];
+    if (last?.type === 'text') {
+        const content = last.content.replace(/\s+$/, '');
+        if (content) out[out.length - 1] = { ...last, content };
+        else out.pop();
+    }
+    return out;
+};
+
+const STEP_TYPES: Array<{ type: TemplateNode['type']; label: string; icon: LucideIcon }> = [
+    { type: 'text', label: 'Text', icon: Type },
+    { type: 'step', label: 'Step', icon: TextCursor },
+    { type: 'choice', label: 'Choice', icon: ChevronDown },
+    { type: 'branch', label: 'Branch', icon: GitBranch },
+];
+
+const nodeIcon = (type: TemplateNode['type']): LucideIcon =>
+    STEP_TYPES.find(t => t.type === type)?.icon ?? Type;
 
 const nodeTint = (type: TemplateNode['type']) => {
     switch (type) {
@@ -108,66 +170,102 @@ const nodePreview = (node: TemplateNode): string => {
     }
 };
 
-const nodeTypeLabel = (type: TemplateNode['type']) => {
-    switch (type) {
-        case 'text':   return 'text';
-        case 'step':   return 'step';
-        case 'choice': return 'choice';
-        case 'branch': return 'branch';
-    }
-};
+export const nodeTypeLabel = (type: TemplateNode['type']): string =>
+    STEP_TYPES.find(t => t.type === type)?.label.toLowerCase() ?? type;
 
-const RowTextarea = ({
-    value, onChange, placeholder, mono = false,
+export function StepsFooter({ onAdd }: { onAdd: (type: TemplateNode['type']) => void }) {
+    const items: ContextMenuItem[] = STEP_TYPES.map(t => ({
+        key: t.type,
+        label: t.label,
+        icon: t.icon,
+        onAction: () => onAdd(t.type),
+    }));
+    return <FooterActions items={items} collapseIcon={Plus} collapseLabel="Add step" />;
+}
+
+function StepQueue({
+    nodes, selected, onOpen, onRemove, onMove,
 }: {
-    value: string;
-    onChange: (v: string) => void;
-    placeholder?: string;
-    mono?: boolean;
-}) => (
-    <TextArea
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        inputClassName={`w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none min-h-[5rem] leading-5 ${mono ? 'font-mono' : ''}`}
-    />
-);
-
-const NodeRow = ({ node, onClick }: { node: TemplateNode; onClick: () => void }) => {
-    const Icon = nodeIcon(node.type);
+    nodes: TemplateNode[];
+    selected: number;
+    onOpen: (index: number) => void;
+    onRemove: (index: number) => void;
+    onMove: (from: number, to: number) => void;
+}) {
+    const row = useRowDensity();
     return (
-        <button
-            type="button"
-            onClick={onClick}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue3/5 transition-colors"
-        >
-            <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${nodeTint(node.type)}`}>
-                <Icon size={12} />
-            </span>
-            <div className="flex-1 min-w-0">
-                <p className="text-[10pt] font-medium text-primary truncate">{nodeTypeLabel(node.type)}</p>
-                <p className="text-[9pt] text-tertiary truncate">{nodePreview(node)}</p>
-            </div>
-            <ChevronRight size={14} className="text-tertiary shrink-0" />
-        </button>
+        <div className="divide-y divide-primary/6 border-b border-primary/6">
+            {nodes.map((node, i) => {
+                const Icon = nodeIcon(node.type);
+                const canUp = canMoveStep(nodes, i, i - 1);
+                const canDown = canMoveStep(nodes, i, i + 1);
+                return (
+                    <ListItemRow
+                        key={i}
+                        as="div"
+                        onClick={() => onOpen(i)}
+                        className={`${row.pad} ${row.press} cursor-pointer transition-all ${i === selected ? 'bg-themeblue2/8' : ''}`}
+                        left={
+                            <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${nodeTint(node.type)}`}>
+                                <Icon size={12} />
+                            </span>
+                        }
+                        center={
+                            <>
+                                <p className={`${row.label} font-medium text-primary truncate`}>{nodePreview(node)}</p>
+                                <p className={`${ROW_META} truncate`}>{nodeTypeLabel(node.type)}</p>
+                            </>
+                        }
+                        right={
+                            <div className="flex items-center shrink-0">
+                                {i === selected && canUp && (
+                                    <PillButton
+                                        icon={ChevronUp}
+                                        iconSize={18}
+                                        label="Move up"
+                                        onClick={(e) => { e.stopPropagation(); onMove(i, i - 1); }}
+                                    />
+                                )}
+                                {i === selected && canDown && (
+                                    <PillButton
+                                        icon={ChevronDown}
+                                        iconSize={18}
+                                        label="Move down"
+                                        onClick={(e) => { e.stopPropagation(); onMove(i, i + 1); }}
+                                    />
+                                )}
+                                <PillButton
+                                    icon={X}
+                                    iconSize={18}
+                                    label="Remove"
+                                    onClick={(e) => { e.stopPropagation(); onRemove(i); }}
+                                />
+                            </div>
+                        }
+                    />
+                );
+            })}
+        </div>
     );
-};
+}
 
-const NodeEditorBody = ({
+export function StepFields({
     node, onChange, root, onDrill,
 }: {
     node: TemplateNode;
     onChange: (n: TemplateNode) => void;
     root: TemplateNode[];
     onDrill: (option: string) => void;
-}) => {
+}) {
     switch (node.type) {
         case 'text':
             return (
-                <RowTextarea
+                <TextArea
                     value={node.content}
                     onChange={(v) => onChange({ ...node, content: v })}
                     placeholder={HINT.text}
+                    autoGrow
+                    rows={3}
                 />
             );
         case 'step':
@@ -179,64 +277,57 @@ const NodeEditorBody = ({
                 />
             );
         case 'choice':
-            return <ChoiceEditorBody node={node} onChange={onChange} />;
+            return <ChoiceFields node={node} onChange={onChange} />;
         case 'branch':
-            return <BranchEditorBody node={node} onChange={onChange} root={root} onDrill={onDrill} />;
+            return <BranchFields node={node} onChange={onChange} root={root} onDrill={onDrill} />;
     }
-};
+}
 
-const ChoiceEditorBody = ({
-    node, onChange,
-}: {
-    node: ChoiceNode;
-    onChange: (n: ChoiceNode) => void;
-}) => {
+function ChoiceFields({ node, onChange }: { node: ChoiceNode; onChange: (n: ChoiceNode) => void }) {
     return (
-        <div>
+        <>
             <TextInput
                 value={node.label}
                 onChange={(v) => onChange({ ...node, label: v })}
                 placeholder={HINT.label}
             />
-            <RowTextarea
+            <TextArea
                 value={node.options.join('\n')}
                 onChange={(v) => onChange({ ...node, options: v.split('\n') })}
                 placeholder={HINT.options}
-                mono
+                autoGrow
+                rows={3}
             />
-            <button
-                type="button"
-                onClick={() => onChange({ ...node, noInsert: !node.noInsert })}
-                className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue3/5 transition-colors"
-            >
-                <div className="flex-1 min-w-0">
-                    <p className="text-[10pt] font-medium text-primary">Insert chosen word</p>
-                    <p className="text-[9pt] text-tertiary">
-                        {node.noInsert
-                            ? 'Off — selection only routes a linked branch; no text added'
-                            : 'On — the picked option is typed into the note'}
-                    </p>
-                </div>
-                <div className={`w-10 h-6 rounded-full relative transition-colors shrink-0 ${!node.noInsert ? 'bg-themeblue2' : 'bg-tertiary/25'}`}>
-                    <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${!node.noInsert ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                </div>
-            </button>
-        </div>
+            <SettingsToggleRow
+                icon={Type}
+                label="Insert chosen word"
+                subtitle={node.noInsert
+                    ? 'Off — selection only routes a linked branch; no text added'
+                    : 'On — the picked option is typed into the note'}
+                checked={!node.noInsert}
+                onChange={() => onChange({ ...node, noInsert: !node.noInsert })}
+            />
+        </>
     );
-};
+}
 
-const BranchEditorBody = ({
+const BRANCH_MODES = [
+    { value: 'inline', label: 'Inline prompt' },
+    { value: 'linked', label: 'Linked to choice' },
+] as const;
+
+function BranchFields({
     node, onChange, root, onDrill,
 }: {
     node: BranchNode;
     onChange: (n: BranchNode) => void;
     root: TemplateNode[];
     onDrill: (option: string) => void;
-}) => {
-    const isInline = !!(node.label || node.options?.length);
-    const choiceLabels = getChoiceLabels(root);
+}) {
+    const isInline = isInlineBranch(node);
+    const choiceLabels = getChoiceLabels(root).filter(Boolean);
 
-    const setMode = (next: 'inline' | 'linked') => {
+    const setMode = (next: string) => {
         if (next === 'inline' && !isInline) {
             onChange({ ...node, label: '', options: [], triggerField: '', branches: {} });
         } else if (next === 'linked' && isInline) {
@@ -245,27 +336,13 @@ const BranchEditorBody = ({
     };
 
     return (
-        <div>
-            <div className="flex gap-1.5 px-4 py-3 border-b border-primary/6">
-                <button
-                    type="button"
-                    onClick={() => setMode('inline')}
-                    className={`text-[9pt] px-2.5 py-1 rounded-full transition-colors active:scale-95 ${
-                        isInline ? 'bg-themepurple text-white' : 'bg-themepurple/8 text-themepurple'
-                    }`}
-                >
-                    Inline prompt
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setMode('linked')}
-                    className={`text-[9pt] px-2.5 py-1 rounded-full transition-colors active:scale-95 ${
-                        !isInline ? 'bg-themepurple text-white' : 'bg-themepurple/8 text-themepurple'
-                    }`}
-                >
-                    Linked to choice
-                </button>
-            </div>
+        <>
+            <PickerInput
+                value={isInline ? 'inline' : 'linked'}
+                onChange={setMode}
+                options={BRANCH_MODES}
+                placeholder="Branch mode"
+            />
 
             {isInline ? (
                 <>
@@ -274,195 +351,98 @@ const BranchEditorBody = ({
                         onChange={(v) => onChange({ ...node, label: v })}
                         placeholder={HINT.label}
                     />
-                    <RowTextarea
+                    <TextArea
                         value={(node.options ?? []).join('\n')}
                         onChange={(v) => {
-                            const opts = v.split('\n');
-                            const filtered = opts.filter(o => o.trim());
-                            const newBranches: Record<string, TemplateNode[]> = {};
-                            for (const opt of filtered) newBranches[opt] = node.branches[opt] ?? [];
-                            onChange({ ...node, options: opts, branches: newBranches });
+                            const options = v.split('\n');
+                            const branches: Record<string, TemplateNode[]> = {};
+                            for (const option of options.filter(o => o.trim())) {
+                                branches[option] = node.branches[option] ?? [];
+                            }
+                            onChange({ ...node, options, branches });
                         }}
                         placeholder={HINT.options}
-                        mono
+                        autoGrow
+                        rows={3}
                     />
                 </>
             ) : (
                 <PickerInput
                     value={node.triggerField}
-                    onChange={(tf) => {
-                        const choiceNode = findChoiceByLabel(root, tf);
-                        const newBranches: Record<string, TemplateNode[]> = {};
-                        if (choiceNode) {
-                            for (const opt of choiceNode.options.filter(o => o.trim())) {
-                                newBranches[opt] = node.branches[opt] ?? [];
-                            }
+                    onChange={(triggerField) => {
+                        const choice = findChoiceByLabel(root, triggerField);
+                        const branches: Record<string, TemplateNode[]> = {};
+                        for (const option of (choice?.options ?? []).filter(o => o.trim())) {
+                            branches[option] = node.branches[option] ?? [];
                         }
-                        onChange({ ...node, triggerField: tf, branches: newBranches });
+                        onChange({ ...node, triggerField, branches });
                     }}
-                    options={choiceLabels.length > 0 ? choiceLabels : ['']}
+                    options={choiceLabels}
                     placeholder={HINT.linkedChoice}
                 />
             )}
 
             {Object.keys(node.branches).length > 0 && (
-                <div>
-                    {Object.entries(node.branches).map(([optVal, optNodes]) => (
-                        <button
-                            key={optVal}
-                            type="button"
-                            onClick={() => onDrill(optVal)}
-                            className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue3/5 transition-colors"
-                        >
-                            <span className="w-7 h-7 rounded-full bg-themepurple/15 text-themepurple flex items-center justify-center shrink-0">
-                                <GitBranch size={12} />
-                            </span>
-                            <div className="flex-1 min-w-0">
-                                <p className="text-[10pt] font-medium text-primary truncate">{optVal}</p>
-                                <p className="text-[9pt] text-tertiary truncate">
-                                    {optNodes.length === 0 ? 'Empty path' : `${optNodes.length} step${optNodes.length === 1 ? '' : 's'}`}
-                                </p>
-                            </div>
-                            <ChevronRight size={14} className="text-tertiary shrink-0" />
-                        </button>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
-};
-
-const STEP_TYPES: Array<{ type: TemplateNode['type']; label: string; icon: LucideIcon }> = [
-    { type: 'text', label: 'Text', icon: Type },
-    { type: 'step', label: 'Step', icon: TextCursor },
-    { type: 'choice', label: 'Choice', icon: ChevronDown },
-    { type: 'branch', label: 'Branch', icon: GitBranch },
-];
-
-export function AddStepHeader({ onPick }: { onPick: (type: TemplateNode['type']) => void }) {
-    const items: ContextMenuItem[] = STEP_TYPES.map(t => ({
-        key: t.type,
-        label: t.label,
-        icon: t.icon,
-        onAction: () => onPick(t.type),
-    }));
-    return <HeaderMenuPill icon={Plus} label="Add step" items={items} />;
-}
-
-export function TemplateNodeList({
-    nodes, emptyHint = HINT.emptyList, onEdit, onAdd, showFab = true,
-}: {
-    nodes: TemplateNode[];
-    emptyHint?: string;
-    onEdit: (index: number) => void;
-    onAdd?: (anchor: DOMRect | null) => void;
-    showFab?: boolean;
-}) {
-    const fabRef = useRef<HTMLDivElement>(null);
-    return (
-        <div>
-            {nodes.length === 0 ? (
-                <p className="text-[9pt] text-tertiary text-center py-6">{emptyHint}</p>
-            ) : (
-                <div>
-                    {nodes.map((node, i) => (
-                        <NodeRow key={i} node={node} onClick={() => onEdit(i)} />
-                    ))}
-                </div>
-            )}
-            {showFab && onAdd && (
-                <div className="flex justify-end pt-3 px-2">
-                    <ActionPill ref={fabRef} shadow="sm">
-                        <ActionButton
-                            icon={Plus}
-                            label="Add step"
-                            onClick={() => onAdd(fabRef.current?.getBoundingClientRect() ?? null)}
+                <div className="divide-y divide-primary/6">
+                    {Object.entries(node.branches).map(([option, children]) => (
+                        <ListItemRow
+                            key={option}
+                            onClick={() => onDrill(option)}
+                            className="px-4 py-3 active:bg-themeblue3/5 transition-colors"
+                            left={
+                                <span className="w-7 h-7 rounded-full bg-themepurple/15 text-themepurple flex items-center justify-center shrink-0">
+                                    <GitBranch size={12} />
+                                </span>
+                            }
+                            center={
+                                <>
+                                    <p className="text-[10pt] font-medium text-primary truncate">{option}</p>
+                                    <p className="text-[9pt] text-tertiary truncate">
+                                        {children.length === 0 ? 'Empty path' : `${children.length} step${children.length === 1 ? '' : 's'}`}
+                                    </p>
+                                </>
+                            }
+                            right={<ChevronRight size={14} className="text-tertiary shrink-0" />}
                         />
-                    </ActionPill>
+                    ))}
                 </div>
+            )}
+        </>
+    );
+}
+
+export function StepListEditor({
+    nodes, selected, onOpen, onSelect, onChange, header,
+}: {
+    nodes: TemplateNode[];
+    selected: number;
+    onOpen: (index: number) => void;
+    onSelect: (index: number) => void;
+    onChange: (next: TemplateNode[]) => void;
+    header?: React.ReactNode;
+}) {
+    const removeAt = (index: number) => {
+        onChange(nodes.filter((_, i) => i !== index));
+        onSelect(index === selected ? -1 : selected > index ? selected - 1 : selected);
+    };
+
+    const move = (from: number, to: number) => {
+        onChange(moveStep(nodes, from, to));
+        onSelect(selected === from ? to : selected === to ? from : selected);
+    };
+
+    return (
+        <div className="pb-8">
+            {header}
+            {nodes.length > 0 && (
+                <StepQueue
+                    nodes={nodes}
+                    selected={selected}
+                    onOpen={onOpen}
+                    onRemove={removeAt}
+                    onMove={move}
+                />
             )}
         </div>
     );
 }
-
-export function makeTemplateScreens({
-    nodes, onChange, navRef,
-    editorKey = 'tpl-node', listKey = 'tpl-list', onExitRoot,
-}: {
-    nodes: TemplateNode[];
-    onChange: (nodes: TemplateNode[]) => void;
-    navRef: React.MutableRefObject<StackNav | null>;
-    editorKey?: string;
-    listKey?: string;
-    onExitRoot?: () => void;
-}): Record<string, StackScreen> {
-    const updateNode = (path: ListPath, index: number, updated: TemplateNode) => {
-        const list = getList(nodes, path);
-        const next = [...list];
-        next[index] = updated;
-        onChange(setList(nodes, path, next));
-    };
-    const deleteNode = (path: ListPath, index: number) => {
-        const list = getList(nodes, path);
-        onChange(setList(nodes, path, list.filter((_, i) => i !== index)));
-    };
-    const upOrClose = (nav: StackNav) => { if (nav.depth > 1) nav.pop(); else onExitRoot?.(); };
-    const handleAddAt = (path: ListPath, type: TemplateNode['type']) => {
-        const index = addTemplateNode(nodes, onChange, path, type);
-        navRef.current?.push(editorKey, { path, index });
-    };
-
-    return {
-        [editorKey]: {
-            title: (p: { path: ListPath; index: number }) => {
-                const node = getList(nodes, p.path)[p.index];
-                return node ? `Edit ${nodeTypeLabel(node.type)}` : 'Edit';
-            },
-            headerLeft: (p: { path: ListPath; index: number }, nav: StackNav) => (
-                <OverlayHeaderMenu align="left" items={[{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => { deleteNode(p.path, p.index); upOrClose(nav); } }]} />
-            ),
-            headerActions: (_p: { path: ListPath; index: number }, nav: StackNav) => (
-                <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={() => upOrClose(nav)} />
-            ),
-            render: (p: { path: ListPath; index: number }, nav: StackNav) => {
-                const node = getList(nodes, p.path)[p.index];
-                if (!node) return null;
-                return (
-                    <NodeEditorBody
-                        node={node}
-                        onChange={(n) => updateNode(p.path, p.index, n)}
-                        root={nodes}
-                        onDrill={(option) => nav.push(listKey, { path: [...p.path, { index: p.index, option }] })}
-                    />
-                );
-            },
-        },
-        [listKey]: {
-            title: (p: { path: ListPath }) => {
-                const last = p.path[p.path.length - 1];
-                return last ? `Path: ${last.option}` : 'Path';
-            },
-            headerActions: (p: { path: ListPath }, nav: StackNav) => (
-                <>
-                    <AddStepHeader onPick={(type) => handleAddAt(p.path, type)} />
-                    <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={() => nav.pop()} />
-                </>
-            ),
-            render: (p: { path: ListPath }, nav: StackNav) => {
-                const list = getList(nodes, p.path);
-                return (
-                    <div>
-                        {list.length === 0 ? (
-                            <p className="text-[9pt] text-tertiary text-center py-6">{HINT.emptyList}</p>
-                        ) : (
-                            list.map((node, i) => (
-                                <NodeRow key={i} node={node} onClick={() => nav.push(editorKey, { path: p.path, index: i })} />
-                            ))
-                        )}
-                    </div>
-                );
-            },
-        },
-    };
-}
-

@@ -9,7 +9,6 @@ interface UserGuideTreeProps {
     onToggleChapter: (id: string) => void;
     onToggleSection: (id: string) => void;
     onJump: (anchorId: string) => void;
-    expandAll?: boolean;
 }
 
 export function UserGuideTree({
@@ -20,12 +19,11 @@ export function UserGuideTree({
     onToggleChapter,
     onToggleSection,
     onJump,
-    expandAll = false,
 }: UserGuideTreeProps) {
     return (
         <nav className="py-2">
             {chapters.map((chapter) => {
-                const chapterOpen = expandAll || expandedChapters.has(chapter.id);
+                const chapterOpen = expandedChapters.has(chapter.id);
                 return (
                     <div key={chapter.id} className="mb-0.5">
                         <button
@@ -48,7 +46,7 @@ export function UserGuideTree({
                             <div className="overflow-hidden min-h-0">
                                 {chapter.sections.map((section) => {
                                     const hasSubs = !!section.subsections?.length;
-                                    const sectionOpen = expandAll || expandedSections.has(section.id);
+                                    const sectionOpen = expandedSections.has(section.id);
                                     const active = activeId === section.id;
                                     return (
                                         <div key={section.id}>

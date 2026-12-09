@@ -19,9 +19,9 @@
  *   locally until the row syncs.
  */
 
-/** Domains tracked in the unified audit_log. Strictly property + training
- *  (cert reserved). Personnel/account events are NOT tracked here. */
-export type AuditDomain = 'property' | 'training' | 'cert'
+/** Domains tracked in the unified audit_log. Strictly property + training.
+ *  Personnel/account events are NOT tracked here. */
+export type AuditDomain = 'property' | 'training'
 
 /** What an event is about. `location` covers property zones incl. vehicles
  *  (a vehicle is a kind='vehicle' property_location that carries its own 5988). */
@@ -120,9 +120,6 @@ export type AuditEventType =
   | 'assignment.created'
   | 'assignment.completed'
   | 'completion.voided'
-  // cert — payload: { cert_id, expires_at? }
-  | 'cert.earned'
-  | 'cert.expired'
 
 /** A decrypted audit event as consumed by the UI / timeline / folds. */
 export interface AuditEvent {

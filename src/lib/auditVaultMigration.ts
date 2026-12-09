@@ -35,7 +35,7 @@ export interface AuditMigrationReport {
   failed: number
 }
 
-const DOMAINS: AuditDomain[] = ['property', 'training', 'cert']
+const DOMAINS: AuditDomain[] = ['property', 'training']
 
 async function pullAll(clinicId: string): Promise<ServerAuditRow[]> {
   const out = new Map<string, ServerAuditRow>()

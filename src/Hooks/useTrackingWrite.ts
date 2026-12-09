@@ -49,9 +49,15 @@ async function fetchChain(originClinicId: string): Promise<string[] | null> {
 
 const findTracking = (id: string) => useCalendarStore.getState().tracking.find(e => e.id === id)
 
+function commit(next: CalendarEvent, prev: CalendarEvent | undefined): void {
+  const store = useCalendarStore.getState()
+  if (prev) store.updateEvent(next.id, next)
+  else store.addEvent({ ...next, target_clinic_ids: [next.clinic_id] })
+}
+
 export interface UseTrackingWriteResult {
-  /** New entry at `originClinicId`. Resolves once the fan-out settles. */
-  checkIn: (originClinicId: string, data: TrackingData, createdBy: string) => Promise<void>
+  /** New entries at `originClinicId`. Resolves to the ones whose fan-out failed. */
+  checkIn: (originClinicId: string, datas: TrackingData[], createdBy: string) => Promise<TrackingData[]>
   /** Apply `mutate` to the latest copy of entry `id`, then fan it out. */
   updateEntry: (id: string, mutate: (d: TrackingData) => TrackingData) => Promise<void>
   /** Remove from every board in the chain. */
@@ -63,19 +69,13 @@ export function useTrackingWrite(): UseTrackingWriteResult {
   const { user } = useAuth()
   const userId = user?.id ?? null
 
-  /** Commit `next` to the store, fan to old ∪ new targets, record originId. */
-  const send = useCallback(async (next: CalendarEvent, prev: CalendarEvent | undefined): Promise<void> => {
-    const store = useCalendarStore.getState()
+  const fan = useCallback(async (next: CalendarEvent, prev: CalendarEvent | undefined): Promise<boolean> => {
     const oldTargets = prev?.target_clinic_ids ?? []
-    // Optimistic commit first — the board reflects the change before the RPC.
-    if (prev) store.updateEvent(next.id, next)
-    else store.addEvent({ ...next, target_clinic_ids: [next.clinic_id] })
-
     const chain = await fetchChain(next.clinic_id)
     const targets = chain ?? (oldTargets.length > 0 ? oldTargets : [next.clinic_id])
     // Merge with whatever landed while the RPC was out (a peer's move/comment).
     const latest = findTracking(next.id)
-    if (!latest) return // deleted meanwhile
+    if (!latest) return true // deleted meanwhile
     const stamped: CalendarEvent = {
       ...next,
       target_clinic_ids: targets,
@@ -91,15 +91,21 @@ export function useTrackingWrite(): UseTrackingWriteResult {
     const originId = await sendEvent('c', stamped, fanTo)
     if (originId) {
       useCalendarStore.getState().updateEvent(stamped.id, { originId })
-    } else {
-      // Offline / fan-out failure — the calendar vault drain re-sends on reconnect.
-      queuePendingVaultSend(stamped).catch(() => {})
+      return true
     }
+    // Offline / fan-out failure — the calendar vault drain re-sends on reconnect.
+    queuePendingVaultSend(stamped).catch(() => {})
+    return false
   }, [sendEvent, deleteEvents])
 
-  const checkIn = useCallback(async (originClinicId: string, data: TrackingData, createdBy: string) => {
+  const send = useCallback(async (next: CalendarEvent, prev: CalendarEvent | undefined): Promise<void> => {
+    commit(next, prev)
+    await fan(next, prev)
+  }, [fan])
+
+  const newEvent = useCallback((originClinicId: string, data: TrackingData, createdBy: string): CalendarEvent => {
     const now = new Date(data.checked_in_at).toISOString()
-    const ev: CalendarEvent = {
+    return {
       id: generateId(),
       clinic_id: originClinicId,
       // Generic title — the event never renders on the calendar, and the BRN
@@ -122,13 +128,22 @@ export function useTrackingWrite(): UseTrackingWriteResult {
       updated_at: now,
       tracking_data: data,
     }
-    await send(ev, undefined)
-    // Bump the origin cluster's 3-min push window; pg_cron sends one
-    // "N new tracking item(s) added" when it closes. Count only — no PHI.
-    supabase.rpc('tracking_push_bump', { p_clinic_id: originClinicId }).then(({ error }) => {
-      if (error) logger.warn('tracking_push_bump failed:', error.message)
-    })
-  }, [send, userId])
+  }, [userId])
+
+  const checkIn = useCallback(async (originClinicId: string, datas: TrackingData[], createdBy: string): Promise<TrackingData[]> => {
+    const events = datas.map(d => newEvent(originClinicId, d, createdBy))
+    for (const ev of events) commit(ev, undefined)
+    const failed: TrackingData[] = []
+    for (const ev of events) {
+      if (!(await fan(ev, undefined))) failed.push(ev.tracking_data!)
+      // Bump the origin cluster's 3-min push window; pg_cron sends one
+      // "N new tracking item(s) added" when it closes. Count only — no PHI.
+      supabase.rpc('tracking_push_bump', { p_clinic_id: originClinicId }).then(({ error }) => {
+        if (error) logger.warn('tracking_push_bump failed:', error.message)
+      })
+    }
+    return failed
+  }, [fan, newEvent])
 
   const updateEntry = useCallback(async (id: string, mutate: (d: TrackingData) => TrackingData) => {
     if (getTombstones().has(id)) return

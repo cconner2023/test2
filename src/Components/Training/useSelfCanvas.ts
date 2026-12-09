@@ -1,6 +1,4 @@
 import { useMemo } from 'react'
-import { getExpirationStatus } from '../Certifications/certHelpers'
-import { useCertifications } from '../../Hooks/useCertifications'
 import { useSelfReadiness } from '../../Hooks/useSelfReadiness'
 import { buildSelfScene, type SelfLaneInput, type SelfLaneKey, type SelfScene } from './iso/selfScene'
 
@@ -9,25 +7,14 @@ export interface SelfCanvasModel extends SelfScene {
   laneOf: (key: SelfLaneKey | null) => SelfLaneInput | null
 }
 
-const CERT_META: Record<string, { meta: string; hot: boolean }> = {
-  valid: { meta: 'CURRENT', hot: false },
-  expiring: { meta: 'DUE', hot: true },
-  expired: { meta: 'EXPIRED', hot: true },
-  none: { meta: 'NO DATE', hot: false },
-}
-
 export function useSelfCanvas(selfLabel: string): SelfCanvasModel {
-  const { certs } = useCertifications()
-  const readiness = useSelfReadiness(certs)
+  const readiness = useSelfReadiness()
   const {
     readinessPercent,
-    compliancePercent,
     tasksGo,
     tasksTotal,
     algorithmsTrained,
     algorithmsTotal,
-    certsValid,
-    certsTotal,
     assignments,
     areas,
     algorithms,
@@ -96,24 +83,10 @@ export function useSelfCanvas(selfLabel: string): SelfCanvasModel {
       })
     }
 
-    if (certsTotal > 0) {
-      out.push({
-        key: 'crt',
-        name: 'Certs',
-        pct: compliancePercent,
-        caption: `${certsValid}/${certsTotal} current`,
-        hot: certs.some(c => getExpirationStatus(c.exp_date) === 'expired'),
-        items: certs.map(cert => {
-          const status = CERT_META[getExpirationStatus(cert.exp_date)] ?? CERT_META.none
-          return { refId: cert.id, label: cert.title, ...status }
-        }),
-      })
-    }
-
     return out
   }, [
     exempt, areas, overdueTaskIds, openTaskIds, readinessPercent, tasksGo, tasksTotal,
-    algorithms, algorithmsTrained, algorithmsTotal, compliancePercent, certs, certsValid, certsTotal,
+    algorithms, algorithmsTrained, algorithmsTotal,
   ])
 
   const built = useMemo(

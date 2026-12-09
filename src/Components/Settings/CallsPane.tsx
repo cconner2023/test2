@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { PhoneIncoming, PhoneOutgoing, PhoneMissed, Video } from 'lucide-react'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { UserAvatar } from './UserAvatar'
@@ -8,7 +7,6 @@ import type { CallHistoryEntry } from '../../Hooks/useCallHistory'
 interface CallsPaneProps {
   entries: CallHistoryEntry[]
   onRedial: (entry: CallHistoryEntry) => void
-  searchQuery?: string
 }
 
 function fmtDuration(sec: number): string {
@@ -66,14 +64,8 @@ function CallRow({ entry, onRedial }: { entry: CallHistoryEntry; onRedial: (e: C
   )
 }
 
-export function CallsPane({ entries, onRedial, searchQuery }: CallsPaneProps) {
-  const filtered = useMemo(() => {
-    const q = searchQuery?.trim().toLowerCase()
-    if (!q) return entries
-    return entries.filter(e => getDisplayName(e.peer).toLowerCase().includes(q))
-  }, [entries, searchQuery])
-
-  if (filtered.length === 0) {
+export function CallsPane({ entries, onRedial }: CallsPaneProps) {
+  if (entries.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center text-center px-6 py-16">
         <p className="text-sm text-tertiary">No calls yet</p>
@@ -84,7 +76,7 @@ export function CallsPane({ entries, onRedial, searchQuery }: CallsPaneProps) {
 
   return (
     <div className="pt-1 pb-28 md:pb-10">
-      {filtered.map(entry => (
+      {entries.map(entry => (
         <CallRow key={entry.callId} entry={entry} onRedial={onRedial} />
       ))}
     </div>

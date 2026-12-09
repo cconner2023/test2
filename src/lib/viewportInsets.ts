@@ -28,8 +28,14 @@ export function fixedBottomGap(): number {
   return Math.max(0, fixedViewportBottom() - vv.offsetTop - vv.height)
 }
 
-export function keyboardLift(gap: number): number {
-  return gap - chromeGap > KEYBOARD_THRESHOLD ? gap : 0
+export function occludedBottom(): number {
+  const vv = window.visualViewport
+  if (!vv) return 0
+  return Math.max(0, fixedViewportBottom() - vv.height)
+}
+
+export function keyboardUp(): boolean {
+  return occludedBottom() - chromeGap > KEYBOARD_THRESHOLD
 }
 
 function editableFocused(): boolean {
@@ -43,8 +49,8 @@ export function startViewportInsetTracking(): void {
   if (started || typeof window === 'undefined') return
   started = true
   const write = () => {
-    const gap = Math.round(fixedBottomGap())
-    if (gap - chromeGap <= KEYBOARD_THRESHOLD && !editableFocused()) chromeGap = gap
+    const gap = Math.round(occludedBottom())
+    if (!keyboardUp() && !editableFocused()) chromeGap = gap
     if (chromeGap === written) return
     written = chromeGap
     document.documentElement.style.setProperty('--vvb', `${chromeGap}px`)

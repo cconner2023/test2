@@ -63,7 +63,7 @@ export async function fanReadinessSummary(
  * Fire-and-forget; every failure path is a silent skip that retries next tick.
  */
 // Both gates exist because the heartbeat calls this every beat, and the parent
-// lookup plus the recompute (medics, certifications, read_audit) were 4+ reads a
+// lookup plus the recompute (medics, read_audit) were 4+ reads a
 // beat per clinic even when the fan was skipped. Readiness moves on a scale of
 // hours, so a 30-min recompute is ample. A re-parented clinic is picked up
 // within PARENT_TTL_MS.

@@ -1,22 +1,24 @@
-import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Check, X, User, Building2, Plus, Trash2, CheckSquare, ListChecks, Tag } from 'lucide-react';
-import { useUserProfile } from '../../Hooks/useUserProfile';
+import { Fragment, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Check, X, Plus, ListChecks, Tag } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useEditableClinicContent } from '../../Hooks/useEditableClinicContent';
-import type { UserTypes, PlanBlockKey, PlanOrderSet, PlanOrderTags } from '../../Data/User';
+import type { PlanBlockKey, PlanOrderSet, PlanOrderTags } from '../../Data/User';
 import { PLAN_ORDER_CATEGORIES } from '../../Data/User';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { PillButton } from '@/Components/primitives/HeaderPill';
-import { SearchInput } from '@/Components/primitives/SearchInput';
-import { TextInput } from '@/Components/primitives/FormInputs';
+import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity';
+import { ActionButton } from '@/Components/primitives/ActionButton';
+import { FooterPill } from '@/Components/primitives/FooterPill';
+import { ListItemRow } from '@/Components/primitives/ListItemRow';
+import { EmptyState } from '@/Components/primitives/EmptyState';
+import { SearchInput, useSearchGate } from '@/Components/primitives/SearchInput';
+import { TextInput, PickerInput } from '@/Components/primitives/FormInputs';
 import { PlanAllBlocksPreview } from '../PlanBlockPreview';
-import { CATEGORY_META, PlanTagManager, tagSelKey } from './PlanTagManager';
-import { OrderSetManager } from './OrderSetManager';
+import { CATEGORY_META, PlanTagManager, countPlanTags, filterPlanTags } from './PlanTagManager';
+import { OrderSetManager, filterOrderSets } from './OrderSetManager';
 import { ContentStack, useRowMenu, itemMenuItems } from './contentPrimitives';
 import { usePublishHeaderActions } from './panelHeaderSlot';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
-import { EmptyState } from '@/Components/primitives/EmptyState';
 import { exportOrderSetsCSV, exportPlanCSV } from '../../Utilities/noteBlocksCSV';
 import { useClusterEditItem } from './ClusterEditPicker';
 import { useNoteBlocksTransferItems } from './NoteBlocksTransferMenu';
@@ -27,20 +29,30 @@ import { ListGroupLabel } from '@/Components/primitives/Section';
 
 const ALL_KEYS: PlanBlockKey[] = [...PLAN_ORDER_CATEGORIES, 'instructions'];
 const EMPTY_TAGS: PlanOrderTags = { referral: [], meds: [], radiology: [], lab: [], followUp: [] };
-const EMPTY_ITEMS: ContextMenuItem[] = [];
 
-type Scope = 'personal' | 'clinic';
+type TagGroup = { key: PlanBlockKey; tags: string[] };
+
+type TagDraft = { key: PlanBlockKey; label: string; qty: string; sig: string };
+
+const emptyDraft = (): TagDraft => ({ key: 'meds', label: '', qty: '', sig: '' });
+
+const composeDraft = (d: TagDraft): string => {
+    const label = d.label.trim();
+    if (!label) return '';
+    if (d.key !== 'meds') return label;
+    const n = Number.parseInt(d.qty, 10);
+    return composeMedTag(label, Number.isFinite(n) ? n : null, d.sig);
+};
 
 type TagPopover =
-    | { mode: 'edit'; key: PlanBlockKey; original: string; isClinic: boolean }
+    | { mode: 'edit'; key: PlanBlockKey; original: string }
     | { mode: 'new' };
 
 type OrderSetPopover =
-    | { mode: 'edit'; orderSet: PlanOrderSet; isClinic: boolean }
+    | { mode: 'edit'; orderSet: PlanOrderSet }
     | { mode: 'new' };
 
 export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
-    const { profile, updateProfile, syncProfileField } = useUserProfile();
     const transfer = useNoteBlocksTransfer();
     const isSupervisorRole = useAuthStore(s => s.isSupervisorRole);
     const homeClinicId = useAuthStore(s => s.clinicId);
@@ -51,88 +63,34 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
     const clinicPlanOrderSets = clinicContent.planOrderSets;
     const clinicId = editingClinicId;
 
-    const planOrderTags = useMemo<PlanOrderTags>(() => {
-        const p = profile.planOrderTags;
-        return {
-            referral:  p?.referral  ?? [],
-            meds:      p?.meds      ?? [],
-            radiology: p?.radiology ?? [],
-            lab:       p?.lab       ?? [],
-            followUp:  p?.followUp  ?? [],
-        };
-    }, [profile.planOrderTags]);
-    const planInstructionTags = profile.planInstructionTags ?? [];
-    const planOrderSets = profile.planOrderSets ?? [];
-
     const activePlanOrderTags = useMemo<PlanOrderTags>(() => {
         const c = clinicPlanOrderTags;
         return {
-            referral:  [...new Set([...(c?.referral  ?? []), ...planOrderTags.referral])],
-            meds:      [...new Set([...(c?.meds      ?? []), ...planOrderTags.meds])],
-            radiology: [...new Set([...(c?.radiology ?? []), ...planOrderTags.radiology])],
-            lab:       [...new Set([...(c?.lab       ?? []), ...planOrderTags.lab])],
-            followUp:  [...new Set([...(c?.followUp  ?? []), ...planOrderTags.followUp])],
+            referral:  c?.referral  ?? [],
+            meds:      c?.meds      ?? [],
+            radiology: c?.radiology ?? [],
+            lab:       c?.lab       ?? [],
+            followUp:  c?.followUp  ?? [],
         };
-    }, [clinicPlanOrderTags, planOrderTags]);
+    }, [clinicPlanOrderTags]);
 
-    const activePlanInstructionTags = useMemo(() =>
-        [...new Set([...(clinicPlanInstructionTags ?? []), ...planInstructionTags])],
-        [clinicPlanInstructionTags, planInstructionTags]
-    );
+    const activePlanInstructionTags = useMemo(() => clinicPlanInstructionTags ?? [], [clinicPlanInstructionTags]);
 
-    const activePlanOrderSets = useMemo(() =>
-        [...(clinicPlanOrderSets ?? []), ...planOrderSets],
-        [clinicPlanOrderSets, planOrderSets]
-    );
-
-    const clinicOrderSetIds = useMemo(() =>
-        new Set((clinicPlanOrderSets ?? []).map(s => s.id)),
-        [clinicPlanOrderSets]
-    );
-
-    const clinicTagSets = useMemo<Record<string, Set<string>>>(() => {
-        const c = clinicPlanOrderTags;
-        return {
-            referral:     new Set(c?.referral  ?? []),
-            meds:         new Set(c?.meds      ?? []),
-            radiology:    new Set(c?.radiology ?? []),
-            lab:          new Set(c?.lab       ?? []),
-            followUp:     new Set(c?.followUp  ?? []),
-            instructions: new Set(clinicPlanInstructionTags ?? []),
-        };
-    }, [clinicPlanOrderTags, clinicPlanInstructionTags]);
-
-
-    const writePersonal = useCallback((updates: Partial<UserTypes>) => {
-        updateProfile(updates);
-        const dbFields: Record<string, unknown> = {};
-        if (updates.planOrderTags !== undefined)        dbFields.plan_order_tags = updates.planOrderTags;
-        if (updates.planInstructionTags !== undefined)  dbFields.plan_instruction_tags = updates.planInstructionTags;
-        if (updates.planOrderSets !== undefined)        dbFields.plan_order_sets = updates.planOrderSets;
-        syncProfileField(dbFields);
-    }, [updateProfile, syncProfileField]);
+    const activePlanOrderSets = useMemo(() => clinicPlanOrderSets ?? [], [clinicPlanOrderSets]);
 
     const writeClinic = useCallback((updates: { planOrderTags?: PlanOrderTags; planInstructionTags?: string[]; planOrderSets?: PlanOrderSet[] }) => {
         if (!clinicId) return;
         updateClinicContent(updates);
     }, [clinicId, updateClinicContent]);
 
-    const mutateTags = useCallback((scope: Scope, key: PlanBlockKey, fn: (current: string[]) => string[]) => {
-        if (scope === 'clinic') {
-            if (key === 'instructions') {
-                writeClinic({ planInstructionTags: fn(clinicPlanInstructionTags ?? []) });
-            } else {
-                const base = clinicPlanOrderTags ?? EMPTY_TAGS;
-                writeClinic({ planOrderTags: { ...base, [key]: fn(base[key] ?? []) } });
-            }
+    const mutateTags = useCallback((key: PlanBlockKey, fn: (current: string[]) => string[]) => {
+        if (key === 'instructions') {
+            writeClinic({ planInstructionTags: fn(clinicPlanInstructionTags ?? []) });
         } else {
-            if (key === 'instructions') {
-                writePersonal({ planInstructionTags: fn(planInstructionTags) });
-            } else {
-                writePersonal({ planOrderTags: { ...planOrderTags, [key]: fn(planOrderTags[key] ?? []) } });
-            }
+            const base = clinicPlanOrderTags ?? EMPTY_TAGS;
+            writeClinic({ planOrderTags: { ...base, [key]: fn(base[key] ?? []) } });
         }
-    }, [clinicPlanInstructionTags, clinicPlanOrderTags, planInstructionTags, planOrderTags, writeClinic, writePersonal]);
+    }, [clinicPlanInstructionTags, clinicPlanOrderTags, writeClinic]);
 
     const cascadeRenameInSets = (sets: PlanOrderSet[], key: PlanBlockKey, original: string, next: string) =>
         sets.map(os => {
@@ -152,214 +110,177 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
             return { ...os, presets: nextPresets };
         });
 
-    const addTags = useCallback((scope: Scope, key: PlanBlockKey, tags: string[]) => {
-        const clean = [...new Set(tags.map(t => t.trim()).filter(Boolean))];
-        if (clean.length === 0) return;
-        mutateTags(scope, key, (cur) => {
+    const addMany = useCallback((groups: TagGroup[]) => {
+        let nextOrderTags = clinicPlanOrderTags ?? EMPTY_TAGS;
+        let nextInstr = clinicPlanInstructionTags ?? [];
+        let touchedOrderTags = false;
+        let touchedInstr = false;
+        for (const { key, tags } of groups) {
+            const cur = key === 'instructions' ? nextInstr : (nextOrderTags[key] ?? []);
             const have = new Set(cur);
-            const add = clean.filter(t => !have.has(t));
-            return add.length > 0 ? [...cur, ...add] : cur;
-        });
-    }, [mutateTags]);
-
-    const renameTag = useCallback((scope: Scope, key: PlanBlockKey, original: string, next: string) => {
-        if (original === next) return;
-        mutateTags(scope, key, (cur) => cur.map(t => t === original ? next : t));
-        if (scope === 'clinic') {
-            writeClinic({ planOrderSets: cascadeRenameInSets(clinicPlanOrderSets ?? [], key, original, next) });
-        } else {
-            writePersonal({ planOrderSets: cascadeRenameInSets(planOrderSets, key, original, next) });
-        }
-    }, [mutateTags, clinicPlanOrderSets, planOrderSets, writeClinic, writePersonal]);
-
-    const deleteTag = useCallback((scope: Scope, key: PlanBlockKey, tag: string) => {
-        mutateTags(scope, key, (cur) => cur.filter(t => t !== tag));
-        if (scope === 'clinic') {
-            writeClinic({ planOrderSets: cascadeDeleteFromSets(clinicPlanOrderSets ?? [], key, tag) });
-        } else {
-            writePersonal({ planOrderSets: cascadeDeleteFromSets(planOrderSets, key, tag) });
-        }
-    }, [mutateTags, clinicPlanOrderSets, planOrderSets, writeClinic, writePersonal]);
-
-    const deleteMany = useCallback((items: Array<{ key: PlanBlockKey; tag: string }>, setIds: Set<string>) => {
-        if (items.length === 0 && setIds.size === 0) return;
-        const personalByKey = new Map<PlanBlockKey, Set<string>>();
-        const clinicByKey = new Map<PlanBlockKey, Set<string>>();
-        for (const { key, tag } of items) {
-            const isClinic = clinicTagSets[key]?.has(tag) ?? false;
-            const bucket = isClinic ? clinicByKey : personalByKey;
-            (bucket.get(key) ?? bucket.set(key, new Set()).get(key)!).add(tag);
-        }
-
-        const commit = (
-            byKey: Map<PlanBlockKey, Set<string>>,
-            baseOrderTags: PlanOrderTags,
-            baseInstr: string[],
-            baseSets: PlanOrderSet[],
-            write: (u: { planOrderTags?: PlanOrderTags; planInstructionTags?: string[]; planOrderSets?: PlanOrderSet[] }) => void,
-        ) => {
-            const dropSets = baseSets.some(os => setIds.has(os.id));
-            if (byKey.size === 0 && !dropSets) return;
-            let nextOrderTags = baseOrderTags;
-            let nextInstr = baseInstr;
-            let sets = dropSets ? baseSets.filter(os => !setIds.has(os.id)) : baseSets;
-            let touchedOrderTags = false;
-            for (const [key, tags] of byKey) {
-                if (key === 'instructions') {
-                    nextInstr = nextInstr.filter(t => !tags.has(t));
-                } else {
-                    nextOrderTags = { ...nextOrderTags, [key]: (nextOrderTags[key] ?? []).filter(t => !tags.has(t)) };
-                    touchedOrderTags = true;
-                }
-                for (const tag of tags) sets = cascadeDeleteFromSets(sets, key, tag);
+            const add = [...new Set(tags.map(t => t.trim()).filter(Boolean))].filter(t => !have.has(t));
+            if (add.length === 0) continue;
+            if (key === 'instructions') {
+                nextInstr = [...cur, ...add];
+                touchedInstr = true;
+            } else {
+                nextOrderTags = { ...nextOrderTags, [key]: [...cur, ...add] };
+                touchedOrderTags = true;
             }
-            const updates: { planOrderTags?: PlanOrderTags; planInstructionTags?: string[]; planOrderSets?: PlanOrderSet[] } = { planOrderSets: sets };
-            if (touchedOrderTags) updates.planOrderTags = nextOrderTags;
-            if (byKey.has('instructions')) updates.planInstructionTags = nextInstr;
-            write(updates);
-        };
-
-        commit(personalByKey, planOrderTags, planInstructionTags, planOrderSets, writePersonal);
-        commit(clinicByKey, clinicPlanOrderTags ?? EMPTY_TAGS, clinicPlanInstructionTags ?? [], clinicPlanOrderSets ?? [], writeClinic);
-    }, [clinicTagSets, planOrderTags, planInstructionTags, planOrderSets, clinicPlanOrderTags, clinicPlanInstructionTags, clinicPlanOrderSets, writePersonal, writeClinic]);
-
-    const upsertOrderSet = useCallback((scope: Scope, set: PlanOrderSet) => {
-        if (scope === 'clinic') {
-            const cur = clinicPlanOrderSets ?? [];
-            const exists = cur.some(s => s.id === set.id);
-            writeClinic({ planOrderSets: exists ? cur.map(s => s.id === set.id ? set : s) : [...cur, set] });
-        } else {
-            const exists = planOrderSets.some(s => s.id === set.id);
-            writePersonal({ planOrderSets: exists ? planOrderSets.map(s => s.id === set.id ? set : s) : [...planOrderSets, set] });
         }
-    }, [clinicPlanOrderSets, planOrderSets, writeClinic, writePersonal]);
+        if (!touchedOrderTags && !touchedInstr) return;
+        const updates: { planOrderTags?: PlanOrderTags; planInstructionTags?: string[] } = {};
+        if (touchedOrderTags) updates.planOrderTags = nextOrderTags;
+        if (touchedInstr) updates.planInstructionTags = nextInstr;
+        writeClinic(updates);
+    }, [clinicPlanOrderTags, clinicPlanInstructionTags, writeClinic]);
 
-    const deleteOrderSet = useCallback((scope: Scope, id: string) => {
-        if (scope === 'clinic') {
-            writeClinic({ planOrderSets: (clinicPlanOrderSets ?? []).filter(s => s.id !== id) });
-        } else {
-            writePersonal({ planOrderSets: planOrderSets.filter(s => s.id !== id) });
-        }
-    }, [clinicPlanOrderSets, planOrderSets, writeClinic, writePersonal]);
+    const renameTag = useCallback((key: PlanBlockKey, original: string, next: string) => {
+        if (original === next) return;
+        mutateTags(key, (cur) => cur.map(t => t === original ? next : t));
+        writeClinic({ planOrderSets: cascadeRenameInSets(clinicPlanOrderSets ?? [], key, original, next) });
+    }, [mutateTags, clinicPlanOrderSets, writeClinic]);
+
+    const deleteTag = useCallback((key: PlanBlockKey, tag: string) => {
+        mutateTags(key, (cur) => cur.filter(t => t !== tag));
+        writeClinic({ planOrderSets: cascadeDeleteFromSets(clinicPlanOrderSets ?? [], key, tag) });
+    }, [mutateTags, clinicPlanOrderSets, writeClinic]);
+
+    const upsertOrderSet = useCallback((set: PlanOrderSet) => {
+        const cur = clinicPlanOrderSets ?? [];
+        const exists = cur.some(s => s.id === set.id);
+        writeClinic({ planOrderSets: exists ? cur.map(s => s.id === set.id ? set : s) : [...cur, set] });
+    }, [clinicPlanOrderSets, writeClinic]);
+
+    const deleteOrderSet = useCallback((id: string) => {
+        writeClinic({ planOrderSets: (clinicPlanOrderSets ?? []).filter(s => s.id !== id) });
+    }, [clinicPlanOrderSets, writeClinic]);
 
     const [tagPopover, setTagPopover] = useState<TagPopover | null>(null);
     const [orderSetPopover, setOrderSetPopover] = useState<OrderSetPopover | null>(null);
     const [viewSet, setViewSet] = useState<PlanOrderSet | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
+    const contentCount = useMemo(() =>
+        activePlanOrderSets.length
+        + activePlanInstructionTags.length
+        + PLAN_ORDER_CATEGORIES.reduce((n, k) => n + (activePlanOrderTags[k]?.length ?? 0), 0),
+        [activePlanOrderSets, activePlanInstructionTags, activePlanOrderTags]
+    );
+    const search = useSearchGate(contentCount);
+    const searchQuery = search.query;
     const rowMenu = useRowMenu();
 
-    const isClinicSet = useCallback((os: PlanOrderSet) => clinicOrderSetIds.has(os.id), [clinicOrderSetIds]);
-    const canEditSet = useCallback((os: PlanOrderSet) => !isClinicSet(os) || !!isSupervisorRole, [isClinicSet, isSupervisorRole]);
-    const isClinicTag = useCallback((key: PlanBlockKey, tag: string) => clinicTagSets[key]?.has(tag) ?? false, [clinicTagSets]);
-    const canEditTag = useCallback((key: PlanBlockKey, tag: string) => !isClinicTag(key, tag) || !!isSupervisorRole, [isClinicTag, isSupervisorRole]);
+    const canManage = !!isSupervisorRole && !!clinicId;
+
+    const shownSets = useMemo(
+        () => filterOrderSets(activePlanOrderSets, searchQuery),
+        [activePlanOrderSets, searchQuery]
+    );
+    const shownTags = useMemo(
+        () => filterPlanTags(activePlanOrderTags, activePlanInstructionTags, searchQuery),
+        [activePlanOrderTags, activePlanInstructionTags, searchQuery]
+    );
+    const shownCount = shownSets.length + countPlanTags(shownTags);
+    const newSet = useCallback(() => setOrderSetPopover({ mode: 'new' }), []);
+    const newTag = useCallback(() => setTagPopover({ mode: 'new' }), []);
 
     const editSet = useCallback((os: PlanOrderSet) =>
-        setOrderSetPopover({ mode: 'edit', orderSet: os, isClinic: isClinicSet(os) }), [isClinicSet]);
+        setOrderSetPopover({ mode: 'edit', orderSet: os }), []);
     const setActions = useCallback((os: PlanOrderSet, withOpen: boolean) => itemMenuItems({
-        canEdit: canEditSet(os),
+        canEdit: canManage,
         onOpen: withOpen ? () => setViewSet(os) : undefined,
         onEdit: () => { setViewSet(null); editSet(os); },
         onShare: () => transfer.share({ planOrderSets: [os] }, os.name),
         onExport: () => exportOrderSetsCSV([os]),
-        onDelete: () => { setViewSet(null); deleteOrderSet(isClinicSet(os) ? 'clinic' : 'personal', os.id); },
-    }), [canEditSet, editSet, transfer, deleteOrderSet, isClinicSet]);
+        onDelete: () => { setViewSet(null); deleteOrderSet(os.id); },
+    }), [canManage, editSet, transfer, deleteOrderSet]);
     const tagActions = useCallback((key: PlanBlockKey, tag: string) => itemMenuItems({
-        canEdit: canEditTag(key, tag),
-        onEdit: () => setTagPopover({ mode: 'edit', key, original: tag, isClinic: isClinicTag(key, tag) }),
+        canEdit: canManage,
+        onEdit: () => setTagPopover({ mode: 'edit', key, original: tag }),
         onShare: () => transfer.share(tagToData(key, tag), tag),
         onExport: () => { const d = tagToData(key, tag); exportPlanCSV({ orderTags: d.planOrderTags, instructionTags: d.planInstructionTags, base: 'plan-tag' }); },
-        onDelete: () => deleteTag(isClinicTag(key, tag) ? 'clinic' : 'personal', key, tag),
-    }), [canEditTag, isClinicTag, transfer, deleteTag]);
-
-    const [selectMode, setSelectMode] = useState(false);
-    const [selectedSets, setSelectedSets] = useState<Set<string>>(new Set());
-    const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
-    const [confirmDelete, setConfirmDelete] = useState(false);
-    const exitSelect = useCallback(() => { setSelectMode(false); setSelectedSets(new Set()); setSelectedTags(new Set()); }, []);
-    const toggleIn = (set: Set<string>, k: string) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); return n; };
-    const selectedTagItems = useMemo(() =>
-        ALL_KEYS.flatMap(key => (key === 'instructions' ? activePlanInstructionTags : activePlanOrderTags[key] ?? [])
-            .filter(tag => selectedTags.has(tagSelKey(key, tag)))
-            .map(tag => ({ key, tag }))),
-        [activePlanOrderTags, activePlanInstructionTags, selectedTags]);
-    const selectedCount = selectedSets.size + selectedTagItems.length;
-    const hasEditable = activePlanOrderSets.some(canEditSet)
-        || ALL_KEYS.some(key => (key === 'instructions' ? activePlanInstructionTags : activePlanOrderTags[key] ?? []).some(t => canEditTag(key, t)));
+        onDelete: () => deleteTag(key, tag),
+    }), [canManage, transfer, deleteTag]);
 
     const clusterItem = useClusterEditItem({ selectedClinicId: editingClinicId, onSelect: setEditingClinicId });
     const { items: transferItems, overlays: transferOverlays } = useNoteBlocksTransferItems({
         baseName: 'order sets',
         kind: 'orderSets',
         cardHost,
-        data: { planOrderSets, planOrderTags, planInstructionTags },
-        hasData: planOrderSets.length > 0 || planInstructionTags.length > 0 || Object.values(planOrderTags).some(v => v.length > 0),
+        data: { planOrderSets: activePlanOrderSets, planOrderTags: activePlanOrderTags, planInstructionTags: activePlanInstructionTags },
+        hasData: activePlanOrderSets.length > 0 || activePlanInstructionTags.length > 0 || Object.values(activePlanOrderTags).some(v => v.length > 0),
     });
     const addItems = useMemo<ContextMenuItem[]>(() => [
-        { key: 'new-set', label: 'New order set', icon: ListChecks, onAction: () => setOrderSetPopover({ mode: 'new' }) },
-        { key: 'new-tag', label: 'New tag', icon: Tag, onAction: () => setTagPopover({ mode: 'new' }) },
-    ], []);
+        ...(canManage ? [{ key: 'new-set', label: 'New order set', icon: ListChecks, onAction: newSet }] : []),
+        ...(canManage ? [{ key: 'new-tag', label: 'New tag', icon: Tag, onAction: newTag }] : []),
+    ], [canManage, newSet, newTag]);
     const moreItems = useMemo<ContextMenuItem[]>(() => [
-        ...(hasEditable ? [{ key: 'multiselect', label: 'Multiselect', icon: CheckSquare, onAction: () => setSelectMode(true) }] : []),
         ...(clusterItem ? [clusterItem] : []),
         ...transferItems,
-    ], [hasEditable, clusterItem, transferItems]);
+    ], [clusterItem, transferItems]);
     const addAction = useMemo(() => ({ items: addItems }), [addItems]);
 
-    usePublishHeaderActions(
-        selectMode ? (
-            <>
-                {selectedCount > 0 && (
-                    <PillButton icon={Trash2} iconSize={18} variant="danger" label={`Delete ${selectedCount}`} onClick={() => setConfirmDelete(true)} />
-                )}
-                <PillButton icon={Check} iconSize={18} label="Done" onClick={exitSelect} />
-            </>
-        ) : null,
-        selectMode ? EMPTY_ITEMS : moreItems,
-        selectMode ? null : addAction,
-    );
+    usePublishHeaderActions(null, moreItems, addAction);
 
     return (
         <>
             <div className="h-full overflow-y-auto overscroll-contain">
-            <div className="px-3 pb-2 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
-                <SearchInput
-                    value={searchQuery}
-                    onChange={setSearchQuery}
-                    placeholder="Search order sets and tags..."
-                />
+            <div className="pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
+                {search.show && (
+                    <div className="px-3 pb-2">
+                        <SearchInput
+                            value={searchQuery}
+                            onChange={search.setQuery}
+                            placeholder="Search order sets and tags..."
+                        />
+                    </div>
+                )}
             </div>
             <div className="px-5 py-4 pb-24 space-y-5">
                     <p className="text-[10pt] text-tertiary leading-relaxed">
-                        {selectMode
-                            ? 'Select order sets and tags to delete.'
-                            : 'Manage order tags and order sets for the plan section of your notes.'}
-                        {!selectMode && (clinicPlanOrderTags || (clinicPlanOrderSets?.length ?? 0) > 0) && (
+                        Manage order tags and order sets for the plan section of your notes.
+                        {(clinicPlanOrderTags || (clinicPlanOrderSets?.length ?? 0) > 0) && (
                             <span className="text-tertiary"> Includes cluster-wide items.</span>
                         )}
                     </p>
 
-                    <OrderSetManager
-                        orderSets={activePlanOrderSets}
-                        clinicOrderSetIds={clinicOrderSetIds}
-                        isSupervisorRole={isSupervisorRole}
-                        filter={searchQuery}
-                        onTapRow={(os, el) => rowMenu.open(el, setActions(os, true))}
-                        selectMode={selectMode}
-                        selectedIds={selectedSets}
-                        onToggleSelect={(os) => setSelectedSets(prev => toggleIn(prev, os.id))}
-                    />
+                    {contentCount === 0 ? (
+                        <EmptyState
+                            variant="surface"
+                            icon={<ListChecks className="w-6 h-6" />}
+                            title={clinicId
+                                ? canManage
+                                    ? 'No order sets or tags exist yet. Tap to add one'
+                                    : 'No order sets or tags exist yet'
+                                : 'Order sets and tags live in a cluster'}
+                            onTap={canManage ? newTag : undefined}
+                            className="w-full py-16"
+                        />
+                    ) : shownCount === 0 ? (
+                        <EmptyState
+                            variant="surface"
+                            icon={<ListChecks className="w-6 h-6" />}
+                            title="No matches"
+                            className="w-full py-16"
+                        />
+                    ) : (
+                        <>
+                            <OrderSetManager
+                                orderSets={shownSets}
+                                onAdd={canManage && !searchQuery.trim() ? newSet : undefined}
+                                onTapRow={(os, rect) => canManage ? editSet(os) : rowMenu.open(rect, setActions(os, true))}
+                                onMore={(os, rect) => rowMenu.open(rect, setActions(os, true))}
+                            />
 
-                    <PlanTagManager
-                        orderTags={activePlanOrderTags}
-                        instructionTags={activePlanInstructionTags}
-                        clinicTagSets={clinicTagSets}
-                        isSupervisorRole={isSupervisorRole}
-                        filter={searchQuery}
-                        onTapTag={(key, tag, el) => rowMenu.open(el, tagActions(key, tag))}
-                        selectMode={selectMode}
-                        selected={selectedTags}
-                        onToggleSelect={(key, tag) => setSelectedTags(prev => toggleIn(prev, tagSelKey(key, tag)))}
-                    />
+                            <PlanTagManager
+                                tagsByKey={shownTags}
+                                onAdd={canManage && !searchQuery.trim() ? newTag : undefined}
+                                onTapTag={(key, tag, rect) => canManage
+                                    ? setTagPopover({ mode: 'edit', key, original: tag })
+                                    : rowMenu.open(rect, tagActions(key, tag))}
+                                onMoreTag={(key, tag, rect) => rowMenu.open(rect, tagActions(key, tag))}
+                            />
+                        </>
+                    )}
             </div>
             </div>
 
@@ -375,10 +296,8 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
             <TagEditPopover
                 state={tagPopover}
                 onClose={() => setTagPopover(null)}
-                isSupervisorRole={!!isSupervisorRole}
-                hasClinic={!!clinicId}
-                onSubmitMany={(scope, key, tags) => { addTags(scope, key, tags); setTagPopover(null); }}
-                onRename={(scope, key, original, next) => { renameTag(scope, key, original, next); setTagPopover(null); }}
+                onSubmitGroups={(groups) => { addMany(groups); setTagPopover(null); }}
+                onRename={(key, original, next) => { renameTag(key, original, next); setTagPopover(null); }}
                 cardHost={cardHost}
             />
 
@@ -387,24 +306,8 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
                 onClose={() => setOrderSetPopover(null)}
                 allOrderTags={activePlanOrderTags}
                 allInstructionTags={activePlanInstructionTags}
-                isSupervisorRole={!!isSupervisorRole}
-                hasClinic={!!clinicId}
-                onSave={(scope, set) => { upsertOrderSet(scope, set); setOrderSetPopover(null); }}
+                onSave={(set) => { upsertOrderSet(set); setOrderSetPopover(null); }}
                 cardHost={cardHost}
-            />
-
-            <ConfirmDialog
-                visible={confirmDelete}
-                variant="danger"
-                title={`Delete ${selectedCount} item${selectedCount === 1 ? '' : 's'}?`}
-                subtitle={selectedTagItems.length > 0 ? "Deleted tags are also removed from any order sets that use them." : undefined}
-                confirmLabel="Delete"
-                onConfirm={() => {
-                    deleteMany(selectedTagItems, selectedSets);
-                    setConfirmDelete(false);
-                    exitSelect();
-                }}
-                onCancel={() => setConfirmDelete(false)}
             />
 
             {transfer.picker}
@@ -461,239 +364,147 @@ function tagToData(key: PlanBlockKey, tag: string): { planOrderTags?: PlanOrderT
 }
 
 
-function QtyInput({ value, onChange, onEnter }: {
-    value: string;
-    onChange: (v: string) => void;
-    onEnter: () => void;
-}) {
-    return (
-        <span className="flex items-center gap-0.5 shrink-0 text-tertiary">
-            <span className="text-sm">x</span>
-            <input
-                type="text"
-                inputMode="numeric"
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } }}
-                placeholder="Qty"
-                className="w-12 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm tabular-nums"
-            />
-        </span>
-    );
-}
-
-function SigInput({ value, onChange, onEnter }: {
-    value: string;
-    onChange: (v: string) => void;
-    onEnter: () => void;
-}) {
-    return (
-        <div className="flex items-center gap-1.5 pl-1 text-tertiary">
-            <span className="text-[9pt] font-semibold uppercase tracking-wider shrink-0">Sig</span>
-            <input
-                type="text"
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } }}
-                placeholder="1 tab PO q8h PRN pain"
-                className="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
-            />
-        </div>
-    );
-}
-
-function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitMany, onRename, cardHost }: {
+function TagEditPopover({ state, onClose, onSubmitGroups, onRename, cardHost }: {
     state: TagPopover | null;
     onClose: () => void;
-    isSupervisorRole: boolean;
-    hasClinic: boolean;
-    onSubmitMany: (scope: Scope, key: PlanBlockKey, tags: string[]) => void;
-    onRename: (scope: Scope, key: PlanBlockKey, original: string, next: string) => void;
+    onSubmitGroups: (groups: TagGroup[]) => void;
+    onRename: (key: PlanBlockKey, original: string, next: string) => void;
     cardHost?: CardMorphHost;
 }) {
-    const [values, setValues] = useState<string[]>(['']);
-    const [qtys, setQtys] = useState<string[]>(['']);
-    const [sigs, setSigs] = useState<string[]>(['']);
-    const [category, setCategory] = useState<PlanBlockKey>('meds');
-    const [scope, setScope] = useState<Scope>('personal');
-    const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-    const focusIdxRef = useRef<number | null>(null);
-    const supervisorScopeAvailable = isSupervisorRole && hasClinic;
+    const [queue, setQueue] = useState<TagDraft[]>([]);
+    const [draft, setDraft] = useState<TagDraft>(() => emptyDraft());
+    const [seq, setSeq] = useState(0);
 
     useEffect(() => {
         if (!state) return;
+        setQueue([]);
+        setSeq(n => n + 1);
         if (state.mode === 'edit') {
-            const { label, qty, sig } = parseMedTag(state.original);
             const isMed = state.key === 'meds';
-            setValues([isMed ? label : state.original]);
-            setQtys([isMed && qty != null ? String(qty) : '']);
-            setSigs([isMed && sig ? sig : '']);
-            setCategory(state.key);
-            setScope(state.isClinic ? 'clinic' : 'personal');
+            const { label, qty, sig } = parseMedTag(state.original);
+            setDraft({
+                key: state.key,
+                label: isMed ? label : state.original,
+                qty: isMed && qty != null ? String(qty) : '',
+                sig: isMed && sig ? sig : '',
+            });
         } else {
-            setValues(['']);
-            setQtys(['']);
-            setSigs(['']);
-            setCategory('meds');
-            setScope('personal');
+            setDraft(emptyDraft());
         }
     }, [state]);
-
-    useEffect(() => {
-        const idx = focusIdxRef.current;
-        if (idx == null) return;
-        focusIdxRef.current = null;
-        requestAnimationFrame(() => inputRefs.current[idx]?.focus());
-    }, [values.length]);
 
     const isOpen = !!state;
     const isEdit = state?.mode === 'edit';
     const original = isEdit ? (state as Extract<TagPopover, { mode: 'edit' }>).original : '';
+    const isMedDraft = draft.key === 'meds';
 
-    const targetKey = isEdit ? (state as Extract<TagPopover, { mode: 'edit' }>).key : category;
-    const isMedCategory = targetKey === 'meds';
-
-    const cleaned = useMemo(() => {
-        const composed = values.map((v, i) => {
-            const label = v.trim();
-            if (!label) return '';
-            if (!isMedCategory) return label;
-            const n = Number.parseInt(qtys[i] ?? '', 10);
-            return composeMedTag(label, Number.isFinite(n) ? n : null, sigs[i]);
-        });
-        return [...new Set(composed.filter(Boolean))];
-    }, [values, qtys, sigs, isMedCategory]);
-    const lastFilled = values[values.length - 1]?.trim().length > 0;
+    const drafts = useMemo(() => {
+        const live = composeDraft(draft);
+        return live ? [...queue, draft] : queue;
+    }, [queue, draft]);
+    const batch = drafts.length;
+    const liveValid = !!composeDraft(draft);
     const canSave = isEdit
-        ? (!!cleaned[0] && cleaned[0] !== original)
-        : cleaned.length > 0;
+        ? (liveValid && composeDraft(draft) !== original)
+        : batch > 0;
 
-    const setValueAt = (i: number, v: string) =>
-        setValues(prev => prev.map((x, idx) => (idx === i ? v : x)));
-    const setQtyAt = (i: number, v: string) =>
-        setQtys(prev => prev.map((x, idx) => (idx === i ? v.replace(/\D/g, '') : x)));
-    const setSigAt = (i: number, v: string) =>
-        setSigs(prev => prev.map((x, idx) => (idx === i ? v : x)));
-    const addRow = () => {
-        focusIdxRef.current = values.length;
-        setValues(prev => [...prev, '']);
-        setQtys(prev => [...prev, '']);
-        setSigs(prev => [...prev, '']);
-    };
-    const removeRow = (i: number) => {
-        if (values.length <= 1) return;
-        setValues(prev => prev.filter((_, idx) => idx !== i));
-        setQtys(prev => prev.filter((_, idx) => idx !== i));
-        setSigs(prev => prev.filter((_, idx) => idx !== i));
-    };
+    const patch = (u: Partial<TagDraft>) => setDraft(d => ({ ...d, ...u }));
+
+    const groups = useMemo<TagGroup[]>(() => {
+        const byKey = new Map<string, TagGroup>();
+        for (const d of drafts) {
+            const tag = composeDraft(d);
+            if (!tag) continue;
+            const g = byKey.get(d.key);
+            if (g) g.tags.push(tag);
+            else byKey.set(d.key, { key: d.key, tags: [tag] });
+        }
+        return [...byKey.values()];
+    }, [drafts]);
 
     const handleSave = () => {
         if (!state || !canSave) return;
-        if (state.mode === 'edit') {
-            onRename(scope, state.key, state.original, cleaned[0]);
-        } else {
-            onSubmitMany(scope, category, cleaned);
-        }
+        if (state.mode === 'edit') onRename(state.key, state.original, composeDraft(draft));
+        else onSubmitGroups(groups);
     };
 
-    const editMeta = isEdit ? CATEGORY_META[(state as Extract<TagPopover, { mode: 'edit' }>).key] : null;
-    const placeholder = isEdit ? editMeta?.label ?? 'Tag' : CATEGORY_META[category].label;
-    const scopeLabel = scope === 'clinic' ? 'Cluster' : 'Personal';
-    const newTitle = supervisorScopeAvailable
-        ? `New ${scopeLabel} ${CATEGORY_META[category].label}`
-        : `New ${CATEGORY_META[category].label}`;
-    const editTitle = isEdit ? `Edit ${editMeta?.label ?? ''} tag` : newTitle;
+    const stage = () => {
+        if (!liveValid) return;
+        setQueue(q => [...q, draft]);
+        setDraft({ key: draft.key, label: '', qty: '', sig: '' });
+        setSeq(n => n + 1);
+    };
 
-    const modifierItems: ContextMenuItem[] = [];
-    if (!isEdit) {
-        modifierItems.push({
-            key: 'category',
-            label: CATEGORY_META[category].label,
-            icon: CATEGORY_META[category].icon,
-            submenu: ALL_KEYS.map(k => ({
-                key: k,
-                label: CATEGORY_META[k].label,
-                icon: CATEGORY_META[k].icon,
-                selected: k === category,
-                onAction: () => setCategory(k),
-            })),
-        });
-        if (supervisorScopeAvailable) {
-            modifierItems.push({
-                key: 'scope',
-                label: scope === 'clinic' ? 'Cluster' : 'Personal',
-                icon: scope === 'clinic' ? Building2 : User,
-                submenu: [
-                    { key: 'personal', label: 'Personal', icon: User, selected: scope === 'personal', onAction: () => setScope('personal') },
-                    { key: 'clinic', label: 'Cluster', icon: Building2, selected: scope === 'clinic', onAction: () => setScope('clinic') },
-                ],
-            });
-        }
-    }
+    const editQueued = (i: number) => {
+        const next = queue[i];
+        if (!next) return;
+        const keepLive = liveValid;
+        setQueue(q => (keepLive ? q.map((d, j) => (j === i ? draft : d)) : q.filter((_, j) => j !== i)));
+        setDraft(next);
+        setSeq(n => n + 1);
+    };
 
-    const body = isEdit ? (
-            <div className="px-3 py-2 space-y-1.5">
-            <div className="flex items-center gap-2">
-                {editMeta && (
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${editMeta.bg}`}>
-                        <editMeta.icon size={14} className={editMeta.color} />
-                    </div>
-                )}
-                <input
-                    autoFocus
-                    type="text"
-                    value={values[0] ?? ''}
-                    onChange={(e) => setValueAt(0, e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave(); } }}
-                    placeholder={placeholder}
-                    className="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
-                />
-                {isMedCategory && <QtyInput value={qtys[0] ?? ''} onChange={(v) => setQtyAt(0, v)} onEnter={handleSave} />}
-            </div>
-            {isMedCategory && <SigInput value={sigs[0] ?? ''} onChange={(v) => setSigAt(0, v)} onEnter={handleSave} />}
-            </div>
-        ) : (
-            <div className="py-1">
-                {values.map((val, i) => (
-                    <div key={i} className={`px-3 py-1.5 space-y-1 ${isMedCategory && i > 0 ? 'border-t border-primary/6' : ''}`}>
-                    <div className="flex items-center gap-2">
-                        <input
-                            autoFocus={i === 0}
-                            ref={(el) => { inputRefs.current[i] = el; }}
-                            type="text"
-                            value={val}
-                            onChange={(e) => setValueAt(i, e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key !== 'Enter') return;
-                                e.preventDefault();
-                                if (i === values.length - 1 && val.trim()) addRow();
-                                else handleSave();
-                            }}
-                            placeholder={placeholder}
-                            className="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
+    const removeQueued = (i: number) => setQueue(q => q.filter((_, j) => j !== i));
+
+    const categoryOptions = useMemo(
+        () => ALL_KEYS.map(k => ({ value: k, label: CATEGORY_META[k].label })),
+        [],
+    );
+
+    const placeholder = CATEGORY_META[draft.key].label;
+    const title = isEdit
+        ? `Edit ${CATEGORY_META[draft.key].label} tag`
+        : batch > 1 ? `New tags · ${batch}` : 'New tag';
+
+    const fields = (
+        <>
+            {!isEdit && (
+                <>
+                    <PickerInput
+                        value={draft.key}
+                        onChange={(v) => patch({ key: v as PlanBlockKey })}
+                        options={categoryOptions}
+                        placeholder="Tag type"
+                    />
+                </>
+            )}
+            <div className="flex items-center border-b border-primary/6 last:border-b-0">
+                <div className="flex-1 min-w-0">
+                    <TextInput
+                        autoFocus
+                        value={draft.label}
+                        onChange={(v) => patch({ label: v })}
+                        onKeyDown={(e) => {
+                            if (e.key !== 'Enter') return;
+                            e.preventDefault();
+                            if (!isEdit && liveValid) stage();
+                            else handleSave();
+                        }}
+                        placeholder={placeholder}
+                    />
+                </div>
+                {isMedDraft && (
+                    <div className="w-20 shrink-0 border-l border-primary/6">
+                        <TextInput
+                            value={draft.qty}
+                            onChange={(v) => patch({ qty: v.replace(/\D/g, '') })}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave(); } }}
+                            placeholder="Qty"
+                            inputMode="numeric"
                         />
-                        {isMedCategory && <QtyInput value={qtys[i] ?? ''} onChange={(v) => setQtyAt(i, v)} onEnter={handleSave} />}
-                        {values.length > 1 && (
-                            <button
-                                type="button"
-                                onClick={() => removeRow(i)}
-                                className="shrink-0 p-1 text-tertiary active:text-themeredred transition-colors"
-                                aria-label="Remove"
-                            >
-                                <X size={12} />
-                            </button>
-                        )}
-                    </div>
-                    {isMedCategory && <SigInput value={sigs[i] ?? ''} onChange={(v) => setSigAt(i, v)} onEnter={handleSave} />}
-                    </div>
-                ))}
-                {lastFilled && (
-                    <div className="px-3 pt-1 pb-2">
-                        <EmptyState title="Add another" action={{ icon: Plus, label: 'Add another', onClick: addRow }} />
                     </div>
                 )}
             </div>
-        );
+            {isMedDraft && (
+                <TextInput
+                    value={draft.sig}
+                    onChange={(v) => patch({ sig: v })}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave(); } }}
+                    placeholder="Sig — 1 tab PO q8h PRN pain"
+                />
+            )}
+        </>
+    );
 
     return (
         <ContentStack
@@ -703,47 +514,95 @@ function TagEditPopover({ state, onClose, isSupervisorRole, hasClinic, onSubmitM
             cardHost={cardHost}
             screens={{
                 edit: {
-                    title: editTitle,
-                    headerLeft: <OverlayHeaderMenu items={modifierItems} align="left" />,
-                    headerActions: canSave && <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />,
-                    render: () => body,
+                    title,
+                    footer: !isEdit && liveValid ? (
+                        <FooterPill>
+                            <ActionButton icon={Plus} label="Add another" onClick={stage} />
+                        </FooterPill>
+                    ) : undefined,
+                    headerActions: canSave && (
+                        <PillButton
+                            icon={Check}
+                            iconSize={18}
+                            accent="success"
+                            label={batch > 1 ? `Save ${batch}` : 'Save'}
+                            onClick={handleSave}
+                        />
+                    ),
+                    render: () => (
+                        <div className="pb-8">
+                            <TagQueue drafts={queue} onEdit={editQueued} onRemove={removeQueued} />
+                            <Fragment key={seq}>{fields}</Fragment>
+                        </div>
+                    ),
                 },
             }}
         />
     );
 }
 
+function TagQueue({ drafts, onEdit, onRemove }: {
+    drafts: TagDraft[];
+    onEdit: (index: number) => void;
+    onRemove: (index: number) => void;
+}) {
+    const row = useRowDensity();
+    if (drafts.length === 0) return null;
+    return (
+        <div className="divide-y divide-primary/6 border-b border-primary/6">
+            {drafts.map((d, i) => (
+                <ListItemRow
+                    key={i}
+                    as="div"
+                    onClick={() => onEdit(i)}
+                    className={`${row.pad} ${row.press} cursor-pointer transition-all`}
+                    center={
+                        <>
+                            <p className={`${row.label} font-medium text-primary truncate`}>
+                                {planTagDisplay(d.key, composeDraft(d))}
+                            </p>
+                            <p className={`${ROW_META} truncate`}>{CATEGORY_META[d.key].label}</p>
+                        </>
+                    }
+                    right={
+                        <PillButton
+                            icon={X}
+                            iconSize={18}
+                            onClick={(e) => { e.stopPropagation(); onRemove(i); }}
+                            label="Remove"
+                        />
+                    }
+                />
+            ))}
+        </div>
+    );
+}
+
 
 function OrderSetEditPopover({
-    state, onClose, allOrderTags, allInstructionTags, isSupervisorRole, hasClinic,
+    state, onClose, allOrderTags, allInstructionTags,
     onSave, cardHost,
 }: {
     state: OrderSetPopover | null;
     onClose: () => void;
     allOrderTags: PlanOrderTags;
     allInstructionTags: string[];
-    isSupervisorRole: boolean;
-    hasClinic: boolean;
-    onSave: (scope: Scope, set: PlanOrderSet) => void;
+    onSave: (set: PlanOrderSet) => void;
     cardHost?: CardMorphHost;
 }) {
     const [name, setName] = useState('');
     const [presets, setPresets] = useState<Partial<Record<PlanBlockKey, string[]>>>({});
-    const [scope, setScope] = useState<Scope>('personal');
     const idRef = useRef<string>('');
-    const supervisorScopeAvailable = isSupervisorRole && hasClinic;
 
     useEffect(() => {
         if (!state) return;
         if (state.mode === 'edit') {
             setName(state.orderSet.name);
             setPresets(JSON.parse(JSON.stringify(state.orderSet.presets)));
-            setScope(state.isClinic ? 'clinic' : 'personal');
             idRef.current = state.orderSet.id;
         } else {
             setName('');
             setPresets({});
-            setScope('personal');
             idRef.current = crypto.randomUUID();
         }
     }, [state]);
@@ -781,6 +640,8 @@ function OrderSetEditPopover({
         [presets]
     );
 
+    const poolCount = useMemo(() => ALL_KEYS.reduce((n, key) => n + allFor(key).length, 0), [allFor]);
+
     const buildCurrentSet = (): PlanOrderSet => {
         const cleaned: Partial<Record<PlanBlockKey, string[]>> = {};
         for (const k of ALL_KEYS) {
@@ -792,23 +653,10 @@ function OrderSetEditPopover({
 
     const handleSave = () => {
         if (!canSave) return;
-        onSave(scope, buildCurrentSet());
+        onSave(buildCurrentSet());
     };
 
     const osTitle = isEdit ? 'Edit order set' : 'New order set';
-
-    const modifierItems: ContextMenuItem[] = [];
-    if (!isEdit && supervisorScopeAvailable) {
-        modifierItems.push({
-            key: 'scope',
-            label: scope === 'clinic' ? 'Cluster' : 'Personal',
-            icon: scope === 'clinic' ? Building2 : User,
-            submenu: [
-                { key: 'personal', label: 'Personal', icon: User, selected: scope === 'personal', onAction: () => setScope('personal') },
-                { key: 'clinic', label: 'Cluster', icon: Building2, selected: scope === 'clinic', onAction: () => setScope('clinic') },
-            ],
-        });
-    }
 
     const nameField = (
         <TextInput
@@ -859,30 +707,32 @@ function OrderSetEditPopover({
             screens={{
                 edit: {
                     title: osTitle,
-                    headerLeft: <OverlayHeaderMenu items={modifierItems} align="left" />,
                     headerActions: canSave && <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />,
-                    render: () => <LocalSearch placeholder="Search tags" pinned={nameField}>{renderList}</LocalSearch>,
+                    render: () => <LocalSearch placeholder="Search tags" pinned={nameField} count={poolCount}>{renderList}</LocalSearch>,
                 },
             }}
         />
     );
 }
 
-function LocalSearch({ placeholder, pinned, children }: {
+function LocalSearch({ placeholder, pinned, count, children }: {
     placeholder: string;
     pinned?: ReactNode;
+    count: number;
     children: (filter: string, clearFilter: () => void) => ReactNode;
 }) {
-    const [filter, setFilter] = useState('');
+    const { show, query, setQuery } = useSearchGate(count);
     return (
         <>
             <div className="sticky top-0 z-10 bg-themewhite3">
-                <div className="px-3 py-2">
-                    <SearchInput value={filter} onChange={setFilter} placeholder={placeholder} />
-                </div>
+                {show && (
+                    <div className="px-3 py-2">
+                        <SearchInput value={query} onChange={setQuery} placeholder={placeholder} />
+                    </div>
+                )}
                 {pinned}
             </div>
-            {children(filter, () => setFilter(''))}
+            {children(query, () => setQuery(''))}
         </>
     );
 }

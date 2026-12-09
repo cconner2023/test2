@@ -3,45 +3,16 @@ import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useTrainingCompletions } from '../../Hooks/useTrainingCompletions'
 import { deleteCompletion, updateAssignment } from '../../lib/trainingService'
 import {
-  adminAddCertification,
-  adminDeleteCertification,
-  updateCertification,
-  verifyCertification,
-  unverifyCertification,
-} from '../../lib/certificationService'
-import { removeCertDocument } from '../../lib/certDocumentService'
-import {
-  buildCertificationExportRows,
-  certificationCsvFilename,
-  shareCertificationCsv,
-} from '../../lib/certificationCsv'
-import { getExpirationStatus, type CertFormData } from '../Certifications/certHelpers'
-import {
-  formatMedicName,
   recordItemLabel,
   collectWeekRecords,
-  type CertHolder,
   type TaskRecord,
 } from '../Settings/Supervisor/supervisorHelpers'
-import { toLocalISOString } from '../../Utilities/dates'
 import type { ClinicMedic, StepResult } from '../../Types/SupervisorTestTypes'
-import type { TreeSelection } from './trainingSubject'
 import type { PaneScreen } from './trainingScreens'
 import type { SupervisorScope } from './useSupervisorScope'
 
-function certInput(form: CertFormData) {
-  return {
-    title: form.title.trim(),
-    cert_number: form.cert_number.trim() || null,
-    issue_date: form.issue_date || null,
-    exp_date: form.exp_date || null,
-    is_primary: form.is_primary,
-  }
-}
-
 export interface SupervisorActionDeps {
   scope: SupervisorScope
-  subject: TreeSelection
   pane: PaneScreen | null
   paneStack: PaneScreen[]
   openPane: (screen: PaneScreen) => void
@@ -57,7 +28,6 @@ export interface SupervisorActions {
   openWeek: number | null
   weekRecords: TaskRecord[]
   weekSuperseded: number
-  openCert: CertHolder | null
   handleEvaluateTask: (soldier: ClinicMedic, taskId: string, taskTitle: string) => void
   handleEvaluateAlgorithm: (soldier: ClinicMedic, algorithmId: string, algorithmName: string) => void
   handleSubmitEvaluation: (stepResults: StepResult[], notes: string) => Promise<void>
@@ -72,20 +42,11 @@ export interface SupervisorActions {
   handleSaveAssignment: (record: TaskRecord, dueDate: string, notes: string) => Promise<void>
   deleteRecord: (record: TaskRecord, fromTerminal: boolean) => Promise<void>
   handleDeleteRecord: (record: TaskRecord) => void
-  handleOpenCert: (holder: CertHolder) => void
-  handleAddCert: () => void
-  handleCreateCert: (form: CertFormData) => Promise<void>
-  handleSaveCert: (holder: CertHolder, form: CertFormData) => Promise<void>
-  handleVerifyCert: (holder: CertHolder, verified: boolean) => Promise<void>
-  handleDeleteCert: (holder: CertHolder) => Promise<void>
-  handleRemindCert: (holder: CertHolder) => void
-  handleExportCerts: () => Promise<void>
 }
 
 export function useSupervisorActions(deps: SupervisorActionDeps): SupervisorActions {
   const {
     scope,
-    subject,
     pane,
     paneStack,
     openPane,
@@ -98,13 +59,9 @@ export function useSupervisorActions(deps: SupervisorActionDeps): SupervisorActi
   } = deps
   const {
     currentUserId,
-    certs,
     scopeMedics,
-    scopeCerts,
     activity,
     completionsForSoldier,
-    resolveName,
-    exportStem,
     refreshData,
   } = scope
 
@@ -244,105 +201,10 @@ export function useSupervisorActions(deps: SupervisorActionDeps): SupervisorActi
     onHandOff()
   }, [requestNewCalendarEvent, onHandOff])
 
-  const openCert = useMemo<CertHolder | null>(() => {
-    if (pane?.kind !== 'cert') return null
-    const cert = certs.find(c => c.id === pane.certId)
-    return cert
-      ? { soldier: pane.soldier, cert, status: getExpirationStatus(cert.exp_date) }
-      : null
-  }, [pane, certs])
-
-  const handleOpenCert = useCallback((holder: CertHolder) => {
-    openPane({ kind: 'cert', certId: holder.cert.id, soldier: holder.soldier })
-  }, [openPane])
-
-  const handleAddCert = useCallback(() => {
-    const soldier = subject.type === 'soldier' ? scopeMedics[0] : null
-    if (!soldier) return
-    openPane({ kind: 'cert-new', soldier })
-  }, [subject, scopeMedics, openPane])
-
-  const handleCreateCert = useCallback(async (form: CertFormData) => {
-    if (pane?.kind !== 'cert-new') return
-    const res = await adminAddCertification(pane.soldier.id, certInput(form))
-    if (!res.success) { setPaneError(res.error); return }
-    setPaneError(null)
-    refreshData()
-    closePane()
-  }, [pane, refreshData, closePane])
-
-  const handleSaveCert = useCallback(async (holder: CertHolder, form: CertFormData) => {
-    const res = await updateCertification(holder.cert.id, certInput(form))
-    if (!res.success) { setPaneError(res.error); return }
-    setPaneError(null)
-    refreshData()
-  }, [refreshData])
-
-  const handleVerifyCert = useCallback(async (holder: CertHolder, verified: boolean) => {
-    if (verified && !currentUserId) {
-      setPaneError('Not signed in — the certification was not verified.')
-      return
-    }
-    const res = verified
-      ? await verifyCertification(holder.cert.id, currentUserId as string)
-      : await unverifyCertification(holder.cert.id)
-    if (!res.success) { setPaneError(res.error); return }
-    setPaneError(null)
-    refreshData()
-  }, [currentUserId, refreshData])
-
-  const handleDeleteCert = useCallback(async (holder: CertHolder) => {
-    const res = await adminDeleteCertification(
-      holder.cert.id,
-      holder.cert.user_id,
-      holder.cert.is_primary,
-    )
-    if (!res.success) { setPaneError(res.error); return }
-    void removeCertDocument(holder.cert.user_id, holder.cert.id)
-    setPaneError(null)
-    refreshData()
-    popPane()
-  }, [refreshData, popPane])
-
-  const handleRemindCert = useCallback((holder: CertHolder) => {
-    const { cert, soldier } = holder
-    if (!cert.exp_date) return
-    const exp = new Date(`${cert.exp_date}T09:00:00`)
-    const lead = new Date(exp)
-    lead.setDate(lead.getDate() - 30)
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    tomorrow.setHours(9, 0, 0, 0)
-    const when = lead.getTime() > Date.now() ? lead : tomorrow
-    const startISO = toLocalISOString(when)
-
-    requestNewCalendarEvent({
-      title: `Certification renewal — ${cert.title}`,
-      category: 'appointment',
-      startISO,
-      assignedTo: [soldier.id],
-      notes: `${formatMedicName(soldier)} · ${cert.title} expires ${cert.exp_date}.`,
-    })
-    onHandOff()
-  }, [requestNewCalendarEvent, onHandOff])
-
-  const handleExportCerts = useCallback(async () => {
-    const rows = buildCertificationExportRows(scopeCerts, {
-      resolveName,
-      resolveVerifier: resolveName,
-    })
-    if (rows.length === 0) return
-    try {
-      await shareCertificationCsv(rows, certificationCsvFilename(exportStem))
-    } catch {
-    }
-  }, [scopeCerts, resolveName, exportStem])
-
   return {
     openWeek,
     weekRecords,
     weekSuperseded,
-    openCert,
     handleEvaluateTask,
     handleEvaluateAlgorithm,
     handleSubmitEvaluation,
@@ -357,13 +219,5 @@ export function useSupervisorActions(deps: SupervisorActionDeps): SupervisorActi
     handleSaveAssignment,
     deleteRecord,
     handleDeleteRecord,
-    handleOpenCert,
-    handleAddCert,
-    handleCreateCert,
-    handleSaveCert,
-    handleVerifyCert,
-    handleDeleteCert,
-    handleRemindCert,
-    handleExportCerts,
   }
 }

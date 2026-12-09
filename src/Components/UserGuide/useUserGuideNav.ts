@@ -29,6 +29,13 @@ export const blocksMatch = (blocks: GuideBlock[] | undefined, q: string): boolea
     );
 
 const ANCHOR_SCROLL_OFFSET = 96;
+const MAX_SEARCH_HITS = 20;
+
+export interface GuideSearchHit {
+    id: string;
+    title: string;
+    context: string;
+}
 
 export function useUserGuideNav(isVisible: boolean) {
     const isSupervisor = useAuthStore((s) => s.isSupervisorRole);
@@ -54,23 +61,33 @@ export function useUserGuideNav(isVisible: boolean) {
             return true;
         };
         return UserGuide
-            .map((chapter) => {
-                const sections = chapter.sections.filter(gate).map((section) => {
-                    if (!q) return section;
-                    const selfMatch =
-                        section.title.toLowerCase().includes(q) ||
-                        section.summary.toLowerCase().includes(q) ||
-                        blocksMatch(section.blocks, q);
-                    if (selfMatch) return section;
-                    const subs = (section.subsections ?? []).filter(
-                        (sub) => sub.title.toLowerCase().includes(q) || blocksMatch(sub.blocks, q),
-                    );
-                    return subs.length ? { ...section, subsections: subs } : null;
-                }).filter(Boolean) as GuideSection[];
-                return { ...chapter, sections };
-            })
+            .map((chapter) => ({ ...chapter, sections: chapter.sections.filter(gate) }))
             .filter((chapter) => chapter.sections.length > 0);
-    }, [q, isSupervisor, isProvider]);
+    }, [isSupervisor, isProvider]);
+
+    const searchHits = useMemo<GuideSearchHit[]>(() => {
+        if (!q) return [];
+        const hits: GuideSearchHit[] = [];
+        for (const chapter of visibleChapters) {
+            for (const section of chapter.sections) {
+                if (
+                    section.title.toLowerCase().includes(q) ||
+                    section.summary.toLowerCase().includes(q) ||
+                    blocksMatch(section.blocks, q)
+                ) {
+                    hits.push({ id: section.id, title: section.title, context: chapter.label });
+                    if (hits.length >= MAX_SEARCH_HITS) return hits;
+                }
+                for (const sub of section.subsections ?? []) {
+                    if (sub.title.toLowerCase().includes(q) || blocksMatch(sub.blocks, q)) {
+                        hits.push({ id: sub.id, title: sub.title, context: section.title });
+                        if (hits.length >= MAX_SEARCH_HITS) return hits;
+                    }
+                }
+            }
+        }
+        return hits;
+    }, [q, visibleChapters]);
 
     const scrollToAnchor = useCallback((anchorId: string) => {
         const root = bodyScrollRef.current;
@@ -144,7 +161,7 @@ export function useUserGuideNav(isVisible: boolean) {
     return {
         query,
         setQuery,
-        searching: !!q,
+        searchHits,
         visibleChapters,
         activeId,
         expandedChapters,

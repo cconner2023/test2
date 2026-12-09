@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { X, Plus, Inbox, Network, MapPin, MessageCircleQuestion, UserPlus, Building2, type LucideIcon } from 'lucide-react'
+import { X, Plus, Settings, Inbox, Network, MapPin, MessageCircleQuestion, UserPlus, Building2, type LucideIcon } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { AddFab } from '@/Components/primitives/AddFab'
@@ -7,7 +7,6 @@ import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { PaneCard } from '@/Components/primitives/PaneCard'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, type PaneHost } from '@/Components/primitives/paneHost'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { MobileSearchPill } from '@/Components/primitives/MobileSearchPill'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
@@ -24,9 +23,10 @@ import { drainSystemInbox } from '../lib/signal/systemIdentity'
 import { useAuthStore } from '../stores/useAuthStore'
 import { useNavigationStore, type AdminDrawerTarget } from '../stores/useNavigationStore'
 import { useMessagingStore } from '../stores/useMessagingStore'
-import { invalidate } from '../stores/useInvalidationStore'
+import { invalidate, useInvalidation } from '../stores/useInvalidationStore'
 import { getDisplayName } from '../Utilities/nameUtils'
 import { createLogger } from '../Utilities/Logger'
+import { SearchResults } from './SearchResults'
 import { AdminDirectory } from './Admin/AdminDirectory'
 import { AdminInbox } from './Admin/AdminInbox'
 import { AdminLocationsList } from './Admin/AdminLocationsList'
@@ -44,6 +44,7 @@ import type { AdminUser, AdminClinic, AdminLocation } from '../lib/adminService'
 import type { AccountRequest } from '../lib/accountRequestService'
 import type { FeedbackRow } from '../lib/feedbackService'
 import type { FeatureVoteSuggestion } from '../lib/featureVotingService'
+import type { SearchResultType } from '../Types/CatTypes'
 
 const logger = createLogger('AdminSystemInbox')
 
@@ -140,6 +141,34 @@ async function resolveTarget(target: AdminDrawerTarget): Promise<Detail | null> 
         }
     }
 }
+
+type AdminHit =
+    | { kind: 'user'; user: AdminUser }
+    | { kind: 'clinic'; clinic: AdminClinic }
+    | { kind: 'location'; location: AdminLocation }
+
+interface AdminLists {
+    users: AdminUser[]
+    clinics: AdminClinic[]
+    locations: AdminLocation[]
+}
+
+const EMPTY_LISTS: AdminLists = { users: [], clinics: [], locations: [] }
+
+const MAX_HITS = 20
+
+const hitId = (h: AdminHit) =>
+    h.kind === 'user' ? h.user.id : h.kind === 'clinic' ? h.clinic.id : h.location.id
+
+const fullName = (u: AdminUser) => [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email || 'User'
+
+const userMatches = (u: AdminUser, q: string) =>
+    [`${u.first_name ?? ''} ${u.last_name ?? ''}`, u.email, u.rank, u.uic, u.clinic_name, u.credential]
+        .some(f => (f ?? '').toLowerCase().includes(q))
+
+const locationMatches = (l: AdminLocation, q: string) =>
+    [l.display_name, l.installation, l.sub_area, l.command, l.country_code]
+        .some(f => (f ?? '').toLowerCase().includes(q))
 
 interface AdminDrawerProps {
     isVisible: boolean
@@ -353,12 +382,103 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const setQuery = (q: string) => setQueries(prev => ({ ...prev, [section]: q }))
     const activeKey = detail ? detailKey(detail) : null
 
+    const goDirectory = () => {
+        if (section === 'directory') setScopeClinicId(null)
+        else guard(() => { setSection('directory'); setScopeClinicId(null); show(null) })
+    }
+    const scopeToCluster = (clinic: AdminClinic) => guard(() => {
+        setScopeClinicId(clinic.id)
+        show({ kind: 'clinic', clinic })
+    })
+
+    const listQuery = isMobile ? query : ''
+    const searchQ = query.trim().toLowerCase()
+    const searchSection = section === 'directory' || section === 'locations' ? section : null
+    const searchActive = !isMobile && isVisible && isDevRole && !!searchSection && searchQ.length > 0
+    const listsGen = useInvalidation('users', 'clinics', 'locations')
+    const [lists, setLists] = useState<AdminLists>(EMPTY_LISTS)
+
+    useEffect(() => {
+        if (!searchActive) return
+        let cancelled = false
+        void Promise.all([listAllUsers(), listClinics(), listLocations()])
+            .then(([users, clinics, locations]) => { if (!cancelled) setLists({ users, clinics, locations }) })
+            .catch(() => {})
+        return () => { cancelled = true }
+    }, [searchActive, listsGen])
+
+    const searchHits = useMemo<AdminHit[]>(() => {
+        if (!searchActive) return []
+        const out: AdminHit[] = []
+        if (searchSection === 'locations') {
+            for (const location of lists.locations) {
+                if (out.length >= MAX_HITS) return out
+                if (locationMatches(location, searchQ)) out.push({ kind: 'location', location })
+            }
+            return out
+        }
+        for (const user of lists.users) {
+            if (out.length >= MAX_HITS) return out
+            if (userMatches(user, searchQ)) out.push({ kind: 'user', user })
+        }
+        const locationName = new Map(lists.locations.map(l => [l.id, l.display_name]))
+        for (const clinic of lists.clinics) {
+            if (out.length >= MAX_HITS) return out
+            const locName = (clinic.location_id ? locationName.get(clinic.location_id) : null) ?? ''
+            if (clinic.name.toLowerCase().includes(searchQ) || locName.toLowerCase().includes(searchQ)) out.push({ kind: 'clinic', clinic })
+        }
+        return out
+    }, [searchActive, searchSection, lists, searchQ])
+
+    const searchResults = useMemo<SearchResultType[]>(() => {
+        const locationName = new Map(lists.locations.map(l => [l.id, l.display_name]))
+        return searchHits.map(h => {
+            switch (h.kind) {
+                case 'user':
+                    return {
+                        type: 'admin-user' as const,
+                        id: `adm:user:${h.user.id}`,
+                        icon: '👤',
+                        text: fullName(h.user),
+                        data: { adminId: h.user.id, subtitle: [h.user.rank, h.user.clinic_name].filter(Boolean).join(' · ') || undefined },
+                    }
+                case 'clinic':
+                    return {
+                        type: 'admin-clinic' as const,
+                        id: `adm:clinic:${h.clinic.id}`,
+                        icon: '🏥',
+                        text: h.clinic.name,
+                        data: {
+                            adminId: h.clinic.id,
+                            subtitle: (h.clinic.location_id ? locationName.get(h.clinic.location_id) : undefined) || undefined,
+                        },
+                    }
+                case 'location':
+                    return {
+                        type: 'admin-location' as const,
+                        id: `adm:location:${h.location.id}`,
+                        icon: '📍',
+                        text: h.location.display_name,
+                        data: { adminId: h.location.id, subtitle: [h.location.installation, h.location.command].filter(Boolean).join(' · ') || undefined },
+                    }
+            }
+        })
+    }, [searchHits, lists.locations])
+
+    const openHit = (h: AdminHit) => {
+        switch (h.kind) {
+            case 'user': return open({ kind: 'user', user: h.user })
+            case 'clinic': return scopeToCluster(h.clinic)
+            case 'location': return open({ kind: 'location', location: h.location })
+        }
+    }
+
     const renderList = () => {
         switch (section) {
             case 'directory':
                 return (
                     <AdminDirectory
-                        searchQuery={query}
+                        searchQuery={listQuery}
                         activeClinicId={detail?.kind === 'clinic' ? detail.clinic?.id : null}
                         activeUserId={detail?.kind === 'user' ? detail.user?.id : null}
                         onSelectClinic={clinic => open({ kind: 'clinic', clinic })}
@@ -385,7 +505,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             case 'locations':
                 return (
                     <AdminLocationsList
-                        searchQuery={query}
+                        searchQuery={listQuery}
                         activeId={detail?.kind === 'location' ? detail.location?.id : null}
                         onSelect={location => open({ kind: 'location', location })}
                         onCreate={() => open({ kind: 'location', location: null })}
@@ -468,6 +588,23 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         ? { title, showBack: true, onBack: back, rightContent: headerActions }
         : {
             title: 'Admin Panel',
+            search: {
+                value: query,
+                onChange: setQuery,
+                placeholder: section === 'directory' ? 'Search people...' : searchPlaceholder ?? 'Search...',
+                dropdown: searchSection ? (
+                    <SearchResults
+                        results={searchResults}
+                        searchTerm={query}
+                        onResultClick={(r) => {
+                            const hit = searchHits.find(h => hitId(h) === r.data?.adminId)
+                            if (!hit) return
+                            setQuery('')
+                            openHit(hit)
+                        }}
+                    />
+                ) : undefined,
+            },
             rightContentFill: mobileSearchable && mobileSearchOpen,
             rightContent: mobileSearchable ? (
                 <>
@@ -489,6 +626,11 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             ) : (
                 <HeaderPill>
                     {desktopAdd}
+                    {!isMobile && (
+                        <div ref={gearAnchorRef}>
+                            <PillButton icon={Settings} onClick={() => setGearOpen(true)} label="Locations and feature votes" />
+                        </div>
+                    )}
                     <PillButton icon={X} onClick={handleClose} label="Close" />
                 </HeaderPill>
             ),
@@ -512,27 +654,8 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         )
     }
 
-    const goDirectory = () => {
-        if (section === 'directory') setScopeClinicId(null)
-        else guard(() => { setSection('directory'); setScopeClinicId(null); show(null) })
-    }
-    const scopeToCluster = (clinic: AdminClinic) => guard(() => {
-        setScopeClinicId(clinic.id)
-        show({ kind: 'clinic', clinic })
-    })
-
     const rail = (
         <DesktopRail>
-            <div ref={gearAnchorRef}>
-                <RailSearchRow
-                    value={query}
-                    onChange={setQuery}
-                    placeholder={section === 'directory' ? 'Search people...' : searchPlaceholder ?? 'Search...'}
-                    onSettings={() => setGearOpen(true)}
-                    settingsLabel="Locations and feature votes"
-                    active={gearOpen}
-                />
-            </div>
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-4">
                 {navRow('directory', section === 'directory' && !scopeClinicId, goDirectory)}
                 {navRow('inbox', section === 'inbox', () => switchSection('inbox'),
@@ -561,7 +684,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
 
     const main = section === 'directory' ? (
         <AdminPeopleTable
-            searchQuery={query}
+            searchQuery={listQuery}
             filter={peopleFilter}
             scopeClinicId={scopeClinicId}
             activeUserId={detail?.kind === 'user' ? detail.user?.id ?? null : null}

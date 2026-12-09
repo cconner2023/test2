@@ -1,8 +1,7 @@
 import { TrainingView } from '../Settings/Supervisor/TrainingView'
 import { AlgorithmsView } from '../Settings/Supervisor/AlgorithmsView'
-import { CertsView } from '../Settings/Supervisor/CertsView'
 import { CoverageTasksView, type CoverageSelection } from '../Settings/Supervisor/CoverageTasksView'
-import { collectCertHolders, type CertTitleRow, type TaskRecord } from '../Settings/Supervisor/supervisorHelpers'
+import type { TaskRecord } from '../Settings/Supervisor/supervisorHelpers'
 import type { CenterScreen, SupervisorStop } from './trainingScreens'
 import type { TreeSelection } from './trainingSubject'
 import type { SupervisorScope } from './useSupervisorScope'
@@ -10,22 +9,16 @@ import type { SupervisorActions } from './useSupervisorActions'
 
 export interface TrainingStopListProps {
   stop: SupervisorStop
-  subject: TreeSelection
   scope: SupervisorScope
   onSelectCategory: (areaName: string) => void
   onSelectAlgoCategory: (category: string) => void
-  onSelectCertTitle: (row: CertTitleRow) => void
-  onAddCert: () => void
 }
 
 export function TrainingStopList({
   stop,
-  subject,
   scope,
   onSelectCategory,
   onSelectAlgoCategory,
-  onSelectCertTitle,
-  onAddCert,
 }: TrainingStopListProps) {
   if (stop === 'trn') {
     if (scope.isChildScope) {
@@ -56,22 +49,11 @@ export function TrainingStopList({
     )
   }
 
-  if (stop === 'alg') {
-    return (
-      <AlgorithmsView
-        weeks={[]}
-        categories={scope.encounterCatalog}
-        onSelectCategory={onSelectAlgoCategory}
-      />
-    )
-  }
-
   return (
-    <CertsView
-      rows={scope.certRows}
-      holders={[]}
-      onSelectTitle={onSelectCertTitle}
-      onAddCert={subject.type === 'soldier' ? onAddCert : undefined}
+    <AlgorithmsView
+      weeks={[]}
+      categories={scope.encounterCatalog}
+      onSelectCategory={onSelectAlgoCategory}
     />
   )
 }
@@ -129,17 +111,6 @@ export function TrainingDrillBody({
         weeks={[]}
         categories={scope.encounterCatalog}
         category={center.category}
-      />
-    )
-  }
-
-  if (center.kind === 'cert') {
-    return (
-      <CertsView
-        rows={scope.certRows}
-        holders={collectCertHolders(scope.scopeMedics, scope.scopeCerts, center.certKey)}
-        title={center.title}
-        onOpenCert={actions.handleOpenCert}
       />
     )
   }

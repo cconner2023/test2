@@ -8,17 +8,13 @@ import {
   ClipboardCheck,
   Download,
   GraduationCap,
-  Plus,
-  ShieldCheck,
   UserPlus,
   Users,
 } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
-import { AddFab } from '@/Components/primitives/AddFab'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -39,7 +35,6 @@ import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/cluste
 import {
   formatMedicName,
   HQ_SUB_CLUSTER_ID,
-  type CertTitleRow,
   type FlatTask,
   type SoldierReadinessEntry,
   type TaskRecord,
@@ -55,6 +50,7 @@ import {
   LibraryRail,
   LibraryScreenBody,
   libraryHeader,
+  useLibrarySearch,
   type LibraryPersonnel,
 } from './LibraryView'
 import { kbDeepLink, kbScreenKey, kbScreenPath, type KbScreen } from './kbScreens'
@@ -63,6 +59,8 @@ import { TrainingPaneBody } from './TrainingPaneBody'
 import { TrainingCanvasHud } from './TrainingCanvasHud'
 import { TrainingRailHead } from './TrainingRailHead'
 import { TrainingScopeTree } from './TrainingScopeTree'
+import { SearchResults } from '../SearchResults'
+import type { SearchResultType } from '../../Types/CatTypes'
 import { SupervisorClinicFilterPanel } from '../SupervisorClinicSwitcher'
 import { useScopedSupervisingClinic } from '../../Hooks/useScopedSupervisingClinic'
 import { TrainingSelfPlane } from './TrainingSelfPlane'
@@ -96,10 +94,10 @@ const STOP_ICONS: Record<TrainingStop, ReactNode> = {
   lib: <GraduationCap className="w-5 h-5" />,
   trn: <ClipboardCheck className="w-5 h-5" />,
   alg: <Activity className="w-5 h-5" />,
-  crt: <ShieldCheck className="w-5 h-5" />,
 }
 
 const SHEET_H_VAR = '--training-sheet-h'
+const DRILL_RESERVE = 432
 
 export interface TrainingPanelProps {
   isVisible: boolean
@@ -133,7 +131,7 @@ export function TrainingPanel({
   const [centerStack, setCenterStack] = useState<CenterScreen[]>([])
   const [paneStack, setPaneStack] = useState<PaneScreen[]>([])
   const [kbStack, setKbStack] = useState<KbScreen[]>([])
-  const [librarySearch, setLibrarySearch] = useState('')
+  const [librarySearchQuery, setLibrarySearchQuery] = useState('')
   const [paneError, setPaneError] = useState<string | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const [recordHeaderActions, setRecordHeaderActions] = useState<ReactNode>(null)
@@ -187,7 +185,6 @@ export function TrainingPanel({
 
   const actions = useSupervisorActions({
     scope,
-    subject,
     pane,
     paneStack,
     openPane,
@@ -233,7 +230,7 @@ export function TrainingPanel({
   }, [])
 
   const goSupervisorStop = useCallback((next: SupervisorStop, stack: CenterScreen[]) => {
-    setLibrarySearch('')
+    setLibrarySearchQuery('')
     setKbStack([])
     setPaneStack([])
     setCenterStack(stack[0]?.kind === 'list' ? stack : [{ kind: 'list', stop: next }, ...stack])
@@ -275,7 +272,7 @@ export function TrainingPanel({
 
   const openCalculator = useCallback(() => {
     setKbStack([])
-    setLibrarySearch('')
+    setLibrarySearchQuery('')
     setCalculatorOpen(true)
   }, [])
 
@@ -298,7 +295,7 @@ export function TrainingPanel({
   }, [paneStack.length, popPane, closePane])
 
   const libraryBack = useCallback(() => {
-    setLibrarySearch('')
+    setLibrarySearchQuery('')
     if (kbScreen?.kind === 'nine-line') resetMedevacReq()
     setKbStack(prev => prev.slice(0, -1))
   }, [kbScreen, resetMedevacReq])
@@ -513,6 +510,23 @@ export function TrainingPanel({
     }))
   }, [scope.isSupervisor, scope.medics, subClusters])
 
+  const personnelHits = useMemo(() => {
+    const q = railSearch.trim().toLowerCase()
+    if (isMobile || !q) return []
+    return personnel.filter(p => p.label.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q))
+  }, [personnel, railSearch, isMobile])
+
+  const personnelResults = useMemo<SearchResultType[]>(
+    () => personnelHits.map(p => ({
+      type: 'roster-member' as const,
+      id: `ros:${p.id}`,
+      icon: '🎖️',
+      text: p.label,
+      data: { memberId: p.id, subtitle: p.subtitle || undefined },
+    })),
+    [personnelHits],
+  )
+
   const statById = useMemo(() => {
     const m = new Map<string, SoldierReadinessEntry>()
     for (const s of scope.teamMetrics.soldierReadiness) m.set(s.soldierId, s)
@@ -522,13 +536,11 @@ export function TrainingPanel({
   const railHead = isSup && scope.isSupervisor ? (
     <div className="shrink-0">
       <TrainingRailHead
-        weeks={stop === 'crt'
-          ? undefined
-          : stop === 'alg'
-            ? scope.encounterWeeks
-            : scope.isChildScope
-              ? scope.childTraining?.activity
-              : scope.activity}
+        weeks={stop === 'alg'
+          ? scope.encounterWeeks
+          : scope.isChildScope
+            ? scope.childTraining?.activity
+            : scope.activity}
         series={stop === 'alg' ? ['ran'] : undefined}
         onSelectWeek={stop === 'trn' && !scope.isChildScope ? actions.handleSelectWeek : undefined}
         selectedWeek={actions.openWeek}
@@ -558,16 +570,8 @@ export function TrainingPanel({
 
   const soldierScope = subject.type === 'soldier' && !scope.isChildScope ? scope.scopeMedics[0] : null
 
-  const canAddCert = stop === 'crt' && !!soldierScope
-
   const actionItems = useMemo<ContextMenuItem[]>(() => {
     if (stop === 'lib' || scope.isChildScope) return []
-
-    if (stop === 'crt') {
-      return scope.scopeCerts.length > 0
-        ? [{ key: 'export-certs', label: 'Export certifications', icon: Download, onAction: () => { void actions.handleExportCerts() } }]
-        : []
-    }
 
     const options: ContextMenuItem[] = []
 
@@ -597,7 +601,7 @@ export function TrainingPanel({
     }
     options.push({ key: 'assign', label: 'Assign Task', icon: UserPlus, onAction: () => actions.handleAssign(soldier, sel.task.taskId, sel.task.title) })
     return options
-  }, [stop, scope.isChildScope, scope.scopeCerts.length, soldierScope, center, actions, referenceTaskId, openReference])
+  }, [stop, scope.isChildScope, soldierScope, center, actions, referenceTaskId, openReference])
 
   const openNavSheet = useCallback(() => {
     setPaneStack([])
@@ -609,6 +613,16 @@ export function TrainingPanel({
 
   const selfName = [userRank, userLastName].filter(Boolean).join(' ').toUpperCase() || 'MY READINESS'
   const selfIdLine = [userCredential, userId ? userId.slice(0, 8).toUpperCase() : ''].filter(Boolean).join(' · ')
+
+  const librarySearch = useLibrarySearch({
+    screen: kbScreen,
+    query: librarySearchQuery,
+    onQueryChange: setLibrarySearchQuery,
+    onOpenScreen: openKbScreen,
+    onOpenCalculator: openCalculator,
+    personnel,
+    onSelectPersonnel: openPersonnel,
+  })
 
   const headerConfig = useMemo(() => {
     const pills = [
@@ -627,6 +641,25 @@ export function TrainingPanel({
     ) : null
     return {
       title: TRAINING_STOP_TITLES[stop],
+      search: stop === 'lib'
+        ? librarySearch
+        : {
+            value: railSearch,
+            onChange: setRailSearch,
+            placeholder: 'Search personnel',
+            dropdown: (
+              <SearchResults
+                results={personnelResults}
+                searchTerm={railSearch}
+                onResultClick={(r) => {
+                  const id = r.data?.memberId
+                  if (!id) return
+                  setRailSearch('')
+                  openPersonnel(id)
+                }}
+              />
+            ),
+          },
       rightContent: selfBlock || pills.length > 0 ? (
         <>
           {selfBlock}
@@ -635,7 +668,7 @@ export function TrainingPanel({
       ) : undefined,
       hideDefaultClose: isMobile,
     }
-  }, [stop, isMobile, openNavSheet, actionItems, selfName, selfIdLine])
+  }, [stop, isMobile, openNavSheet, actionItems, selfName, selfIdLine, librarySearch, railSearch, personnelResults, openPersonnel])
 
   const handleOpenWeekRowMenu = useCallback((record: TaskRecord, rect: DOMRect) => {
     setListError(null)
@@ -659,16 +692,6 @@ export function TrainingPanel({
   const handleSelectAlgoCategory = useCallback((category: string) => {
     setCenterStack(prev => [...prev, { kind: 'algo-category', category }])
   }, [])
-
-  const handleSelectCertTitle = useCallback((row: CertTitleRow) => {
-    setCenterStack(prev => [...prev, { kind: 'cert', title: row.title, certKey: row.key }])
-  }, [])
-
-  const islandFab = !isMobile && canAddCert ? (
-    <div className="absolute right-4">
-      <AddFab label="Add certification" onClick={actions.handleAddCert} />
-    </div>
-  ) : undefined
 
   const exportCompletions = useMemo(
     () => scope.tests.filter(t => scope.scopeIds.has(t.userId)),
@@ -701,7 +724,7 @@ export function TrainingPanel({
     pane ? 'pane' : center ? 'center' : kbScreen ? 'kb' : null
 
   const drillTitle = pane
-    ? (pane.kind === 'cert' ? (actions.openCert?.cert.title ?? paneTitleOf(pane)) : paneTitleOf(pane))
+    ? paneTitleOf(pane)
     : drill === 'center' ? centerTitle
       : libChrome?.title ?? ''
 
@@ -723,7 +746,7 @@ export function TrainingPanel({
     if (pane) { closePane(); return }
     if (centerStack.length > 0) { setCenterStack([]); setListError(null); return }
     setKbStack([])
-    setLibrarySearch('')
+    setLibrarySearchQuery('')
   }, [pane, closePane, centerStack.length])
 
   const closeSheet = useCallback(() => {
@@ -732,13 +755,9 @@ export function TrainingPanel({
     setCenterStack([])
     setListError(null)
     setKbStack([])
-    setLibrarySearch('')
+    setLibrarySearchQuery('')
     setSheetOpen(false)
   }, [])
-
-  const sheetAddCert = isMobile && canAddCert && drill === 'center' && center?.kind === 'list' ? (
-    <PillButton icon={Plus} iconSize={18} onClick={actions.handleAddCert} label="Add certification" />
-  ) : undefined
 
   const canBack = pane
     ? true
@@ -752,7 +771,7 @@ export function TrainingPanel({
         <Ban size={28} className="mx-auto mb-3 text-tertiary" />
         <h3 className="text-base font-semibold text-primary mb-1">Supervisor stops are locked</h3>
         <p className="text-sm text-tertiary">
-          Training, Algorithms and Certs need the supervisor role. The library stays open.
+          Training and Algorithms need the supervisor role. The library stays open.
         </p>
       </div>
     </div>
@@ -785,12 +804,9 @@ export function TrainingPanel({
   const stopList = isSupervisorStop(stop) ? (
     <TrainingStopList
       stop={stop}
-      subject={subject}
       scope={scope}
       onSelectCategory={handleSelectCategory}
       onSelectAlgoCategory={handleSelectAlgoCategory}
-      onSelectCertTitle={handleSelectCertTitle}
-      onAddCert={actions.handleAddCert}
     />
   ) : null
 
@@ -838,7 +854,6 @@ export function TrainingPanel({
         statById={statById}
         selection={subject}
         onSelect={selectSubject}
-        searchQuery={railSearch}
         childClusters={scope.childClusters}
       />
     </>
@@ -860,20 +875,14 @@ export function TrainingPanel({
       screen={kbScreen}
       onOpenScreen={openKbScreen}
       onOpenCalculator={openCalculator}
-      searchQuery={librarySearch}
-      onSearchQueryChange={setLibrarySearch}
-      isMobile={isMobile}
-      personnel={personnel}
-      onSelectPersonnel={openPersonnel}
       scrollable={scrollable}
-      showSearch={scrollable}
     />
   )
 
-  const canvasSheetInset = !drill || drillCapped ? Math.round(sheetHeight) : 0
   const isoInsets = isMobile
     ? { left: 60, right: 16, top: 16, bottom: 16 }
-    : { left: 60, right: 72 + (drill ? drillWidth + 12 : 0), top: 24, bottom: 96 }
+    : { left: 60, right: 72, top: 24, bottom: 96 }
+  const isoReserve = isMobile ? undefined : { right: DRILL_RESERVE }
 
   const canvas = (
     <TrainingIsoCanvas
@@ -882,14 +891,15 @@ export function TrainingPanel({
       level={level}
       explode={explode}
       insets={isoInsets}
-      sheetInset={isMobile ? canvasSheetInset : 0}
+      reserve={isoReserve}
+      markGlyph={canvasModel.markGlyph}
       selectedBuildingId={canvasModel.selectedBuildingId}
       selectedStemId={canvasModel.selectedStemId}
       selectedGroupId={canvasModel.selectedGroupId}
       stemValue={canvasModel.stemValue}
       buildingValue={canvasModel.buildingValue}
       callout={canvasModel.callout}
-      fitKey={`${level}:${explode}:${subjectKey(subject)}:${canvasModel.selectedGroupId ?? ''}:${canvasModel.selectedBuildingId ?? ''}:${canvasModel.selectedStemId ?? ''}:${stop}:${canvasSheetInset}:${isoInsets.right}`}
+      fitKey={`${level}:${explode}:${subjectKey(subject)}:${canvasModel.selectedGroupId ?? ''}:${canvasModel.selectedBuildingId ?? ''}:${canvasModel.selectedStemId ?? ''}:${stop}`}
       onSelectStem={handleSelectStem}
       onSelectBuilding={handleSelectBuilding}
       onSelectGroup={handleSelectGroup}
@@ -917,7 +927,6 @@ export function TrainingPanel({
       activeId={stop}
       onSelect={handleSelectStop}
       stops={stops}
-      fab={islandFab}
     />
   ) : null
 
@@ -961,11 +970,6 @@ export function TrainingPanel({
               <DesktopRail>
                 {stop === 'lib' ? libraryRail(true) : (
                   <>
-                    <RailSearchRow
-                      value={railSearch}
-                      onChange={setRailSearch}
-                      placeholder="Search personnel"
-                    />
                     {railHead}
                     <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-4">
                       {guardedRail(<div className="pt-3">{scopeTree}</div>)}
@@ -1031,7 +1035,7 @@ export function TrainingPanel({
               </HeaderPill>
             ) : undefined}
             rightContent={drill === 'kb' ? drillRightContent : undefined}
-            actions={drillActions ?? sheetAddCert}
+            actions={drillActions}
           >
             {drill ? drillBody : (
               <>

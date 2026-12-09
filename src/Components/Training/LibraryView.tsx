@@ -4,7 +4,7 @@ import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives/SearchDropdown'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { ListGroupLabel } from '@/Components/primitives/Section'
-import { RailSearchRow } from '@/Components/primitives/RailSearchRow'
+import type { HeaderSearchConfig } from '@/Components/primitives/HeaderSearch'
 import { ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
 import { PillButton } from '@/Components/primitives/HeaderPill'
@@ -105,54 +105,10 @@ export function libraryHeader(
     }
 }
 
-export function LibraryRail({
-    screen,
-    onOpenScreen,
-    onOpenCalculator,
-    searchQuery,
-    onSearchQueryChange,
-    isMobile,
-    personnel,
-    onSelectPersonnel,
-    scrollable = true,
-    showSearch = true,
-}: {
-    screen: KbScreen | null
-    onOpenScreen: (screen: KbScreen) => void
-    onOpenCalculator: () => void
-    searchQuery: string
-    onSearchQueryChange: (value: string) => void
-    isMobile: boolean
-    personnel?: LibraryPersonnel[]
-    onSelectPersonnel?: (id: string) => void
-    scrollable?: boolean
-    showSearch?: boolean
-}): ReactNode {
-    const screenKey = kbScreenKey(screen)
-    const searchScope: KBSearchScope | null =
-        (SEARCH_SCOPES as readonly string[]).includes(screenKey) ? screenKey as KBSearchScope : null
-    const scopeForSearch: KBSearchScope = searchScope ?? 'home'
-    const [searchOpen, setSearchOpen] = useState(false)
-    const searchRowRef = useRef<HTMLDivElement>(null)
-    const searchInputRef = useRef<HTMLInputElement>(null)
-
-    const cancelSearch = useCallback(() => {
-        onSearchQueryChange('')
-        setSearchOpen(false)
-        searchInputRef.current?.blur()
-    }, [onSearchQueryChange])
-
-    useEffect(() => { onSearchQueryChange(''); setSearchOpen(false) }, [screenKey])
-
-    useEffect(() => {
-        if (!searchOpen || isMobile) return
-        const onDown = (e: PointerEvent) => {
-            if (!searchRowRef.current?.contains(e.target as Node)) setSearchOpen(false)
-        }
-        document.addEventListener('pointerdown', onDown)
-        return () => document.removeEventListener('pointerdown', onDown)
-    }, [searchOpen, isMobile])
-
+function useKbOpeners(
+    onOpenScreen: (screen: KbScreen) => void,
+    onOpenCalculator: () => void,
+) {
     const handleCategoryClick = useCallback((category: KBCategory) => {
         if (category.comingSoon) return
         const next = kbScreenForCategory(category.id)
@@ -177,31 +133,84 @@ export function LibraryRail({
         onOpenScreen({ kind: 'medication', medication })
     }, [onOpenScreen])
 
-    const searchRow = showSearch ? (
-        <RailSearchRow
-                rowRef={searchRowRef}
-                inputRef={searchInputRef}
-                value={searchQuery}
-                onChange={(v) => { onSearchQueryChange(v); setSearchOpen(true) }}
-                onFocus={() => setSearchOpen(true)}
-                onKeyDown={(e) => { if (e.key === 'Escape') { setSearchOpen(false); searchInputRef.current?.blur() } }}
-                placeholder={SEARCH_PLACEHOLDER[scopeForSearch]}
-                onCancel={searchOpen || searchQuery ? cancelSearch : undefined}
-                dropdown={searchOpen && searchQuery.trim() ? (
-                    <KBSearchDropdown
-                        scope={scopeForSearch}
-                        query={searchQuery}
-                        onCategoryClick={handleCategoryClick}
-                        onSelectTask={handleSelectTask}
-                        onSelectIctlTask={handleSelectIctlTask}
-                        onSelectTcccModule={handleSelectTcccModule}
-                        onMedicationSelect={handleMedicationSelect}
-                        personnel={personnel}
-                        onSelectPersonnel={onSelectPersonnel}
-                    />
-                ) : null}
-        />
-    ) : null
+    return {
+        handleCategoryClick,
+        handleSelectTask,
+        handleSelectIctlTask,
+        handleSelectTcccModule,
+        handleMedicationSelect,
+    }
+}
+
+export function useLibrarySearch({
+    screen,
+    query,
+    onQueryChange,
+    onOpenScreen,
+    onOpenCalculator,
+    personnel,
+    onSelectPersonnel,
+}: {
+    screen: KbScreen | null
+    query: string
+    onQueryChange: (value: string) => void
+    onOpenScreen: (screen: KbScreen) => void
+    onOpenCalculator: () => void
+    personnel?: LibraryPersonnel[]
+    onSelectPersonnel?: (id: string) => void
+}): HeaderSearchConfig {
+    const screenKey = kbScreenKey(screen)
+    const scopeForSearch: KBSearchScope =
+        (SEARCH_SCOPES as readonly string[]).includes(screenKey) ? screenKey as KBSearchScope : 'home'
+    const [open, setOpen] = useState(false)
+    const {
+        handleCategoryClick,
+        handleSelectTask,
+        handleSelectIctlTask,
+        handleSelectTcccModule,
+        handleMedicationSelect,
+    } = useKbOpeners(onOpenScreen, onOpenCalculator)
+
+    useEffect(() => { onQueryChange(''); setOpen(false) }, [screenKey])
+
+    return useMemo(() => ({
+        value: query,
+        onChange: onQueryChange,
+        placeholder: SEARCH_PLACEHOLDER[scopeForSearch],
+        open,
+        onOpenChange: setOpen,
+        dropdown: query.trim() ? (
+            <KBSearchDropdown
+                scope={scopeForSearch}
+                query={query}
+                onCategoryClick={handleCategoryClick}
+                onSelectTask={handleSelectTask}
+                onSelectIctlTask={handleSelectIctlTask}
+                onSelectTcccModule={handleSelectTcccModule}
+                onMedicationSelect={handleMedicationSelect}
+                personnel={personnel}
+                onSelectPersonnel={onSelectPersonnel}
+            />
+        ) : null,
+    }), [
+        query, onQueryChange, open, scopeForSearch, personnel, onSelectPersonnel,
+        handleCategoryClick, handleSelectTask, handleSelectIctlTask,
+        handleSelectTcccModule, handleMedicationSelect,
+    ])
+}
+
+export function LibraryRail({
+    screen,
+    onOpenScreen,
+    onOpenCalculator,
+    scrollable = true,
+}: {
+    screen: KbScreen | null
+    onOpenScreen: (screen: KbScreen) => void
+    onOpenCalculator: () => void
+    scrollable?: boolean
+}): ReactNode {
+    const { handleCategoryClick } = useKbOpeners(onOpenScreen, onOpenCalculator)
 
     const home = (
         <KBHome
@@ -210,14 +219,9 @@ export function LibraryRail({
         />
     )
 
-    if (!scrollable) return <>{searchRow}{home}</>
+    if (!scrollable) return home
 
-    return (
-        <>
-            {searchRow}
-            <div className="flex-1 min-h-0 overflow-y-auto">{home}</div>
-        </>
-    )
+    return <div className="flex-1 min-h-0 overflow-y-auto">{home}</div>
 }
 
 export function LibraryScreenBody({

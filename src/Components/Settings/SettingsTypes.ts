@@ -16,7 +16,6 @@ export const PANEL = {
     PRIVACY_POLICY: 21,
     CHANGE_PASSWORD: 22,
     LORA: 26,
-    SESSIONS_DEVICES: 27,
     CLINIC: 28,
     CLINIC_ADD_MEMBER: 29,
     PLAN_SETTINGS: 31,
@@ -42,7 +41,6 @@ export const PANEL_TARGET: Partial<Record<PanelId, string>> = {
     [PANEL.PRIVACY_POLICY]: 'privacy-policy',
     [PANEL.CHANGE_PASSWORD]: 'change-password',
     [PANEL.LORA]: 'lora',
-    [PANEL.SESSIONS_DEVICES]: 'sessions-devices',
     [PANEL.CLINIC]: 'clinic',
     [PANEL.CLINIC_ADD_MEMBER]: 'clinic-add-member',
     [PANEL.PLAN_SETTINGS]: 'plan-settings',
@@ -66,7 +64,6 @@ export type SettingsPanelTarget =
     | 'privacy-policy'
     | 'storage'
     | 'lora'
-    | 'sessions-devices'
     | 'clinic'
     | 'user-profile'
     | 'feature-votes';
@@ -82,13 +79,6 @@ export interface SettingsDestination {
 }
 
 export const SETTINGS_DESTINATIONS: readonly SettingsDestination[] = [
-    {
-        panel: 'sessions-devices',
-        label: 'Linked Devices',
-        subtitle: 'Add a device or link one by scanning its QR code',
-        keywords: ['device', 'qr', 'session', 'sign out', 'link'],
-        requiresAuth: true,
-    },
     {
         panel: 'clinic',
         label: 'Cluster',
@@ -134,8 +124,8 @@ export const SETTINGS_DESTINATIONS: readonly SettingsDestination[] = [
     {
         panel: 'user-profile',
         label: 'Profile',
-        subtitle: 'Name, rank, avatar and account',
-        keywords: ['account', 'rank', 'avatar', 'name', 'sign out', 'leave cluster'],
+        subtitle: 'Name, rank, avatar, linked devices and account',
+        keywords: ['account', 'rank', 'avatar', 'name', 'sign out', 'leave cluster', 'device', 'qr', 'session', 'link'],
         requiresAuth: true,
     },
     {

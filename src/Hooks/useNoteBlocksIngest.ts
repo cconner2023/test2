@@ -148,28 +148,24 @@ export function useNoteBlocksIngest() {
 
     // Personal
     const exp = mergeExpanders(profile.textExpanders ?? [], bundle.textExpanders ?? [])
-    const sets = mergeOrderSets(profile.planOrderSets ?? [], bundle.planOrderSets ?? [])
-    const tags = mergeOrderTags(profile.planOrderTags ?? EMPTY_TAGS, bundle.planOrderTags ?? EMPTY_TAGS)
-    const instr = mergeStringList(profile.planInstructionTags ?? [], bundle.planInstructionTags ?? [])
+    const droppedTags = PLAN_ORDER_CATEGORIES.reduce(
+      (n, cat) => n + (bundle.planOrderTags?.[cat]?.length ?? 0),
+      bundle.planInstructionTags?.length ?? 0,
+    )
+    const droppedSets = bundle.planOrderSets?.length ?? 0
 
-    const fields: Record<string, unknown> = {}
-    const local: Parameters<typeof updateProfile>[0] = {}
-    if (exp.added) { local.textExpanders = exp.next; fields.text_expanders = exp.next }
-    if (sets.added) { local.planOrderSets = sets.next; fields.plan_order_sets = sets.next }
-    if (tags.added) { local.planOrderTags = tags.next; fields.plan_order_tags = tags.next }
-    if (instr.added) { local.planInstructionTags = instr.next; fields.plan_instruction_tags = instr.next }
-    if (Object.keys(local).length) {
-      updateProfile(local)
-      syncProfileField(fields)
+    if (exp.added) {
+      updateProfile({ textExpanders: exp.next })
+      syncProfileField({ text_expanders: exp.next })
     }
 
     return {
-      added: { templates: exp.added, orderSets: sets.added, tags: tags.added + instr.added },
-      skipped: { templates: exp.skipped, orderSets: sets.skipped, tags: tags.skipped + instr.skipped },
+      added: { templates: exp.added, orderSets: 0, tags: 0 },
+      skipped: { templates: exp.skipped, orderSets: droppedSets, tags: droppedTags },
     }
   }, [
     canIngestToClinic, clinicTextExpanders, clinicPlanOrderSets, clinicPlanOrderTags, clinicPlanInstructionTags, updateClinic,
-    profile.textExpanders, profile.planOrderSets, profile.planOrderTags, profile.planInstructionTags, updateProfile, syncProfileField,
+    profile.textExpanders, updateProfile, syncProfileField,
   ])
 
   /** Ingest into a cluster the supervisor is attached to (home or surrogate).

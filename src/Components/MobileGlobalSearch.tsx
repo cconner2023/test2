@@ -1,4 +1,5 @@
 import { SearchResults } from './SearchResults'
+import { useShellSearchStore } from '../stores/useShellSearchStore'
 import type { SearchResultType } from '../Types/CatTypes'
 
 interface MobileGlobalSearchProps {
@@ -13,8 +14,23 @@ interface MobileGlobalSearchProps {
 const BELOW_HEADER = 'calc(var(--sat, 0px) + var(--nav-h,4rem))'
 
 export function MobileGlobalSearch({ isOpen, value, onClose, results, isSearching, onResultClick }: MobileGlobalSearchProps) {
+  const takeover = useShellSearchStore(s => s.takeover)
   if (!isOpen) return null
-  const hasQuery = value.trim().length > 0
+
+  const term = takeover ? takeover.value : value
+  const hasQuery = term.trim().length > 0
+  const showCard = takeover
+    ? hasQuery || !!takeover.blankState || !!takeover.footer
+    : hasQuery
+
+  const handlePick = (result: SearchResultType) => {
+    if (!takeover) {
+      onResultClick(result)
+      return
+    }
+    if (takeover.onResultClick(result) === true) return
+    onClose()
+  }
 
   return (
     <>
@@ -24,17 +40,19 @@ export function MobileGlobalSearch({ isOpen, value, onClose, results, isSearchin
         style={{ top: BELOW_HEADER }}
         onPointerDown={onClose}
       />
-      {hasQuery && (
+      {showCard && (
         <div
           className="absolute inset-x-0 z-[46] px-3 pt-1 flex flex-col pointer-events-none"
           style={{ top: BELOW_HEADER, maxHeight: `calc(100% - ${BELOW_HEADER} - var(--sab, 0px) - 0.75rem)` }}
         >
           <div className="pointer-events-auto min-h-0 flex flex-col">
             <SearchResults
-              results={results}
-              searchTerm={value}
-              onResultClick={onResultClick}
-              isSearching={isSearching}
+              results={takeover ? takeover.results : results}
+              searchTerm={term}
+              onResultClick={handlePick}
+              isSearching={takeover ? !!takeover.isSearching : isSearching}
+              blankState={takeover?.blankState}
+              footer={takeover?.footer}
             />
           </div>
         </div>

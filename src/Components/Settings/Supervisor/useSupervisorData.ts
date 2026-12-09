@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useClusterLabel } from '../../../Utilities/clusterLabel'
 import { useClinicMedics } from '../../../Hooks/useClinicMedics'
 import { useAuth } from '../../../Hooks/useAuth'
-import { fetchClinicCertifications } from '../../../lib/certificationService'
 import { enrichCalendarLinks, type TrainingCompletionUI } from '../../../lib/trainingService'
 import { loadAuditByClinicDomain } from '../../../lib/auditService'
 import { countAlgorithmRuns } from '../../../Utilities/algorithmStp'
@@ -17,9 +16,7 @@ import {
   type TeamMetrics,
   type SoldierCompetency,
 } from './supervisorHelpers'
-import { getExpirationStatus } from '../../Certifications/certHelpers'
 import type { ClinicMedic } from '../../../Types/SupervisorTestTypes'
-import type { Certification } from '../../../Data/User'
 import type { AuditEvent } from '../../../lib/auditTypes'
 
 const logger = createLogger('useSupervisorData')
@@ -31,7 +28,6 @@ export interface SupervisorData {
   clinicName: string | null
   clinicUnitName: string | null
   medics: ClinicMedic[]
-  certs: Certification[]
   tests: TrainingCompletionUI[]
   testsForSoldier: (userId: string) => TrainingCompletionUI[]
   readsForSoldier: (userId: string) => TrainingCompletionUI[]
@@ -46,7 +42,6 @@ export interface SupervisorData {
 }
 
 export function useSupervisorData(): SupervisorData {
-  const [certs, setCerts] = useState<Certification[]>([])
   const [tests, setTests] = useState<TrainingCompletionUI[]>([])
   const [reads, setReads] = useState<TrainingCompletionUI[]>([])
   const [assignments, setAssignments] = useState<TrainingCompletionUI[]>([])
@@ -104,35 +99,30 @@ export function useSupervisorData(): SupervisorData {
     return nameMap.get(id) ?? id
   }, [nameMap])
 
-  const fetchCertsAndTests = useCallback(async () => {
+  const fetchTrainingData = useCallback(async () => {
     if (medics.length === 0 || !currentUserId) return
 
-    const allIds = medics.map(u => u.id)
     const foldClinicId = supervisingClinicId ?? userClinicId
 
     try {
-      const [certsData, rawEvents] = await Promise.all([
-        fetchClinicCertifications(allIds),
-        foldClinicId
-          ? loadAuditByClinicDomain(foldClinicId, 'training')
-          : Promise.resolve([] as AuditEvent[]),
-      ])
+      const rawEvents = foldClinicId
+        ? await loadAuditByClinicDomain(foldClinicId, 'training')
+        : ([] as AuditEvent[])
       const folded = await enrichCalendarLinks(foldTrainingState(rawEvents))
-      setCerts(certsData)
       setTrainingEvents(liveTrainingEvents(rawEvents))
       setTests(folded.filter((c) => c.completionType === 'test'))
       setReads(folded.filter((c) => c.completionType === 'read'))
       setAssignments(folded.filter((c) => c.completionType === 'assignment'))
     } catch (err) {
-      logger.error('Failed to fetch certs/tests:', err)
+      logger.error('Failed to fetch training records:', err)
     }
   }, [medics, currentUserId, userClinicId, supervisingClinicId])
 
   useEffect(() => {
     if (!medicsLoading && currentUserId) {
-      fetchCertsAndTests()
+      fetchTrainingData()
     }
-  }, [medicsLoading, currentUserId, fetchCertsAndTests])
+  }, [medicsLoading, currentUserId, fetchTrainingData])
 
   const testsForSoldier = useCallback((userId: string) => {
     return tests.filter(t => t.userId === userId)
@@ -151,14 +141,9 @@ export function useSupervisorData(): SupervisorData {
   }, [assignments])
 
   const overdueItems = useCallback((userId: string) => {
-    const userCerts = certs.filter(c => c.user_id === userId)
-    const expiredCerts = userCerts.filter(c => {
-      const status = getExpirationStatus(c.exp_date)
-      return status === 'expired' || status === 'expiring'
-    })
     const failedTests = tests.filter(t => t.userId === userId && t.result === 'NO_GO')
-    return { expiredCerts, failedTests }
-  }, [certs, tests])
+    return { failedTests }
+  }, [tests])
 
   const testableTaskMapRef = useRef<Map<string, FlatTask[]> | null>(null)
   if (!testableTaskMapRef.current) {
@@ -172,8 +157,8 @@ export function useSupervisorData(): SupervisorData {
   )
 
   const teamMetrics = useMemo(
-    () => computeTeamMetrics(medics, tests, certs, testableTaskMap, overdueItems, runCountsForSoldier, competencyMatrix),
-    [medics, tests, certs, testableTaskMap, overdueItems, runCountsForSoldier, competencyMatrix]
+    () => computeTeamMetrics(medics, tests, testableTaskMap, overdueItems, runCountsForSoldier, competencyMatrix),
+    [medics, tests, testableTaskMap, overdueItems, runCountsForSoldier, competencyMatrix]
   )
 
   return {
@@ -183,14 +168,13 @@ export function useSupervisorData(): SupervisorData {
     clinicName,
     clinicUnitName,
     medics,
-    certs,
     tests,
     testsForSoldier,
     readsForSoldier,
     runCountsForSoldier,
     assignmentsForSoldier,
     resolveName,
-    refreshData: fetchCertsAndTests,
+    refreshData: fetchTrainingData,
     teamMetrics,
     competencyMatrix,
     trainingEvents,

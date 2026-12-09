@@ -34,9 +34,9 @@ interface PaneStackProps {
 
 function paneFooter(stack: StackController) {
   return stack.footer || stack.rightFooter ? (
-    <div className="flex items-center justify-between gap-2 pr-2 py-1">
+    <div className="flex items-center justify-between gap-2 py-1">
       {stack.footer ?? <div />}
-      {stack.rightFooter}
+      {stack.rightFooter && <div className="shrink-0 pr-2">{stack.rightFooter}</div>}
     </div>
   ) : undefined
 }

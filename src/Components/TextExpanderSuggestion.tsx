@@ -1,23 +1,23 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
-import { X, Layers } from 'lucide-react';
-import { Z, OverlayStackContext, STACK_BUMP, SHEET_FLOAT } from '@/Components/primitives/BaseOverlay';
-import { DRAWER_TIMING } from '@/Utilities/constants';
-import { TOUCH_HIT } from '@/Components/primitives/HeaderPill';
+import { type RefObject } from 'react';
+import { Layers } from 'lucide-react';
 import { useIsMobile } from '@/Hooks/useIsMobile';
-import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
+import {
+    AccessoryBar,
+    AnchoredPanel,
+    ACCESSORY_BAR_H,
+    ANCHORED_MAX_H,
+    useScrollSelectedIntoView,
+} from '@/Components/primitives/InputAccessory';
 import type { TextExpander } from '../Data/User';
 import type { MergedTextExpander } from '../Hooks/useMergedNoteContent';
 
 export const EXPANDER_LIST_ID = 'text-expander-matches';
 export const expanderOptionId = (i: number) => `${EXPANDER_LIST_ID}-opt-${i}`;
 
-export const EXPANDER_BAR_H = 72;
+export const EXPANDER_BAR_H = ACCESSORY_BAR_H;
 
 const MAX_SHOWN = 8;
-const LIST_MAX_H = 164;
 const ROW_H = 37;
-const LIST_GAP = 6;
 
 interface TextExpanderSuggestionProps {
     suggestions: MergedTextExpander[];
@@ -40,55 +40,17 @@ function previewOf(s: MergedTextExpander, limit: number): string {
 
 const sourceOf = (s: MergedTextExpander) => (s.sourceCollides ? s.sourceClinicName ?? 'Personal' : null);
 
-function useScrollSelectedIntoView(selectedIndex: number) {
-    const ref = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        const el = ref.current?.querySelector<HTMLElement>(`[data-opt="${selectedIndex}"]`);
-        el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [selectedIndex]);
-    return ref;
-}
-
-function useOverlayZ() {
-    const ceiling = useContext(OverlayStackContext);
-    return Math.max(ceiling + STACK_BUMP, Z.POPOVER);
-}
-
 export const TextExpanderSuggestion = (props: TextExpanderSuggestionProps) => {
     const mobile = useIsMobile();
     return mobile ? <ExpanderAccessoryBar {...props} /> : <ExpanderList {...props} />;
 };
 
 const ExpanderAccessoryBar = ({ suggestions, selectedIndex, onDismiss, onAccept }: TextExpanderSuggestionProps) => {
-    const kb = useKeyboardViewport(true);
-    const zIndex = useOverlayZ();
-    const [shown, setShown] = useState(false);
-    useEffect(() => {
-        const t = window.setTimeout(() => setShown(true), DRAWER_TIMING.OPEN_DELAY);
-        return () => window.clearTimeout(t);
-    }, []);
     const scrollerRef = useScrollSelectedIntoView(selectedIndex);
     const items = suggestions.slice(0, MAX_SHOWN);
 
-    return createPortal(
-        <div
-            onPointerDown={(e) => e.preventDefault()}
-            onMouseDown={(e) => e.preventDefault()}
-            className={`fixed flex items-stretch gap-1 overflow-hidden pl-3 pr-1.5 py-1.5 transition-transform duration-300 ease-out ${SHEET_FLOAT.SKIN}`}
-            style={{
-                left: SHEET_FLOAT.INSET,
-                right: SHEET_FLOAT.INSET,
-                bottom: kb
-                    ? `calc(${SHEET_FLOAT.INSET} + ${kb.bottom}px)`
-                    : `max(${SHEET_FLOAT.INSET}, calc(var(--sab, 0px) + 0.375rem))`,
-                borderRadius: SHEET_FLOAT.PUCK_RADIUS,
-                boxShadow: SHEET_FLOAT.SHADOW,
-                transform: shown
-                    ? 'translateY(0)'
-                    : `translateY(calc(100% + ${SHEET_FLOAT.INSET} + var(--sab, 0px)))`,
-                zIndex,
-            }}
-        >
+    return (
+        <AccessoryBar onDismiss={onDismiss} dismissLabel="Dismiss suggestions">
             <div
                 ref={scrollerRef}
                 role="listbox"
@@ -127,62 +89,20 @@ const ExpanderAccessoryBar = ({ suggestions, selectedIndex, onDismiss, onAccept 
                     );
                 })}
             </div>
-            <button
-                type="button"
-                onClick={onDismiss}
-                aria-label="Dismiss suggestions"
-                tabIndex={-1}
-                className={`relative shrink-0 w-11 h-11 flex items-center justify-center rounded-xl text-tertiary active:scale-95 ${TOUCH_HIT}`}
-            >
-                <X size={18} />
-            </button>
-        </div>,
-        document.body,
+        </AccessoryBar>
     );
 };
 
 const ExpanderList = ({ suggestions, selectedIndex, onDismiss, onAccept, anchorRef }: TextExpanderSuggestionProps) => {
     const scrollerRef = useScrollSelectedIntoView(selectedIndex);
-    const zIndex = useOverlayZ();
     const items = suggestions.slice(0, MAX_SHOWN);
 
-    const [box, setBox] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
-    useLayoutEffect(() => {
-        const anchor = anchorRef.current;
-        if (!anchor) return;
-        const place = () => {
-            const r = anchor.getBoundingClientRect();
-            const h = Math.min(items.length * ROW_H + 2, LIST_MAX_H);
-            const below = window.innerHeight - r.bottom - LIST_GAP;
-            const up = below < h && r.top - LIST_GAP > below;
-            setBox({
-                left: r.left,
-                width: r.width,
-                top: up ? undefined : r.bottom + LIST_GAP,
-                bottom: up ? window.innerHeight - r.top + LIST_GAP : undefined,
-            });
-        };
-        place();
-        const ro = new ResizeObserver(place);
-        ro.observe(anchor);
-        window.addEventListener('resize', place, { passive: true });
-        window.addEventListener('scroll', place, { passive: true, capture: true });
-        return () => {
-            ro.disconnect();
-            window.removeEventListener('resize', place);
-            window.removeEventListener('scroll', place, true);
-        };
-    }, [anchorRef, items.length]);
-
-    if (!box) return null;
-
-    return createPortal(
-        <div
-            onMouseDown={(e) => e.preventDefault()}
-            className={`fixed flex items-stretch rounded-lg bg-themewhite border border-themeblue2/25 shadow-lg overflow-hidden ${
-                box.top === undefined ? 'animate-surface-in' : 'animate-surface-in-down'
-            }`}
-            style={{ top: box.top, bottom: box.bottom, left: box.left, width: box.width || undefined, minWidth: 220, zIndex }}
+    return (
+        <AnchoredPanel
+            anchorRef={anchorRef}
+            estHeight={Math.min(items.length * ROW_H + 2, ANCHORED_MAX_H)}
+            onDismiss={onDismiss}
+            dismissLabel="Dismiss suggestions"
         >
             <div
                 ref={scrollerRef}
@@ -190,7 +110,7 @@ const ExpanderList = ({ suggestions, selectedIndex, onDismiss, onAccept, anchorR
                 id={EXPANDER_LIST_ID}
                 aria-label="Text expander matches"
                 className="flex-1 min-w-0 overflow-y-auto overscroll-contain"
-                style={{ maxHeight: LIST_MAX_H }}
+                style={{ maxHeight: ANCHORED_MAX_H }}
             >
                 {items.map((s, i) => {
                     const isSelected = i === selectedIndex;
@@ -228,16 +148,6 @@ const ExpanderList = ({ suggestions, selectedIndex, onDismiss, onAccept, anchorR
                     );
                 })}
             </div>
-            <button
-                type="button"
-                onClick={onDismiss}
-                aria-label="Dismiss suggestions"
-                tabIndex={-1}
-                className="shrink-0 w-8 flex items-start justify-center pt-2 border-l border-tertiary/8 text-tertiary hover:bg-tertiary/10 transition-colors"
-            >
-                <X size={14} />
-            </button>
-        </div>,
-        document.body,
+        </AnchoredPanel>
     );
 };

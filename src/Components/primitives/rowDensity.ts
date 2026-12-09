@@ -6,7 +6,7 @@ import { useIsMobile } from '../../Hooks/useIsMobile'
  * WHY THIS EXISTS: the densities were introduced inside SettingsRow (2026-07-30)
  * because phone-authored rows read as "cartoony" once Settings gained a desktop
  * three-pane layout. Every card row that was NOT a SettingsRow — readiness bars,
- * competency categories, timeline events, certifications — kept its phone padding
+ * competency categories, timeline events — kept its phone padding
  * and phone type size, so a single scroll column now mixed a tightened row group
  * with a loose one. Reading the density off a shared hook is what keeps the two
  * groups from drifting again.
@@ -26,6 +26,7 @@ export interface RowDensity {
     press: string
     /** Leading glyph. */
     iconSize: number
+    trailingInset: string
 }
 
 const MOBILE: RowDensity = {
@@ -35,6 +36,7 @@ const MOBILE: RowDensity = {
     indentPad: 'pl-16 pr-4 py-3',
     press: 'active:scale-95',
     iconSize: 18,
+    trailingInset: 'pr-[27px]',
 }
 
 const DESKTOP: RowDensity = {
@@ -44,6 +46,7 @@ const DESKTOP: RowDensity = {
     indentPad: 'pl-11 pr-4 py-2',
     press: '',
     iconSize: 16,
+    trailingInset: 'pr-5',
 }
 
 export function useRowDensity(): RowDensity {
