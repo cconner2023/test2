@@ -65,6 +65,7 @@ export function useNoteEditor(config: NoteEditorConfig) {
 
     // --- Note content state ---
     const seed = restore ?? draft;
+    const [chiefComplaint, setChiefComplaint] = useState(seed?.chiefComplaint || (selectedSymptom?.text?.trim() ?? ''));
     const [note, setNote] = useState(seed?.hpi ?? '');
     const [previewNote, setPreviewNote] = useState('');
     const [peNote, setPeNote] = useState(seed?.peNote ?? '');
@@ -97,13 +98,13 @@ export function useNoteEditor(config: NoteEditorConfig) {
     // --- Preview note generation ---
     useEffect(() => {
         const result = generateNote(
-            { includeAlgorithm, includeDecisionMaking, assessmentNote, selectedDdx, customDdx, customNote: note, physicalExamNote: peNote, planNote, history },
+            { includeAlgorithm, includeDecisionMaking, assessmentNote, selectedDdx, customDdx, customNote: note, chiefComplaint, physicalExamNote: peNote, planNote, history },
             dispositionType,
             dispositionText,
             selectedSymptom,
         );
         setPreviewNote(result.fullNote);
-    }, [note, assessmentNote, selectedDdx, customDdx, peNote, planNote, history, generateNote, dispositionType, dispositionText, selectedSymptom, includeAlgorithm, includeDecisionMaking]);
+    }, [note, assessmentNote, selectedDdx, customDdx, peNote, planNote, history, chiefComplaint, generateNote, dispositionType, dispositionText, selectedSymptom, includeAlgorithm, includeDecisionMaking]);
 
     // --- Copy handler — confirmation is the shared CopiedModal, raised by copyWithHtml ---
     const handleCopy = useCallback((text: string) => {
@@ -208,6 +209,7 @@ export function useNoteEditor(config: NoteEditorConfig) {
 
     return {
         // Note state
+        chiefComplaint, setChiefComplaint,
         note, setNote, previewNote,
         peNote, setPeNote,
         peState, setPeState,

@@ -66,6 +66,8 @@ export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanel
                     subtitle="Auto-fill HPI, exam, and plan from your triage answers"
                     checked={seedOn}
                     onChange={toggleSeed}
+                    activeColor="text-tertiary"
+                    activeBg="bg-tertiary/10"
                     card
                 />
             )}
@@ -77,6 +79,7 @@ export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanel
                         icon={row.icon}
                         label={row.label}
                         subtitle={row.subtitle}
+                        tone="neutral"
                         onClick={() => onNavigate?.(row.navigateTo)}
                         className={`${tile} ${activeSubpage === row.navigateTo ? 'ring-1 ring-themeblue3/40 bg-themeblue3/8' : ''}`}
                         trailing={<ChevronRight size={16} className="text-tertiary shrink-0" />}
@@ -101,6 +104,8 @@ export const NoteContentPanel = ({ onNavigate, activeSubpage }: NoteContentPanel
                                 subtitle={m.isHome ? 'Home clinic' : 'Loaned clinic'}
                                 checked={m.subscribed}
                                 onChange={() => toggle(m.id)}
+                                activeColor="text-tertiary"
+                                activeBg="bg-tertiary/10"
                                 card
                             />
                         ))}

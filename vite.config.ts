@@ -9,6 +9,17 @@ import { createHash } from 'crypto'
 import { resolve } from 'path'
 import { hudSplashMarkup } from './src/lib/hudGeometry'
 
+let geocodeProxyOrigin = ''
+
+function originOf(value: unknown): string {
+  if (typeof value !== 'string' || !value) return ''
+  try {
+    return new URL(value).origin
+  } catch {
+    return ''
+  }
+}
+
 const APP_VERSION = '2.8.1'
 const BUILD_ID = 'A1'
 
@@ -61,6 +72,9 @@ export default defineConfig({
     react(),
     {
       name: 'html-version',
+      configResolved(config) {
+        geocodeProxyOrigin = originOf(config.env.VITE_GEOCODE_PROXY)
+      },
       transformIndexHtml(html, ctx) {
         let result = html.replace(/%APP_VERSION%/, APP_VERSION)
         // Bake the HUD splash from the shared geometry module (runs in dev +
@@ -84,7 +98,7 @@ export default defineConfig({
           const scriptHash = variants
             .map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`)
             .join(' ')
-          const mainCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' ${scriptHash}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://*.supabase.co https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com https://basemap.nationalmap.gov https://elevation-tiles-prod.s3.amazonaws.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://0daf8ce6b18f07da6c5bc070c4cdedaf.r2.cloudflarestorage.com https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com https://basemap.nationalmap.gov https://elevation-tiles-prod.s3.amazonaws.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseinstallations.googleapis.com wss://*.firebaseio.com https://fcmregistrations.googleapis.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';">`
+          const mainCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' ${scriptHash}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://*.supabase.co https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com https://basemap.nationalmap.gov https://elevation-tiles-prod.s3.amazonaws.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://0daf8ce6b18f07da6c5bc070c4cdedaf.r2.cloudflarestorage.com https://nominatim.openstreetmap.org https://photon.komoot.io${geocodeProxyOrigin ? ` ${geocodeProxyOrigin}` : ''} https://tiles.openfreemap.org https://*.tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com https://basemap.nationalmap.gov https://elevation-tiles-prod.s3.amazonaws.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseinstallations.googleapis.com wss://*.firebaseio.com https://fcmregistrations.googleapis.com; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';">`
           const intakeCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://0daf8ce6b18f07da6c5bc070c4cdedaf.r2.cloudflarestorage.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">`
           result = result.replace('<!--CSP_PLACEHOLDER-->', isIntake ? intakeCsp : mainCsp)
         } else {

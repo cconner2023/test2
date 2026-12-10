@@ -8,6 +8,8 @@ export const Z = {
   POPOVER: 80,  // anchor-based pickers (above modals so they nest)
   TOUR: 90,     // tour spotlight
   CALL: 100,    // full-screen call UI — above everything (publishes its own ceiling so in-call dialogs stack)
+  UPDATE: 110,  // service-worker update prompt — mounted outside LockGate, above the call UI and every lock
+  BOOT: 10050,  // boot-time blockers that must clear the HTML splash (index.html z-index 9999)
 } as const
 
 /** Geometry + skin of the floating bottom sheet card. Any surface that has to read

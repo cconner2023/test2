@@ -11,12 +11,14 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { flushPendingVaultSends } from '../lib/signal/vaultSend'
 
 export type UnavailableReason = 'no_device' | 'no_keys'
 
-const RECHECK_DELAYS_MS = [5_000, 15_000]
+const RECHECK_DELAYS_MS = [5_000, 15_000, 45_000, 120_000]
 const CACHE_KEY = 'adtmc_peer_availability'
 const FRESH_MS = 10 * 60 * 1000
+const UNAVAILABLE_FRESH_MS = 20 * 1000
 /** Sorted peer-set key -> last server check (ms). Memory-only: a reload re-checks. */
 const checkedAt = new Map<string, number>()
 
@@ -144,8 +146,14 @@ export function usePeerAvailability(medicIds: string[]): Map<string, Unavailable
       // Persist before the cancel check: the FRESH_MS memo skips the next mount's
       // fetch, so that mount must find this answer in the cache.
       writeCache(serverMap)
+      if (serverMap.size > 0) {
+        checkedAt.set(key, Date.now() - FRESH_MS + UNAVAILABLE_FRESH_MS)
+      }
       const nowAvailable = sorted.filter(id => !serverMap.has(id))
-      if (nowAvailable.length > 0) evictFromCache(nowAvailable)
+      if (nowAvailable.length > 0) {
+        evictFromCache(nowAvailable)
+        void flushPendingVaultSends().catch(() => {})
+      }
       if (cancelled) return
 
       // Silent update — only set state if data actually changed
@@ -174,7 +182,10 @@ export function usePeerAvailability(medicIds: string[]): Map<string, Unavailable
               currentMap = refreshed
               writeCache(refreshed)
               const resolved = stillUnavailable.filter(id => !refreshed.has(id))
-              if (resolved.length > 0) evictFromCache(resolved)
+              if (resolved.length > 0) {
+                evictFromCache(resolved)
+                void flushPendingVaultSends().catch(() => {})
+              }
               setUnavailableMap(refreshed)
             }
           }, delay)

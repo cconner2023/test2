@@ -16,6 +16,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string
   variant?: 'danger' | 'warning' | 'success' | 'primary'
   processing?: boolean
+  processingLabel?: string
   onConfirm?: () => void
   onCancel: () => void
   /** When true, renders as a read-only notification (single dismiss button). */
@@ -136,6 +137,7 @@ export function ConfirmDialog({
   cancelLabel,
   variant = 'danger',
   processing,
+  processingLabel = 'Processing...',
   onConfirm,
   onCancel,
   notifyOnly,
@@ -194,7 +196,7 @@ export function ConfirmDialog({
             disabled={processing || inputBlocked}
             className={`w-full py-2 rounded-full text-[11pt] font-medium text-white active:scale-95 transition-all ${styles.confirmBtn} ${processing || inputBlocked ? 'opacity-60' : ''}`}
           >
-            {processing ? 'Processing...' : confirmLabel}
+            {processing ? processingLabel : confirmLabel}
           </button>
         )}
         <button

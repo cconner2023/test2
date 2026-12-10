@@ -71,6 +71,14 @@ describe('getRequestStatus', () => {
     expect(getRequestStatus(msgs, userId)).toBe('received')
   })
 
+  it('returns "accepted" when both sides sent a request', () => {
+    const msgs = [
+      makeMsg({ senderId: userId, messageType: 'request' }),
+      makeMsg({ senderId: 'bob', recipientId: userId, messageType: 'request' }),
+    ]
+    expect(getRequestStatus(msgs, userId)).toBe('accepted')
+  })
+
   it('returns "accepted" when any request-accepted exists', () => {
     const msgs = [
       makeMsg({ senderId: 'bob', messageType: 'request' }),

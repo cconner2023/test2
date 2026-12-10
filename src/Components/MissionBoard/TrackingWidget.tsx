@@ -4,6 +4,7 @@ import { useTrackingBoardData } from '../../Hooks/useTrackingBoardData'
 import { useTrackingWrite } from '../../Hooks/useTrackingWrite'
 import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useAuthStore } from '../../stores/useAuthStore'
+import { useCalendarStore } from '../../stores/useCalendarStore'
 import {
   boardEntries, sinceAt, isComplete, moveData, transitData, placeLabel, destinationLabel,
   type TrackingEntry,
@@ -15,6 +16,7 @@ import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { EmptyState } from '@/Components/primitives/EmptyState'
+import { SkeletonRows } from '@/Components/primitives/Skeleton'
 
 const ROW_LIMIT = 5
 
@@ -49,6 +51,7 @@ export function TrackingWidget() {
   const openTrackingCheckIn = useNavigationStore(s => s.openTrackingCheckIn)
   const open = () => setShowTrackingBoardDrawer(true)
   const { viewerId, originFilter, net, events } = useTrackingBoardData(true)
+  const calendarHydrated = useCalendarStore(s => s.hydrated)
   const { updateEntry, deleteEntry } = useTrackingWrite()
   const ownRank = useAuthStore(s => s.profile?.rank) ?? ''
   const ownLast = useAuthStore(s => s.profile?.lastName) ?? ''
@@ -74,14 +77,15 @@ export function TrackingWidget() {
 
   const menuItems = (e: TrackingEntry) => buildTrackingMenuItems(e, {
     onEdit: x => openTrackingEntry(x.id),
-    onMove: (x, to) => { void updateEntry(x.id, d => moveData(d, to, Date.now())) },
-    onTransit: (x, to) => { void updateEntry(x.id, d => transitData(d, to, me, Date.now())) },
+    onMove: (x, to) => { void updateEntry(x.id, d => moveData(d, to, Date.now()), 'move') },
+    onTransit: (x, to) => { void updateEntry(x.id, d => transitData(d, to, me, Date.now()), to ? 'transit' : undefined) },
     onDelete: setPendingDelete,
     net,
     viewerId,
   })
 
   if (total === 0) {
+    if (!calendarHydrated) return <SkeletonRows count={2} variant="text" />
     return <EmptyState title="No patients on the board" action={action} bordered={false} />
   }
 

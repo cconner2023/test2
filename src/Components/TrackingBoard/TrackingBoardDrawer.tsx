@@ -101,9 +101,9 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const deleteEntry = (entry: TrackingEntry) => removeEntry(entry.id)
 
     const moveEntry = (entry: TrackingEntry, to: TrackingTarget, at = Date.now()) =>
-        updateEntry(entry.id, d => moveData(d, to, at))
+        updateEntry(entry.id, d => moveData(d, to, at), 'move')
     const transitEntry = (entry: TrackingEntry, to: LinkedFeatureRef | null, at = Date.now()) =>
-        updateEntry(entry.id, d => transitData(d, to, me, at))
+        updateEntry(entry.id, d => transitData(d, to, me, at), to ? 'transit' : undefined)
 
     const runAction = async (apply: () => Promise<void> | void, closeAfter = false) => {
         setBusy(true)
@@ -198,8 +198,8 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             if (failed.length === 0) return
             const which = failed.map(d => d.brn).filter(Boolean).join(', ')
             emitErrorToast(
-                failed.length > 1 ? `Couldn’t check in ${failed.length} BRNs` : 'Couldn’t check in',
-                `${which || 'The check-in'} stayed on this device. It sends when the connection is back.`,
+                failed.length > 1 ? `Couldn’t post ${failed.length} items` : 'Couldn’t post',
+                `${which || 'The item'} didn't post to the network. It's saved locally and will queue when you're connected.`,
             )
         })
     }

@@ -13,6 +13,7 @@ import { logError } from '../Utilities/ErrorHandler'
 interface SavedNotesState {
   notes: SavedNote[]
   ownerId: string | null
+  hydrated: boolean
   load: (userId: string | null) => Promise<void>
   /** Resolves the id on success; null after showing the failure to the user. */
   save: (note: Omit<SavedNote, 'id' | 'savedAt'> & { id?: string }) => Promise<string | null>
@@ -22,6 +23,7 @@ interface SavedNotesState {
 export const useSavedNotesStore = create<SavedNotesState>((set, get) => ({
   notes: [],
   ownerId: null,
+  hydrated: false,
 
   load: async (userId) => {
     set({ ownerId: userId })
@@ -30,6 +32,8 @@ export const useSavedNotesStore = create<SavedNotesState>((set, get) => ({
       if (get().ownerId === userId) set({ notes })
     } catch (e) {
       logError('useSavedNotesStore.load', e)
+    } finally {
+      if (get().ownerId === userId) set({ hydrated: true })
     }
   },
 

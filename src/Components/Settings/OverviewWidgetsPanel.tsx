@@ -1,25 +1,27 @@
-import { LayoutDashboard, Map, CalendarDays, ClipboardList, Package, MessageSquare, FileText } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { useCallback, useMemo } from 'react'
+import { LayoutDashboard } from 'lucide-react'
 import { useUserProfile } from '../../Hooks/useUserProfile'
 import { useFeatureGate } from '../../lib/featureGate'
 import type { OverviewWidgetId } from '../../Data/User'
 import { OVERVIEW_WIDGET_META } from '../../Data/User'
 import { ToggleSwitch } from './ToggleSwitch'
 import { SettingsRow, SettingsToggleRow } from './SettingsToggleRow'
-import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
 import { MetaBadge } from '@/Components/primitives/MetaBadge'
+import { ClusterRosterSection } from '../ClusterRosterSection'
+import type { SubCluster } from '../../lib/subClusterService'
 import { SettingsPage, SettingsColumn } from './SettingsPage'
 
-const WIDGET_ICONS: Record<OverviewWidgetId, LucideIcon> = {
-    'map-overlay': Map,
-    'week-view':   CalendarDays,
-    'tracking':    ClipboardList,
-    'property':    Package,
-    'messages':    MessageSquare,
-    'saved-notes': FileText,
-}
+const WIDGET_GROUPS: Array<{ id: string; name: string; ids: OverviewWidgetId[] }> = [
+    { id: 'clinical',   name: 'Clinical',   ids: ['tracking', 'saved-notes'] },
+    { id: 'operations', name: 'Operations', ids: ['week-view', 'map-overlay', 'property'] },
+    { id: 'comms',      name: 'Comms',      ids: ['messages'] },
+]
 
-const WIDGET_ORDER: OverviewWidgetId[] = ['week-view', 'tracking', 'map-overlay', 'property', 'messages', 'saved-notes']
+const WIDGET_GROUP_OF = Object.fromEntries(
+    WIDGET_GROUPS.flatMap(g => g.ids.map(id => [id, g.id]))
+) as Record<OverviewWidgetId, string>
+
+const WIDGET_ORDER: OverviewWidgetId[] = WIDGET_GROUPS.flatMap(g => g.ids)
 
 const DEFAULT_WIDGETS: OverviewWidgetId[] = ['week-view', 'messages']
 
@@ -27,9 +29,15 @@ export function OverviewWidgetsPanel() {
     const { profile, updateProfile, syncProfileField } = useUserProfile()
     const showProperty = useFeatureGate('propertyAccountability')
     const showTracking = useFeatureGate('trackingBoard')
-    const widgetOrder = WIDGET_ORDER
+    const widgetOrder = useMemo(() => WIDGET_ORDER
         .filter(id => id !== 'property' || showProperty)
-        .filter(id => id !== 'tracking' || showTracking)
+        .filter(id => id !== 'tracking' || showTracking), [showProperty, showTracking])
+
+    const groupUnits = useMemo<SubCluster[]>(() => WIDGET_GROUPS
+        .filter(g => g.ids.some(id => widgetOrder.includes(id)))
+        .map(g => ({ id: g.id, clinic_id: '', name: g.name, created_at: '' })), [widgetOrder])
+
+    const groupOf = useCallback((id: OverviewWidgetId) => WIDGET_GROUP_OF[id], [])
 
     const isVisible = profile.overviewWidgets !== null
     const VALID_IDS = new Set<string>(widgetOrder)
@@ -78,34 +86,29 @@ export function OverviewWidgetsPanel() {
 
             <SettingsColumn>
                 {isVisible && (
-                    <div className="order-3">
-                        <SectionHeader trailing={<p className="text-[9pt] text-tertiary">{active.length} / {widgetOrder.length}</p>}>
-                            Widgets
-                        </SectionHeader>
-                        <SectionCard>
-                            {widgetOrder.map((id, idx) => {
-                                const meta = OVERVIEW_WIDGET_META[id]
-                                const isOn = active.includes(id)
-                                const isDisabled = !!meta.disabled
-
-                                return (
-                                    <SettingsRow
-                                        key={id}
-                                        icon={WIDGET_ICONS[id]}
-                                        label={meta.label}
-                                        subtitle={meta.subtitle}
-                                        on={isOn}
-                                        onClick={() => { if (!meta.disabled) toggleWidget(id) }}
-                                        disabled={isDisabled && !isOn}
-                                        divided={idx > 0}
-                                        trailing={meta.disabled
-                                            ? <MetaBadge>Soon</MetaBadge>
-                                            : <ToggleSwitch checked={isOn} />}
-                                    />
-                                )
-                            })}
-                        </SectionCard>
-                    </div>
+                    <ClusterRosterSection<OverviewWidgetId>
+                        className="order-3"
+                        title="Widgets"
+                        subUnits={groupUnits}
+                        members={widgetOrder}
+                        subUnitIdOf={groupOf}
+                        itemsClassName="divide-y divide-tertiary/10"
+                        renderItem={(id) => {
+                            const meta = OVERVIEW_WIDGET_META[id]
+                            const isOn = active.includes(id)
+                            return (
+                                <SettingsRow
+                                    key={id}
+                                    label={meta.label}
+                                    onClick={() => { if (!meta.disabled) toggleWidget(id) }}
+                                    disabled={!!meta.disabled && !isOn}
+                                    trailing={meta.disabled
+                                        ? <MetaBadge>Soon</MetaBadge>
+                                        : <ToggleSwitch checked={isOn} />}
+                                />
+                            )
+                        }}
+                    />
                 )}
             </SettingsColumn>
         </SettingsPage>

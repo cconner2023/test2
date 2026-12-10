@@ -32,7 +32,7 @@ interface PaneStackProps {
   width?: number
 }
 
-function paneFooter(stack: StackController) {
+export function paneFooter(stack: StackController) {
   return stack.footer || stack.rightFooter ? (
     <div className="flex items-center justify-between gap-2 py-1">
       {stack.footer ?? <div />}

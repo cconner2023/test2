@@ -53,6 +53,7 @@ export function MobileGlobalSearch({ isOpen, value, onClose, results, isSearchin
               isSearching={takeover ? !!takeover.isSearching : isSearching}
               blankState={takeover?.blankState}
               footer={takeover?.footer}
+              hideIcons={takeover?.hideIcons}
             />
           </div>
         </div>

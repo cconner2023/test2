@@ -4,8 +4,6 @@ import { getBlockByKey } from '../../Data/PhysicalExamData'
 import type { ProviderNoteTemplate, TextExpander, PlanOrderSet } from '../../Data/User'
 import { PLAN_ORDER_LABELS } from '../../Data/User'
 
-// ── Text / order-set resolution (moved from ProviderTemplateList) ────────────
-
 function resolveText(
   text: string | undefined,
   abbrs: string[] | undefined,
@@ -74,14 +72,6 @@ function buildPreviewSections(
   return sections
 }
 
-// ── Detail body (headerless) ─────────────────────────────────────────────────
-
-/**
- * Scrollable preview of a template's resolved sections — no header. The desktop
- * right-pane stack supplies its own chrome (title + Edit/Apply pills) around this,
- * so the body is shared between the standalone ProviderTemplateDetail and the pane
- * `detail` screen.
- */
 export function TemplateDetailBody({
   template, expanders, orderSets,
 }: {
@@ -103,8 +93,6 @@ export function TemplateDetailBody({
     <p className="text-[10pt] text-tertiary">Empty template</p>
   );
 }
-
-// ── Detail pane ──────────────────────────────────────────────────────────────
 
 interface ProviderTemplateDetailProps {
   template: ProviderNoteTemplate

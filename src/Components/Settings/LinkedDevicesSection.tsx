@@ -167,16 +167,6 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
     }
   }, [broadcastError, qrClearResult])
 
-  const activityInfo = (lastActiveAt: string) => {
-    const diffMs = Date.now() - new Date(lastActiveAt).getTime()
-    const hours = diffMs / (1000 * 60 * 60)
-    const days = hours / 24
-
-    if (hours < 24) return { color: 'bg-themegreen', label: formatRelative(diffMs) }
-    if (days < 7) return { color: 'bg-themeyellow', label: formatRelative(diffMs) }
-    return { color: 'bg-tertiary/30', label: formatRelative(diffMs) }
-  }
-
   const isPrimary = deviceRole === 'primary'
   const otherDevicesExist = devices.some((d) => d.deviceId !== localDeviceId)
 
@@ -204,7 +194,6 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
           {devices.map((device, idx) => {
             const isCurrent = device.deviceId === localDeviceId
             const isVault = device.deviceId === VAULT_DEVICE_ID
-            const activity = activityInfo(device.lastActiveAt)
             const shortId = device.deviceId.slice(0, 8)
 
             return (
@@ -223,14 +212,11 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
                 )}
                 subtitle={
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className={`inline-block w-1.5 h-1.5 rounded-full ${activity.color}`} />
-                    <span>{activity.label}</span>
                     {isCurrent && (<>
-                      <span>&middot;</span>
                       <span className="font-medium text-themeblue2">This device</span>
+                      <span>&middot;</span>
                     </>)}
-                    {isVault && (<><span>&middot;</span><span>Vault</span></>)}
-                    <span>&middot;</span>
+                    {isVault && (<><span>Vault</span><span>&middot;</span></>)}
                     <span className="font-mono">{shortId}</span>
                   </span>
                 }
@@ -303,7 +289,7 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
                   label="Link a device"
                   subtitle="Scan a QR code shown on another device's login screen"
                   onClick={startScan}
-                  onBg="bg-themeblue2/10"
+                  tone="neutral"
                 />
               </SectionCard>
             )}
@@ -379,16 +365,4 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
       />
     </>
   )
-}
-
-function formatRelative(ms: number): string {
-  const seconds = Math.floor(ms / 1000)
-  if (seconds < 60) return 'just now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days}d ago`
-  return `${Math.floor(days / 30)}mo ago`
 }

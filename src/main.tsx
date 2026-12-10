@@ -1,15 +1,16 @@
 // Must stay first: patches console before any module binds it (see diagLog.ts).
-import { diag } from './lib/diagLog'
+import './lib/diagLog'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isFramed } from './lib/frameGuard'
 import './index.css'
 import App from './App.tsx'
 import { initSW } from './lib/swService.ts'
+import { holdBoot } from './lib/bootGate'
 import { startViewportInsetTracking } from './lib/viewportInsets'
 
-// Register service worker immediately — before React mounts so update detection
-// works even when the user is on the login screen.
+holdBoot('auth', 'data', 'update')
+
 initSW()
 
 // Clean up legacy service worker and cache from old test2 deployment
@@ -74,31 +75,3 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
-
-// Expose splash dismissal for React (called by LockGate when auth settles)
-// Enforce a minimum display time so fast auth doesn't cause a flash.
-// Patch reloads hold longer so the "Applying patch…" splash (set by the
-// index.html inline script, which flagged window.__patchReload) is visible
-// long enough to read as intentional rather than a glitch.
-const PATCH_RELOAD = (window as unknown as { __patchReload?: boolean }).__patchReload === true
-const SPLASH_MIN_MS = PATCH_RELOAD ? 2200 : 800
-const splashStart = performance.now()
-;(window as unknown as { dismissSplash: () => void }).dismissSplash = () => {
-  const splashEl = document.getElementById('splash')
-  if (!splashEl) return
-  const elapsed = performance.now() - splashStart
-  const remaining = Math.max(0, SPLASH_MIN_MS - elapsed)
-  setTimeout(() => {
-    splashEl.classList.add('splash-out')
-    splashEl.addEventListener('transitionend', () => splashEl.remove(), { once: true })
-    // Fallback removal if transitionend doesn't fire
-    setTimeout(() => { if (splashEl.parentNode) splashEl.remove() }, 500)
-  }, remaining)
-  diag('boot', `splash dismissed at ${Math.round(elapsed)}ms`)
-}
-
-// A cold load that never settles auth leaves the splash up with no error —
-// record it so the diagnostics pill surfaces.
-setTimeout(() => {
-  if (document.getElementById('splash')) diag('error', 'boot stall: splash still up after 15s')
-}, 15_000)

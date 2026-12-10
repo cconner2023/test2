@@ -7,7 +7,7 @@ import { ToggleSwitch } from './ToggleSwitch';
 export type SettingsRowTone = 'default' | 'neutral' | 'danger' | 'danger-quiet';
 
 interface SettingsRowProps {
-    icon: LucideIcon;
+    icon?: LucideIcon;
     label: ReactNode;
     subtitle?: ReactNode;
     on?: boolean;
@@ -65,7 +65,7 @@ export function SettingsRow({
 
     const body = (
         <>
-            {d.isMobile ? (
+            {Icon && (d.isMobile ? (
                 <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
                     <Icon size={d.iconSize} className={iconTone} />
                 </span>
@@ -73,7 +73,7 @@ export function SettingsRow({
                 <span className="w-5 shrink-0 flex items-center justify-center">
                     <Icon size={d.iconSize} className={iconTone} />
                 </span>
-            )}
+            ))}
             <span className="flex-1 min-w-0 text-left">
                 <span className={`block truncate font-medium ${d.label} ${labelTone}`}>
                     {label}
@@ -94,7 +94,7 @@ export function SettingsRow({
 }
 
 interface SettingsToggleRowProps {
-    icon: LucideIcon;
+    icon?: LucideIcon;
     label: ReactNode;
     subtitle?: ReactNode;
     checked: boolean;

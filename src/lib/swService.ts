@@ -13,6 +13,15 @@ const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000
 /** Floor between resume-triggered update checks (visibilitychange can flap). */
 const RESUME_CHECK_MIN_GAP_MS = 30 * 1000
 const UPDATE_DISMISS_TIMEOUT_MS = 60 * 60 * 1000
+const BOOT_UPDATE_WINDOW_MS = 2000
+
+let settleBoot: (() => void) | null = null
+export const bootUpdateSettled: Promise<void> = new Promise(resolve => { settleBoot = resolve })
+
+function settleBootUpdate(): void {
+  settleBoot?.()
+  settleBoot = null
+}
 
 export interface SWState {
   updateAvailable: boolean
@@ -104,6 +113,8 @@ export function initSW(): void {
   if (_initialized) return
   _initialized = true
 
+  setTimeout(settleBootUpdate, BOOT_UPDATE_WINDOW_MS)
+
   const update = registerSW({
     immediate: true,
     async onNeedRefresh() {
@@ -119,6 +130,7 @@ export function initSW(): void {
         logger.warn('Could not fetch version.json', e)
       }
       patch({ updateAvailable: true })
+      settleBootUpdate()
     },
     onOfflineReady() {
       logger.info('App ready to work offline')
@@ -127,7 +139,13 @@ export function initSW(): void {
     onRegistered(r) {
       logger.info('Service Worker registered:', r?.scope)
       patch({ registration: r })
+      if (!r) settleBootUpdate()
       if (r) {
+        void (async () => {
+          await r.update().catch(() => {})
+          if (r.installing || r.waiting) return
+          setTimeout(settleBootUpdate, 300)
+        })()
         setInterval(() => {
           logger.debug('Checking for updates...')
           r.update().catch(() => {})
@@ -149,6 +167,7 @@ export function initSW(): void {
     },
     onRegisterError(error) {
       logger.error('Service Worker registration failed:', error)
+      settleBootUpdate()
     },
   })
 

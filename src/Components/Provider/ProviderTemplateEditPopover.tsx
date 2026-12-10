@@ -16,8 +16,6 @@ import type { StackNav, StackScreen } from '@/Components/stackNav';
 import { TextInput } from '@/Components/primitives/FormInputs';
 import { FooterPill } from '@/Components/primitives/FooterPill'
 
-// ── Legacy → plain text resolution ──────────────────────────────────────────
-
 function mergeLegacyText(
     abbrs: string[] | undefined,
     legacyAbbr: string | undefined,
@@ -52,29 +50,11 @@ interface Props {
     state: EditState | null;
     onClose: () => void;
     onSave: (entry: ProviderNoteTemplate, isNew: boolean) => void;
-    /** Omit to hide the footer Delete — used where the host already offers delete
-     *  (the provider drawer's template tree ellipsis). Settings passes it (no other
-     *  delete affordance there). */
     onDelete?: (id: string) => void;
-    /** Override the base z-index tier. Bump above the Templates Sheet
-     *  (body portal at z-[1200]) when launched from the mobile picker; the
-     *  nested PE/Plan overlays auto-bump above this via the overlay stack. */
     zIndex?: number;
-    /** Desktop Settings: morph into the host card's slot instead of floating. */
     cardHost?: CardMorphHost;
 }
 
-/**
- * Shell-agnostic editor screens for the provider-template editor (name + HPI/PE/
- * Assessment/Plan, with PE + Plan as drill screens). Extracted so BOTH the
- * OverlayStack popover (mobile picker + Settings) AND the desktop right-pane
- * useStack surface (ProviderDrawer Case A) mount the identical editor — one source
- * of truth for the field state, save/delete, and the PE/Plan drills.
- *
- * Screen keys: `editor` (root) → drills to `pe` / `plan`. Compose these into a
- * larger `screens` map (the pane merges them with detail/section/output) — the keys
- * won't collide as long as the host namespaces its own screens.
- */
 export function useProviderTemplateEditorScreens({
     state, onSave, onDelete,
 }: {
@@ -104,8 +84,6 @@ export function useProviderTemplateEditorScreens({
             setHpiText(mergeLegacyText(t.hpiExpanderAbbrs, t.hpiExpanderAbbr, t.hpiText));
             const peKeys = t.peBlockKeys ?? [];
             setPeBlockKeys(peKeys);
-            // Seed findings from the template (legacy templates lack peItems → empty,
-            // and apply/edit fall back to all-normal defaults per system).
             setPeState(peKeys.length ? makeTemplatePEState(peKeys, t.peItems ?? {}) : null);
             setAssessText(mergeLegacyText(t.assessmentExpanderAbbrs, t.assessmentExpanderAbbr, t.assessmentText));
             const resolvedPlan = resolveLegacyPlanText(t, orderSets);
@@ -128,9 +106,6 @@ export function useProviderTemplateEditorScreens({
 
     const handleSave = () => {
         if (!canSave) return;
-        // Persist findings only for systems the provider actually configured (normal
-        // chips / abnormals / free text); untouched systems are omitted so apply
-        // defaults them to all-normal (the prior template behavior).
         const configuredPeItems: Record<string, PEItemState> = {};
         if (peState) {
             for (const [key, item] of Object.entries(peState.items)) {
@@ -150,20 +125,13 @@ export function useProviderTemplateEditorScreens({
 
     const planLineCount = planText.trim() ? planText.split('\n').filter(l => l.trim()).length : 0;
 
-    // PE + Plan reuse the drawer's OWN established pane flows, bound to TEMPLATE-local
-    // state — never the note. onPeNoteChange is a no-op (the template stores peState,
-    // not generated text); planText tracks the generated plan. keyPrefix='tmpl-'
-    // namespaces the PE screen keys so the desktop pane can merge these alongside the
-    // note-flow's own s-pe/s-pe-block without collision.
-    // The PE flow's Accept/last-remove call onClose → we pop back to the cards screen
-    // via the nav captured when it renders.
     const peNavRef = useRef<StackNav | null>(null);
     const { screens: pePaneScreens, reorder: reorderPe } = usePEPaneScreens({
         peState,
         selectedBlockKeys: peBlockKeys,
         onPeStateChange: setPeState,
         onBlockKeysChange: setPeBlockKeys,
-        onPeNoteChange: () => { /* template stores peState, not note text */ },
+        onPeNoteChange: () => {},
         onClose: () => peNavRef.current?.pop(),
         keyPrefix: 'tmpl-',
     });
@@ -174,22 +142,16 @@ export function useProviderTemplateEditorScreens({
         orderSets,
         onPlanStateChange: setPlanState,
         onPlanNoteChange: setPlanText,
-        onClose: () => { /* Done overridden per-screen to nav.pop */ },
+        onClose: () => {},
     });
 
-    // Drill screens close by popping back to the editor (not closing the overlay).
     const drillDone = (_: unknown, nav: StackNav) => (
         <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={() => nav.pop()} />
     );
 
-    // PE + Plan are drill-down screens of the same editor card; back pops to the
-    // editor. They borrow the drawer's pane screens (render + state) and override
-    // Done to pop.
     const screens: Record<string, StackScreen> = {
         editor: {
             title: isEdit ? 'Edit template' : 'New template',
-            // Save rides the header as a Check pill (section-editor primitive); shown
-            // only once the name qualifies (no dimmed/disabled actions).
             headerActions: canSave
                 ? <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />
                 : null,
@@ -226,8 +188,6 @@ export function useProviderTemplateEditorScreens({
                 </div>
             ),
         },
-        // PE cards (selected systems) — the established detailed flow: add via the
-        // selector, tap a card to edit that system's findings, drag to reorder.
         pe: {
             title: 'Physical Exam',
             maxWidth: 560,
@@ -258,12 +218,6 @@ export function useProviderTemplateEditorScreens({
     return { screens, isOpen };
 }
 
-/**
- * Lifted OverlayStack popover for the mobile Templates picker + Settings panel.
- * Desktop Settings passes `cardHost` so it morphs into the Provider Templates card;
- * the ProviderDrawer mounts the same editor via its own pane stack
- * (useProviderTemplateEditorScreens) instead.
- */
 export function ProviderTemplateEditPopover({ state, onClose, onSave, onDelete, zIndex, cardHost }: Props) {
     const { screens, isOpen } = useProviderTemplateEditorScreens({ state, onSave, onDelete });
     return (
@@ -280,12 +234,6 @@ export function ProviderTemplateEditPopover({ state, onClose, onSave, onDelete, 
     );
 }
 
-// ── Row primitives ──────────────────────────────────────────────────────────
-
-// Routes through TextSectionEditor (the note's pane editor) so authoring a template's
-// HPI / Assessment is text-template aware exactly like writing the note itself —
-// abbreviation expansion, fill sessions, and the bracket browse trigger. A plain
-// TextArea here silently dropped all three.
 function RowTextarea({
     label, value, onChange, placeholder,
 }: {
@@ -310,8 +258,6 @@ function RowTextarea({
     );
 }
 
-// Drill row for PE / Plan — no icon; the label wears the same section-title style
-// as RowTextarea (HPI / Assessment) so all four sections read as one stack.
 function DrillRow({
     label, preview, onTap,
 }: {

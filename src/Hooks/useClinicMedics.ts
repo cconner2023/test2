@@ -31,6 +31,7 @@ interface ClinicMedicsState {
   fetchedKey: string | null
   /** IDB cache hydrated at least once this session. */
   hydrated: boolean
+  cacheLoaded: boolean
 }
 
 const useClinicMedicsStore = create<ClinicMedicsState>(() => ({
@@ -39,6 +40,7 @@ const useClinicMedicsStore = create<ClinicMedicsState>(() => ({
   error: null,
   fetchedKey: null,
   hydrated: false,
+  cacheLoaded: false,
 }))
 
 // Single in-flight network refresh, shared so concurrent mounts don't stack RPCs.
@@ -48,7 +50,7 @@ let generation = 0
 export function resetClinicMedics(): void {
   generation++
   inflight = null
-  useClinicMedicsStore.setState({ medics: [], loading: false, error: null, fetchedKey: null, hydrated: false })
+  useClinicMedicsStore.setState({ medics: [], loading: false, error: null, fetchedKey: null, hydrated: false, cacheLoaded: false })
 }
 
 function toAvatarBlob(value: unknown): AvatarBlob | null {
@@ -177,6 +179,7 @@ async function ensureClinicMedics(userId: string, key: string, force = false): P
       logger.info(`Loaded ${cached.length} medics from cache`)
       useClinicMedicsStore.setState({ medics: cached })
     }
+    if (gen === generation) useClinicMedicsStore.setState({ cacheLoaded: true })
   }
 
   if (!force && useClinicMedicsStore.getState().fetchedKey === key) return // already fresh this generation
@@ -208,4 +211,8 @@ export function useClinicMedics() {
   }, [userId, usersGen])
 
   return { medics, loading, error, refresh }
+}
+
+export function useClinicMedicsCacheLoaded(): boolean {
+  return useClinicMedicsStore(s => s.cacheLoaded)
 }

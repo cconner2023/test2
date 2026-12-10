@@ -7,31 +7,14 @@ import { QuestionCard } from './QuestionCard';
 import { ScreenerDrawer } from './ScreenerDrawer';
 import { getColorClasses } from '../Utilities/ColorUtilities';
 import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard';
-import { AlgorithmTrace, type TraceNode } from './AlgorithmTrace';
+import { AlgorithmTrace } from './AlgorithmTrace';
+import { traceNodesFor } from '../Utilities/algorithmTrace';
 import { ALGORITHM_TIMING } from '../Utilities/constants';
 import { useNavigationStore } from '../stores/useNavigationStore';
 import type { subCatDataTypes } from '../Types/CatTypes';
-import type { AlgorithmOptions } from '../Types/AlgorithmTypes';
-import type { CardState } from '../Hooks/useAlgorithm';
 import { ActionPill } from '@/Components/primitives/ActionPill'
 
-const ACTION_CODE: Record<string, string> = {
-    'performed': 'DONE',
-    'deferred-pending': 'DEFER',
-    'deferred-stop': 'STOP',
-};
-
-function traceCode(question: AlgorithmOptions, card: CardState): string | undefined {
-    if (question.type === 'action') {
-        if (question.screenerConfig) return card.completedScreenerId ? 'SCRN' : undefined;
-        if (card.actionStatus === 'deferred-continue') return card.pendingAfter !== undefined ? 'CONT' : 'DEFER';
-        return card.actionStatus ? ACTION_CODE[card.actionStatus] : undefined;
-    }
-    return card.answer ? card.answer.text.toUpperCase().slice(0, 10) : undefined;
-}
-
 interface AlgorithmPageProps {
-    /** Held symptom while the page animates out after store clears it. */
     heldSymptom?: subCatDataTypes | null
 }
 
@@ -47,7 +30,6 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
     const initialScrollDone = useRef(false);
     const transitionIdRef = useRef(0);
     const pendingRevealRef = useRef<number | null>(null);
-    // Also the reveal hold — new cards stay paused on their hidden frame while true
     const [isTransitioning, setIsTransitioning] = useState(false);
 
     const algorithm = AlgorithmData.find(algo => algo.id === selectedSymptom?.icon);
@@ -63,13 +45,8 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
         setActionStatus,
     } = useAlgorithm(algorithmOptions);
 
-
-    // Screener drawer state
     const [openScreenerCardIndex, setOpenScreenerCardIndex] = useState<number | null>(null);
 
-    // Scroll the marker into view only if it's below the fold, then release the
-    // reveal hold once the scroll settles. Stale transitions (superseded by a
-    // newer tap) bail so they can't release a newer hold early.
     const scrollThenReveal = useCallback((id: number) => {
         if (id !== transitionIdRef.current) return;
         const marker = markerRef.current;
@@ -93,7 +70,6 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
             clearTimeout(fallback);
             if (id === transitionIdRef.current) setIsTransitioning(false);
         };
-        // scrollend isn't on older iOS Safari — the timeout covers it
         const fallback = setTimeout(reveal, ALGORITHM_TIMING.SCROLL_SETTLE_FALLBACK);
         container.addEventListener('scrollend', reveal);
         container.scrollTo({ top: container.scrollTop + overflow, behavior: 'smooth' });
@@ -105,9 +81,6 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
         scrollThenReveal(id);
     }, [scrollThenReveal]);
 
-    // Sequence: trace draws → scroll (if needed) → new card fades up.
-    // Must be called in the same handler as the state change that mounts new
-    // cards so the hold is on before their animation starts.
     const beginTransition = useCallback(() => {
         const id = ++transitionIdRef.current;
         pendingRevealRef.current = id;
@@ -129,13 +102,11 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
         hookHandleQuestionOption(cardIndex, optionIndex);
     }, [beginTransition, hookHandleQuestionOption]);
 
-    // Action status wrapper — triggers animation when pending cards are revealed
     const handleActionStatus = useCallback((cardIndex: number, status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop') => {
         beginTransition();
         setActionStatus(cardIndex, status);
     }, [beginTransition, setActionStatus]);
 
-    // Screener handlers
     const handleOpenScreener = useCallback((cardIndex: number) => {
         setOpenScreenerCardIndex(cardIndex);
     }, []);
@@ -152,7 +123,6 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
         setOpenScreenerCardIndex(null);
     }, []);
 
-    // Handle expand note - opens WriteNotePage via the navigation store
     const handleExpandNote = () => {
         if (!currentDisposition || !selectedSymptom) return;
 
@@ -167,12 +137,14 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
         });
     };
 
-    // Reset initial scroll flag when algorithm changes
     useEffect(() => {
         initialScrollDone.current = false;
     }, [selectedSymptom?.id, algorithm]);
 
-    // Initial scroll when algorithm loads
+    useEffect(() => {
+        if (!liveSymptom) setOpenScreenerCardIndex(null);
+    }, [liveSymptom]);
+
     useEffect(() => {
         if (selectedSymptom && algorithm && !initialScrollDone.current) {
             initialScrollDone.current = true;
@@ -182,16 +154,8 @@ export function AlgorithmPage({ heldSymptom }: AlgorithmPageProps) {
     }, [selectedSymptom?.id, algorithm, scrollThenReveal]);
 
     const visibleCards = getVisibleCards();
-    const traceNodes: TraceNode[] = [];
-    for (const card of visibleCards) {
-        const question = algorithmOptions[card.index];
-        if (question) traceNodes.push({ id: String(card.index), code: traceCode(question, card), rf: question.type === 'rf' });
-    }
-    if (currentDisposition) {
-        traceNodes.push({ id: `dispo:${currentDisposition.type}:${currentDisposition.text}`, dispoType: currentDisposition.type });
-    }
+    const traceNodes = traceNodesFor(algorithmOptions, visibleCards, currentDisposition);
 
-    // Early returns
     if (!selectedSymptom) {
         return (
             <div className="w-full h-full flex items-center justify-center px-4">

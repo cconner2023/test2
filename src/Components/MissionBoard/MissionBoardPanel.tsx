@@ -43,6 +43,7 @@ import { SavedNoteRow } from '../SavedNoteRow'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ActionPill } from '@/Components/primitives/ActionPill'
 import { EmptyState } from '@/Components/primitives/EmptyState'
+import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard'
 
 const WEEK_PREVIEW_LIMIT = 3
@@ -168,8 +169,9 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   const togglePinConversation = useMessagingStore(s => s.togglePinConversation)
   const deleteConversation = useMessagesContext()?.deleteConversation
   const localUserId = useMessagingStore(s => s.localUserId)
+  const messagingHydrated = useMessagingStore(s => s.hydrated)
   const openMessagesConversation = useNavigationStore(s => s.openMessagesConversation)
-  const { medics } = useClinicMedics()
+  const { medics, loading: medicsLoading } = useClinicMedics()
   const profile = useAuthStore(s => s.profile)
   const [liftedMenu, setLiftedMenu] = useState<{ rect: DOMRect; row: ReactNode; items: ContextMenuItem[] } | null>(null)
   const closeMenu = useCallback(() => setLiftedMenu(null), [])
@@ -229,6 +231,8 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   }, [openMessagesConversation, localUserId])
 
   if (displayed.length === 0) {
+    const pending = !messagingHydrated || (medicsLoading && Object.keys(conversations).length > 0)
+    if (pending) return <SkeletonRows count={2} variant="avatar" />
     return <EmptyState title="No conversations" action={action ?? undefined} bordered={false} />
   }
 
@@ -315,6 +319,7 @@ function SavedNoteRowContent({ note, density }: { note: SavedNote; density: RowD
 function SavedNotesWidget() {
   const authUserId = useAuthStore(s => s.user?.id ?? null)
   const notes = useSavedNotesStore(s => s.notes)
+  const notesHydrated = useSavedNotesStore(s => s.hydrated)
   const loadNotes = useSavedNotesStore(s => s.load)
   const openSavedNote = useOpenSavedNote()
   const noteActions = useSavedNoteActions()
@@ -327,6 +332,7 @@ function SavedNotesWidget() {
   useEffect(() => { loadNotes(authUserId) }, [authUserId, loadNotes])
 
   if (notes.length === 0) {
+    if (!notesHydrated) return <SkeletonRows count={2} variant="text" />
     return <EmptyState title="No saved notes" bordered={false} />
   }
 

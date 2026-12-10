@@ -14,6 +14,7 @@ import { AlgorithmPage } from './Components/AlgorithmPage'
 import type { SearchResultType } from './Types/CatTypes'
 import { useSearch } from './Hooks/useSearch'
 import { useNavigation } from './Hooks/useNavigation'
+import { useBootGate } from './Hooks/useBootGate'
 import { useNavigationStore } from './stores/useNavigationStore'
 import { useSwipeNavigation } from './Hooks/useSwipeNavigation'
 import { panelMotion, PANEL_MS } from './Hooks/useColumnSwipe'
@@ -29,8 +30,7 @@ import { ColumnA } from './Components/ColumnA'
 import { TC3Drawer } from './Components/TC3/TC3Drawer'
 import { TrackingBoardDrawer } from './Components/TrackingBoard/TrackingBoardDrawer'
 import { TC3WriteNote } from './Components/TC3/TC3WriteNote'
-import { useTC3Store, hydrateTC3Store } from './stores/useTC3Store'
-import { hydrateMedevacStore } from './stores/useMedevacStore'
+import { useTC3Store } from './stores/useTC3Store'
 
 import { useNoteImport } from './Hooks/useNoteImport'
 import type { MedevacRequest } from './Types/MedevacTypes'
@@ -223,12 +223,6 @@ function AppContent() {
     barcodeImport.reset()
     navigation.setShowKnowledgeBase(true, 'report-9line', null, null, req)
   }, [kbEnabled, barcodeImport, navigation.setShowKnowledgeBase])
-
-  useEffect(() => {
-    hydrateTC3Store()
-    hydrateMedevacStore()
-
-  }, [])
 
   // PWA App Shortcut / Post-update: open the appropriate view on mount
   useEffect(() => {
@@ -570,6 +564,10 @@ case 'mapOverlay':
     useShellSearchStore.getState().takeover?.onClose?.()
     search.clearSearch()
   }, [search.clearSearch])
+  useEffect(() => {
+    useShellSearchStore.getState().setDismiss(closeMobileSearch)
+    return () => useShellSearchStore.getState().setDismiss(null)
+  }, [closeMobileSearch])
   const handleMobileSearchPick = useCallback((result: SearchResultType) => {
     setMobileSearchOpen(false)
     handleNavigationClick(result)
@@ -1029,10 +1027,16 @@ function ProfileThemeSync() {
   return null
 }
 
+function BootGate() {
+  useBootGate()
+  return null
+}
+
 function App() {
   return (
     <ThemeProvider>
       <ProfileThemeSync />
+      <BootGate />
       <LockGate>
         <AppContent />
       </LockGate>

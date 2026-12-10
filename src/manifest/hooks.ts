@@ -18,7 +18,7 @@ export const hooks = {
   useMenuSlide:           { path: 'Hooks/useMenuSlide.ts',           stores: ['useNavigationStore'], services: [], purpose: 'CSS-transition menu slide with drag/swipe' },
   useOverlay:             { path: 'Hooks/useOverlay.ts',             stores: [], services: [], purpose: 'Mount/unmount animation + mobile drag-to-dismiss' },
   useIsMobile:            { path: 'Hooks/useIsMobile.ts',            stores: [], services: [], purpose: 'Media query: viewport ≤ 767px' },
-  useOnboardingReady:     { path: 'Hooks/useOnboardingReady.ts',     stores: [], services: [], purpose: 'Aggregate blocking UI signals into readiness boolean' },
+  useBootGate:            { path: 'Hooks/useBootGate.ts',            stores: ['useAuthStore', 'useCalendarStore', 'useMessagingStore', 'useSavedNotesStore'], services: ['bootGate'], purpose: 'Hold the HTML splash until auth settles and local data hydrates' },
   useSearch:              { path: 'Hooks/useSearch.ts',              stores: [], services: [], purpose: 'Debounced search across categories, symptoms, meds, training' },
   useColumnSwipe:         { path: 'Hooks/useColumnSwipe.ts',         stores: [], services: [], purpose: 'Column A swipe-back + menu/messages edge delegation' },
 

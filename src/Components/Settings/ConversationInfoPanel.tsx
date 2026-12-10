@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { X, LogOut, Plus, Star, Pencil, Check, UserPlus, Trash2 } from 'lucide-react'
+import { X, LogOut, Plus, Star, Pencil, Check, UserPlus, Trash2, MoreHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { UserAvatar } from './UserAvatar'
 import { getDisplayName } from '../../Utilities/nameUtils'
@@ -8,6 +8,8 @@ import { FooterPill } from '@/Components/primitives/FooterPill'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { TextInput } from '@/Components/primitives/FormInputs'
 import type { ContextMenuAction, ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -236,12 +238,6 @@ export function ConversationInfoPanel({
         }]
       : []
 
-  const rightAction = group && isPrimary
-    ? (groupEditing
-        ? { key: 'confirm', label: 'Confirm', icon: Check, onAction: exitGroupEdit }
-        : { key: 'edit', label: 'Edit', icon: Pencil, onAction: enterGroupEdit })
-    : null
-
   const leftFooterNode = leftActions.length > 0 ? (
     <FooterPill>
       {leftActions.map(a => (
@@ -249,15 +245,30 @@ export function ConversationInfoPanel({
       ))}
     </FooterPill>
   ) : undefined
-  const rightFooterNode = rightAction ? (
-    <FooterPill side="right">
-      <ActionButton
-        icon={rightAction.icon}
-        label={rightAction.label}
-        variant={groupEditing ? 'confirm' : 'default'}
-        onClick={rightAction.onAction}
+  const groupEditPill = group && isPrimary ? (
+    <HeaderPill>
+      <PillButton
+        icon={MoreHorizontal}
+        label={groupEditing ? 'Stop editing' : 'Edit group'}
+        onClick={groupEditing ? exitGroupEdit : enterGroupEdit}
       />
-    </FooterPill>
+    </HeaderPill>
+  ) : undefined
+
+  const nameDirty = !!group && groupEditing
+    && displayGroupName(group.name) === group.name
+    && nameText.trim().length > 0
+    && nameText.trim() !== group.name
+
+  const donePill = nameDirty ? (
+    <HeaderPill>
+      <PillButton
+        icon={Check}
+        label="Done"
+        accent="success"
+        onClick={async () => { await handleRename(); exitGroupEdit() }}
+      />
+    </HeaderPill>
   ) : undefined
 
   const sheetMenuItems: ContextMenuItem[] = group
@@ -265,7 +276,7 @@ export function ConversationInfoPanel({
         ...(groupEditing
           ? [
               { key: 'add', label: 'Add member', icon: Plus, onAction: openAddFlow },
-              { key: 'done', label: 'Done', icon: Check, onAction: exitGroupEdit },
+              { key: 'stop', label: 'Stop editing', icon: Pencil, onAction: exitGroupEdit },
             ]
           : isPrimary
             ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: enterGroupEdit }]
@@ -321,22 +332,19 @@ export function ConversationInfoPanel({
 
   const groupGovernance = group && (
     <>
-      <div className="px-4 py-3">
-        {groupEditing ? (
-          <input
-            type="text"
-            value={nameText}
-            onChange={e => setNameText(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { handleRename(); e.currentTarget.blur() } }}
-            onBlur={handleRename}
-            placeholder="Group name"
-            className="w-full px-3 py-1.5 rounded-lg bg-themewhite2 text-base font-medium text-primary outline-none
-                       focus:ring-1 focus:ring-themeblue2/40"
-          />
-        ) : (
+      {groupEditing ? (
+        <TextInput
+          value={nameText}
+          onChange={setNameText}
+          onKeyDown={e => { if (e.key === 'Enter') { handleRename(); e.currentTarget.blur() } }}
+          placeholder="Group name"
+          ariaLabel="Group name"
+        />
+      ) : (
+        <div className="px-4 py-3">
           <p className="text-base font-medium text-primary">{displayGroupName(group.name)}</p>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="px-4">
         <div className="mb-2">
@@ -457,8 +465,8 @@ export function ConversationInfoPanel({
 
   const screens: Record<string, StackScreen> = {
     root: isMobile
-      ? { title: rootTitle, headerLeft: sheetHeaderMenu, render: () => rootBody }
-      : { title: rootTitle, footer: leftFooterNode, rightFooter: rightFooterNode, render: () => rootBody },
+      ? { title: rootTitle, headerLeft: sheetHeaderMenu, headerActions: donePill, render: () => rootBody }
+      : { title: rootTitle, headerLeft: groupEditPill, headerActions: donePill, footer: leftFooterNode, render: () => rootBody },
     add: {
       title: 'Add member',
       searchPlaceholder: 'Filter roster…',

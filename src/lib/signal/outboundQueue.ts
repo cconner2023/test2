@@ -40,6 +40,20 @@ export interface OutboundQueueEntry {
 
 // ---- Database Schema ----
 
+export interface PendingVaultSend {
+  id: string
+  senderId: string
+  senderDeviceId: string
+  recipientId: string
+  messageType: SignalMessageType
+  serialized: string
+  groupId: string | null
+  originId: string | null
+  silent?: boolean
+  createdAt: string
+  attempts: number
+}
+
 interface OutboundQueueDB extends DBSchema {
   queue: {
     key: string // entry id
@@ -48,18 +62,31 @@ interface OutboundQueueDB extends DBSchema {
       'by-status': string
     }
   }
+  vaultPending: {
+    key: string
+    value: PendingVaultSend
+    indexes: {
+      'by-recipient': string
+    }
+  }
 }
 
 const DB_NAME = 'adtmc-outbound-queue'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 const { getDb, destroy: destroyQueueDb } = createIdbSingleton<OutboundQueueDB>(
   DB_NAME,
   DB_VERSION,
   {
-    upgrade(db) {
-      const store = db.createObjectStore('queue', { keyPath: 'id' })
-      store.createIndex('by-status', 'status')
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        const store = db.createObjectStore('queue', { keyPath: 'id' })
+        store.createIndex('by-status', 'status')
+      }
+      if (oldVersion < 2) {
+        const pending = db.createObjectStore('vaultPending', { keyPath: 'id' })
+        pending.createIndex('by-recipient', 'recipientId')
+      }
     },
   },
 )
@@ -209,6 +236,81 @@ export async function markFailed(ids: string[]): Promise<void> {
   }
 }
 
+// ---- Vault-pending (recipient has no vault yet) ----
+
+const PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+const PENDING_MAX_ATTEMPTS = 120
+
+export async function enqueueVaultPending(
+  entry: Omit<PendingVaultSend, 'createdAt' | 'attempts'>,
+): Promise<void> {
+  try {
+    const db = await getDb()
+    await db.put('vaultPending', {
+      ...entry,
+      serialized: await encryptString(entry.serialized),
+      createdAt: serverNowIso(),
+      attempts: 0,
+    })
+    logger.info(`Vault-pending: queued ${entry.messageType} for ${entry.recipientId}`)
+  } catch (e) {
+    logger.warn('Failed to queue vault-pending send:', e)
+  }
+}
+
+export async function listVaultPending(): Promise<PendingVaultSend[]> {
+  try {
+    const db = await getDb()
+    const entries = await db.getAll('vaultPending')
+    const out: PendingVaultSend[] = []
+    const expired: string[] = []
+    for (const entry of entries) {
+      if (Date.now() - Date.parse(entry.createdAt) > PENDING_MAX_AGE_MS) {
+        expired.push(entry.id)
+        continue
+      }
+      try {
+        out.push({ ...entry, serialized: await decryptString(entry.serialized) })
+      } catch {
+        expired.push(entry.id)
+      }
+    }
+    if (expired.length > 0) await dropVaultPending(expired)
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  } catch (e) {
+    logger.warn('Failed to read vault-pending sends:', e)
+    return []
+  }
+}
+
+export async function dropVaultPending(ids: string[]): Promise<void> {
+  try {
+    const db = await getDb()
+    const tx = db.transaction('vaultPending', 'readwrite')
+    await Promise.all(ids.map(id => tx.store.delete(id)))
+    await tx.done
+  } catch (e) {
+    logger.warn('Failed to drop vault-pending sends:', e)
+  }
+}
+
+export async function bumpVaultPending(ids: string[]): Promise<void> {
+  try {
+    const db = await getDb()
+    const tx = db.transaction('vaultPending', 'readwrite')
+    for (const id of ids) {
+      const entry = await tx.store.get(id)
+      if (!entry) continue
+      entry.attempts += 1
+      if (entry.attempts >= PENDING_MAX_ATTEMPTS) tx.store.delete(id)
+      else tx.store.put(entry)
+    }
+    await tx.done
+  } catch (e) {
+    logger.warn('Failed to bump vault-pending sends:', e)
+  }
+}
+
 // ---- Cleanup ----
 
 /** Wipe all queued messages. Called on sign-out. */
@@ -216,6 +318,7 @@ export async function clearOutboundQueue(): Promise<void> {
   try {
     const db = await getDb()
     await db.clear('queue')
+    await db.clear('vaultPending')
     logger.info('Cleared outbound queue')
   } catch (e) {
     logger.warn('Failed to clear outbound queue:', e)

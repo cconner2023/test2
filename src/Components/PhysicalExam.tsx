@@ -3,6 +3,7 @@ import {
     MASTER_BLOCKS,
     getBlocksForTemplate,
     applySpecify,
+    stripSpecify,
     lateralLabel,
 } from '../Data/PhysicalExamData';
 import type {
@@ -90,16 +91,40 @@ function parseItemLine(
         return { ...allNormalsSelected(block.findings), laterality: tagLat };
     }
 
-    const segments = rest.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    const splitSegments = (part: string) => part.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    let normalsPart = '';
+    let abnormalsPart = rest;
+    for (let i = rest.indexOf('. '); i >= 0; i = rest.indexOf('. ', i + 1)) {
+        const head = splitSegments(rest.slice(0, i));
+        if (head.length > 0 && head.every(h => allNormalTexts.some(n => n.text === h))) {
+            normalsPart = rest.slice(0, i);
+            abnormalsPart = rest.slice(i + 2);
+            break;
+        }
+    }
+    const segments = [...splitSegments(normalsPart), ...splitSegments(abnormalsPart)];
     const selectedNormals: string[] = [];
     const selectedAbnormals: string[] = [];
+    const specifyDetails: Record<string, string> = {};
     const freeTextParts: string[] = [];
 
     for (const seg of segments) {
         const normalMatch = allNormalTexts.find(n => n.text === seg);
         if (normalMatch) { selectedNormals.push(normalMatch.key); continue; }
-        const abnormalMatch = allAbnormalTexts.find(a => a.label === seg);
+        const abnormalMatch = allAbnormalTexts.find(a => a.label === seg)
+            ?? allAbnormalTexts.find(a => stripSpecify(a.label) === seg);
         if (abnormalMatch) { selectedAbnormals.push(abnormalMatch.key); continue; }
+        const colon = seg.indexOf(':');
+        if (colon > 0) {
+            const base = seg.slice(0, colon).trim();
+            const detail = seg.slice(colon + 1).trim();
+            const detailed = allAbnormalTexts.find(a => stripSpecify(a.label) === base);
+            if (detailed && detail) {
+                selectedAbnormals.push(detailed.key);
+                specifyDetails[detailed.key] = detail;
+                continue;
+            }
+        }
         freeTextParts.push(seg);
     }
 
@@ -109,7 +134,7 @@ function parseItemLine(
 
     if (status === 'not-examined' && !rest) return null;
 
-    return { status, selectedNormals, selectedAbnormals, specifyDetails: {}, findings: freeTextParts.join('; '), laterality: tagLat };
+    return { status, selectedNormals, selectedAbnormals, specifyDetails, findings: freeTextParts.join('; '), laterality: tagLat };
 }
 
 // ── Parse initial text against master blocks ──────────────────

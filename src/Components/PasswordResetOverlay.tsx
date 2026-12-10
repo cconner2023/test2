@@ -3,7 +3,7 @@ import { Check, CheckCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../stores/useAuthStore'
 import { deriveAndStoreBackupKey, createBackup } from '../lib/signal/backupService'
-import { reEncryptVaultKeysWithCachedKey } from '../lib/signal/vaultDevice'
+import { reEncryptVaultKeysWithCachedKey, ensureVaultExists, deriveAndCacheVaultKey, setVaultKeyReady } from '../lib/signal/vaultDevice'
 import { storePasswordHash } from '../lib/authService'
 import { clearPinPermanentLock, resetLockout } from '../lib/pinService'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
@@ -49,13 +49,14 @@ export default function PasswordResetOverlay() {
     }
 
     if (user) {
-      // Preserve the personal vault: re-wrap the blob under the new password using
-      // the old wrapping key still held locally (the recovery-login drain restores
-      // it on the user's usual device). Best-effort — on a brand-new device the old
-      // key isn't available and the blob is unrecoverable, so this no-ops (ok(false))
-      // and the existing wipe-on-next-login path re-provisions cleanly. Run BEFORE
-      // re-deriving the backup key so the cached old key is still in scope.
-      await reEncryptVaultKeysWithCachedKey(user.id, password).catch(() => {})
+      const preserved = await reEncryptVaultKeysWithCachedKey(user.id, password).catch(() => null)
+      if (!preserved?.ok || !preserved.data) {
+        const vaultKeyP = ensureVaultExists(user.id, password)
+          .then(() => deriveAndCacheVaultKey(password, user.id))
+          .catch(() => {})
+        setVaultKeyReady(vaultKeyP)
+        await vaultKeyP
+      }
 
       // Re-derive the backup key from the new password (mirrors SetPasswordScreen).
       await deriveAndStoreBackupKey(password, user.id)

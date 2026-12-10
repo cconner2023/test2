@@ -27,7 +27,7 @@ import {
   loadVaultCursor, seedVaultCursor, currentVaultCursor, advanceVaultCursor, flushVaultCursor,
   wasVaultRowProcessed, markVaultRowProcessed, CURSOR_OVERLAP_MS,
 } from '../lib/signal/vaultCursor'
-import { sendToUser } from '../lib/signal/vaultSend'
+import { sendToUser, flushPendingVaultSends } from '../lib/signal/vaultSend'
 import { useAuthStore } from '../stores/useAuthStore'
 import { processClinicIncomingMessage } from '../lib/signal/clinicSession'
 import { drainSystemInbox, SYSTEM_USER_ID } from '../lib/signal/systemIdentity'
@@ -1007,6 +1007,7 @@ export function useSignalMessages({
     const myUuid = userIdRef.current
     const myDeviceId = localDeviceIdRef.current
     if (!isAuthenticatedRef.current || !myUuid || !myDeviceId) return 0
+    void flushPendingVaultSends().catch(() => {})
     let failed = 0
     // Device inbox first: on-call rings ride it and must not sit behind the
     // vault drain's restore wait.

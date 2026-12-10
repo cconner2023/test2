@@ -1,6 +1,3 @@
-// Utilities/NoteFormatter.ts
-// Pure formatting functions for generating readable note text from algorithm state.
-// Shared by useNoteCapture (live state) and useNoteImport (reconstructed state).
 
 import type { AlgorithmOptions, ScreenerConfig, decisionMakingType } from '../Types/AlgorithmTypes';
 import type { CardState } from '../Hooks/useAlgorithm';
@@ -10,11 +7,6 @@ import { bitmaskToIndices } from './textCodec';
 import { formatHistory, type NoteHistory } from './noteHistory';
 import { NOTE_HEADERS, algorithmHeader } from './noteHeaders';
 
-// ---------------------------------------------------------------------------
-// Algorithm content
-// ---------------------------------------------------------------------------
-
-/** Generate a human-readable text summary of the algorithm card answers, including red flags and screener results. */
 export function formatAlgorithmContent(
     algorithmOptions: AlgorithmOptions[],
     cardStates: CardState[],
@@ -44,7 +36,6 @@ export function formatAlgorithmContent(
             }
         }
 
-        // Screener action card — format detailed screener results
         if (card.type === 'action' && card.screenerConfig && state.screenerResponses) {
             const completedId = state.completedScreenerId || card.screenerConfig.id;
             const activeScreener: ScreenerConfig = screenerRegistry[completedId] || card.screenerConfig;
@@ -52,7 +43,6 @@ export function formatAlgorithmContent(
             const gate = activeScreener.gate;
             const gateClosed = gate && !isScreenerGateOpen(activeScreener, responses);
 
-            // Gate-closed = negative screen — no cognitive testing was performed
             const screenerLines: string[] = [];
             if (gateClosed) {
                 screenerLines.push(`${activeScreener.title} — ${gate.negativeMessage}`);
@@ -66,15 +56,13 @@ export function formatAlgorithmContent(
             }
 
             activeScreener.questions.forEach((q, i) => {
-                // Skip gated questions when gate was closed
                 if (gateClosed && gate && i >= gate.gatedFromIndex) return;
 
                 const val = responses[i] ?? 0;
 
-                if (q.type === 'info') return; // skip info-only items
+                if (q.type === 'info') return;
 
                 if (q.type === 'check' && q.options) {
-                    // Decode bitmask to list of checked items
                     const checkedIndices = bitmaskToIndices(val);
                     const checked = q.options.filter((_, optIdx) => checkedIndices.includes(optIdx));
                     if (checked.length > 0) {
@@ -86,25 +74,21 @@ export function formatAlgorithmContent(
                     return;
                 }
 
-                // Default scale type
                 const qScale = activeScreener.questions[i]?.scaleOptions ?? activeScreener.scaleOptions;
                 const label = qScale.find(o => o.value === val)?.label ?? String(val);
                 const scoredTag = isQuestionScored(q) ? '' : ' (not scored)';
                 screenerLines.push(`  ${i + 1}. ${q.text} - [${label} (${val})]${scoredTag}`);
             });
 
-            // Follow-up (GAD-7 difficulty question)
             if (card.screenerConfig.followUp && state.followUpResponse !== undefined && state.followUpResponse !== null) {
                 const fuLabel = card.screenerConfig.followUp.options[state.followUpResponse] ?? '';
                 screenerLines.push(`  Functional Difficulty: ${fuLabel}`);
             }
 
             sections.push(screenerLines.join('\n'));
-            return; // skip normal card processing for this action card
+            return;
         }
 
-        // Non-screener action card with a finalized performed/deferred status
-        // ('deferred-pending' is transient — treated as no decision yet).
         if (card.type === 'action' && state.actionStatus && state.actionStatus !== 'deferred-pending') {
             const statusText = state.actionStatus === 'performed'
                 ? '[PERFORMED]'
@@ -155,19 +139,12 @@ export function formatAlgorithmContent(
     return sections.join('\n');
 }
 
-// ---------------------------------------------------------------------------
-// Decision making content
-// ---------------------------------------------------------------------------
-
 export function findTriggeringDecisionMaking(
     algorithmOptions: AlgorithmOptions[],
     cardStates: CardState[],
     dispositionType: string,
     dispositionText: string,
 ): decisionMakingType[] {
-    // Deferred-stop fallback: the "Refer to clinic" disposition isn't attached to any
-    // answer option, so borrow decision-making content from what would have been the
-    // next card's first answer option.
     if (dispositionType === 'OTHER' && dispositionText === 'Refer to clinic') {
         for (let i = cardStates.length - 1; i >= 0; i--) {
             if (cardStates[i]?.actionStatus !== 'deferred-stop') continue;
@@ -259,7 +236,6 @@ function formatDecisionMakingItems(items: decisionMakingType[]): string {
     return sections.join('\n\n');
 }
 
-/** Format the decision-making section (DDx, ancillary findings, spec limits) for a given disposition. */
 export function formatDecisionMakingContent(
     algorithmOptions: AlgorithmOptions[],
     cardStates: CardState[],
@@ -271,11 +247,6 @@ export function formatDecisionMakingContent(
     return formatDecisionMakingItems(items);
 }
 
-// ---------------------------------------------------------------------------
-// Signature
-// ---------------------------------------------------------------------------
-
-/** Format a user profile into a "Signed: Last First MI Credential, Rank, Component" string. */
 export function formatSignature(profile: UserTypes): string {
     if (!profile.lastName) return '';
     const parts = [
@@ -291,19 +262,15 @@ export function formatSignature(profile: UserTypes): string {
     return suffix ? `Signed: ${parts} ${suffix}` : `Signed: ${parts}`;
 }
 
-// ---------------------------------------------------------------------------
-// Full note assembly
-// ---------------------------------------------------------------------------
-
 export interface NoteAssemblyOptions {
     includeAlgorithm: boolean;
-    /** Defaults to true. Controls whether the DECISION MAKING section is rendered. */
     includeDecisionMaking?: boolean;
-    /** Free-text clinical assessment narrative — leads the ASSESSMENT section. */
     assessmentNote?: string;
+    algorithmAmendedBy?: string;
     selectedDdx?: string[];
     customDdx?: string[];
     customNote: string;
+    chiefComplaint?: string;
     physicalExamNote?: string;
     planNote?: string;
     history?: NoteHistory;
@@ -317,21 +284,15 @@ export interface AssembledNote {
         assessment?: string;
         differentials?: string;
         decisionMaking?: string;
-        /** Full ASSESSMENT body exactly as rendered in fullNote (narrative, algorithm, DDx, decision making). */
         assessmentSection?: string;
         physicalExam?: string;
         plan?: string;
-        /** Formatted history lines; rendered in fullNote under SUBJECTIVE after the HPI. */
         history?: string;
         customNote: string;
     };
     fullNote: string;
 }
 
-/**
- * Assemble all note sections (HPI, PE, algorithm, decision making, signature)
- * into a structured result with both individual sections and a combined full-text note.
- */
 export function assembleNote(
     options: NoteAssemblyOptions,
     algorithmOptions: AlgorithmOptions[],
@@ -343,13 +304,12 @@ export function assembleNote(
     const fullNoteParts: string[] = [];
     const customNote = options.customNote.trim();
 
-    const chiefComplaint = selectedSymptom?.text?.trim();
+    const chiefComplaint = options.chiefComplaint?.trim() || selectedSymptom?.text?.trim();
     if (chiefComplaint) {
         fullNoteParts.push(NOTE_HEADERS.chiefComplaint);
         fullNoteParts.push(chiefComplaint);
     }
 
-    // SUBJECTIVE (HPI, then histories)
     const history = formatHistory(options.history);
     if (customNote || history) {
         fullNoteParts.push(NOTE_HEADERS.subjective);
@@ -357,18 +317,15 @@ export function assembleNote(
         if (history) fullNoteParts.push(history);
     }
 
-    // OBJECTIVE (Physical Exam)
     const physicalExamNote = options.physicalExamNote?.trim();
     if (physicalExamNote) {
         fullNoteParts.push(NOTE_HEADERS.objective);
         fullNoteParts.push(physicalExamNote);
     }
 
-    // ASSESSMENT — clinical narrative, screening, algorithm, and decision making
     let algorithmContent: string | undefined;
     const assessmentParts: string[] = [];
 
-    // Free-text clinical assessment (the provider/medic impression) leads the section.
     const assessmentNote = options.assessmentNote?.trim();
     if (assessmentNote) {
         assessmentParts.push(assessmentNote);
@@ -381,6 +338,8 @@ export function assembleNote(
     if (options.includeAlgorithm) {
         algorithmContent = formatAlgorithmContent(algorithmOptions, cardStates);
         if (algorithmContent.trim()) {
+            const amendedBy = options.algorithmAmendedBy?.trim();
+            if (amendedBy) algorithmContent = `Amended by: ${amendedBy}\n${algorithmContent}`;
             assessmentParts.push(algorithmHeader(selectedSymptom));
             assessmentParts.push(algorithmContent);
         }
@@ -418,14 +377,12 @@ export function assembleNote(
         fullNoteParts.push(...assessmentParts);
     }
 
-    // PLAN
     const planNote = options.planNote?.trim();
     if (planNote) {
         fullNoteParts.push(NOTE_HEADERS.plan);
         fullNoteParts.push(planNote);
     }
 
-    // Signature
     if (options.signature) {
         fullNoteParts.push(options.signature);
     }

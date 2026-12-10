@@ -106,6 +106,8 @@ export function getRequestStatus(
     if (m.messageType === 'request' && m.senderId !== userId) peerSentRequest = true
   }
 
+  if (weSentRequest && peerSentRequest) return 'accepted'
+
   if (weSentRequest) {
     for (const m of msgs) {
       if (m.senderId !== userId && (m.messageType === 'message' || m.messageType === 'initial')) return 'accepted'
@@ -265,6 +267,12 @@ export function useMessages(): UseMessagesReturn {
   const serverGroupIdsRef = useRef<Set<string>>(new Set())
 
   const onIncomingRef = useRef<((msg: DecryptedSignalMessage) => void) | null>(null)
+
+  const acceptRequestRef = useRef<((peerId: string) => Promise<void>) | null>(null)
+
+  const mutualRepairedRef = useRef(false)
+  const hydrated = useMessagingStore(s => s.hydrated)
+  const storeLocalDeviceId = useMessagingStore(s => s.localDeviceId)
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -478,6 +486,12 @@ export function useMessages(): UseMessagesReturn {
 
     addMessage(msg)
 
+    if (msg.messageType === 'request' && msg.senderId !== userId && userId) {
+      const peerMsgs = store().conversations[msg.senderId] ?? []
+      const weAlsoRequested = peerMsgs.some(m => m.messageType === 'request' && m.senderId === userId)
+      if (weAlsoRequested) void acceptRequestRef.current?.(msg.senderId)
+    }
+
     if (
       msg.senderId !== userId &&
       msg.messageType !== 'request-accepted' &&
@@ -549,7 +563,8 @@ export function useMessages(): UseMessagesReturn {
 
     const prevServerIds = serverGroupIdsRef.current
     const prevGroups = store().groups
-    const vanished = [...prevServerIds].filter(id => !currentIds.has(id))
+    const known = new Set([...prevServerIds, ...Object.keys(prevGroups)])
+    const vanished = [...known].filter(id => !currentIds.has(id))
     serverGroupIdsRef.current = currentIds
 
     useMessagingStore.getState().setGroups(map)
@@ -562,9 +577,9 @@ export function useMessages(): UseMessagesReturn {
   }, [])
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || !isPageVisible) return
     refreshGroups().catch(e => logger.warn('Group hydration failed:', e))
-  }, [userId, refreshGroups])
+  }, [userId, isPageVisible, refreshGroups])
 
   useEffect(() => {
     if (!userId) return
@@ -1439,8 +1454,8 @@ export function useMessages(): UseMessagesReturn {
     const localDeviceId = useMessagingStore.getState().localDeviceId
     if (!userId || !localDeviceId) return
 
-    const status = getRequestStatus(useMessagingStore.getState().conversations[peerId], userId)
-    if (status === 'accepted') {
+    const peerMsgs = useMessagingStore.getState().conversations[peerId]
+    if (peerMsgs?.some(m => m.messageType === 'request-accepted')) {
       logger.info(`Request from ${peerId} already accepted, skipping`)
       return
     }
@@ -1483,6 +1498,26 @@ export function useMessages(): UseMessagesReturn {
       acceptingRef.current.delete(peerId)
     }
   }, [userId, addMessage])
+
+  useEffect(() => {
+    acceptRequestRef.current = acceptRequest
+  }, [acceptRequest])
+
+  useEffect(() => {
+    if (!userId || !hydrated || !storeLocalDeviceId || mutualRepairedRef.current) return
+    mutualRepairedRef.current = true
+    const { conversations, groups } = useMessagingStore.getState()
+    for (const [peerId, msgs] of Object.entries(conversations)) {
+      if (peerId === userId || groups[peerId] || !msgs) continue
+      if (msgs.some(m => m.messageType === 'request-accepted')) continue
+      const weRequested = msgs.some(m => m.messageType === 'request' && m.senderId === userId)
+      const peerRequested = msgs.some(m => m.messageType === 'request' && m.senderId !== userId)
+      if (weRequested && peerRequested) {
+        logger.info(`Crossed requests with ${peerId} — emitting accept`)
+        void acceptRequest(peerId)
+      }
+    }
+  }, [userId, hydrated, storeLocalDeviceId, acceptRequest])
 
   const getRequestStatusForPeer = useCallback((peerId: string): RequestStatus => {
     return getRequestStatus(useMessagingStore.getState().conversations[peerId], userId ?? '')

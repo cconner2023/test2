@@ -45,6 +45,7 @@ export function useOpenSavedNote() {
         initialPage: mode === 'edit' ? 0 : 1,
         restore: {
           savedNoteId: saved.id,
+          chiefComplaint: parsed.ccText ?? '',
           hpi: parsed.flags.includeHPI ? parsed.hpiText : '',
           peNote: parsed.flags.includePhysicalExam ? parsed.peText : '',
           peState: decoded.peState,

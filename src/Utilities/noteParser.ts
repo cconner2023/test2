@@ -1,8 +1,6 @@
-// Utilities/noteParser.ts
-// Types, lookup helpers, encoding, decoding, and reconstruction logic for note barcodes.
 
 import { compressText, decompressText } from './textCodec';
-import { decodePECompact, encodePEState, peStateHasContent } from './peCodec';
+import { decodePECompact, decodePEState, encodePEState, peStateHasContent } from './peCodec';
 import { applyRedFlagFloor } from './dispositionSeverity';
 import { encodeHistory, decodeHistory, type NoteHistory } from './noteHistory';
 import { logError } from './ErrorHandler';
@@ -16,12 +14,7 @@ import type { AlgorithmOptions, dispositionType } from '../Types/AlgorithmTypes'
 import type { CardState } from '../Hooks/useAlgorithm';
 import type { catDataTypes, subCatDataTypes } from '../Types/CatTypes';
 
-/** True when value is a versioned structured PE string (e.g. "9:A,R,…") rather than compressed free text. */
 const isCompactPE = (v: string) => /^\d+:/.test(v);
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 export interface ScreenerEntry {
     id: string;
@@ -37,26 +30,22 @@ export interface ParsedNote {
     actionEntries: { index: number; status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop' }[];
     hpiText: string;
     peText: string;
-    /** Medic PE compact (v9) when structured — restores PEState for re-editing. */
     peRaw?: string;
     planText: string;
     assessmentText: string;
-    /** Medic histories (M segment). Absent on notes written before histories existed. */
+    ccText?: string;
     history?: NoteHistory;
-    /** Differential diagnoses — library picks and free-text entries. */
     ddx: { selected: string[]; custom: string[] };
-    flags: { includeAlgorithm: boolean; includeDecisionMaking: boolean; includeHPI: boolean; includePhysicalExam: boolean; includePlan: boolean; includeAssessment: boolean; amended: boolean };
+    flags: { includeAlgorithm: boolean; includeDecisionMaking: boolean; includeHPI: boolean; includePhysicalExam: boolean; includePlan: boolean; includeAssessment: boolean; amended: boolean; algorithmAmended: boolean };
+    amendedBy?: string;
     user: UserTypes | null;
     userId: string | null;
-    // Provider overlay fields (lowercase prefix segments)
     providerChiefComplaint?: string;
     providerHpi?: string;
     providerPe?: string;
     providerPeRaw?: string;
     providerAssessment?: string;
     providerPlan?: string;
-    /** Provider's histories (m segment). Seeded from the medic's on import, so when
-     *  present it supersedes `history` as the note's one histories block. */
     providerHistory?: NoteHistory;
     providerUser?: UserTypes | null;
     providerUserId?: string | null;
@@ -64,7 +53,7 @@ export interface ParsedNote {
 
 export interface NoteEncodeOptions {
     includeAlgorithm: boolean;
-    /** Defaults to true. False sets the omit-decision-making flag bit (64). */
+    chiefComplaint?: string;
     includeDecisionMaking?: boolean;
     assessmentNote?: string;
     selectedDdx?: string[];
@@ -90,11 +79,6 @@ export interface ProviderNoteEncodeOptions {
     userId?: string;
 }
 
-// ---------------------------------------------------------------------------
-// Shared user encode / decode
-// ---------------------------------------------------------------------------
-
-/** Encode a user profile into "{rankIdx}.{credIdx}.{compIdx}.{compressedName}" */
 function encodeUser(user: UserTypes | undefined): string | null {
     if (!user?.lastName) return null;
     const ri = user.rank ? ranks.indexOf(user.rank) : -1;
@@ -104,7 +88,6 @@ function encodeUser(user: UserTypes | undefined): string | null {
     return `${ri}.${ci}.${coi}.${compressText(nameStr)}`;
 }
 
-/** Decode a user profile from "{rankIdx}.{credIdx}.{compIdx}.{compressedName}" */
 function decodeUser(value: string): UserTypes | null {
     const segs = value.split('.');
     if (segs.length < 4) return null;
@@ -123,22 +106,15 @@ function decodeUser(value: string): UserTypes | null {
     };
 }
 
-/** Encode a UUID with hyphens stripped. */
 function encodeUserId(userId: string): string {
     return userId.replace(/-/g, '');
 }
 
-/** Decode a 32-char hex string back to UUID format. */
 function decodeUserId(value: string): string | null {
     if (value.length !== 32) return null;
     return `${value.slice(0,8)}-${value.slice(8,12)}-${value.slice(12,16)}-${value.slice(16,20)}-${value.slice(20)}`;
 }
 
-// ---------------------------------------------------------------------------
-// Shared PE encode helper
-// ---------------------------------------------------------------------------
-
-/** Encode PE state as structured v9 when available, compressed text fallback. */
 function encodePE(peState: PEState | undefined, peText: string | undefined, symptomCode?: string): string | null {
     if (peState && peStateHasContent(peState)) {
         try {
@@ -151,7 +127,6 @@ function encodePE(peState: PEState | undefined, peText: string | undefined, symp
     return trimmed ? compressText(trimmed) : null;
 }
 
-/** Decode a PE value — structured v9 or compressed text. */
 function decodePE(value: string, symptomCode: string): { text: string; raw?: string } {
     if (isCompactPE(value)) {
         return { text: decodePECompact(value, symptomCode), raw: value };
@@ -159,14 +134,6 @@ function decodePE(value: string, symptomCode: string): { text: string; raw?: str
     return { text: decompressText(value) };
 }
 
-// ---------------------------------------------------------------------------
-// Shared DDx encode / decode
-// ---------------------------------------------------------------------------
-
-/**
- * Encode DDx as compressed JSON `[selected, custom]`. Custom entries are free
- * text, so they must never sit raw in the pipe-delimited string.
- */
 function encodeDdx(selected: string[] | undefined, custom: string[] | undefined): string | null {
     const s = (selected ?? []).map(d => d.trim()).filter(Boolean);
     const c = (custom ?? []).map(d => d.trim()).filter(Boolean);
@@ -174,7 +141,6 @@ function encodeDdx(selected: string[] | undefined, custom: string[] | undefined)
     return compressText(JSON.stringify([s, c]));
 }
 
-/** Decode a DDx segment value. Malformed input yields empty lists. */
 function decodeDdx(value: string): ParsedNote['ddx'] {
     const strings = (v: unknown) => Array.isArray(v) ? v.filter((d): d is string => typeof d === 'string') : [];
     try {
@@ -186,18 +152,12 @@ function decodeDdx(value: string): ParsedNote['ddx'] {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Lookup helpers
-// ---------------------------------------------------------------------------
-
-/** Look up algorithm options by symptom code (e.g. "A1" or "A-1"). Returns null if not found. */
 export function findAlgorithmByCode(code: string): AlgorithmOptions[] | null {
     const algorithmId = code.replace(/([A-Z])(\d+)/, '$1-$2');
     const algorithm = Algorithm.find(item => item.id === algorithmId);
     return algorithm?.options || null;
 }
 
-/** Look up the category and symptom definition by symptom code. Returns null if not found. */
 export function findSymptomByCode(code: string): { category: catDataTypes; symptom: subCatDataTypes } | null {
     const iconId = code.replace(/([A-Z])(\d+)/, '$1-$2');
     for (const category of catData) {
@@ -209,17 +169,6 @@ export function findSymptomByCode(code: string): { category: catDataTypes; sympt
     return null;
 }
 
-// ---------------------------------------------------------------------------
-// Decoding (barcode string -> ParsedNote)
-// ---------------------------------------------------------------------------
-
-/**
- * Parse a pipe-delimited barcode string into a structured ParsedNote.
- * Handles medic notes, provider-solo (PRV) notes, and combined medic+provider bundles.
- *
- * Medic layout: {symptomCode}|{compactAlgorithm}|{prefixed segments…}
- * Provider layout: PRV|{prefixed segments…}
- */
 export function parseNoteEncoding(encodedText: string): ParsedNote | null {
     if (!encodedText.trim()) return null;
 
@@ -248,6 +197,7 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
             includePlan: false,
             includeAssessment: false,
             amended: false,
+            algorithmAmended: false,
         },
         user: null,
         userId: null,
@@ -271,7 +221,6 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
         const value = part.substring(1);
 
         switch (prefix) {
-            // ── Medic segments ──
             case 'H': {
                 result.hpiText = decompressText(value);
                 break;
@@ -290,15 +239,13 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
                 const f = parseInt(value, 10);
                 result.flags = {
                     includeAlgorithm: !!(f & 1),
-                    // Bit 64 = medic toggled DECISION MAKING off. Inverted so legacy
-                    // barcodes (no bit) keep rendering it. Bit 2 only marks DDx presence.
                     includeDecisionMaking: !(f & 64),
                     includeHPI: !!(f & 4),
                     includePhysicalExam: !!(f & 8),
                     includePlan: !!(f & 16),
                     includeAssessment: !!(f & 32),
-                    // Bit 128 = a provider amended the medic's free-text sections.
                     amended: !!(f & 128),
+                    algorithmAmended: !!(f & 256),
                 };
                 break;
             }
@@ -322,7 +269,14 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
                 result.ddx = decodeDdx(value);
                 break;
             }
-            // ── Provider segments (lowercase) ──
+            case 'A': {
+                result.amendedBy = decompressText(value);
+                break;
+            }
+            case 'C': {
+                result.ccText = decompressText(value);
+                break;
+            }
             case 'c': {
                 result.providerChiefComplaint = decompressText(value);
                 break;
@@ -363,24 +317,6 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
     return result;
 }
 
-// ---------------------------------------------------------------------------
-// Compact algorithm encoding (v2)
-// ---------------------------------------------------------------------------
-
-/**
- * Encode algorithm card states into a compact dash-separated string.
- * First hex digit of each group is the card index (0-f).
- * Cards with no meaningful state are skipped — the decoder replays
- * the algorithm flow to reconstruct visibility and answers.
- *
- * Group types:
- *   RF / choice / count / initial with opts:  {idx}{hexOpt1}{hexOpt2}...
- *   Action (non-screener):                    {idx}[{hexOpts}]{P|D}
- *   Screener action:                          {idx}:{hexResponses}[:{followUp}]
- *   No-opts terminal/disposition answer:       {idx}{answerIdx}
- *   Flow-through (non-terminal, no-opts):      SKIPPED
- *   Initial with no opts:                      SKIPPED (derived from RF)
- */
 function encodeAlgorithmCompact(
     algorithmOptions: AlgorithmOptions[],
     cardStates: CardState[],
@@ -394,7 +330,6 @@ function encodeAlgorithmCompact(
 
         const idx = i.toString(16);
 
-        // RF: encode selected option indices as hex
         if (card.type === 'rf') {
             if (state.selectedOptions.length > 0) {
                 groups.push(idx + state.selectedOptions.map(o => o.toString(16)).join(''));
@@ -402,7 +337,6 @@ function encodeAlgorithmCompact(
             continue;
         }
 
-        // Screener action: {idx}:{responses}[:{followUp}]
         if (card.type === 'action' && card.screenerConfig && state.screenerResponses) {
             const resp = state.screenerResponses.map(d => d.toString(16)).join('');
             let seg = `${idx}:${resp}`;
@@ -413,12 +347,10 @@ function encodeAlgorithmCompact(
             continue;
         }
 
-        // Non-screener action: [selections]{P|D}
         if (card.type === 'action' && !card.screenerConfig) {
             const selPart = (card.questionOptions.length > 0 && state.selectedOptions.length > 0)
                 ? state.selectedOptions.map(o => o.toString(16)).join('')
                 : '';
-            // 'deferred-pending' is a transient mid-decision state and is not serialized.
             const statusPart = state.actionStatus === 'deferred-stop' ? 'S'
                 : state.actionStatus === 'deferred-continue' ? 'D'
                 : state.actionStatus === 'performed' ? 'P'
@@ -429,8 +361,6 @@ function encodeAlgorithmCompact(
             continue;
         }
 
-        // Initial with no questionOptions: answer is derived from RF presence — only encode
-        // it when it differs (e.g. algorithms with no RF card answered "Yes").
         if (card.type === 'initial' && card.questionOptions.length === 0) {
             if (state.answer) {
                 const answerIdx = card.answerOptions.findIndex(a => a.text === state.answer?.text);
@@ -441,7 +371,6 @@ function encodeAlgorithmCompact(
             continue;
         }
 
-        // Cards with questionOptions: encode selections, answer is derived
         if (card.questionOptions.length > 0) {
             if (state.selectedOptions.length > 0) {
                 groups.push(idx + state.selectedOptions.map(o => o.toString(16)).join(''));
@@ -449,7 +378,6 @@ function encodeAlgorithmCompact(
             continue;
         }
 
-        // Cards without questionOptions: encode answer index for terminal/disposition only
         if (state.answer && card.answerOptions.length > 0) {
             const answerIdx = card.answerOptions.findIndex(a => a.text === state.answer?.text);
             if (answerIdx >= 0) {
@@ -464,19 +392,10 @@ function encodeAlgorithmCompact(
     return groups.join('-');
 }
 
-// ---------------------------------------------------------------------------
-// Compact algorithm decoding (v2)
-// ---------------------------------------------------------------------------
-
-/** Index of the first prefixed segment — after the compact algorithm segment on medic notes. */
 function contentStartIndex(symptomCode: string): number {
     return symptomCode === 'PRV' ? 1 : 2;
 }
 
-/**
- * Decode a compact algorithm string back into ParsedNote components.
- * Replays the algorithm flow using selections to reconstruct answers and visibility.
- */
 function decodeAlgorithmCompact(
     compact: string,
     algorithmOptions: AlgorithmOptions[],
@@ -491,9 +410,6 @@ function decodeAlgorithmCompact(
     const screenerEntries: ScreenerEntry[] = [];
     const actionEntries: { index: number; status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop' }[] = [];
 
-    // An empty compact is still a valid flow (e.g. no red flags + "No" to every card
-    // encodes zero groups) — replay it rather than returning early.
-    // Parse groups into a lookup: cardIndex → rest-of-group
     const groupMap = new Map<number, string>();
     for (const group of compact.split('-')) {
         if (!group) continue;
@@ -504,7 +420,6 @@ function decodeAlgorithmCompact(
     const initialIndex = algorithmOptions.findIndex(c => c.type === 'initial');
     if (initialIndex < 0) return { rfSelections, cardEntries, screenerEntries, actionEntries };
 
-    // Phase 1: RF and pre-initial cards (always visible)
     for (let i = 0; i < initialIndex; i++) {
         const card = algorithmOptions[i];
         if (!card) continue;
@@ -517,7 +432,6 @@ function decodeAlgorithmCompact(
         }
     }
 
-    // Phase 2: Replay flow from initial card
     const visited = new Set<number>();
     const queue: number[] = [initialIndex];
 
@@ -529,7 +443,6 @@ function decodeAlgorithmCompact(
         const card = algorithmOptions[ci];
         if (!card || card.type === 'rf') continue;
 
-        // Action cards
         if (card.type === 'action') {
             decodeCompactAction(ci, card, groupMap, cardEntries, screenerEntries, actionEntries);
             continue;
@@ -539,11 +452,9 @@ function decodeAlgorithmCompact(
         let answerIdx = -1;
 
         if (card.questionOptions.length > 0) {
-            // Parse selections from group
             if (groupMap.has(ci)) {
                 selections = groupMap.get(ci)!.split('').map(ch => parseInt(ch, 16));
             }
-            // Derive answer
             if (card.type === 'initial') {
                 answerIdx = (selections.length > 0 || rfSelections.length > 0)
                     ? 0 : (card.answerOptions.length > 1 ? 1 : -1);
@@ -553,7 +464,6 @@ function decodeAlgorithmCompact(
                 answerIdx = selections.length >= 3 ? 0 : (card.answerOptions.length > 1 ? 1 : -1);
             }
         } else if (card.answerOptions.length > 0) {
-            // No questionOptions — check group or infer
             if (groupMap.has(ci)) {
                 answerIdx = parseInt(groupMap.get(ci)!, 10);
             } else if (card.type === 'initial') {
@@ -576,7 +486,6 @@ function decodeAlgorithmCompact(
     return { rfSelections, cardEntries, screenerEntries, actionEntries };
 }
 
-/** Decode an action card group (screener or non-screener). */
 function decodeCompactAction(
     ci: number,
     card: AlgorithmOptions,
@@ -588,7 +497,6 @@ function decodeCompactAction(
     if (!groupMap.has(ci)) return;
     const rest = groupMap.get(ci)!;
 
-    // Screener: rest starts with ':'
     if (card.screenerConfig && rest.startsWith(':')) {
         const parts = rest.substring(1).split(':');
         const responses = parts[0].split('').map(ch => parseInt(ch, 16));
@@ -606,8 +514,6 @@ function decodeCompactAction(
         return;
     }
 
-    // Non-screener: optional hex selections + optional P/D/S suffix
-    // (P = performed, D = deferred-continue, S = deferred-stop)
     let selStr = rest;
     let statusChar = '';
     if (rest.endsWith('P') || rest.endsWith('D') || rest.endsWith('S')) {
@@ -629,23 +535,17 @@ function decodeCompactAction(
     }
 }
 
-/**
- * Infer the answer for a flow-through card (no questionOptions, no group).
- * Picks the non-terminal answer, or checks downstream for encoded state.
- */
 function inferFlowThroughAnswer(
     card: AlgorithmOptions,
     groupMap: Map<number, string>,
     algorithmOptions: AlgorithmOptions[],
 ): number {
-    // Try to find the single non-terminal answer
     const nonTerminal: number[] = [];
     for (let a = 0; a < card.answerOptions.length; a++) {
         if (card.answerOptions[a].next !== null) nonTerminal.push(a);
     }
     if (nonTerminal.length === 1) return nonTerminal[0];
 
-    // Multiple non-terminal: check which downstream path has encoded state
     for (const a of nonTerminal) {
         const answer = card.answerOptions[a];
         const nextArr = Array.isArray(answer.next) ? answer.next! as number[] : [answer.next as number];
@@ -654,11 +554,9 @@ function inferFlowThroughAnswer(
         }
     }
 
-    // Fallback: pick answer 1 (typically "no" / flow-through)
     return card.answerOptions.length > 1 ? 1 : 0;
 }
 
-/** Recursively check if a card index or any of its descendants have encoded state. */
 function hasEncodedDescendant(
     ci: number,
     groupMap: Map<number, string>,
@@ -681,13 +579,6 @@ function hasEncodedDescendant(
     return false;
 }
 
-// ---------------------------------------------------------------------------
-// Encoding (live state -> barcode string)
-// ---------------------------------------------------------------------------
-
-/**
- * Encode the current algorithm state, HPI, PE, and user profile into a pipe-delimited barcode string.
- */
 export function encodeNoteState(
     algorithmOptions: AlgorithmOptions[],
     cardStates: CardState[],
@@ -696,36 +587,31 @@ export function encodeNoteState(
 ): string {
     const parts: string[] = [symptomCode];
 
-    // Compact algorithm encoding (v2): single dash-separated segment
     parts.push(encodeAlgorithmCompact(algorithmOptions, cardStates));
 
-    // HPI
+    const cc = noteOptions.chiefComplaint?.trim();
+    const defaultCc = findSymptomByCode(symptomCode)?.symptom.text?.trim() ?? '';
+    if (cc && cc !== defaultCc) parts.push(`C${compressText(cc)}`);
+
     const customNote = noteOptions.customNote?.trim();
     if (customNote) parts.push(`H${compressText(customNote)}`);
 
-    // Physical Exam
     const peEncoded = encodePE(noteOptions.peState, noteOptions.physicalExamNote, symptomCode);
     const hasPE = !!peEncoded;
     if (peEncoded) parts.push(`P${peEncoded}`);
 
-    // Plan
     const planNoteText = noteOptions.planNote?.trim();
     if (planNoteText) parts.push(`N${compressText(planNoteText)}`);
 
-    // Assessment (free-text clinical narrative)
     const assessmentNoteText = noteOptions.assessmentNote?.trim();
     if (assessmentNoteText) parts.push(`X${compressText(assessmentNoteText)}`);
 
-    // Histories. No include-flag bit: presence is the flag, and decoders that
-    // predate M skip unknown prefixes, so older builds read these notes minus histories.
     const historyEncoded = encodeHistory(noteOptions.history);
     if (historyEncoded) parts.push(`M${historyEncoded}`);
 
-    // DDx list
     const ddxEncoded = encodeDdx(noteOptions.selectedDdx, noteOptions.customDdx);
     if (ddxEncoded) parts.push(`D${ddxEncoded}`);
 
-    // Flags
     let flags = 0;
     if (noteOptions.includeAlgorithm) flags |= 1;
     if (ddxEncoded) flags |= 2;
@@ -736,33 +622,19 @@ export function encodeNoteState(
     if (noteOptions.includeDecisionMaking === false) flags |= 64;
     parts.push(`F${flags}`);
 
-    // User profile
     const userEncoded = encodeUser(noteOptions.user);
     if (userEncoded) parts.push(`U${userEncoded}`);
 
-    // User ID
     if (noteOptions.userId) parts.push(`I${encodeUserId(noteOptions.userId)}`);
 
     return parts.join('|');
 }
 
-// ---------------------------------------------------------------------------
-// Content comparison
-// ---------------------------------------------------------------------------
-
-/** Compare two encoded note strings ignoring volatile segments (I/i = userId) */
 export function encodedContentEquals(a: string, b: string): boolean {
     const strip = (s: string) => s.split('|').filter(p => !p.startsWith('I') && !p.startsWith('i')).join('|');
     return strip(a) === strip(b);
 }
 
-// ---------------------------------------------------------------------------
-// Reconstruction (ParsedNote + algorithm -> CardState[] + disposition)
-// ---------------------------------------------------------------------------
-
-/**
- * Reconstruct card states and disposition from a parsed note and its algorithm definition.
- */
 export function reconstructCardStates(
     algorithmOptions: AlgorithmOptions[],
     parsed: ParsedNote,
@@ -777,14 +649,12 @@ export function reconstructCardStates(
         count: 0,
     }));
 
-    // Apply RF selections
     const rfCard = algorithmOptions[0];
     if (rfCard?.type === 'rf') {
         cardStates[0].selectedOptions = parsed.rfSelections;
         cardStates[0].count = parsed.rfSelections.length;
     }
 
-    // Apply each card entry
     let lastDisposition: dispositionType | null = null;
 
     for (const entry of parsed.cardEntries) {
@@ -815,7 +685,6 @@ export function reconstructCardStates(
         }
     }
 
-    // Apply screener entries
     for (const entry of parsed.screenerEntries) {
         const cardIdx = algorithmOptions.findIndex(card => {
             if (!card.screenerConfig) return false;
@@ -832,16 +701,12 @@ export function reconstructCardStates(
         }
     }
 
-    // Apply action status entries
     for (const entry of parsed.actionEntries) {
         if (entry.index >= 0 && entry.index < cardStates.length) {
             cardStates[entry.index].actionStatus = entry.status;
         }
     }
 
-    // Red flags floor the disposition at the bound initial card's "yes" severity (e.g. CAT I),
-    // matching the live engine (useAlgorithm) so an imported/previewed note shows the same
-    // sticky disposition a later, lower-severity answer would otherwise have downgraded.
     const disposition = applyRedFlagFloor(
         algorithmOptions, initialIndex, parsed.rfSelections.length > 0, lastDisposition,
     );
@@ -849,22 +714,12 @@ export function reconstructCardStates(
     return { cardStates, disposition };
 }
 
-// ---------------------------------------------------------------------------
-// Provider note encoding
-// ---------------------------------------------------------------------------
-
-/** Encode provider note fields into a PRV-prefixed pipe-delimited string. */
 export function encodeProviderNote(options: ProviderNoteEncodeOptions): string {
     const parts: string[] = ['PRV'];
     appendProviderSegments(parts, options);
     return parts.join('|');
 }
 
-/**
- * Append provider segments to a medic barcode. Any provider layer already on the
- * barcode (a re-imported bundle) is replaced, not stacked — the importer seeds the
- * editors from it, so the new provider options are the complete provider layer.
- */
 export function encodeProviderBundle(medicBarcode: string, options: ProviderNoteEncodeOptions): string {
     const medicOnly = stripProviderSegments(medicBarcode);
     const providerParts: string[] = [];
@@ -873,35 +728,45 @@ export function encodeProviderBundle(medicBarcode: string, options: ProviderNote
     return medicOnly + '|' + providerParts.join('|');
 }
 
-/** Medic sections a provider can amend in a bundle. PE takes structured state
- *  (stays editable as exam blocks + vitals) or, for a legacy text exam, text. */
 export interface MedicAmendment {
+    cc?: string;
     hpi?: string;
     pe?: string;
     peState?: PEState;
     assessment?: string;
     plan?: string;
+    algorithm?: { symptomCode: string; algorithmOptions: AlgorithmOptions[]; cardStates: CardState[] };
+    ddx?: { selected: string[]; custom: string[] };
+    amendedBy?: string;
 }
 
-const AMEND_TEXT_SEGMENTS: { key: 'hpi' | 'pe' | 'assessment' | 'plan'; prefix: string; bit: number }[] = [
+function rescopePE(value: string, fromCode: string, toCode: string): string {
+    if (!isCompactPE(value)) return value;
+    try {
+        const state = decodePEState(value, fromCode);
+        const text = decodePECompact(value, fromCode);
+        if (!state) return value;
+        const next = encodePEState(state, toCode);
+        return decodePECompact(next, toCode) === text ? next : compressText(text);
+    } catch (e) {
+        logError('noteParser.rescopePE', e);
+        return value;
+    }
+}
+
+const AMEND_TEXT_SEGMENTS: { key: 'cc' | 'hpi' | 'pe' | 'assessment' | 'plan'; prefix: string; bit: number }[] = [
+    { key: 'cc', prefix: 'C', bit: 0 },
     { key: 'hpi', prefix: 'H', bit: 4 },
     { key: 'pe', prefix: 'P', bit: 8 },
     { key: 'plan', prefix: 'N', bit: 16 },
     { key: 'assessment', prefix: 'X', bit: 32 },
 ];
 
-/**
- * Rewrite a medic barcode's section segments (H/P/N/X) in place, keeping the
- * algorithm, DDx, and author intact. Include-flags track the new content and
- * bit 128 marks the note as provider-amended. Returns the barcode unchanged when
- * the edit encodes identically (editor re-emits never flag a note amended).
- * Provider segments pass through untouched.
- */
 export function amendMedicBarcode(medicBarcode: string, edits: MedicAmendment): string {
     const parts = medicBarcode.split('|');
     const symptomCode = parts[0];
     const contentStart = contentStartIndex(symptomCode);
-    const head = parts.slice(0, contentStart);
+    const head = [...parts.slice(0, contentStart)];
     let body = parts.slice(contentStart);
 
     let flags = 0;
@@ -922,16 +787,38 @@ export function amendMedicBarcode(medicBarcode: string, edits: MedicAmendment): 
         }
     };
 
+    if (edits.algorithm && symptomCode !== 'PRV') {
+        const { symptomCode: nextCode, algorithmOptions, cardStates } = edits.algorithm;
+        const nextWalk = encodeAlgorithmCompact(algorithmOptions, cardStates);
+        if (head[0] !== nextCode || head[1] !== nextWalk) {
+            changed = true;
+            if (head[0] !== nextCode) {
+                const peIdx = body.findIndex(p => p[0] === 'P');
+                if (peIdx >= 0) body[peIdx] = `P${rescopePE(body[peIdx].substring(1), head[0], nextCode)}`;
+            }
+            head[0] = nextCode;
+            head[1] = nextWalk;
+            flags |= 256;
+            if (nextWalk) flags |= 1;
+        }
+    }
+
     for (const { key, prefix, bit } of AMEND_TEXT_SEGMENTS) {
         const next = edits[key];
         if (next === undefined) continue;
         const trimmed = next.trim();
         replace(prefix, bit, trimmed ? compressText(trimmed) : null);
     }
-    if (edits.peState) replace('P', 8, encodePE(edits.peState, undefined, symptomCode));
+    if (edits.peState) replace('P', 8, encodePE(edits.peState, undefined, head[0]));
+    if (edits.ddx) replace('D', 2, encodeDdx(edits.ddx.selected, edits.ddx.custom));
 
     if (!changed) return medicBarcode;
     flags |= 128;
+    const amender = edits.amendedBy?.trim();
+    if (amender) {
+        body = body.filter(p => p[0] !== 'A');
+        body.push(`A${compressText(amender)}`);
+    }
     body = body.filter(p => p[0] !== 'F');
     body.push(`F${flags}`);
     return [...head, ...body].join('|');
@@ -939,15 +826,12 @@ export function amendMedicBarcode(medicBarcode: string, edits: MedicAmendment): 
 
 const PROVIDER_PREFIXES = new Set(['c', 'h', 'p', 'x', 'n', 'm', 'u', 'i']);
 
-/** Drop provider (lowercase-prefixed) segments, leaving the medic note. */
 function stripProviderSegments(barcode: string): string {
     const parts = barcode.split('|');
-    // The compact algorithm segment is lowercase hex — never treat it as a provider segment.
     const contentStart = contentStartIndex(parts[0]);
     return parts.filter((p, i) => i < contentStart || !PROVIDER_PREFIXES.has(p[0])).join('|');
 }
 
-/** Shared: encode all provider segments into the parts array. */
 function appendProviderSegments(parts: string[], options: ProviderNoteEncodeOptions): void {
     if (options.chiefComplaint?.trim()) parts.push(`c${compressText(options.chiefComplaint.trim())}`);
     if (options.hpiNote.trim()) parts.push(`h${compressText(options.hpiNote.trim())}`);

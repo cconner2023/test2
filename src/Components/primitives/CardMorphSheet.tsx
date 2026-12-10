@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { keyboardUp } from '@/lib/viewportInsets'
+import { keyboardUp, visibleBottom } from '@/lib/viewportInsets'
 import { createPortal } from 'react-dom'
 import { Scrim } from '@/Components/primitives/Scrim'
 import { OverlayStackContext, STACK_BUMP } from '@/Components/primitives/BaseOverlay'
@@ -128,11 +128,10 @@ export function CardMorphSheet({
     return () => { cancelAnimationFrame(raf); clearTimeout(t) }
   }, [seq]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const viewportRect = (): Rect => {
-    const vv = window.visualViewport
-    const vh = vv?.height ?? window.innerHeight
-    const sat = satRef.current?.offsetHeight ?? 0
-    return { left: GUTTER, top: (vv?.offsetTop ?? 0) + sat + GUTTER, width: window.innerWidth - GUTTER * 2, height: vh - sat - GUTTER * 2 }
+  const keyboardRect = (): Rect | null => {
+    if (!host) return null
+    const h = host.getBoundingClientRect()
+    return { left: h.left, top: h.top, width: h.width, height: Math.max(0, visibleBottom() - h.top) }
   }
 
   const exitKeyboard = (el: HTMLElement) => {
@@ -142,7 +141,6 @@ export function CardMorphSheet({
     el.style.position = ''
     el.style.zIndex = '6'
     el.style.borderRadius = '0px'
-    el.style.removeProperty('--sat')
     Object.assign(el.style, { left: '0px', top: '0px', width: '100%', height: '100%' })
     for (let a = host?.parentElement ?? null; a && a !== document.body; a = a.parentElement) {
       if (a.scrollTop) a.scrollTop = 0
@@ -164,14 +162,15 @@ export function CardMorphSheet({
       el.style.transition = 'none'
       if (!host) { place(el, full()); return }
       if (!keyboardUp() || !ownsFocus()) { exitKeyboard(el); return }
+      const r = keyboardRect()
+      if (!r) return
       if (!el.dataset.kb) {
         el.dataset.kb = '1'
         el.style.position = 'fixed'
         el.style.zIndex = String(zIndex + 15)
-        el.style.borderRadius = `${SHEET_RADIUS}px`
-        el.style.setProperty('--sat', '0px')
+        el.style.borderRadius = getComputedStyle(host).borderRadius
       }
-      place(el, viewportRect())
+      place(el, r)
     }
     vv?.addEventListener('resize', fit)
     vv?.addEventListener('scroll', fit)

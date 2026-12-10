@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { TextInput } from '@/Components/primitives/FormInputs';
 import type { PEBlock, PEFinding, Laterality } from '../Data/PhysicalExamData';
-import { isSpecifyLabel } from '../Data/PhysicalExamData';
+import { isSpecifyLabel, specifyHint, stripSpecify } from '../Data/PhysicalExamData';
 
 type SystemStatus = 'not-examined' | 'normal' | 'abnormal';
 
@@ -162,7 +162,8 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                 {finding.abnormals.length > 0 ? (
                   finding.abnormals.map((ab, j) => {
                     const selected = state.selectedAbnormals.includes(ab.key);
-                    const showSpecify = selected && isSpecifyLabel(ab.label);
+                    const isSpecify = isSpecifyLabel(ab.label);
+                    const showSpecify = selected && isSpecify;
                     return (
                       <div
                         key={ab.key}
@@ -178,18 +179,18 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                           }`}
                         >
                           <span className="text-[9pt] text-secondary">
-                            {ab.label}
+                            {isSpecify ? stripSpecify(ab.label) : ab.label}
                           </span>
                         </button>
                         {showSpecify && onSpecifyChange && (
-                          <div className="px-3 pb-1.5 -mt-0.5">
-                            <input
-                              type="text"
+                          <div className="border-t border-tertiary/10" onClick={(e) => e.stopPropagation()}>
+                            <TextInput
+                              bare
                               value={state.specifyDetails?.[ab.key] ?? ''}
-                              onChange={(e) => onSpecifyChange(ab.key, e.target.value)}
-                              onClick={(e) => e.stopPropagation()}
-                              placeholder="Specify…"
-                              className="w-full text-[9pt] text-primary bg-themewhite2 border border-tertiary/20 rounded-md px-2 py-1 focus:outline-none focus:border-themeblue3/40"
+                              onChange={(v) => onSpecifyChange(ab.key, v)}
+                              placeholder={specifyHint(ab.label)}
+                              ariaLabel={ab.label}
+                              inputClassName="w-full bg-transparent px-3 py-1.5 text-[9pt] text-primary placeholder:text-tertiary focus:outline-none"
                             />
                           </div>
                         )}

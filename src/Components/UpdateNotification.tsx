@@ -1,101 +1,59 @@
-/* Modal tokens: bg-themewhite rounded-2xl shadow-2xl border-tertiary/10. Ref: ProvisionalDeviceModal
-   z-[110]: mounted outside LockGate and must sit above the login (z-30) and lock screens (z-100). */
-import React, { useEffect } from 'react';
-import { X, Download } from 'lucide-react';
-import { useServiceWorker } from '../Hooks/useServiceWorker';
-import { Scrim } from './primitives/Scrim';
+import { useCallback, useEffect, useState } from 'react'
+import { Download } from 'lucide-react'
+import { useServiceWorker } from '../Hooks/useServiceWorker'
+import { bootUpdateSettled, getState } from '../lib/swService'
+import { isBootHeld, releaseBoot } from '../lib/bootGate'
+import { ConfirmDialog } from './primitives/ConfirmDialog'
+import { Z } from './primitives/BaseOverlay'
 
-const UpdateNotification: React.FC<{ onVisibilityChange?: (visible: boolean) => void }> = ({ onVisibilityChange }) => {
-    const {
-        updateAvailable,
-        newVersion,
-        dismissed,
-        skipWaiting,
-        dismissUpdate,
-        isUpdating,
-    } = useServiceWorker();
+export default function UpdateNotification() {
+  const { updateAvailable, newVersion, dismissed, skipWaiting, dismissUpdate, isUpdating } = useServiceWorker()
+  const [bootHold, setBootHold] = useState(() => isBootHeld('update'))
 
-    // Dismissal ("Later", 1-hour expiry) is owned by swService so it lapses
-    // in-session, not only on remount.
-    const isVisible = updateAvailable && !dismissed;
+  useEffect(() => {
+    if (!bootHold) return
+    let alive = true
+    void bootUpdateSettled.then(() => {
+      if (!alive) return
+      const sw = getState()
+      if (sw.updateAvailable && !sw.dismissed) return
+      releaseBoot('update')
+      setBootHold(false)
+    })
+    return () => { alive = false }
+  }, [bootHold])
 
-    useEffect(() => {
-        onVisibilityChange?.(isVisible);
-    }, [isVisible, onVisibilityChange]);
+  const clearBootHold = useCallback(() => {
+    if (!isBootHeld('update')) return
+    releaseBoot('update')
+    setBootHold(false)
+  }, [])
 
-    const handleUpdate = () => {
-        skipWaiting();
-    };
+  const handleUpdate = useCallback(() => {
+    void skipWaiting()
+  }, [skipWaiting])
 
-    const handleDismiss = () => {
-        dismissUpdate();
-    };
+  const handleDismiss = useCallback(() => {
+    dismissUpdate()
+    clearBootHold()
+  }, [dismissUpdate, clearBootHold])
 
-    if (!isVisible) return null;
+  const visible = updateAvailable && !dismissed
 
-    return (
-        <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center pointer-events-none">
-            <Scrim progress={1} position="absolute" scope="container" onClick={handleDismiss} />
-            {/* Notification card */}
-            <div className="relative w-full sm:w-auto sm:max-w-sm mx-0 sm:mx-4 mb-0 sm:mb-0 pointer-events-auto animate-surface-in">
-                <div className="bg-themewhite rounded-t-2xl sm:rounded-2xl shadow-2xl border border-tertiary/10 overflow-hidden backdrop-blur-xl">
-                    {/* Accent bar at top */}
-                    <div className="h-1 bg-themeblue2" />
-
-                    <div className="px-5 py-4">
-                        {/* Header row */}
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-full bg-themeblue2/15 flex items-center justify-center flex-shrink-0">
-                                    <Download className="h-5 w-5 text-themeblue2" />
-                                </div>
-                                <div>
-                                    <p className="text-sm font-semibold text-primary">Update Available</p>
-                                    <p className="text-[10pt] text-tertiary mt-0.5">
-                                        {newVersion ? `Version ${newVersion} ready.` : 'A new version is ready.'}
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                onClick={handleDismiss}
-                                className="p-1.5 rounded-lg hover:bg-themewhite2 active:scale-95 transition-all text-tertiary"
-                                aria-label="Dismiss update notification"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-
-                        {/* Action buttons */}
-                        <div className="flex items-center gap-2.5 mt-4">
-                            <button
-                                onClick={handleDismiss}
-                                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium text-tertiary bg-themewhite2 hover:bg-themegray1/40 active:scale-95 transition-all"
-                            >
-                                Later
-                            </button>
-                            <button
-                                onClick={handleUpdate}
-                                disabled={isUpdating}
-                                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium text-white bg-themeblue3 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-                            >
-                                {isUpdating ? (
-                                    <>
-                                        <Download className="h-3.5 w-3.5 animate-pulse" />
-                                        Installing...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Download className="h-3.5 w-3.5" />
-                                        Update
-                                    </>
-                                )}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-export default UpdateNotification;
+  return (
+    <ConfirmDialog
+      visible={visible}
+      variant="primary"
+      icon={Download}
+      title="Update available"
+      subtitle={newVersion ? `Version ${newVersion} is ready to install.` : 'A new version is ready to install.'}
+      confirmLabel="Update"
+      cancelLabel="Later"
+      processing={isUpdating}
+      processingLabel="Installing…"
+      onConfirm={handleUpdate}
+      onCancel={handleDismiss}
+      zIndex={bootHold ? Z.BOOT : Z.UPDATE}
+    />
+  )
+}

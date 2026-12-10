@@ -102,7 +102,6 @@ export function ProviderTemplateTree({
         )
       })}
 
-      {/* Place · View · Edit · Delete — lifted context menu (ellipsis / right-click / long-press) */}
       {menu && (() => {
         const t = menu.template
         const items: ContextMenuItem[] = [

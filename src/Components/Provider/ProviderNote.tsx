@@ -6,7 +6,6 @@ import { medicFieldText, type MedicField } from './medicFields';
 import { NoteHistorySection } from '../NoteHistorySection';
 import type { NoteHistory, HistoryKey } from '../../Utilities/noteHistory';
 
-/** The four editable provider-note sections — the pane-editor routing key. */
 export type ProviderSection = 'cc' | 'hpi' | 'pe' | 'assessment' | 'plan';
 
 interface ProviderNoteProps {
@@ -16,101 +15,85 @@ interface ProviderNoteProps {
   planNote: string;
   history: NoteHistory;
   setHistory: React.Dispatch<React.SetStateAction<NoteHistory>>;
-  /** Open a history item's editor in the pane / sheet. */
   onOpenHistory: (key: HistoryKey) => void;
   importedMedicNote: ImportedMedicNote | null;
-  /** Open a section's editor in the pane / sheet. */
+  providerSignature: string;
   onOpenSection: (section: ProviderSection) => void;
-  /** The PE section element — movable cards + selector entry, composed by ProviderDrawer. */
-  peCenter: ReactNode;
-  /** Open a medic section's editor in the pane / sheet. */
+  peSection: ReactNode;
+  medicAssessmentNode?: ReactNode;
   onOpenMedic: (field: MedicField) => void;
-}
-
-/** Display text of a medic section card (assessment shows the assembled section). */
-function medicDisplayText(note: ImportedMedicNote, field: MedicField): string {
-  return field === 'assessment' ? note.medicAssessment : medicFieldText(note, field);
 }
 
 const SECTION_LABEL_CLASS = 'text-[9pt] font-semibold text-primary uppercase tracking-wider';
 const CARD_CLASS = 'relative rounded-2xl border border-themeblue3/10 bg-themewhite2 overflow-hidden';
 
-/** Card for the imported medic's voice (HPI/PE/Assessment/Plan). Tappable to
- *  amend when onEdit is given; renders nothing for an empty section. */
-export function MedicContextCard({ note, field, onEdit }: {
-  note: ImportedMedicNote;
-  field: MedicField;
+export interface NotePart {
+  content: ReactNode;
+  author?: string;
+  amendedBy?: string;
   onEdit?: () => void;
-}) {
-  const text = medicDisplayText(note, field);
-  if (!text) return null;
+}
+
+export function NoteText({ text }: { text: string }) {
+  return <div className="text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">{text}</div>;
+}
+
+export function sameNoteAuthor(note: ImportedMedicNote | null, providerSignature: string): boolean {
+  return !!note?.medicSignature && note.medicSignature === providerSignature;
+}
+
+export function medicAttribution(note: ImportedMedicNote, providerSignature: string): Pick<NotePart, 'author' | 'amendedBy'> {
+  if (sameNoteAuthor(note, providerSignature)) return {};
+  return {
+    author: note.medicSignature,
+    amendedBy: note.amended ? (note.medicAmendedBy || providerSignature || undefined) : undefined,
+  };
+}
+
+function NotePartBlock({ author, amendedBy, onEdit, divided, children }: Omit<NotePart, 'content'> & { divided?: boolean; children: ReactNode }) {
   return (
     <div
       onClick={onEdit}
-      className={`${CARD_CLASS} px-4 py-3 ${onEdit ? 'cursor-pointer active:scale-[0.99] transition-all' : ''}`}
+      className={`px-4 py-3${divided ? ' border-t border-themeblue3/10' : ''}${onEdit ? ' cursor-pointer active:scale-[0.99] transition-all' : ''}`}
     >
-      <p className="text-[10pt] text-tertiary truncate mb-1">
-        {note.medicName}{note.amended && ' · amended'}
-      </p>
-      <div className="text-sm text-primary whitespace-pre-wrap">{text}</div>
+      {children}
+      {author && (
+        <p className="mt-2 text-[9pt] text-tertiary break-words">
+          Signed by {author}{amendedBy ? ` · amended by ${amendedBy}` : ''}
+        </p>
+      )}
     </div>
   );
 }
 
-/** Medic author line (· amended) over a medic section rendered by its own editor.
- *  `card` adds the medic card chrome; editors that own chrome (PhysicalExam, Plan)
- *  sit bare beneath the line. */
-export function MedicSectionFrame({ note, card = true, children }: {
-  note: ImportedMedicNote;
-  card?: boolean;
-  children: ReactNode;
-}) {
-  const label = (
-    <p className="text-[10pt] text-tertiary truncate mb-1">
-      {note.medicName}{note.amended && ' · amended'}
-    </p>
-  );
-  if (!card) return <div>{label}{children}</div>;
-  return <div className={`${CARD_CLASS} px-4 py-3`}>{label}{children}</div>;
-}
-
-/**
- * Summary card for one section: the current value (or an EmptyState); a tap opens
- * its editor in the pane (desktop) / sheet (mobile).
- */
-function SummarySection({
-  label, value, addLabel, medic, medicField, onOpenMedic, onOpen, readOnly = false,
-}: {
+export function NotePartSection({ label, addLabel, medic, provider, onAdd }: {
   label: string;
-  value: string;
   addLabel: string;
-  medic?: ImportedMedicNote | null;
-  medicField?: MedicField;
-  onOpenMedic?: (field: MedicField) => void;
-  onOpen: () => void;
-  readOnly?: boolean;
+  medic?: NotePart | null;
+  provider?: NotePart | null;
+  onAdd?: () => void;
 }) {
+  const body = medic || provider ? (
+    <div className={CARD_CLASS}>
+      {medic && (
+        <NotePartBlock author={medic.author} amendedBy={medic.amendedBy} onEdit={medic.onEdit}>
+          {medic.content}
+        </NotePartBlock>
+      )}
+      {provider && (
+        <NotePartBlock divided={!!medic} author={medic ? provider.author : undefined} onEdit={provider.onEdit}>
+          {provider.content}
+        </NotePartBlock>
+      )}
+    </div>
+  ) : onAdd ? (
+    <EmptyState title={addLabel} action={{ icon: Plus, label: addLabel, onClick: () => onAdd() }} />
+  ) : null;
+
   return (
     <div className="space-y-3 md:space-y-2">
       <p className={SECTION_LABEL_CLASS}>{label}</p>
-      {medic && medicField && (
-        <MedicContextCard note={medic} field={medicField} onEdit={onOpenMedic ? () => onOpenMedic(medicField) : undefined} />
-      )}
-      {value ? (
-        <div
-          onClick={readOnly ? undefined : onOpen}
-          className={`${CARD_CLASS}${readOnly ? '' : ' cursor-pointer active:scale-[0.99] transition-all'}`}
-        >
-          <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
-            {value}
-          </div>
-        </div>
-      ) : readOnly ? null : (
-        <EmptyState
-          title={addLabel}
-          action={{ icon: Plus, label: addLabel, onClick: () => onOpen() }}
-        />
-      )}
+      {body}
     </div>
   );
 }
@@ -124,49 +107,76 @@ export function ProviderNote({
   setHistory,
   onOpenHistory,
   importedMedicNote,
+  providerSignature,
   onOpenSection,
-  peCenter,
+  peSection,
+  medicAssessmentNode,
   onOpenMedic,
 }: ProviderNoteProps) {
-  const open = onOpenSection;
-  // Container query, not viewport (same reasoning as Settings' SettingsPage): the
-  // center is whatever is left of a 90% drawer after the rail. Wide, it splits
-  // S/O left and A/P right, so DOM order is already SOAP order and the narrow
-  // stack needs no order-* classes.
+  const medic = importedMedicNote;
+
+  const medicPart = (field: MedicField, content: ReactNode, editable = true): NotePart | null => {
+    if (!medic || !content) return null;
+    return {
+      content,
+      ...medicAttribution(medic, providerSignature),
+      ...(editable ? { onEdit: () => onOpenMedic(field) } : {}),
+    };
+  };
+
+  const medicTextPart = (field: MedicField): NotePart | null => {
+    const text = medic ? medicFieldText(medic, field) : '';
+    return medicPart(field, text ? <NoteText text={text} /> : null);
+  };
+
+  const providerPart = (value: string, section: ProviderSection): NotePart | null =>
+    value.trim()
+      ? { content: <NoteText text={value} />, author: providerSignature || undefined, onEdit: () => onOpenSection(section) }
+      : null;
+
+  const medicComplaint = medic?.medicChiefComplaint ?? '';
+
   return (
     <div className="@container/note">
       <div className="flex flex-col gap-4 md:gap-3 @4xl/note:grid @4xl/note:grid-cols-2 @4xl/note:items-start @4xl/note:gap-8">
         <div className="flex flex-col gap-4 md:gap-3 min-w-0">
-          <SummarySection
-            label="Chief Complaint" addLabel="Add chief complaint"
-            value={importedMedicNote?.medicChiefComplaint || chiefComplaint}
-            readOnly={!!importedMedicNote?.medicChiefComplaint}
-            onOpen={() => open('cc')}
+          <NotePartSection
+            label="Chief Complaint"
+            addLabel="Add chief complaint"
+            medic={medic && medicComplaint ? {
+              content: <NoteText text={medicComplaint} />,
+              ...medicAttribution(medic, providerSignature),
+              onEdit: () => onOpenSection('cc'),
+            } : null}
+            provider={medicComplaint ? null : providerPart(chiefComplaint, 'cc')}
+            onAdd={medicComplaint ? undefined : () => onOpenSection('cc')}
           />
           <div className="space-y-3 md:space-y-2">
-            <SummarySection
-              label="History of Present Illness" addLabel="Add HPI"
-              value={hpiNote}
-              medic={importedMedicNote} medicField="hpi" onOpenMedic={onOpenMedic}
-              onOpen={() => open('hpi')}
+            <NotePartSection
+              label="History of Present Illness"
+              addLabel="Add HPI"
+              medic={medicTextPart('hpi')}
+              provider={providerPart(hpiNote, 'hpi')}
+              onAdd={() => onOpenSection('hpi')}
             />
-            {/* History items sit in the HPI group, no section label of their own */}
             <NoteHistorySection value={history} onChange={setHistory} onOpenPane={onOpenHistory} />
           </div>
-          {peCenter}
+          {peSection}
         </div>
         <div className="flex flex-col gap-4 md:gap-3 min-w-0">
-          <SummarySection
-            label="Assessment" addLabel="Add assessment"
-            value={assessmentNote}
-            medic={importedMedicNote} medicField="assessment" onOpenMedic={onOpenMedic}
-            onOpen={() => open('assessment')}
+          <NotePartSection
+            label="Assessment"
+            addLabel="Add assessment"
+            medic={medicPart('assessment', medicAssessmentNode ?? null, false)}
+            provider={providerPart(assessmentNote, 'assessment')}
+            onAdd={() => onOpenSection('assessment')}
           />
-          <SummarySection
-            label="Plan" addLabel="Add plan"
-            value={planNote}
-            medic={importedMedicNote} medicField="plan" onOpenMedic={onOpenMedic}
-            onOpen={() => open('plan')}
+          <NotePartSection
+            label="Plan"
+            addLabel="Add plan"
+            medic={medicTextPart('plan')}
+            provider={providerPart(planNote, 'plan')}
+            onAdd={() => onOpenSection('plan')}
           />
         </div>
       </div>

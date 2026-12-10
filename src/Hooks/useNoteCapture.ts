@@ -11,6 +11,7 @@ interface NoteCaptureOptions {
     selectedDdx?: string[];
     customDdx?: string[];
     customNote: string;
+    chiefComplaint?: string;
     physicalExamNote?: string;
     planNote?: string;
     history?: NoteHistory;

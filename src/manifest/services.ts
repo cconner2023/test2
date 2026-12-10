@@ -165,6 +165,12 @@ export const services = {
     idb: [],
     exports: ['startSessionCleanupTimer', 'stopSessionCleanupTimer', 'performSessionCleanup'],
   },
+  bootGate: {
+    path: 'lib/bootGate.ts',
+    tables: { reads: [], writes: [] },
+    idb: [],
+    exports: ['holdBoot', 'releaseBoot', 'isBootHeld'],
+  },
   pinService: {
     path: 'lib/pinService.ts',
     tables: { reads: [], writes: [] },

@@ -24,6 +24,12 @@ import { ensureLocalIdentity } from './keyManager'
 import { encryptAsSystemWith } from './systemSender'
 import { SYSTEM_USER_ID, SYSTEM_DEVICE_ID } from './systemConstants'
 import { fetchPeerBundlePublic, sendMessageFanOut } from './signalService'
+import {
+  enqueueVaultPending,
+  listVaultPending,
+  dropVaultPending,
+  bumpVaultPending,
+} from './outboundQueue'
 import type { PublicKeyBundle } from './types'
 import type { FanOutMessageInput, SignalMessageType } from './transportTypes'
 
@@ -61,6 +67,50 @@ async function getInboxBundle(userId: string): Promise<PublicKeyBundle | null> {
 /** Drop a cached inbox bundle (e.g. after the recipient's vault re-provisions). */
 export function forgetInboxBundle(userId: string): void {
   bundleCache.delete(userId)
+}
+
+const RETRYABLE_TYPES = new Set<SignalMessageType>(['message', 'delete', 'request', 'request-accepted'])
+
+const VAULT_RETRY_MS = 60_000
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+
+function armVaultRetry(): void {
+  if (retryTimer) return
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    void flushPendingVaultSends().catch(() => {})
+  }, VAULT_RETRY_MS)
+}
+
+export async function flushPendingVaultSends(): Promise<number> {
+  const pending = await listVaultPending()
+  if (pending.length === 0) return 0
+
+  const sent: string[] = []
+  const stillPending: string[] = []
+  for (const entry of pending) {
+    const input = await encryptForUser(entry.recipientId, entry.serialized, entry.senderId, entry.messageType)
+    if (!input) {
+      stillPending.push(entry.id)
+      continue
+    }
+    const result = await sendMessageFanOut(
+      entry.senderId, entry.senderDeviceId, entry.recipientId, [input],
+      entry.groupId ?? undefined, entry.originId ?? undefined, entry.silent,
+    )
+    if (result.ok) sent.push(entry.id)
+    else stillPending.push(entry.id)
+  }
+
+  if (sent.length > 0) {
+    await dropVaultPending(sent)
+    logger.info(`Vault-pending: delivered ${sent.length} queued row(s)`)
+  }
+  if (stillPending.length > 0) {
+    await bumpVaultPending(stillPending)
+    armVaultRetry()
+  }
+  return sent.length
 }
 
 /**
@@ -101,7 +151,23 @@ export async function sendToUser(
 ): Promise<Result<string>> {
   try {
     const input = await encryptForUser(recipientId, serialized, senderId, messageType)
-    if (!input) return err(`Recipient ${recipientId} has no vault yet`)
+    if (!input) {
+      if (RETRYABLE_TYPES.has(messageType)) {
+        await enqueueVaultPending({
+          id: crypto.randomUUID(),
+          senderId,
+          senderDeviceId,
+          recipientId,
+          messageType,
+          serialized,
+          groupId: opts.groupId ?? null,
+          originId: opts.originId ?? null,
+          silent: opts.silent,
+        })
+        armVaultRetry()
+      }
+      return err(`Recipient ${recipientId} has no vault yet`)
+    }
     const sent = await sendMessageFanOut(
       senderId, senderDeviceId, recipientId, [input], opts.groupId, opts.originId, opts.silent,
     )

@@ -192,6 +192,75 @@ export function BrnPinInput({ value, base, onChange, spread, label, placeholder 
   return <CodePinInput slots={BRN_SLOTS} value={value} base={base} onChange={onChange} spread={spread} label={label} placeholder={placeholder} autoFocus={autoFocus} onComplete={onComplete} />
 }
 
+/* ── MGRS grid input (map search, MEDEVAC LINE 1 readback) ── */
+
+const GZD_SLOTS: PinSlot[] = ['alnum', 'alnum', 'alnum']
+const SQUARE_SLOTS: PinSlot[] = ['alpha', 'alpha']
+const DIGIT5_SLOTS: PinSlot[] = ['digit', 'digit', 'digit', 'digit', 'digit']
+const GZD_PATTERN = /^[0-9]{1,2}[A-Z]$/
+
+export interface MgrsGridValue {
+  gzd: string
+  sq: string
+  east: string
+  north: string
+}
+
+export const EMPTY_MGRS_GRID: MgrsGridValue = { gzd: '', sq: '', east: '', north: '' }
+
+export function mgrsGridString(value: MgrsGridValue): string {
+  const { gzd, sq, east, north } = value
+  if (!GZD_PATTERN.test(gzd) || sq.length !== 2) return ''
+  if (!east || east.length !== north.length) return ''
+  return `${gzd} ${sq} ${east} ${north}`
+}
+
+export function MgrsGridInput({ value, onChange, onComplete }: {
+  value: MgrsGridValue
+  onChange: (value: MgrsGridValue) => void
+  onComplete?: () => void
+}) {
+  return (
+    <>
+      <CodePinInput
+        slots={GZD_SLOTS}
+        value={value.gzd}
+        onChange={(gzd) => onChange({ ...value, gzd })}
+        label="Grid zone"
+        placeholder="GZD"
+        autoFocus
+        onComplete={onComplete}
+      />
+      <CodePinInput
+        slots={SQUARE_SLOTS}
+        value={value.sq}
+        onChange={(sq) => onChange({ ...value, sq })}
+        label="100 km square"
+        placeholder="Square"
+        onComplete={onComplete}
+      />
+      <CodePinInput
+        slots={DIGIT5_SLOTS}
+        value={value.east}
+        onChange={(east) => onChange({ ...value, east })}
+        label="Easting"
+        placeholder="Easting"
+        spread
+        onComplete={onComplete}
+      />
+      <CodePinInput
+        slots={DIGIT5_SLOTS}
+        value={value.north}
+        onChange={(north) => onChange({ ...value, north })}
+        label="Northing"
+        placeholder="Northing"
+        spread
+        onComplete={onComplete}
+      />
+    </>
+  )
+}
+
 /* ── Fuel Meter (vehicle fuel-level intake) ── */
 
 /**

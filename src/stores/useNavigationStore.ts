@@ -61,6 +61,7 @@ export interface WriteNoteData {
 
 export interface RestoredNote {
     savedNoteId: string;
+    chiefComplaint?: string;
     hpi: string;
     peNote: string;
     peState: PEState | null;
@@ -74,6 +75,7 @@ export interface RestoredNote {
 
 export interface AlgorithmNoteDraft {
     symptomIcon: string;
+    chiefComplaint?: string;
     hpi: string;
     peNote: string;
     peState: PEState | null;
@@ -818,6 +820,15 @@ useNavigationStore.subscribe((s, prev) => {
     if (s.selectedSymptom?.icon === prev.selectedSymptom?.icon) return
     if (s.selectedSymptom?.icon === s.algorithmNoteDraft.symptomIcon) return
     useNavigationStore.setState({ algorithmNoteDraft: null })
+})
+
+useNavigationStore.subscribe((s, prev) => {
+    if (!s.isWriteNoteVisible || !s.writeNoteData || s.writeNoteData.restore) return
+    const noteIcon = s.writeNoteData.selectedSymptom?.icon
+    if (!noteIcon) return
+    if (prev.selectedSymptom?.icon !== noteIcon) return
+    if (s.selectedSymptom?.icon === noteIcon) return
+    useNavigationStore.getState().closeWriteNote()
 })
 
 

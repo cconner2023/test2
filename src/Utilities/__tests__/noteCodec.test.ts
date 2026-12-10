@@ -1,5 +1,3 @@
-// Unit tests for NoteCodec round-trips
-// Tests the public API exported from the barrel file ../NoteCodec
 
 import { describe, it, expect } from 'vitest';
 import {
@@ -23,10 +21,6 @@ import type { NoteEncodeOptions } from '../NoteCodec';
 import type { AlgorithmOptions } from '../../Types/AlgorithmTypes';
 import type { CardState } from '../../Hooks/useAlgorithm';
 
-// ---------------------------------------------------------------------------
-// Minimal mock algorithm for encoding/decoding tests
-// Mirrors the structure of a real algorithm (RF card + initial card + choice card)
-// ---------------------------------------------------------------------------
 const mockAlgorithm: AlgorithmOptions[] = [
     {
         text: 'Red Flags',
@@ -81,11 +75,10 @@ const mockAlgorithm: AlgorithmOptions[] = [
     },
 ];
 
-/** Build initial card states matching the mock algorithm. */
 function buildCardStates(overrides?: Partial<Record<number, Partial<CardState>>>): CardState[] {
     const states: CardState[] = mockAlgorithm.map((_, index) => ({
         index,
-        isVisible: index <= 1, // RF + initial visible by default
+        isVisible: index <= 1,
         answer: null,
         selectedOptions: [],
         count: 0,
@@ -98,9 +91,6 @@ function buildCardStates(overrides?: Partial<Record<number, Partial<CardState>>>
     return states;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Text Codec round-trips
-// ═══════════════════════════════════════════════════════════════════════════
 describe('Text Codec', () => {
     it('compressText -> decompressText returns original text', () => {
         const original = 'Patient presents with sore throat, mild fever, and cough for 3 days.';
@@ -143,9 +133,6 @@ describe('Text Codec', () => {
     });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Note encoding round-trips
-// ═══════════════════════════════════════════════════════════════════════════
 describe('Note Encoding round-trips', () => {
     const symptomCode = 'A1';
 
@@ -206,7 +193,7 @@ describe('Note Encoding round-trips', () => {
         const card2Entry = parsed!.cardEntries.find(e => e.index === 2);
         expect(card2Entry).toBeDefined();
         expect(card2Entry!.selections).toEqual([0, 1]);
-        expect(card2Entry!.answerIndex).toBe(0); // "Yes" is index 0
+        expect(card2Entry!.answerIndex).toBe(0);
     });
 
     it('encodeNoteState -> parseNoteEncoding preserves HPI text', () => {
@@ -239,7 +226,6 @@ describe('Note Encoding round-trips', () => {
         expect(parsed).not.toBeNull();
         expect(parsed!.flags.includeAlgorithm).toBe(true);
         expect(parsed!.flags.includeDecisionMaking).toBe(true);
-        // HPI flag is set when customNote is present
         expect(parsed!.flags.includeHPI).toBe(true);
     });
 
@@ -258,7 +244,6 @@ describe('Note Encoding round-trips', () => {
 
         expect(parsed!.ddx.selected).toEqual(['Tension headache', 'Migraine']);
         expect(parsed!.ddx.custom).toEqual(custom);
-        // Free-text DDx must not leak into neighbouring segments
         expect(parsed!.hpiText).toBe('HPI text');
         expect(parsed!.planText).toBe('Plan text');
     });
@@ -270,6 +255,29 @@ describe('Note Encoding round-trips', () => {
         expect(encoded.split('|').some(p => p.startsWith('D'))).toBe(false);
         const parsed = parseNoteEncoding(encoded);
         expect(parsed!.ddx).toEqual({ selected: [], custom: [] });
+    });
+
+    it('carries a medic chief complaint that differs from the symptom text', () => {
+        const states = buildCardStates();
+        const defaultCc = findSymptomByCode(symptomCode)!.symptom.text!;
+        const opts: NoteEncodeOptions = { includeAlgorithm: true, customNote: '', chiefComplaint: 'Woke with jaw pain' };
+        const encoded = encodeNoteState(mockAlgorithm, states, opts, symptomCode);
+        expect(parseNoteEncoding(encoded)!.ccText).toBe('Woke with jaw pain');
+
+        const same = encodeNoteState(mockAlgorithm, states, { includeAlgorithm: true, customNote: '', chiefComplaint: defaultCc }, symptomCode);
+        expect(same.split('|').some(p => p.startsWith('C'))).toBe(false);
+        expect(parseNoteEncoding(same)!.ccText).toBeUndefined();
+    });
+
+    it('amendMedicBarcode rewrites the medic chief complaint and clears it back to default', () => {
+        const states = buildCardStates();
+        const medic = encodeNoteState(mockAlgorithm, states, { includeAlgorithm: true, customNote: 'HPI' }, symptomCode);
+        const amended = amendMedicBarcode(medic, { cc: 'Jaw pain' });
+        expect(parseNoteEncoding(amended)!.ccText).toBe('Jaw pain');
+        expect(parseNoteEncoding(amended)!.flags.includeHPI).toBe(true);
+        const cleared = amendMedicBarcode(amended, { cc: '' });
+        expect(parseNoteEncoding(cleared)!.ccText).toBeUndefined();
+        expect(parseNoteEncoding(cleared)!.hpiText).toBe('HPI');
     });
 
     it('amendMedicBarcode rewrites medic free text and keeps the provider layer', () => {
@@ -301,6 +309,84 @@ describe('Note Encoding round-trips', () => {
         expect(parseNoteEncoding(amendMedicBarcode(medic, { hpi: 'Changed' }))!.flags.amended).toBe(true);
     });
 
+    it('reconstructed card states re-encode to the same algorithm segment', () => {
+        const states = buildCardStates({
+            0: { selectedOptions: [0, 2], count: 2 },
+            1: { answer: mockAlgorithm[1].answerOptions[1], isVisible: true },
+            2: { isVisible: true, selectedOptions: [1], count: 1, answer: mockAlgorithm[2].answerOptions[0] },
+        });
+        const medic = encodeNoteState(mockAlgorithm, states, { includeAlgorithm: true, customNote: '' }, symptomCode);
+        const parsed = parseNoteEncoding(medic)!;
+        const { cardStates } = reconstructCardStates(mockAlgorithm, parsed);
+        const reEmitted = amendMedicBarcode(medic, {
+            algorithm: { symptomCode, algorithmOptions: mockAlgorithm, cardStates },
+        });
+        expect(reEmitted).toBe(medic);
+    });
+
+    it('amendMedicBarcode re-walks the algorithm and stamps the amender', () => {
+        const states = buildCardStates({
+            1: { answer: mockAlgorithm[1].answerOptions[1], isVisible: true },
+            2: { isVisible: true, selectedOptions: [0], count: 1, answer: mockAlgorithm[2].answerOptions[0] },
+        });
+        const medic = encodeNoteState(mockAlgorithm, states, { includeAlgorithm: true, customNote: 'HPI' }, symptomCode);
+
+        const rewalked = buildCardStates({
+            1: { answer: mockAlgorithm[1].answerOptions[1], isVisible: true },
+            2: { isVisible: true, selectedOptions: [], count: 0, answer: mockAlgorithm[2].answerOptions[1] },
+        });
+        const amended = amendMedicBarcode(medic, {
+            algorithm: { symptomCode, algorithmOptions: mockAlgorithm, cardStates: rewalked },
+            amendedBy: 'CPT Smith',
+        });
+        const parsed = parseNoteEncoding(amended)!;
+
+        expect(parsed.flags.algorithmAmended).toBe(true);
+        expect(parsed.flags.amended).toBe(true);
+        expect(parsed.flags.includeAlgorithm).toBe(true);
+        expect(parsed.amendedBy).toBe('CPT Smith');
+        expect(parsed.hpiText).toBe('HPI');
+        expect(parsed.symptomCode).toBe(symptomCode);
+        const walk = reconstructCardStates(mockAlgorithm, parsed);
+        expect(walk.disposition).toEqual({ type: 'CAT III', text: 'Treatment Protocol and RTD' });
+    });
+
+    it('amendMedicBarcode swaps the algorithm, re-scoping the exam and keeping the rest', () => {
+        const states = buildCardStates();
+        const peText = 'Vital Signs:\n  HR: 72 bpm\n\nGEN: Appears stated age, well-developed, well-nourished, no acute distress.';
+        const medic = encodeNoteState(mockAlgorithm, states, {
+            includeAlgorithm: true, customNote: 'HPI', planNote: 'Plan', selectedDdx: ['Migraine'], physicalExamNote: peText,
+        }, 'A1');
+
+        const amended = amendMedicBarcode(medic, {
+            algorithm: { symptomCode: 'B1', algorithmOptions: [], cardStates: [] },
+            amendedBy: 'CPT Smith',
+        });
+        const parsed = parseNoteEncoding(amended)!;
+
+        expect(parsed.symptomCode).toBe('B1');
+        expect(parsed.flags.algorithmAmended).toBe(true);
+        expect(parsed.hpiText).toBe('HPI');
+        expect(parsed.planText).toBe('Plan');
+        expect(parsed.ddx.selected).toEqual(['Migraine']);
+        expect(parsed.peText).toContain('HR: 72 bpm');
+    });
+
+    it('amendMedicBarcode rewrites the differential list', () => {
+        const states = buildCardStates();
+        const medic = encodeNoteState(mockAlgorithm, states, { includeAlgorithm: true, customNote: '', selectedDdx: ['Migraine'] }, symptomCode);
+        const amended = amendMedicBarcode(medic, { ddx: { selected: ['Tension headache'], custom: ['Caffeine withdrawal'] } });
+        const parsed = parseNoteEncoding(amended)!;
+        expect(parsed.ddx).toEqual({ selected: ['Tension headache'], custom: ['Caffeine withdrawal'] });
+        expect(parsed.flags.amended).toBe(true);
+        expect(parsed.flags.algorithmAmended).toBe(false);
+    });
+
+    it('amendMedicBarcode leaves a provider-only note alone when handed an algorithm', () => {
+        const prv = encodeProviderNote({ hpiNote: 'Provider HPI', peNote: '', assessmentNote: '', planNote: '' });
+        expect(amendMedicBarcode(prv, { algorithm: { symptomCode: 'A1', algorithmOptions: mockAlgorithm, cardStates: buildCardStates() } })).toBe(prv);
+    });
+
     it('round-trips decision making toggled off', () => {
         const states = buildCardStates();
         const opts: NoteEncodeOptions = { includeAlgorithm: true, includeDecisionMaking: false, customNote: '' };
@@ -309,7 +395,6 @@ describe('Note Encoding round-trips', () => {
     });
 
     it('encodeNoteState -> parseNoteEncoding preserves PE text via v4 encoding', () => {
-        // Using a symptom code that maps to a PE category (A-1 -> HEENT)
         const peCode = 'A-1';
         const states = buildCardStates();
         const peText = 'Vital Signs:\n  HR: 72 bpm\n  RR: 16 /min\n\nGEN: Appears stated age, well-developed, well-nourished, no acute distress.';
@@ -324,7 +409,6 @@ describe('Note Encoding round-trips', () => {
         const parsed = parseNoteEncoding(encoded);
 
         expect(parsed).not.toBeNull();
-        // parseNoteEncoding decodes peText to plain text during parse
         expect(parsed!.peText).toContain('Vital Signs');
         expect(parsed!.peText).toContain('72');
         expect(parsed!.peText).toContain('GEN');
@@ -340,11 +424,9 @@ describe('Note Encoding round-trips', () => {
 
         const encoded1 = encodeNoteState(mockAlgorithm, states, opts, symptomCode);
 
-        // Inject synthetic I segments — should be stripped
         const parts = encoded1.split('|');
         const withExtra = [...parts, 'I550e8400e29b41d4a716446655440000'].join('|');
 
-        // Same content despite extra I segment
         expect(encodedContentEquals(encoded1, withExtra)).toBe(true);
     });
 
@@ -363,10 +445,6 @@ describe('Note Encoding round-trips', () => {
         expect(encodedContentEquals(encoded1, encoded2)).toBe(false);
     });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// PE Codec round-trips (v8 master block keys)
-// ═══════════════════════════════════════════════════════════════════════════
 
 function makePEState(overrides: Partial<PEState> = {}): PEState {
     return {
@@ -473,9 +551,6 @@ describe('PE Codec', () => {
     });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// reconstructCardStates
-// ═══════════════════════════════════════════════════════════════════════════
 describe('reconstructCardStates', () => {
     it('restores RF selections from parsed note', () => {
         const states = buildCardStates({
@@ -495,7 +570,7 @@ describe('reconstructCardStates', () => {
     });
 
     it('restores card answer and disposition', () => {
-        const yesAnswer = mockAlgorithm[2].answerOptions[0]; // "Yes" -> CAT II
+        const yesAnswer = mockAlgorithm[2].answerOptions[0];
         const states = buildCardStates({
             2: {
                 isVisible: true,
@@ -521,9 +596,6 @@ describe('reconstructCardStates', () => {
     });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Lookup helpers (smoke tests with real Algorithm data)
-// ═══════════════════════════════════════════════════════════════════════════
 describe('Lookup helpers', () => {
     it('findAlgorithmByCode returns options for A-1', () => {
         const opts = findAlgorithmByCode('A-1');
@@ -554,9 +626,6 @@ describe('Lookup helpers', () => {
     });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Error handling
-// ═══════════════════════════════════════════════════════════════════════════
 describe('Error handling', () => {
     it('parseNoteEncoding returns null for empty string', () => {
         expect(parseNoteEncoding('')).toBeNull();
@@ -564,12 +633,10 @@ describe('Error handling', () => {
     });
 
     it('parseNoteEncoding returns null for string with no symptom code', () => {
-        // Only pipe separators with no content between them → no symptom code
         expect(parseNoteEncoding('|||')).toBeNull();
     });
 
     it('decompressText handles corrupted base64 gracefully', () => {
-        // Should not throw, should return something
         const result = decompressText('not-valid-base64!!!');
         expect(typeof result).toBe('string');
     });
@@ -583,9 +650,6 @@ describe('Error handling', () => {
     });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Provider Note encoding
-// ═══════════════════════════════════════════════════════════════════════════
 describe('Provider Note encoding', () => {
     describe('encodeProviderNote -> parseNoteEncoding round-trip', () => {
         it('preserves all provider text fields', () => {
@@ -689,10 +753,8 @@ describe('Provider Note encoding', () => {
                 planNote: 'Provider plan',
             });
 
-            // Should start with medic barcode
             expect(bundled.startsWith('A1||F3|')).toBe(true);
 
-            // Should be parseable and contain both layers
             const parsed = parseNoteEncoding(bundled);
             expect(parsed).not.toBeNull();
             expect(parsed!.symptomCode).toBe('A1');
@@ -710,7 +772,6 @@ describe('Provider Note encoding', () => {
                 hpiNote: 'First HPI', peNote: '', assessmentNote: 'First assessment', planNote: 'First plan',
                 userId: '11111111-2222-3333-4444-555555555555',
             });
-            // Re-import of the bundle: provider cleared the plan, edited HPI
             const second = encodeProviderBundle(first, {
                 hpiNote: 'Second HPI', peNote: '', assessmentNote: 'First assessment', planNote: '',
             });
@@ -723,11 +784,9 @@ describe('Provider Note encoding', () => {
             expect(parsed!.providerHpi).toBe('Second HPI');
             expect(parsed!.providerPlan).toBeUndefined();
             expect(parsed!.providerUserId).toBeUndefined();
-            // Medic layer untouched
             expect(parsed!.hpiText).toBe('Medic HPI');
             expect(parsed!.planText).toBe('Medic plan');
 
-            // Clearing every provider field strips back to the medic note
             expect(encodeProviderBundle(first, { hpiNote: '', peNote: '', assessmentNote: '', planNote: '' })).toBe(medicBarcode);
         });
 
@@ -740,7 +799,6 @@ describe('Provider Note encoding', () => {
         });
 
         it('preserves medic fields in combined parse', () => {
-            // Build a realistic medic barcode with HPI
             const medicBarcode = `A1||H${compressText('Medic HPI')}|F7`;
             const bundled = encodeProviderBundle(medicBarcode, {
                 hpiNote: 'Provider addendum',
@@ -751,9 +809,7 @@ describe('Provider Note encoding', () => {
             const parsed = parseNoteEncoding(bundled);
             expect(parsed).not.toBeNull();
             expect(parsed!.symptomCode).toBe('A1');
-            // Medic HPI should still be present
             expect(parsed!.hpiText).toBe('Medic HPI');
-            // Provider fields
             expect(parsed!.providerHpi).toBe('Provider addendum');
             expect(parsed!.providerAssessment).toBe('Concur with medic assessment');
         });

@@ -19,6 +19,7 @@ export interface SearchResultsProps {
     className?: string
     blankState?: React.ReactNode
     footer?: React.ReactNode
+    hideIcons?: boolean
 }
 
 // Per-type avatar: icon + tint for the leading circle, label for the fallback subtitle.
@@ -108,7 +109,7 @@ export function SearchResultRow({
     subtitle,
     onClick,
 }: {
-    icon: LucideIcon
+    icon?: LucideIcon
     tint?: string
     text: string
     subtitle?: string
@@ -120,9 +121,11 @@ export function SearchResultRow({
             onClick={onClick}
             className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-themewhite2 active:bg-themewhite2 transition-colors"
         >
-            <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${tint}`}>
-                <Icon className="w-[18px] h-[18px]" />
-            </span>
+            {Icon && (
+                <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${tint}`}>
+                    <Icon className="w-[18px] h-[18px]" />
+                </span>
+            )}
             <span className="flex-1 min-w-0">
                 <span className="block text-[11pt] text-primary truncate">{text}</span>
                 {subtitle && <span className="block text-[9pt] text-tertiary truncate mt-0.5">{subtitle}</span>}
@@ -139,6 +142,7 @@ export function SearchResults({
     className = '',
     blankState,
     footer,
+    hideIcons = false,
 }: SearchResultsProps) {
     // Refining a query keeps the previous results on screen; the skeleton is only for
     // a search with nothing to show yet.
@@ -201,7 +205,7 @@ export function SearchResults({
                         return (
                             <SearchResultRow
                                 key={`${result.type}-${result.id}-${result.data?.categoryId || 0}-${index}`}
-                                icon={icon}
+                                icon={hideIcons ? undefined : icon}
                                 tint={tint}
                                 text={result.text}
                                 subtitle={subtitleFor(result)}

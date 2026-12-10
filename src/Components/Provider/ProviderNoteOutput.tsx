@@ -32,18 +32,11 @@ export interface ProviderNoteInputs {
     peNote: string;
     assessmentNote: string;
     planNote: string;
-    /** The note's one histories block (provider's copy, seeded from the medic's). */
     history: NoteHistory;
     importedMedicNote?: ImportedMedicNote | null;
-    /** From useProviderEncoded — the drawer owns it so Done can save it to My Notes. */
     encodedValue: string;
 }
 
-/**
- * Provider note output state, owned by ProviderDrawer: the composed preview, the
- * Finish-menu export rows (SF600 / DD689 / share) and the export flow the output
- * pane folds in as its own screens.
- */
 export function useProviderNoteOutput({
     chiefComplaint,
     hpiNote,
@@ -65,7 +58,6 @@ export function useProviderNoteOutput({
         [profile]
     );
 
-    // SF600 / DD689 facility line — cluster nickname, falling back to unit name.
     const formClinicName = useClusterLabel(useAuthStore(s => s.clinicId), profile.clinicName);
 
     const medicSignature = importedMedicNote?.medicSignature || '';
@@ -75,7 +67,6 @@ export function useProviderNoteOutput({
         const sections: string[] = [];
         const medic = importedMedicNote;
         const sameAuthor = !!medic && !!medicSignature && medicSignature === signature;
-        // Histories ride the provider's SUBJECTIVE block: the provider confirmed them.
         const providerSubjective = [hpiNote, formatHistory(history)].filter(Boolean).join('\n');
 
         const complaint = medic?.medicChiefComplaint || chiefComplaint.trim();
@@ -92,9 +83,9 @@ export function useProviderNoteOutput({
                 [NOTE_HEADERS.plan, medic.medicPlan || undefined, planNote || undefined],
             ];
 
-            // Every block is signed by its author; provider amendments are disclosed
             const providerSig = signature || 'Unknown Provider';
-            const medicLine = medic.amended ? `${medicSignature} (amended by ${providerSig})` : medicSignature;
+            const amender = medic.medicAmendedBy || providerSig;
+            const medicLine = medic.amended ? `${medicSignature} (amended by ${amender})` : medicSignature;
             layout.forEach(([header, medicText, providerText]) => {
                 if (!medicText && !providerText) return;
                 sections.push(header);
@@ -108,7 +99,6 @@ export function useProviderNoteOutput({
                 }
             });
         } else {
-            // Solo provider or same-author (medic editing own note as provider)
             const addSection = (header: string, medicText?: string, providerText?: string) => {
                 const combined = [medicText, providerText].filter(Boolean).join('\n');
                 if (!combined) return;
@@ -187,7 +177,6 @@ export function useProviderNoteOutput({
     return { previewNote, exportOptions, exportFlow };
 }
 
-/** Provider Note Output page body — copy-only sections; exports live in the Finish menu. */
 export function ProviderNoteOutput({ previewNote, encodedValue }: { previewNote: string; encodedValue: string }) {
     return (
         <div className="space-y-4">

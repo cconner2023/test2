@@ -4,7 +4,6 @@ import { decodeSavedNote, savedNoteErrorMessage } from '../Utilities/savedNoteCo
 import { emitErrorToast } from '../lib/errorFeedback'
 import { logError } from '../Utilities/ErrorHandler'
 
-/** Open an encoded note (enc: or plaintext) in the Provider drawer. */
 export function useEditInProvider() {
   const openProviderNote = useNavigationStore(s => s.openProviderNote)
 

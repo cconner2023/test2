@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, type ReactNode } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { Check, Plus, GripVertical, RotateCcw, Trash2, ChevronLeft, ChevronRight, Activity, Type } from 'lucide-react';
 import { SearchInput } from '@/Components/primitives/SearchInput';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
@@ -24,8 +24,6 @@ import {
 import type { MasterPEBlock, PEBlock, Laterality } from '../../Data/PhysicalExamData';
 import type { PEState, PEItemState } from '../../Types/PETypes';
 
-// ── Item-state helpers (pure; re-expressed from PhysicalExam's block mutators) ──
-
 export function defaultItemState(): PEItemState {
   return { status: 'not-examined', selectedNormals: [], selectedAbnormals: [], specifyDetails: {}, findings: '' };
 }
@@ -38,7 +36,6 @@ function allAbnormalState(block: PEBlock): PEItemState {
   return { status: 'abnormal', selectedNormals: [], selectedAbnormals: block.findings.flatMap(f => f.abnormals.map(a => a.key)), specifyDetails: {}, findings: '' };
 }
 
-/** All findings visible (template mode = fully expanded), stripped to the PEBlock view shape. */
 function toViewBlock(block: MasterPEBlock): PEBlock {
   return { key: block.key, label: block.label, findings: block.findings.map(({ key, normal, abnormals }) => ({ key, normal, abnormals })), ...(block.lateral && { lateral: true as const }) };
 }
@@ -48,7 +45,6 @@ function recomputeStatus(selectedNormals: string[], selectedAbnormals: string[],
   return hasAbnormal ? 'abnormal' : selectedNormals.length > 0 ? 'normal' : 'not-examined';
 }
 
-/** Toggle a normal chip — selecting a normal clears that finding's abnormals. */
 function toggleNormal(state: PEItemState, block: PEBlock, findingKey: string): PEItemState {
   const wasSelected = state.selectedNormals.includes(findingKey);
   const selectedNormals = wasSelected
@@ -65,7 +61,6 @@ function toggleNormal(state: PEItemState, block: PEBlock, findingKey: string): P
   return { ...state, selectedNormals, selectedAbnormals, status: recomputeStatus(selectedNormals, selectedAbnormals, state.findings) };
 }
 
-/** Toggle an abnormal chip — selecting an abnormal clears its finding's normal. */
 function toggleAbnormal(state: PEItemState, block: PEBlock, abnormalKey: string): PEItemState {
   const wasSelected = state.selectedAbnormals.includes(abnormalKey);
   const selectedAbnormals = wasSelected
@@ -79,12 +74,10 @@ function toggleAbnormal(state: PEItemState, block: PEBlock, abnormalKey: string)
   return { ...state, selectedNormals, selectedAbnormals, status: recomputeStatus(selectedNormals, selectedAbnormals, state.findings) };
 }
 
-/** Tapping the active side again clears it. */
 function setLaterality(state: PEItemState, lat: Laterality): PEItemState {
   return { ...state, laterality: state.laterality === lat ? undefined : lat };
 }
 
-/** Custom findings ('; '-joined free text) — any text marks the block abnormal. */
 function setFindings(state: PEItemState, findings: string): PEItemState {
   return { ...state, findings, status: recomputeStatus(state.selectedNormals, state.selectedAbnormals, findings) };
 }
@@ -93,7 +86,6 @@ function setSpecify(state: PEItemState, abnormalKey: string, value: string): PEI
   return { ...state, specifyDetails: { ...(state.specifyDetails ?? {}), [abnormalKey]: value } };
 }
 
-/** One-line summary of a block's selected findings (for the drill row subtitle). */
 function summarize(block: PEBlock, state: PEItemState): { normals: string[]; abnormals: string[] } {
   const normals: string[] = [];
   const abnormals: string[] = [];
@@ -166,10 +158,6 @@ function PESystemSelector({ selectedKeys, onToggle }: {
     </div>
   );
 }
-
-// ── Center (MAIN pane) — the selected systems as movable cards (grip = drag
-//    reorder). Tap a card to open that system's findings in the right pane.
-//    Ported from PhysicalExam's ExamItemRow + pointer-drag reorder. ──────────────
 
 function PEDetailRow({ block, state, index, isDragging, dragOffset, onDragStart, onTap }: {
   block: PEBlock;
@@ -276,12 +264,10 @@ function PEDetailList({ blocks, items, onTap, onReorder }: {
   );
 }
 
-/** Every vital key present (blank) — VitalSignsCalculator reads them as controlled inputs. */
 function emptyVitals(): Record<string, string> {
   return Object.fromEntries(VITAL_SIGNS.map(v => [v.key, '']));
 }
 
-/** One-line vitals summary (BP sys/dia combined) — PhysicalExam's pinned-row text. */
 function summarizeVitals(vitals: Record<string, string>): string {
   const parts: string[] = [];
   const sys = vitals['bpSys']?.trim();
@@ -298,38 +284,24 @@ function summarizeVitals(vitals: Record<string, string>): string {
 interface PEBodyProps {
   selectedBlockKeys: string[];
   items: Record<string, PEItemState>;
-  /** Vital Signs row renders only with onOpenVitals (templates don't carry vitals). */
   vitals?: Record<string, string>;
   onOpenSelector: () => void;
   onOpenBlock: (blockKey: string) => void;
   onOpenVitals?: () => void;
   onReorder: (keys: string[]) => void;
-  /** Exam-level free text ("Additional Findings"). Row renders only with onOpenFreeText. */
   additional?: string;
   onOpenFreeText?: () => void;
 }
 
-/**
- * PE section for the desktop center ("main" pane). A pinned Vital Signs row opens
- * the vitals editor in the right pane. Once systems are selected they render as
- * movable cards here (drag to reorder); tapping a card opens that system's
- * findings in the right pane. The dashed "+" opens the system selector.
- */
-export function PECenter({ medicCard, ...body }: PEBodyProps & {
-  /** Imported medic's PE card, shown under the section label. */
-  medicCard?: ReactNode;
-}) {
+export function PECenter(body: PEBodyProps) {
   return (
     <div className="space-y-3 md:space-y-2">
       <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider">Physical Exam</p>
-      {medicCard}
       <PEBody {...body} />
     </div>
   );
 }
 
-/** Vitals row + movable system cards + "+" — shared by the provider's exam and the
- *  imported medic's exam (amended through its own pane screens). */
 export function PEBody({ selectedBlockKeys, items, vitals = {}, onOpenSelector, onOpenBlock, onOpenVitals, onReorder, additional = '', onOpenFreeText }: PEBodyProps) {
   const blocks = getBlocksForTemplate(selectedBlockKeys);
   const vitalsSummary = summarizeVitals(vitals);
@@ -378,7 +350,6 @@ export function PEBody({ selectedBlockKeys, items, vitals = {}, onOpenSelector, 
   );
 }
 
-// Header ellipsis for the findings screen — Refresh (reset block) + Remove.
 function PEBlockMenu({ onRefresh, onRemove }: { onRefresh: () => void; onRemove: () => void }) {
   const items: ContextMenuItem[] = [
     { key: 'refresh', label: 'Refresh', icon: RotateCcw, onAction: onRefresh },
@@ -387,14 +358,11 @@ function PEBlockMenu({ onRefresh, onRemove }: { onRefresh: () => void; onRemove:
   return <OverlayHeaderMenu items={items} align="left" label="Block actions" />;
 }
 
-// ── Pane screens: `s-pe` (select systems) → `s-pe-block` (findings); `s-pe-vitals`; `s-pe-freetext` ──
-
 const FRESH_PE_STATE: PEState = {
   categoryLetter: 'A', laterality: 'right', spineRegion: 'lumbar',
   items: {}, vitals: {}, additional: '', mode: 'template', blockKeys: [],
 };
 
-/** Seed a template-mode PEState from stored block keys + per-system findings. */
 export function makeTemplatePEState(blockKeys: string[], items: Record<string, PEItemState>): PEState {
   return { ...FRESH_PE_STATE, items, blockKeys, blockOrder: blockKeys };
 }
@@ -407,10 +375,7 @@ export function usePEPaneScreens({
   onPeStateChange: (s: PEState) => void;
   onBlockKeysChange: (keys: string[]) => void;
   onPeNoteChange: (text: string) => void;
-  /** Close the right pane — the selector's Accept + a findings screen's Done. */
   onClose: () => void;
-  /** Namespaces the screen keys so a host stack can merge two instances (note vs
-   *  template) without collision. Internal nav.replace targets use it too. */
   keyPrefix?: string;
 }): { screens: Record<string, StackScreen>; reorder: (keys: string[]) => void } {
   const base = peState ?? FRESH_PE_STATE;
@@ -419,7 +384,6 @@ export function usePEPaneScreens({
   const VITALS_KEY = `${keyPrefix}s-pe-vitals`;
   const FREETEXT_KEY = `${keyPrefix}s-pe-freetext`;
 
-  // Commit a next peState: keep items/blockKeys aligned + re-derive peNote.
   const commit = (items: Record<string, PEItemState>, blockKeys: string[], vitals = base.vitals, additional = base.additional) => {
     const next: PEState = { ...base, items, blockKeys, blockOrder: blockKeys, vitals, additional, mode: 'template' };
     onPeStateChange(next);
@@ -442,12 +406,8 @@ export function usePEPaneScreens({
     commit({ ...base.items, [blockKey]: nextState }, selectedBlockKeys);
   };
 
-  // Drag reorder (from the center cards) — the selected-systems order drives both
-  // the card list and the generated exam text (generatePEText iterates blockKeys).
   const reorder = (keys: string[]) => commit(base.items, keys);
 
-  // Remove a system from the findings screen — deselect it, then advance to the
-  // next remaining system (or close back to the center if it was the last).
   const removeSystem = (blockKey: string, nav: StackNav) => {
     const idx = selectedBlockKeys.indexOf(blockKey);
     const remaining = selectedBlockKeys.filter(k => k !== blockKey);
@@ -459,8 +419,6 @@ export function usePEPaneScreens({
   };
 
   const screens: Record<string, StackScreen> = {
-    // Select systems — tree-item rows, checkmark when selected. Header ✓ accepts
-    // the selection and returns to the center (which now shows the movable cards).
     [SELECT_KEY]: {
       title: 'Physical Exam',
       headerActions: (
@@ -468,7 +426,6 @@ export function usePEPaneScreens({
       ),
       render: () => <PESystemSelector selectedKeys={selectedBlockKeys} onToggle={toggleSystem} />,
     },
-    // Vital signs — Reset (header left) clears; Done closes (edits bind live).
     [VITALS_KEY]: {
       title: 'Vital Signs',
       headerLeft: (
@@ -487,8 +444,6 @@ export function usePEPaneScreens({
         />
       ),
     },
-    // Additional Findings — exam-level free text (encoded as PEState.additional,
-    // rendered as the trailing "Additional Findings:" line). Reset clears; Done closes.
     [FREETEXT_KEY]: {
       title: 'Additional Findings',
       headerLeft: (
@@ -510,8 +465,6 @@ export function usePEPaneScreens({
     },
     [BLOCK_KEY]: {
       title: (p: { blockKey: string }) => getMasterBlockByKey(p?.blockKey)?.label ?? 'System',
-      // Ellipsis (Refresh · Remove) rides the header's LEFT, matching the ellipsis-left
-      // convention; progression ‹ › are header icons on the right beside Close.
       headerLeft: (p: { blockKey: string }, nav: StackNav) => (
         <PEBlockMenu
           onRefresh={() => applyItem(p.blockKey, defaultItemState())}

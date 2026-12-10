@@ -147,7 +147,7 @@ export function encodePEState(state: PEState, symptomCode?: string): string {
             }
         }
 
-        const hasFreeText = itemState.findings.trim().length > 0;
+        const hasFreeText = itemState.findings.length > 0;
         const isPartial = assessedIndices.length < allFindings.length;
 
         // v9: examined-normal blocks are NOT skipped — they emit a bare "{idx}:"
@@ -164,7 +164,7 @@ export function encodePEState(state: PEState, symptomCode?: string): string {
         // Abnormal chars + optional free text
         entry += ':' + abnormalIndices.map(idxToChar).join('');
         if (hasFreeText) {
-            entry += '.' + compressText(itemState.findings.trim());
+            entry += '.' + compressText(itemState.findings);
         }
 
         // Specify details for "(specify…)" abnormals, keyed by flattened abnormal index.
@@ -173,7 +173,7 @@ export function encodePEState(state: PEState, symptomCode?: string): string {
         if (itemState.specifyDetails) {
             const specifyObj: Record<string, string> = {};
             for (const ai of abnormalIndices) {
-                const detail = itemState.specifyDetails[allAbnormals[ai].key]?.trim();
+                const detail = itemState.specifyDetails[allAbnormals[ai].key];
                 if (detail) specifyObj[ai] = detail;
             }
             if (Object.keys(specifyObj).length > 0) {
@@ -193,7 +193,7 @@ export function encodePEState(state: PEState, symptomCode?: string): string {
     }
 
     const peBody = reorderPrefix + entries.join('-');
-    const add64 = additional.trim() ? compressText(additional.trim()) : '';
+    const add64 = additional ? compressText(additional) : '';
 
     return `9:${categoryLetter},${latField},${modeField},${vitalsCsv}~${peBody}~${add64}`;
 }

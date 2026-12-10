@@ -9,11 +9,6 @@ import { HISTORY_FIELDS, orderedHistoryFields, type NoteHistory, type HistoryKey
 
 type SetHistory = (next: SetStateAction<NoteHistory>) => void;
 
-/**
- * History items as PE-style rows under the HPI, two columns. Tap opens that item's
- * editor; the grip drags to reorder (note prints in this order). PE's list reorders
- * by vertical offset; a grid can't, so the drop target is whichever row is under the pointer.
- */
 function HistoryRows({ value, onOpen, onReorder }: {
     value: NoteHistory;
     onOpen: (key: HistoryKey, anchor: DOMRect) => void;
@@ -55,7 +50,6 @@ function HistoryRows({ value, onOpen, onReorder }: {
                 const text = value[f.key].trim();
                 const isDragging = drag?.from === i;
                 return (
-                    // ListItemRow's onClick carries no event; the wrapper supplies the overlay anchor.
                     <div
                         key={f.key}
                         data-hx-index={i}
@@ -91,8 +85,6 @@ function HistoryRows({ value, onOpen, onReorder }: {
     );
 }
 
-/** History rows shared by Write Note and the provider note; a tap opens the
- *  caller's 's-hx' pane / sheet screen (historyPaneScreen). */
 export function NoteHistorySection({ value, onChange, onOpenPane }: {
     value: NoteHistory;
     onChange: SetHistory;
@@ -107,7 +99,6 @@ export function NoteHistorySection({ value, onChange, onOpenPane }: {
     );
 }
 
-/** Pane / sheet screen for one history item; open with params { key }. */
 export function historyPaneScreen(value: NoteHistory, onChange: SetHistory, headerActions: ReactNode): StackScreen {
     const set = (key: HistoryKey, v: string) => onChange(prev => ({ ...prev, [key]: v }));
     return {

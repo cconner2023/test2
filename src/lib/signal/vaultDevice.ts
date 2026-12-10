@@ -139,6 +139,8 @@ interface VaultKeyBundle {
 
 let cachedVaultKey: CryptoKey | null = null
 
+let _cachedKeyMeta: { userId: string; salt: string; iterations: number } | null = null
+
 /** Cached vault identity DH keypair, keyed by user — recovered lazily for
  *  unsealing content addressed to the portable vault identity (e.g. the clinic
  *  inbound-key wrap). Cleared on sign-out alongside cachedVaultKey. */
@@ -260,6 +262,7 @@ async function restoreVaultKeyFromIdb(
       return
     }
     cachedVaultKey = stored.key
+    _cachedKeyMeta = { userId, salt: currentSalt, iterations: currentIterations }
     logger.info('Vault wrapping key restored from IDB (live-session resume)')
   } catch {
     // IDB unavailable — fall through to the not-cached path.
@@ -665,8 +668,19 @@ export async function deriveAndCacheVaultKey(
     iters = data.kdf_iterations
   }
 
+  if (
+    cachedVaultKey && _cachedKeyMeta &&
+    _cachedKeyMeta.userId === userId &&
+    _cachedKeyMeta.salt === saltHex &&
+    _cachedKeyMeta.iterations === iters
+  ) {
+    window.dispatchEvent(new Event(VAULT_UNLOCKED_EVENT))
+    return
+  }
+
   const saltBytes = hexToBytes(saltHex)
   cachedVaultKey = await deriveWrappingKey(password, saltBytes, iters)
+  _cachedKeyMeta = { userId, salt: saltHex, iterations: iters }
   // Persist (non-extractable) so a live-session resume can restore it without the
   // password. Tagged with salt+iterations so a later reset/re-provision is detected
   // as stale on load. Fire-and-forget — caching in memory is the source of truth.
@@ -689,6 +703,7 @@ export function isVaultKeyCached(): boolean {
 /** Clear cached vault key (called on sign-out). */
 export function clearVaultKey(): void {
   cachedVaultKey = null
+  _cachedKeyMeta = null
   _cachedVaultDh = null
   _vaultKeyReady = null
   _cachedDecryptKeys = null
@@ -778,15 +793,55 @@ export async function checkVaultHealth(userId: string): Promise<VaultHealth> {
   }
 }
 
+async function wipeVaultParts(userId: string): Promise<void> {
+  await supabase.from('vault_device_keys').delete().eq('user_id', userId)
+  await supabase.from('signal_key_bundles').delete()
+    .eq('user_id', userId).eq('device_id', VAULT_DEVICE_ID)
+  await supabase.from('user_devices').delete()
+    .eq('user_id', userId).eq('device_id', VAULT_DEVICE_ID)
+  void clearVaultRowFromIdb().catch(() => {})
+  _cachedDecryptKeys = null
+  _probeCache = null
+  cachedVaultKey = null
+  _cachedKeyMeta = null
+  void clearVaultKeyFromIdb().catch(() => {})
+}
+
+async function vaultOpensWith(userId: string, password: string): Promise<'yes' | 'no' | 'unknown'> {
+  let row: VaultDeviceKeysRow | null
+  try {
+    row = await fetchVaultRow(userId)
+  } catch {
+    return 'unknown'
+  }
+  if (!row) return 'unknown'
+  try {
+    const key = await deriveWrappingKey(password, hexToBytes(row.salt), row.kdf_iterations)
+    await decryptBlob(row.encrypted_blob, row.iv, key)
+    cachedVaultKey = key
+    _cachedKeyMeta = { userId, salt: row.salt, iterations: row.kdf_iterations }
+    void persistVaultKeyToIdb({ key, userId, salt: row.salt, iterations: row.kdf_iterations })
+      .catch(() => {})
+    return 'yes'
+  } catch (e) {
+    return e instanceof DOMException && e.name === 'OperationError' ? 'no' : 'unknown'
+  }
+}
+
 async function ensureVaultExistsInternal(userId: string, password: string): Promise<void> {
   const parts = await probeVaultParts(userId)
 
   if (parts.row && parts.bundle) {
-    if (parts.device) return // Complete vault
-    logger.info('Vault device entry missing — re-registering')
-    const r = await registerDevice(userId, VAULT_DEVICE_ID, 'Vault')
-    if (!r.ok) throw new VaultUnavailableError(r.error)
-    return
+    if (await vaultOpensWith(userId, password) !== 'no') {
+      if (parts.device) return
+      logger.info('Vault device entry missing — re-registering')
+      const r = await registerDevice(userId, VAULT_DEVICE_ID, 'Vault')
+      if (!r.ok) throw new VaultUnavailableError(r.error)
+      return
+    }
+    logger.error('Vault blob does not open with this password — re-provisioning')
+    await wipeVaultParts(userId)
+    window.dispatchEvent(new Event(VAULT_UNHEALTHY_EVENT))
   }
 
   logger.info(parts.row
@@ -979,18 +1034,7 @@ export async function getVaultDecryptKeys(userId: string): Promise<VaultDecryptK
     const isAuthTagFailure = e instanceof DOMException && e.name === 'OperationError'
     if (!isAuthTagFailure) throw e
     logger.error('Vault AES-GCM auth failure — password changed; wiping vault for re-provision:', e)
-    await supabase.from('vault_device_keys').delete().eq('user_id', userId)
-    await supabase.from('signal_key_bundles').delete()
-      .eq('user_id', userId).eq('device_id', VAULT_DEVICE_ID)
-    await supabase.from('user_devices').delete()
-      .eq('user_id', userId).eq('device_id', VAULT_DEVICE_ID)
-    void clearVaultRowFromIdb().catch(() => {})
-    _cachedDecryptKeys = null
-    _probeCache = null
-    // The cached key is stale too — drop it so the gate's password entry
-    // re-derives against the re-provisioned vault.
-    cachedVaultKey = null
-    void clearVaultKeyFromIdb().catch(() => {})
+    await wipeVaultParts(userId)
     window.dispatchEvent(new Event(VAULT_UNHEALTHY_EVENT))
     return null
   }
@@ -1190,6 +1234,7 @@ async function rewrapVaultBlob(
   // Update cached key + persisted copy (new salt/iterations so any older
   // persisted record on another device is detected as stale on load).
   cachedVaultKey = newWrappingKey
+  _cachedKeyMeta = { userId, salt: bytesToHex(newSalt), iterations: VAULT_KDF_ITERATIONS }
   void persistVaultKeyToIdb({
     key: newWrappingKey,
     userId,

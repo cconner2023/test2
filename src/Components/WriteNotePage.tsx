@@ -10,15 +10,13 @@ import { NoteWizardFooter } from './WriteNoteHelpers';
 import { PanelFade } from '@/Components/primitives/PanelFade';
 import { useAlgorithmMetrics } from '../Hooks/useAlgorithmMetrics';
 import { useMergedNoteContent } from '../Hooks/useMergedNoteContent';
-import { X, Plus, Check, RotateCcw, Info, Save, GraduationCap } from 'lucide-react';
+import { Plus, Check, Info, Save, GraduationCap } from 'lucide-react';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import { NoteExportPane, useNoteExportFlow } from './NoteExportPane';
 import { NoteOutputSections, noteExportOptions } from './NoteOutputSections';
 import { findTriggeringDecisionMaking } from '../Utilities/NoteFormatter';
 import { useEditInProvider } from '../Hooks/useEditInProvider';
 import { EmptyState } from '@/Components/primitives/EmptyState';
-import { ActionButton } from '@/Components/primitives/ActionButton';
-import { FooterPill } from '@/Components/primitives/FooterPill';
 import { getBlocksForFocusedExam, getCategoryFromSymptomCode } from '../Data/PhysicalExamData';
 import type { CategoryLetter } from '../Data/PhysicalExamData';
 import { composeAlgorithmNoteRouting } from '../Utilities/algorithmNoteRouting';
@@ -33,7 +31,6 @@ import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { StackPane, StackSheet } from '@/Components/primitives/PaneStack';
 import { useStack } from '@/Components/primitives/useStack';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { TextInput } from '@/Components/primitives/FormInputs';
 import { type StackNav, type StackScreen } from './stackNav';
 import { TextSectionEditor } from './Provider/ProviderPaneSections';
 import { usePEPaneScreens, PECenter, makeTemplatePEState, defaultItemState } from './Provider/ProviderPESections';
@@ -42,11 +39,12 @@ import { generatePEText, parsePEText } from './PhysicalExam';
 import { parsePlanState } from './Plan';
 import type { PlanState } from '../Types/PlanTypes';
 import { NoteHistorySection, historyPaneScreen } from './NoteHistorySection';
+import { ddxPaneScreen } from './NoteDdxSection';
+import { availableDdxFor } from '../Utilities/ddx';
 
 const SECTION_LABEL_CLASS = 'text-[9pt] font-semibold text-primary uppercase tracking-wider';
 const CARD_CLASS = 'relative rounded-2xl bg-themewhite2 overflow-hidden';
 
-/** Empty → populated card; a tap opens the section in the pane / sheet. */
 function TextSectionCard({ addLabel, value, onOpen }: {
     addLabel: string;
     value: string;
@@ -69,11 +67,8 @@ function TextSectionCard({ addLabel, value, onOpen }: {
     );
 }
 
-
 interface WriteNoteProps {
     isVisible: boolean;
-    // The algorithm's live disposition object — carries modifier/planInstructions
-    // the note composer reads, not just the type/text pair the header shows.
     disposition: dispositionType & { addendum?: string };
     algorithmOptions?: AlgorithmOptions[];
     cardStates?: CardState[];
@@ -84,7 +79,6 @@ interface WriteNoteProps {
     };
     isMobile?: boolean;
     initialPage?: number;
-    /** Reopened My Notes entry — seeds the editor and opens on Full Note. */
     restore?: RestoredNote;
 }
 
@@ -111,7 +105,6 @@ export const WriteNotePage = ({
     const savedNotes = useSavedNotesStore(s => s.notes);
     const saveNote = useSavedNotesStore(s => s.save);
     const editInProvider = useEditInProvider();
-    // My Notes entry this session writes to — the reopened one, or the first save.
     const savedIdRef = useRef(restore?.savedNoteId ?? draft?.savedNoteId);
     const { orderTags, instructionTags, orderSets } = useMergedNoteContent();
     const colors = getColorClasses(disposition.type);
@@ -147,6 +140,7 @@ export const WriteNotePage = ({
     });
 
     const {
+        chiefComplaint, setChiefComplaint,
         note, setNote, previewNote,
         peNote, setPeNote,
         peState, setPeState,
@@ -179,16 +173,16 @@ export const WriteNotePage = ({
     });
     const startExport = exportFlow.start;
 
-    // ── PE: seed template block keys from symptom-templated focused-exam set ──
-    // Keeps symptom templating while using the Provider-primitive in-card chrome
-    // (template mode shows the cycle+Plus ActionPill at top-right and drops the
-    // bottom focused-mode FAB).
-    const symptomCode = selectedSymptom?.icon || 'A-1';
-    const chiefComplaint = selectedSymptom?.text?.trim() ?? '';
+    useEffect(() => {
+        if (isVisible) return;
+        setDmOpen(false);
+        setDmConfirmOpen(false);
+        exportFlow.reset();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isVisible]);
 
-    // Route tagged algorithm list items (questionOptions.noteTag) into HPI/PE.
-    // Opt-in per medic
-    // via Settings → App Content (profiles.seed_algorithm_note, default off).
+    const symptomCode = selectedSymptom?.icon || 'A-1';
+
     const noteRoutingEnabled = useBetaFlag('algorithmNoteRouting')
         && editorProfile?.seedAlgorithmNote === true;
     const algoRouting = useMemo(
@@ -206,8 +200,6 @@ export const WriteNotePage = ({
         return [...new Set([...templateKeys, ...algoRouting.peBlockKeys])];
     });
 
-    // PE seed from algorithm tags — overlays normal/abnormal findings at mount
-    // (initialState is consumed once by PhysicalExam's state initializer).
     const algoPeSeed = useMemo<PEState | null>(() => {
         if (Object.keys(algoRouting.peItems).length === 0) return null;
         const cat = (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter;
@@ -223,8 +215,6 @@ export const WriteNotePage = ({
         };
     }, [algoRouting.peItems, symptomCode, selectedBlockKeys]);
 
-    // HPI seed from algorithm tags — composed narrative, only when HPI is empty
-    // (non-destructive: medic edits always win).
     const hpiSeededRef = useRef(!!restore || !!draft);
     useEffect(() => {
         if (hpiSeededRef.current || !algoRouting.hpiText) return;
@@ -232,8 +222,6 @@ export const WriteNotePage = ({
         setNote(prev => (prev ? prev : algoRouting.hpiText));
     }, [algoRouting.hpiText, setNote]);
 
-    // Assessment seed — test results the algorithm recorded (answer noteResult).
-    // Same one-time, non-destructive contract as the HPI seed.
     const assessmentSeededRef = useRef(!!restore);
     useEffect(() => {
         if (assessmentSeededRef.current || !algoRouting.assessmentText) return;
@@ -241,34 +229,13 @@ export const WriteNotePage = ({
         setAssessmentNote(prev => (prev ? prev : algoRouting.assessmentText));
     }, [algoRouting.assessmentText, setAssessmentNote]);
 
-
-    // Plan seed from the active disposition's decision-making (meds + instructions);
-    // planNote wins once the medic edits.
     const planSeedText = planNote || (restore || draft ? '' : algoRouting.planText);
 
+    const availableDdx = useMemo(
+        () => availableDdxFor(algorithmOptions, cardStates, disposition),
+        [algorithmOptions, cardStates, disposition],
+    );
 
-    const availableDdx = useMemo(() => {
-        const ddxSet = new Set<string>();
-        for (let i = cardStates.length - 1; i >= 0; i--) {
-            const card = cardStates[i];
-            const algoCard = algorithmOptions[i];
-            if (!card || !algoCard || !card.isVisible) continue;
-            const selectedAnswer = algoCard.answerOptions.find(a => a.text === card.answer?.text);
-            const selectAllAnswer = card.selectedOptions?.length > 0
-                ? algoCard.answerOptions.find(a => a.selectAll)
-                : null;
-            const answerToCheck = selectedAnswer || selectAllAnswer;
-            if (answerToCheck?.disposition?.some(d => d.type === disposition.type && d.text === disposition.text)) {
-                for (const dm of answerToCheck.decisionMaking || []) {
-                    if (dm.ddx) dm.ddx.forEach(d => ddxSet.add(d));
-                }
-            }
-        }
-        return Array.from(ddxSet);
-    }, [algorithmOptions, cardStates, disposition.type, disposition.text]);
-
-    // A single available differential is the algorithm's answer, not a choice —
-    // select it rather than making the medic tick the only box.
     const ddxSeededRef = useRef(!!restore || !!draft);
     useEffect(() => {
         if (ddxSeededRef.current || !noteRoutingEnabled) return;
@@ -277,20 +244,10 @@ export const WriteNotePage = ({
         setSelectedDdx(prev => (prev.length > 0 ? prev : availableDdx));
     }, [noteRoutingEnabled, availableDdx, setSelectedDdx]);
 
-    const toggleDdx = useCallback((dx: string) => {
-        if (availableDdx.includes(dx)) {
-            const isSelected = selectedDdx.includes(dx);
-            setSelectedDdx(isSelected ? selectedDdx.filter(d => d !== dx) : [...selectedDdx, dx]);
-        } else {
-            setCustomDdx(customDdx.filter(d => d !== dx));
-        }
-    }, [availableDdx, selectedDdx, customDdx, setSelectedDdx, setCustomDdx]);
-
-    const addCustomDdxItem = useCallback((value: string) => {
-        if (!selectedDdx.includes(value) && !customDdx.includes(value)) {
-            setCustomDdx([...customDdx, value]);
-        }
-    }, [selectedDdx, customDdx, setCustomDdx]);
+    const setDdx = useCallback((next: { selected: string[]; custom: string[] }) => {
+        setSelectedDdx(next.selected);
+        setCustomDdx(next.custom);
+    }, [setSelectedDdx, setCustomDdx]);
 
     const [paneScreen, setPaneScreen] = useState<{ key: string; params?: unknown } | null>(null);
     const paneNavRef = useRef<StackNav | null>(null);
@@ -312,7 +269,6 @@ export const WriteNotePage = ({
         if (paneSeededRef.current) return;
         paneSeededRef.current = true;
         if (!peState && (restore || draft) && peNote) {
-            // Legacy restore: PE text without structured state; keep the text as-is.
             const parsed = parsePEText(peNote, (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter);
             setSelectedBlockKeys(parsed.blockKeys ?? []);
             setPeState(parsed);
@@ -346,72 +302,6 @@ export const WriteNotePage = ({
         onClose: closePane,
     });
 
-    const ddxList = (() => {
-        const combined = [...selectedDdx, ...customDdx];
-        const unselected = availableDdx.filter(d => !selectedDdx.includes(d));
-        return (
-            <div className="py-1.5">
-                {combined.length > 0 && (
-                    <div className="px-3 pb-2.5">
-                        <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-1.5">Selected</p>
-                        <div className="rounded-xl overflow-hidden">
-                            {combined.map((dx, i) => (
-                                <div
-                                    key={dx}
-                                    className={`flex items-center gap-2 px-3 py-2.5 bg-tertiary/4 ${i > 0 ? 'border-t border-tertiary/10' : ''}`}
-                                >
-                                    <span className="text-[9pt] text-tertiary w-4 text-right shrink-0">{i + 1}.</span>
-                                    <span className="flex-1 text-[11pt] text-primary min-w-0 truncate">{dx}</span>
-                                    <button
-                                        type="button"
-                                        onClick={() => toggleDdx(dx)}
-                                        className="shrink-0 p-1 text-tertiary active:text-themeredred transition-colors"
-                                    >
-                                        <X size={12} />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {unselected.length > 0 && (
-                    <div>
-                        {combined.length > 0 && (
-                            <p className="px-3 text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-0.5">Suggested</p>
-                        )}
-                        <div className="px-3 pb-2 space-y-0.5">
-                            {unselected.map(dx => (
-                                <button
-                                    key={dx}
-                                    type="button"
-                                    onClick={() => toggleDdx(dx)}
-                                    className="flex items-center gap-2.5 w-full text-left py-1.5 px-2 rounded-lg transition-colors active:scale-[0.98] hover:bg-tertiary/5"
-                                >
-                                    <span className="w-4 h-4 rounded-full shrink-0 ring-[1.5px] ring-inset ring-tertiary/25 bg-transparent" />
-                                    <span className="text-sm text-primary min-w-0 truncate">{dx}</span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {combined.length === 0 && unselected.length === 0 && (
-                    <p className="px-4 py-4 text-[10pt] text-tertiary italic">No differentials — use + to add</p>
-                )}
-            </div>
-        );
-    })();
-
-    const [ddxDraft, setDdxDraft] = useState('');
-    const submitDdxDraft = () => {
-        const v = ddxDraft.trim();
-        if (!v) return;
-        addCustomDdxItem(v);
-        setDdxDraft('');
-    };
-
-    // Edits bind live, so the pane's Done just closes it (ProviderDrawer's doneHeaderAction).
     const doneHeaderAction = (
         <PillButton icon={Check} iconSize={18} accent="success" onClick={closePane} label="Done" />
     );
@@ -419,48 +309,28 @@ export const WriteNotePage = ({
     const paneScreens: Record<string, StackScreen> = {
         ...pePaneScreens,
         ...planPaneScreens,
+        's-cc': {
+            title: 'Chief Complaint',
+            headerActions: doneHeaderAction,
+            render: () => (
+                <TextSectionEditor
+                    value={chiefComplaint}
+                    onChange={setChiefComplaint}
+                    placeholder="Chief complaint"
+                    multiline={false}
+                />
+            ),
+        },
         's-hpi': {
             title: 'History of Present Illness',
             headerActions: doneHeaderAction,
             render: () => <TextSectionEditor value={note} onChange={setNote} placeholder="Chief complaint, onset, duration, character, associated symptoms..." />,
         },
         's-hx': historyPaneScreen(history, setHistory, doneHeaderAction),
-        's-ddx': {
-            title: 'Differential Diagnosis',
-            headerActions: doneHeaderAction,
-            footer: (selectedDdx.length > 0 || customDdx.length > 0) ? (
-                <FooterPill side="left">
-                    <ActionButton icon={RotateCcw} label="Reset" onClick={() => { setSelectedDdx([]); setCustomDdx([]); }} />
-                </FooterPill>
-            ) : undefined,
-            render: () => (
-                <div className="-mx-4 -my-3">
-                    <div className="flex items-center border-b border-primary/6">
-                        <div className="flex-1 min-w-0">
-                            <TextInput
-                                bare
-                                value={ddxDraft}
-                                onChange={setDdxDraft}
-                                placeholder="Add differential..."
-                                ariaLabel="Add differential"
-                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitDdxDraft(); } }}
-                            />
-                        </div>
-                        {ddxDraft.trim() && (
-                            <button
-                                type="button"
-                                onClick={submitDdxDraft}
-                                aria-label="Add differential"
-                                className="shrink-0 w-9 h-9 mr-3 rounded-full bg-themeblue3 text-white flex items-center justify-center active:scale-95 transition-all"
-                            >
-                                <Plus size={16} />
-                            </button>
-                        )}
-                    </div>
-                    {ddxList}
-                </div>
-            ),
-        },
+        's-ddx': ddxPaneScreen(
+            { available: availableDdx, selected: selectedDdx, custom: customDdx, onChange: setDdx },
+            doneHeaderAction,
+        ),
     };
 
     const paneStack = useStack({
@@ -473,6 +343,7 @@ export const WriteNotePage = ({
     const liveDraftRef = useRef<AlgorithmNoteDraft | null>(null);
     liveDraftRef.current = restore ? null : {
         symptomIcon: selectedSymptom.icon,
+        chiefComplaint,
         hpi: note,
         peNote,
         peState,
@@ -487,10 +358,11 @@ export const WriteNotePage = ({
     const wasVisibleRef = useRef(isVisible);
     useEffect(() => {
         if (wasVisibleRef.current && !isVisible && liveDraftRef.current) {
-            setAlgorithmNoteDraft(liveDraftRef.current);
+            const live = useNavigationStore.getState().selectedSymptom?.icon;
+            if (live === selectedSymptom.icon) setAlgorithmNoteDraft(liveDraftRef.current);
         }
         wasVisibleRef.current = isVisible;
-    }, [isVisible, setAlgorithmNoteDraft]);
+    }, [isVisible, selectedSymptom.icon, setAlgorithmNoteDraft]);
 
     const handleLog = useCallback(async () => {
         if (logged) return;
@@ -498,8 +370,6 @@ export const WriteNotePage = ({
         await logNow(selectedSymptom.icon);
     }, [logged, logNow, selectedSymptom.icon]);
 
-    // My Notes keeps only the encoded string (enc: token when signed in) — the
-    // de-identified barcode payload, never the composed note text.
     const handleSave = useCallback(async (): Promise<boolean> => {
         if (!encodedValue) return false;
         const id = await saveNote({
@@ -523,7 +393,6 @@ export const WriteNotePage = ({
         const close = () => onExpansionChange(false);
         const opts: ContextMenuItem[] = [];
         if (encodedValue) {
-            // Save and Log stay on the page (no combo row) so either can follow the other.
             opts.push({ key: 'save', label: saveLabel, icon: Save, onAction: async () => {
                 if (await handleSave()) emitCopied('Saved to My Notes');
             } });
@@ -577,21 +446,17 @@ export const WriteNotePage = ({
                 onTouchCancel={isMobile ? handleSwipeEnd : undefined}
             >
                 <PanelFade motionKey={currentPageId} direction={slideDirection === 'right' ? 'back' : 'forward'}>
-                    {/* Edit Page */}
                     <div className={`w-full px-4 pt-4 pb-8 ${currentPageId !== 'edit' ? 'hidden' : ''}`}>
                         <div className="space-y-4">
-                                {chiefComplaint && (
-                                    <div className="space-y-2">
-                                        <p className={SECTION_LABEL_CLASS}>Chief Complaint</p>
-                                        <div className={CARD_CLASS}>
-                                            <div className="px-4 py-3 text-sm text-primary">
-                                                {chiefComplaint}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
+                                <div className="space-y-2">
+                                    <p className={SECTION_LABEL_CLASS}>Chief Complaint</p>
+                                    <TextSectionCard
+                                        addLabel="Add chief complaint"
+                                        value={chiefComplaint}
+                                        onOpen={() => openPane({ key: 's-cc' })}
+                                    />
+                                </div>
 
-                                {/* HPI */}
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>History of Present Illness</p>
                                     <TextSectionCard
@@ -599,7 +464,6 @@ export const WriteNotePage = ({
                                         value={note}
                                         onOpen={() => openPane({ key: 's-hpi' })}
                                     />
-                                    {/* History items sit in the HPI group, no section label of their own */}
                                     <NoteHistorySection
                                         value={history}
                                         onChange={setHistory}
@@ -607,7 +471,6 @@ export const WriteNotePage = ({
                                     />
                                 </div>
 
-                                {/* Physical Exam — symptom-templated, typically populated on mount */}
                                 <PECenter
                                     selectedBlockKeys={selectedBlockKeys}
                                     items={peState?.items ?? {}}
@@ -620,7 +483,6 @@ export const WriteNotePage = ({
                                     onOpenFreeText={() => openPane({ key: 's-pe-freetext' })}
                                 />
 
-                                {/* Differential Diagnosis — assessment itself is the ADTMC algorithm */}
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>Differential Diagnosis</p>
                                     {(selectedDdx.length > 0 || customDdx.length > 0) ? (
@@ -644,7 +506,6 @@ export const WriteNotePage = ({
                                     )}
                                 </div>
 
-                                {/* Plan */}
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>Plan</p>
                                     {planNote ? (
@@ -666,7 +527,6 @@ export const WriteNotePage = ({
                             </div>
                         </div>
 
-                    {/* Full Note */}
                     <div className={`w-full px-2 pt-2 pb-8 ${currentPageId !== 'fullnote' ? 'hidden' : ''}`}>
                                 <div className="space-y-4 mx-2 mt-2">
                                     <NoteOutputSections
@@ -684,6 +544,7 @@ export const WriteNotePage = ({
                                                     selectedDdx,
                                                     customDdx,
                                                     customNote: note,
+                                                    chiefComplaint,
                                                     physicalExamNote: peNote,
                                                     peState: peState ?? undefined,
                                                     planNote,

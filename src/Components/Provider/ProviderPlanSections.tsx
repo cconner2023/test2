@@ -16,8 +16,6 @@ import type { MergedPlanOrderSet } from '../../Hooks/useMergedNoteContent';
 import type { PlanState, PlanBlockState } from '../../Types/PlanTypes';
 import { medTagLabel, medTagSig, effectiveMedQty } from '@/Utilities/medTag';
 
-// Display order: meds → lab → radiology → referral → instructions → followUp
-// (matches Plan.tsx's ALL_BLOCK_KEYS).
 const ALL_BLOCK_KEYS: PlanBlockKey[] = [
   ...PLAN_ORDER_CATEGORIES.filter(k => k !== 'followUp'),
   'instructions',
@@ -25,8 +23,6 @@ const ALL_BLOCK_KEYS: PlanBlockKey[] = [
 ];
 
 const BLOCK_LABELS: Record<PlanBlockKey, string> = { ...PLAN_ORDER_LABELS, instructions: 'Instructions' };
-
-// ── State helpers (pure; re-expressed from Plan's block mutators) ──
 
 function defaultBlockState(): PlanBlockState {
   return { status: 'inactive', selectedTags: [], freeText: '' };
@@ -49,7 +45,6 @@ export function freshPlanState(): PlanState {
 
 export const FRESH_PLAN_STATE: PlanState = freshPlanState();
 
-/** Configured + custom tags per category — what the picker shows. */
 function allTagsFor(
   ps: PlanState, orderTags: PlanOrderTags, instructionTags: string[],
 ): Record<PlanBlockKey, string[]> {
@@ -67,8 +62,6 @@ function ensureOrdered(blockOrder: PlanBlockKey[], key: PlanBlockKey): PlanBlock
   return blockOrder.includes(key) ? blockOrder : [...blockOrder, key];
 }
 
-/** Toggle a single item within a category (add / remove). generatePlanText iterates
- *  blockOrder, so a newly-touched category must be appended there or its line drops. */
 function toggleTag(ps: PlanState, key: PlanBlockKey, tag: string): PlanState {
   const current = ps.states[key].selectedTags;
   const selectedTags = current.includes(tag) ? current.filter(t => t !== tag) : [...current, tag];
@@ -79,7 +72,6 @@ function toggleTag(ps: PlanState, key: PlanBlockKey, tag: string): PlanState {
   };
 }
 
-/** Reorder a selected item within its category (drag-rearrange). */
 function reorderTag(ps: PlanState, key: PlanBlockKey, from: number, to: number): PlanState {
   const tags = [...ps.states[key].selectedTags];
   const [moved] = tags.splice(from, 1);
@@ -87,7 +79,6 @@ function reorderTag(ps: PlanState, key: PlanBlockKey, from: number, to: number):
   return { ...ps, states: { ...ps.states, [key]: { ...ps.states[key], selectedTags: tags } } };
 }
 
-/** Apply / un-apply an order set — unions (or removes) its preset items across categories. */
 export function applyOrderSet(ps: PlanState, os: PlanOrderSet): PlanState {
   const isActive = ps.activeSetIds.includes(os.id);
   const states = { ...ps.states };
@@ -111,9 +102,6 @@ export function applyOrderSet(ps: PlanState, os: PlanOrderSet): PlanState {
     activeSetIds: isActive ? ps.activeSetIds.filter(id => id !== os.id) : [...ps.activeSetIds, os.id],
   };
 }
-
-// ── Selected list — flat, cross-category, grip-drag to rearrange (within a
-//    category) + X to remove. Ported from Plan's ActiveItemsCard. ────────────────
 
 interface SelectedEntry { catKey: PlanBlockKey; tag: string }
 
@@ -150,7 +138,6 @@ function SelectedList({ items, onReorder, onRemove, medQty, onMedQtyChange }: {
     if (ds && ds.index !== ds.currentIndex) {
       const dragged = items[ds.index];
       const target = items[ds.currentIndex];
-      // Reorder only within the same category (output regroups by category anyway).
       if (dragged.catKey === target.catKey) {
         const catItems = items.filter(x => x.catKey === dragged.catKey);
         const from = catItems.findIndex(x => x.tag === dragged.tag);
@@ -209,10 +196,6 @@ function SelectedList({ items, onReorder, onRemove, medQty, onMedQtyChange }: {
   );
 }
 
-// ── Editor body — modeled on OrderSetEditPopover ("creating an order set"): search
-//    (+ custom add) on top → order-set chips → Selected list → all-category picker.
-//    Category is implicit (each tag knows its category). ─────────────────────────
-
 function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderTag, onApplyOrderSet, onAdditionalChange, onMedQtyChange }: {
   planState: PlanState;
   orderSets: MergedPlanOrderSet[];
@@ -246,7 +229,6 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
         <TextSectionEditor value={additional} onChange={onAdditionalChange} placeholder="Free text…" flush />
       </div>
 
-      {/* Order sets — with the rest of the plan, above the picker (not the center). */}
       {orderSets.length > 0 && (
         <div>
           <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Order Sets</p>
@@ -266,7 +248,6 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
         </div>
       )}
 
-      {/* Selected items — flat, cross-category, drag to rearrange, X to remove. */}
       {selectedFlat.length > 0 && (
         <div className="border-b border-primary/6 pb-2">
           <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pt-1 pb-1">Selected Items</p>
@@ -280,7 +261,6 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
         </div>
       )}
 
-      {/* Available items — the all-category picker, mirroring the Order Sets / Selected headers. */}
       <div>
         <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Available Items</p>
         <PlanAllBlocksPreview
@@ -298,8 +278,6 @@ function PlanHeaderMenu({ items }: { items: ContextMenuItem[] }) {
   return <OverlayHeaderMenu items={items} align="left" label="Plan actions" />;
 }
 
-// ── Pane screen: a single `s-plan` editor (no per-category drill) ──
-
 export function usePlanPaneScreens({
   planState, orderTags, instructionTags, orderSets, onPlanStateChange, onPlanNoteChange, onClose, keyPrefix = '',
 }: {
@@ -309,10 +287,7 @@ export function usePlanPaneScreens({
   orderSets: MergedPlanOrderSet[];
   onPlanStateChange: (s: PlanState) => void;
   onPlanNoteChange: (text: string) => void;
-  /** Close the right pane (the editor's Done). */
   onClose: () => void;
-  /** Namespaces the screen key so a host stack can merge two instances (provider
-   *  plan vs the imported medic's plan). */
   keyPrefix?: string;
 }): { screens: Record<string, StackScreen> } {
   const base = planState ?? FRESH_PLAN_STATE;

@@ -1,7 +1,3 @@
-// hooks/useNoteImport.ts
-// Reconstructs a full readable note from a barcode string.
-// Uses shared codec (parsing/reconstruction) and formatter (text generation).
-// Supports both ADTMC notes and TC3 cards via prefix detection.
 
 import { useCallback } from 'react';
 import { parseNoteEncoding, findAlgorithmByCode, findSymptomByCode, reconstructCardStates } from '../Utilities/NoteCodec';
@@ -31,10 +27,8 @@ export interface ImportPreview {
     medevacReq?: MedevacRequest;
 }
 
-/** Provides importFromBarcode: decodes a barcode string, reconstructs algorithm state, and returns an ImportPreview. */
 export const useNoteImport = () => {
     const importFromBarcode = useCallback((barcodeString: string): ImportPreview => {
-        // ── 9-Line MEDEVAC path ───────────────────────────────
         if (barcodeString.startsWith('9L:')) {
             const req = medevacFromCompact(barcodeString)
             if (!req) throw new Error('Could not parse 9-line barcode')
@@ -53,7 +47,6 @@ export const useNoteImport = () => {
             }
         }
 
-        // ── TC3 path ──────────────────────────────────────────
         if (isTC3Encoding(barcodeString)) {
             const result = parseTC3Encoding(barcodeString);
             if (!result) throw new Error('Could not parse TC3 barcode string');
@@ -76,12 +69,9 @@ export const useNoteImport = () => {
             };
         }
 
-        // ── ADTMC path ───────────────────────────────────────
-        // 1. Parse barcode
         const parsed = parseNoteEncoding(barcodeString);
         if (!parsed) throw new Error('Could not parse barcode string');
 
-        // 1b. Provider-only note (PRV prefix) — no algorithm to reconstruct
         if (parsed.symptomCode === 'PRV') {
             const parts: string[] = [];
             const prvComplaint = parsed.providerChiefComplaint?.trim() || '';
@@ -117,32 +107,28 @@ export const useNoteImport = () => {
             };
         }
 
-        // 2. Find algorithm options
         if (!parsed.symptomCode) throw new Error('Note has no symptom code');
         const algorithmOptions = findAlgorithmByCode(parsed.symptomCode);
         if (!algorithmOptions?.length) {
             throw new Error(`Algorithm ${parsed.symptomCode} not found`);
         }
 
-        // 3. Reconstruct card states from encoded data
         const { cardStates, disposition } = reconstructCardStates(algorithmOptions, parsed);
 
-        // 4. Resolve symptom info for the note title
         const found = findSymptomByCode(parsed.symptomCode);
         const selectedSymptom = found
             ? { icon: found.symptom.icon || '', text: found.symptom.text || '' }
             : undefined;
 
-        // 5. Build author label from parsed user
         const authorLabel = parsed.user
             ? formatSignature(parsed.user) || 'Unknown'
             : 'Unknown';
 
-        // 6. Assemble the note using shared formatter
         const result = assembleNote(
             {
                 includeAlgorithm: parsed.flags.includeAlgorithm,
                 includeDecisionMaking: parsed.flags.includeDecisionMaking,
+                chiefComplaint: parsed.ccText,
                 customNote: parsed.flags.includeHPI ? parsed.hpiText : '',
                 assessmentNote: parsed.flags.includeAssessment ? parsed.assessmentText : '',
                 selectedDdx: parsed.ddx.selected,
@@ -150,6 +136,7 @@ export const useNoteImport = () => {
                 physicalExamNote: parsed.flags.includePhysicalExam ? parsed.peText : '',
                 planNote: parsed.flags.includePlan ? parsed.planText : '',
                 history: parsed.history,
+                algorithmAmendedBy: parsed.flags.algorithmAmended ? parsed.amendedBy : undefined,
                 signature: parsed.user ? formatSignature(parsed.user) : undefined,
             },
             algorithmOptions ?? [],
@@ -159,20 +146,16 @@ export const useNoteImport = () => {
             selectedSymptom,
         );
 
-        // 7. If provider fields exist, rebuild with alternating signatures
         const hasProviderFields = !!(parsed.providerHpi || parsed.providerPe || parsed.providerAssessment || parsed.providerPlan || parsed.providerHistory);
         const providerSig = parsed.providerUser ? formatSignature(parsed.providerUser) : '';
         const medicSig = parsed.user ? formatSignature(parsed.user) : '';
         const sameAuthor = !!(medicSig && providerSig && medicSig === providerSig);
         const hasMixed = hasProviderFields && !sameAuthor;
 
-        // Histories carry no header of their own; they ride the HPI block of whoever
-        // last confirmed them — the provider's copy (m) supersedes the medic's (M).
         const medicSubjective = [result.sections.customNote, parsed.providerHistory ? '' : result.sections.history].filter(Boolean).join('\n');
         const providerSubjective = [parsed.providerHpi, formatHistory(parsed.providerHistory)].filter(Boolean).join('\n');
         let fullNote = result.fullNote;
         if (hasProviderFields && sameAuthor) {
-            // Same person — merge content, single signature at bottom
             const parts: string[] = [];
             const addMerged = (header: string, medicText?: string, providerText?: string) => {
                 const combined = [medicText, providerText].filter(Boolean).join('\n');
@@ -195,14 +178,12 @@ export const useNoteImport = () => {
             if (medicSig) { parts.push(''); parts.push(medicSig); }
             fullNote = parts.join('\n').trim();
         } else if (hasMixed) {
-            // Layout: [header, medicText, providerText, isMedicOnly]
             const layout: [string, string | undefined, string | undefined, boolean][] = [];
             if (result.sections.chiefComplaint) {
                 layout.push([NOTE_HEADERS.chiefComplaint, result.sections.chiefComplaint, undefined, true]);
             }
             layout.push([NOTE_HEADERS.subjective, medicSubjective || undefined, providerSubjective || undefined, false]);
             layout.push([NOTE_HEADERS.objective, result.sections.physicalExam, parsed.providerPe, false]);
-            // Algorithm, DDx + Decision Making are medic-only sections
             if (result.sections.algorithm) {
                 layout.push([algorithmHeader(selectedSymptom), result.sections.algorithm, undefined, true]);
             }
@@ -215,7 +196,6 @@ export const useNoteImport = () => {
             layout.push([NOTE_HEADERS.assessment, result.sections.assessment, parsed.providerAssessment, false]);
             layout.push([NOTE_HEADERS.plan, result.sections.plan, parsed.providerPlan, false]);
 
-            // Every block is signed by its author; provider amendments are disclosed
             const providerLine = providerSig || 'Unknown Provider';
             const medicLine = parsed.flags.amended
                 ? `${medicSig || 'Unknown Medic'} (amended by ${providerLine})`

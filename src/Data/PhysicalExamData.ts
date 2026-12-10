@@ -84,16 +84,21 @@ export function isSpecifyLabel(label: string): boolean {
     return /\(specify\b/i.test(label);
 }
 
-/**
- * Fold a specify detail into an abnormal label: strips the trailing "(specify…)"
- * parenthetical and appends ": <detail>". Returns the label unchanged when no detail.
- * e.g. ("Murmur (specify)", "systolic 2/6") -> "Murmur: systolic 2/6"
- */
+export function stripSpecify(label: string): string {
+    return label.replace(/\s*\(specify[^)]*\)\s*$/i, '').trim();
+}
+
+export function specifyHint(label: string): string {
+    const m = /\(specify([^)]*)\)\s*$/i.exec(label);
+    if (!m) return '';
+    const extra = m[1].replace(/^[\s:\u2013\u2014-]+/, '').trim();
+    return extra ? `Specify ${extra}` : 'Specify';
+}
+
 export function applySpecify(label: string, detail?: string): string {
+    const base = stripSpecify(label);
     const d = detail?.trim();
-    if (!d) return label;
-    const stripped = label.replace(/\s*\(specify[^)]*\)\s*$/i, '');
-    return `${stripped}: ${d}`;
+    return d ? `${base}: ${d}` : base;
 }
 
 /**
