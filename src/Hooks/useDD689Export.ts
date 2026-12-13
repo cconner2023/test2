@@ -1,4 +1,3 @@
-// Hooks/useDD689Export.ts — Export a note as a filled DD Form 689 PDF
 import { useCallback, useRef } from 'react';
 import type { DD689ExportParams } from '../Utilities/DD689Export';
 import { usePdfExport, type PdfPreviewData } from './usePdfExport';
@@ -10,7 +9,6 @@ function dd689Filename(params: DD689ExportParams, suffix = ''): string {
     return `DD689-${stem}${suffix}.pdf`;
 }
 
-/** Lazy-loads the DD689 PDF generator and returns preview data. */
 export function useDD689Export() {
     const lastParams = useRef<DD689ExportParams | null>(null);
 

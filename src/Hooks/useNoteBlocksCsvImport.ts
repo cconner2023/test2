@@ -1,16 +1,3 @@
-/**
- * Write side of the app-content CSV import. parseNoteBlocksCSV (noteBlocksCSV.ts)
- * turns a file into a NoteBlocksCsvParse; this hook turns that into actual saves,
- * routing each kind to its destination + dedup, and returns a human summary line.
- *
- *   templates / orderSets → frozen note-blocks bundle → useNoteBlocksIngest
- *                           (personal OR clinic scope, clinic supervisor-gated)
- *   providerTemplates     → profile.providerNoteTemplates (personal only)
- *
- * It also exposes the name→id resolution context the PARSER needs (order set name
- * for provider templates), built from the importer's own world so portable
- * references re-bind locally.
- */
 
 import { useCallback, useMemo } from 'react'
 import { useAuthStore } from '../stores/useAuthStore'
@@ -37,7 +24,6 @@ export function useNoteBlocksCsvImport() {
   const { clinicId: homeClinicId, surrogateClinicIds, isSupervisorRole } = useAuth()
   const clusterDirectory = useClusterDirectoryVersion()
 
-  /** Clusters this user may import into: home + every surrogate (supervisors). */
   const clusterTargets = useMemo<{ id: string; name: string }[]>(() => {
     if (!isSupervisorRole || !homeClinicId) return []
     const loans = profile.surrogateClinics ?? []
@@ -47,7 +33,6 @@ export function useNoteBlocksCsvImport() {
     ]
   }, [isSupervisorRole, homeClinicId, surrogateClinicIds, profile.surrogateClinics, profile.clinicName, clinicName, clusterDirectory])
 
-  // Resolution maps for the parser — built from THIS device's world.
   const ctx = useMemo<CsvParseCtx>(() => {
     const orderSetIdByName = new Map<string, string>()
     for (const s of clinicPlanOrderSets ?? []) {
@@ -63,7 +48,6 @@ export function useNoteBlocksCsvImport() {
     [clusterTargets],
   )
 
-  /** Whether a personal/clinic scope toggle is meaningful for this kind. */
   const scopeSelectable = useCallback((kind: NoteBlocksCSVKind): boolean => {
     return (kind === 'templates' || kind === 'orderSets') && canIngestToClinic
   }, [canIngestToClinic])
@@ -75,7 +59,6 @@ export function useNoteBlocksCsvImport() {
       return summarizeIngest(ingest(bundle, scopeSelectable(parsed.kind) ? scope : 'personal'))
     }
 
-    // providerTemplates (personal only)
     const incoming = parsed.providerTemplates ?? []
     const existing = profile.providerNoteTemplates ?? []
     const seen = new Set(existing.map(t => t.name.trim().toLowerCase()))
@@ -98,8 +81,6 @@ export function useNoteBlocksCsvImport() {
     profile.providerNoteTemplates, updateProfile, syncProfileField,
   ])
 
-  /** Import into several destinations at once ('personal' and/or cluster ids).
-   *  Returns one summary line per destination. Kinds without clusters go personal. */
   const importParsedTo = useCallback(async (parsed: NoteBlocksCsvParse, targets: string[]): Promise<string[]> => {
     if (parsed.kind === 'providerTemplates') return [await importParsed(parsed, 'personal')]
     const bundle = noteBlocksToBundle(parsed.data ?? {}, clinicName ?? 'cluster', new Date().toISOString())

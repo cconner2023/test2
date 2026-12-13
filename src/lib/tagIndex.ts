@@ -1,20 +1,10 @@
-/**
- * Tag Index — pre-processes LocationTags into fast lookup structures.
- * Pure functions, no React dependencies.
- */
 import type { LocationTag, ZoneRect } from '../Types/PropertyTypes'
 
 export interface TagIndex {
-  /** Tags grouped by location_id (the canvas they live on) */
   byCanvas: Map<string, LocationTag[]>
-  /** Parent location_id for a given target_id */
   parentOf: Map<string, string>
 }
 
-/**
- * Build a TagIndex from a flat map of location_id → LocationTag[].
- * The map comes from fetchAllLocationTags.
- */
 export function buildTagIndex(tagMap: Map<string, LocationTag[]>): TagIndex {
   const byCanvas = new Map<string, LocationTag[]>()
   const parentOf = new Map<string, string>()
@@ -29,10 +19,6 @@ export function buildTagIndex(tagMap: Map<string, LocationTag[]>): TagIndex {
   return { byCanvas, parentOf }
 }
 
-/**
- * Walk the parent chain from targetId to root.
- * Returns [root, ..., parent, targetId].
- */
 export function getAncestorPath(index: TagIndex, targetId: string): string[] {
   const path: string[] = []
   let current: string | undefined = targetId
@@ -43,10 +29,6 @@ export function getAncestorPath(index: TagIndex, targetId: string): string[] {
   return path
 }
 
-/**
- * Find the lowest common ancestor of two target IDs.
- * Returns null if they share no common ancestor.
- */
 export function findLCA(index: TagIndex, idA: string, idB: string): string | null {
   const pathA = getAncestorPath(index, idA)
   const pathB = getAncestorPath(index, idB)
@@ -63,7 +45,6 @@ export function findLCA(index: TagIndex, idA: string, idB: string): string | nul
   return lca
 }
 
-/** Extract contour polygons from the union of axis-aligned rectangles (grid-based approach). */
 export function traceContourPolygons(rects: ZoneRect[]): [number, number][][] {
   if (rects.length === 0) return []
 
@@ -143,10 +124,6 @@ export function traceContourPolygons(rects: ZoneRect[]): [number, number][][] {
   return polygons
 }
 
-/**
- * Trace the outer contour of the union of axis-aligned rectangles.
- * Returns an SVG path `d` attribute in 0..1 coordinate space.
- */
 export function traceCompositeOutline(rects: ZoneRect[]): string {
   const polygons = traceContourPolygons(rects)
   return polygons

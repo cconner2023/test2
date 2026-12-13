@@ -1,4 +1,3 @@
-// utilities/ThemeContext.tsx
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { logError } from './ErrorHandler';
 
@@ -7,15 +6,10 @@ export type ThemeMode = 'light' | 'dark';
 type ThemeId = `${ThemeName}-${ThemeMode}`;
 
 interface ThemeContextType {
-    /** Current mode — 'light' | 'dark'. Backward compat for existing consumers. */
     theme: ThemeMode;
-    /** Current named theme palette. */
     themeName: ThemeName;
-    /** Toggle light ↔ dark within the current theme. */
     toggleTheme: () => void;
-    /** Set mode explicitly. */
     setTheme: (mode: ThemeMode) => void;
-    /** Set named theme palette. */
     setThemeName: (name: ThemeName) => void;
 }
 
@@ -26,7 +20,6 @@ const VALID_MODES: ThemeMode[] = ['light', 'dark'];
 
 export function parseThemeId(raw: string | null): { name: ThemeName; mode: ThemeMode } | null {
     if (!raw) return null;
-    // Migrate legacy format
     if (raw === 'light') return { name: 'default', mode: 'light' };
     if (raw === 'dark') return { name: 'default', mode: 'dark' };
     const dashIdx = raw.lastIndexOf('-');
@@ -52,7 +45,6 @@ const META_COLORS: Record<ThemeId, string> = {
     'violet-dark':        'rgb(31, 28, 38)',
 };
 
-/** Provides multi-theme context (named palette + light/dark mode) with localStorage persistence and system preference detection. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
     const [themeName, setThemeNameState] = useState<ThemeName | null>(null);
     const [themeMode, setThemeModeState] = useState<ThemeMode | null>(null);
@@ -78,7 +70,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const handleSystemChange = (e: MediaQueryListEvent) => {
             let currentSaved: string | null = null;
             try { currentSaved = localStorage.getItem('theme'); } catch (e) { logError('ThemeContext.getItemListener', e); }
-            // Only follow system preference if user hasn't explicitly chosen a theme
             if (!currentSaved) {
                 setThemeModeState(e.matches ? 'dark' : 'light');
             }
@@ -88,7 +79,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         return () => mediaQuery.removeEventListener('change', handleSystemChange);
     }, []);
 
-    // Apply theme to DOM when it changes
     useEffect(() => {
         if (!themeName || !themeMode || typeof window === 'undefined') return;
 
@@ -113,7 +103,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const setThemeName = (name: ThemeName) => setThemeNameState(name);
     const toggleTheme = () => setThemeModeState(prev => prev === 'light' ? 'dark' : 'light');
 
-    // Don't render until theme is determined (prevent flash)
     if (themeName === null || themeMode === null) return null;
 
     return (
@@ -123,7 +112,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     );
 }
 
-/** Access the current theme and toggle/set functions. Must be used within a ThemeProvider. */
 export function useTheme() {
     const context = useContext(ThemeContext);
     if (context === undefined) {

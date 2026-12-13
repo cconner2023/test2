@@ -1,14 +1,5 @@
-/** MapOverlayBreadcrumb — the single "one level up" parent crumb shown above a
- *  selected feature's title in the map-overlay detail header. Deliberately kept
- *  as a near-clone of PropertyBreadcrumb so the two map-like drawers read the
- *  same: a feature's parent is its overlay, so this crumb is the overlay's name.
- *  Tapping it walks up to the overlay tree (mobile morphs the sheet back to its
- *  tree step; desktop deselects to reveal the rail tree). There is no separate
- *  back chevron — the crumb IS the walk-up affordance, mirroring property. */
 interface MapOverlayBreadcrumbProps {
-  /** Parent overlay name, shown as the crumb. */
   label: string
-  /** Walk up one level — to the overlay tree. */
   onNavigate: () => void
   className?: string
 }

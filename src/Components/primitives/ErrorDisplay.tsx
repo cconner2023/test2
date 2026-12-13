@@ -1,4 +1,3 @@
-/** Inline notice: error/success/warning/info/sync. Card or edge-to-edge strip. */
 import type { ReactNode } from 'react'
 import { ShieldX, ShieldCheck, AlertTriangle, Info, X, type LucideIcon } from 'lucide-react'
 
@@ -8,12 +7,10 @@ interface ErrorDisplayProps {
     type?: NoticeType
     message: ReactNode | null
     title?: ReactNode
-    /** null hides the icon. */
     icon?: LucideIcon | null
     action?: ReactNode
     onDismiss?: () => void
     strip?: boolean
-    /** Filled alarm fill, for time-critical clinical alerts. */
     solid?: boolean
     className?: string
     centered?: boolean

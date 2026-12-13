@@ -7,8 +7,6 @@ export type Party =
   | { kind: 'member'; id: string; displayName: string }
   | { kind: 'external'; name: string }
 
-/** The display string for a party — the single source both the picker row and any
- *  string-only payload (operator / mechanic / TC) read. Empty string when unset. */
 export function partyLabel(p: Party | null): string {
   if (!p) return ''
   return p.kind === 'member' ? p.displayName : p.name
@@ -19,20 +17,13 @@ type Member = { id: string; displayName: string }
 const EXTERNAL_ROW = '__external__'
 
 interface PartyPickerProps {
-  /** Cluster roster — anything with an id + displayName (HolderInfo / mapped medic). */
   members: Member[]
   value: Party | null
-  /** Null clears the selection (re-tapping the picked member) — every consumer
-   *  holds `Party | null`, so this is safe. */
   onChange: (party: Party | null) => void
-  /** Row placeholder shown when nothing is picked (e.g. "Operator", "Sign to…"). */
   placeholder: string
-  /** Picker overlay / drill-screen title. Defaults to `placeholder`. */
   title?: string
   searchPlaceholder?: string
-  /** Placeholder for the add-outside-cluster input. */
   externalPlaceholder?: string
-  /** Offer the free-text outside-cluster path. Default true. */
   allowExternal?: boolean
 }
 

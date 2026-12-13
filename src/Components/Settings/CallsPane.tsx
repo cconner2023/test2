@@ -1,4 +1,5 @@
-import { PhoneIncoming, PhoneOutgoing, PhoneMissed, Video } from 'lucide-react'
+import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Video } from 'lucide-react'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { UserAvatar } from './UserAvatar'
 import { getDisplayName } from '../../Utilities/nameUtils'
@@ -67,9 +68,13 @@ function CallRow({ entry, onRedial }: { entry: CallHistoryEntry; onRedial: (e: C
 export function CallsPane({ entries, onRedial }: CallsPaneProps) {
   if (entries.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center text-center px-6 py-16">
-        <p className="text-sm text-tertiary">No calls yet</p>
-        <p className="text-[10pt] text-thememuted mt-1">Your call history will appear here.</p>
+      <div className="flex flex-col items-center justify-center px-6 py-16">
+        <EmptyState
+          variant="surface"
+          icon={<Phone className="w-6 h-6" />}
+          title="No calls"
+          subtitle="Start a call from a conversation."
+        />
       </div>
     )
   }

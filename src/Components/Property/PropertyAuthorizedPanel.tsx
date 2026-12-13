@@ -1,54 +1,98 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, forwardRef, useImperativeHandle } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Eye, Pencil, Trash2 } from 'lucide-react'
+import { Eye, Pencil, Trash2, PackageCheck } from 'lucide-react'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import { FillBar } from '@/Components/primitives/FillBar'
+import { PdfPreview } from '@/Components/primitives/PdfPreview'
 import { TreeRow, TreeRowCount } from '@/Components/primitives/TreeRow'
+import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
+import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
 import { usePropertyStore } from '../../stores/usePropertyStore'
+import { useDA2062Export } from '../../Hooks/useDA2062Export'
 import { groupAuthorized, isAuthTarget, lineKeyOf } from '../../Utilities/propertyAuthorized'
-import type { LocalPropertyItem } from '../../Types/PropertyTypes'
+import type { DA2062Params } from '../../Utilities/DA2062Export'
+import type { HolderInfo, LocalPropertyItem } from '../../Types/PropertyTypes'
 
-interface PropertyAuthorizedPanelProps {
-  /** Present for host-call symmetry; the host owns the close affordance. */
-  onClose?: () => void
-  /** Open the canonical item form on a line — the host MORPHS this surface (right
-   *  pane desktop / detail sheet mobile) from the list into the form, and back on save. */
-  onEdit: (item: LocalPropertyItem) => void
-  /** Open the read-only item detail — the host morphs the surface the same way. A LIN header
-   *  tap and a component tap both route here; the detail's "On hand" section is where the
-   *  located stacks that fill a line are listed (and tapped to locate on the map). */
-  onView: (item: LocalPropertyItem) => void
+export type AuthScope = 'all' | 'short'
+
+export interface PropertyAuthorizedHandle {
+  exportAnnex: () => void
 }
 
-/** Cluster Hand Receipt (authorized/BOM) rendered as a TREE: each LIN is a collapsible parent
- *  node; its authorized components nest beneath it. Mirrors the property location tree idiom —
- *  a LIN-header TAP and a COMPONENT TAP both open the read-only detail (onView). The located
- *  stacks that fill a component's on-hand are listed in that detail's "On hand" section
- *  (PropertyItemDetail), each tapping through to locate the stack on the map. The trailing
- *  ellipsis opens View · Edit · Delete. LINs (standalone item-LINs AND vehicle-LINs) are
- *  editable here.
- *  Hosted in the Property right pane (desktop) / detail sheet (mobile); the host owns the
- *  header (ellipsis · + · close) and the view/edit morph. Offline-first; persists across devices.
- *
- *  DELETE semantics: a COMPONENT "Delete" STRIPS the LIN association from every item filling the
- *  line (parent_item_id/lin cleared → drops into the Unassigned/top-level bucket, kept on-hand)
- *  and removes the bare location-less authorized target; the filler is never de-authorized in
- *  place and never deleted. A LIN "Delete" (confirm) does the same to every child, then removes
- *  the LIN container — for a vehicle-LIN this un-LINs the vehicle; its zone remains. */
-export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPanelProps) {
+function annexHolder(displayName: string): HolderInfo {
+  return { id: '', rank: null, firstName: null, lastName: null, displayName }
+}
+
+interface PropertyAuthorizedPanelProps {
+  onClose?: () => void
+  onEdit: (item: LocalPropertyItem) => void
+  onView: (item: LocalPropertyItem) => void
+  scope: AuthScope
+  onScopeChange: (s: AuthScope) => void
+  stagedTurnInIds?: Set<string>
+  cardHost?: CardMorphHost
+}
+
+export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, PropertyAuthorizedPanelProps>(
+  function PropertyAuthorizedPanel({ onEdit, onView, scope, onScopeChange, stagedTurnInIds, cardHost }, ref) {
   const { items, editItem, removeItem } = usePropertyStore(
     useShallow((s) => ({ items: s.items, editItem: s.editItem, removeItem: s.removeItem })),
   )
+  const { exportDA2062, da2062Preview, downloadDA2062, clearDA2062Preview, status: da2062Status } = useDA2062Export()
 
-  const { groups, trackedCount, linCount } = useMemo(() => groupAuthorized(items), [items])
+  const { groups: allGroups, trackedCount, linCount } = useMemo(
+    () => groupAuthorized(items, stagedTurnInIds),
+    [items, stagedTurnInIds],
+  )
+
+  const groups = useMemo(
+    () =>
+      scope === 'all'
+        ? allGroups
+        : allGroups
+            .map((g) => ({
+              ...g,
+              lines: g.lines.filter((l) => l.short > 0).sort((a, b) => b.short - a.short),
+            }))
+            .filter((g) => g.lines.length > 0),
+    [allGroups, scope],
+  )
+
+  const exportAnnex = () => {
+    const params: DA2062Params = {
+      items: allGroups
+        .filter((g) => g.skoId !== null)
+        .flatMap((g) => g.lines)
+        .filter((l) => l.short > 0)
+        .sort((a, b) => b.short - a.short)
+        .map((l) => {
+          const pack = l.packSize && l.packSize > 1 ? l.packSize : 1
+          const desc = l.nomenclature || l.name
+          return {
+            name: l.name,
+            nomenclature: pack > 1 ? `${desc} (SHORT ${l.short} EA)` : l.nomenclature,
+            nsn: l.nsn,
+            serial_number: l.serialNumber,
+            quantity: Math.ceil(l.short / pack),
+            quantity_authorized: l.authorized,
+            unit_of_issue: l.unitOfIssue,
+          }
+        }),
+      fromHolder: annexHolder('SHORTAGE ANNEX'),
+      toHolder: annexHolder('SUPPLY'),
+      handReceiptNumber: 'SHORTAGE ANNEX',
+      date: new Date().toLocaleDateString(),
+    }
+    void exportDA2062(params)
+  }
+  useImperativeHandle(ref, () => ({ exportAnnex }))
 
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
 
-  // Collapse state per LIN node (keyed by group id; the top-level bucket uses '__top__').
-  // Default expanded.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const toggle = (key: string) =>
     setCollapsed((prev) => {
@@ -58,7 +102,6 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
       return next
     })
 
-  // Filter lines by name / NSN / LIN; drop groups left with no surviving lines.
   const shownGroups = useMemo(() => {
     if (!q) return groups
     return groups
@@ -74,16 +117,9 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
       .filter((g) => g.lines.length > 0)
   }, [groups, q])
 
-  // The ellipsis row menu — carries whether it anchors a LIN (delete = remove the LIN) or a
-  // component (delete = de-authorize).
   const [menu, setMenu] = useState<{ item: LocalPropertyItem; kind: 'lin' | 'component'; rect: DOMRect } | null>(null)
   const openMenu = (item: LocalPropertyItem, kind: 'lin' | 'component', rect: DOMRect) => setMenu({ item, kind, rect })
 
-  // Component "Delete" = STRIP the LIN association from everything filling this line so the
-  // physical stock drops into the Unassigned (top-level) bucket; the location-less authorized
-  // TARGET (a bare requirement marker with no stock) is removed. Never de-authorize-in-place,
-  // never delete a filler. "Everything filling this line" = live items under the same LIN that
-  // fold to the same (LIN + NSN) key as the tapped row.
   const deleteComponent = async (comp: LocalPropertyItem) => {
     const key = lineKeyOf(comp)
     const members = items.filter(
@@ -95,9 +131,6 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
     }
   }
 
-  // LIN "Delete" (confirmed) = strip every child's LIN association so it lands in Unassigned
-  // (kept on-hand), remove the location-less authorized targets, then remove the LIN container.
-  // Detaching before removeItem also stops removeItem's cascade from tombstoning the survivors.
   const [pendingDeleteLin, setPendingDeleteLin] = useState<LocalPropertyItem | null>(null)
   const confirmDeleteLin = async () => {
     const lin = pendingDeleteLin
@@ -110,8 +143,6 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
     await removeItem(lin.id)
   }
 
-  // Empty state — only when the hand receipt is truly empty (no LINs AND no lines); an empty
-  // LIN still renders its node.
   if (trackedCount === 0 && linCount === 0) {
     return (
       <div className="flex flex-col items-center gap-3 py-8 px-6 text-center">
@@ -127,7 +158,26 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
 
   return (
     <div className="flex flex-col gap-2">
-      <SearchInput value={query} onChange={setQuery} placeholder="Search authorized items" />
+      <UnderlineTabs
+        tabs={[{ key: 'all' as AuthScope, label: 'All' }, { key: 'short' as AuthScope, label: 'Short' }]}
+        value={scope}
+        onChange={onScopeChange}
+        ariaLabel="Hand receipt scope"
+      />
+      <SearchInput
+        value={query}
+        onChange={setQuery}
+        placeholder={scope === 'short' ? 'Search shortages' : 'Search authorized items'}
+      />
+
+      {shownGroups.length === 0 && (q || scope === 'short') && (
+        <EmptyState
+          variant="gate"
+          icon={q ? undefined : <PackageCheck className="w-10 h-10 text-themegreen" />}
+          title={q ? 'No matches' : 'Fully stocked'}
+          subtitle={q ? undefined : 'Nothing is short of its authorized quantity.'}
+        />
+      )}
 
       <div className="flex flex-col py-1">
         {shownGroups.map((g) => {
@@ -136,8 +186,6 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
           const isCollapsed = collapsed.has(key)
           return (
             <div key={key}>
-              {/* LIN node header. Its trailing fill rollup is Σ on-hand vs Σ authorized (base
-                  units) as a two-tone bar, mirroring the supervisor readiness bars. */}
               <TreeRow
                 expanded={!isCollapsed}
                 onToggle={() => toggle(key)}
@@ -145,15 +193,17 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
                 sub={[container?.lin && `LIN ${container.lin}`]}
                 emphasis
                 onTap={container ? () => onView(container) : undefined}
-                trailing={g.authorizedBaseTotal > 0 ? <FillBar percent={g.fillPercent} className="w-28 shrink-0" /> : undefined}
+                trailing={
+                  scope === 'short'
+                    ? <TreeRowCount tone="short">-{g.lines.reduce((s, l) => s + l.short, 0)}</TreeRowCount>
+                    : g.authorizedBaseTotal > 0
+                      ? <FillBar percent={g.fillPercent} className="w-28 shrink-0" />
+                      : undefined
+                }
                 onOpenMenu={container ? (rect) => openMenu(container, 'lin', rect) : undefined}
                 menuLabel="LIN actions"
               />
 
-              {/* Components — a TAP opens the line's read-only detail (onView), where the
-                  "On hand" section lists the located stacks filling it (tap → locate on map).
-                  The trailing count is on-hand / authorized in base EA units; only the LIN
-                  rollup gets a bar. */}
               {!isCollapsed &&
                 g.lines.map((l) => {
                   const comp = items.find((i) => i.id === l.itemId)
@@ -164,7 +214,11 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
                       title={l.name}
                       sub={[l.nomenclature, l.nsn]}
                       onTap={comp ? () => onView(comp) : undefined}
-                      trailing={<TreeRowCount>{l.onHand} / {l.authorizedBase}</TreeRowCount>}
+                      trailing={
+                        scope === 'short'
+                          ? <TreeRowCount tone="short">-{l.short}</TreeRowCount>
+                          : <TreeRowCount>{l.onHand} / {l.authorizedBase}</TreeRowCount>
+                      }
                       onOpenMenu={comp ? (rect) => openMenu(comp, 'component', rect) : undefined}
                       menuLabel="Line actions"
                     />
@@ -200,6 +254,15 @@ export function PropertyAuthorizedPanel({ onEdit, onView }: PropertyAuthorizedPa
         onConfirm={confirmDeleteLin}
         onCancel={() => setPendingDeleteLin(null)}
       />
+
+      <PdfPreview
+        title="DA 2062"
+        cardHost={cardHost}
+        preview={da2062Preview}
+        generating={da2062Status === 'generating'}
+        onDownload={downloadDA2062}
+        onClose={clearDA2062Preview}
+      />
     </div>
   )
-}
+})

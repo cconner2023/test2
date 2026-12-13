@@ -1,18 +1,6 @@
-/**
- * Non-trickle WebRTC peer for the outside→on-call leg.
- *
- * The shipped `webrtcService.ts` is trickle (per-candidate `onIceCandidate`),
- * which fits the medic↔medic Signal-message signaling. The on-call leg signals
- * over a POLLED credential-gated RPC (the anon caller has no inbox), so per-candidate
- * trickle is impractical — we gather all candidates then exchange one complete
- * offer/answer SDP. This helper waits for ICE gathering to complete (capped) and
- * returns the full `localDescription`. Used by BOTH the anon bundle and the medic
- * side, so it imports ONLY `RTC_CONFIG` (no `src/lib/signal/*`, anon-bundle-safe).
- */
 
 import { RTC_CONFIG } from './types'
 
-/** Cap the wait for STUN gathering so a hung/slow server can't stall the call. */
 const GATHER_TIMEOUT_MS = 3000
 
 function waitForGathering(pc: RTCPeerConnection): Promise<void> {
@@ -34,16 +22,12 @@ function waitForGathering(pc: RTCPeerConnection): Promise<void> {
 }
 
 export interface OncallPeer {
-  /** getUserMedia + RTCPeerConnection. Returns the local (mic) stream. */
   init: (callbacks: {
     onTrack: (stream: MediaStream) => void
     onConnectionStateChange: (state: RTCPeerConnectionState) => void
   }) => Promise<MediaStream>
-  /** Caller side: full offer SDP with all candidates bundled. */
   createOffer: () => Promise<RTCSessionDescriptionInit>
-  /** Callee side: accept the offer, return the full answer SDP with candidates. */
   createAnswer: (offer: RTCSessionDescriptionInit) => Promise<RTCSessionDescriptionInit>
-  /** Caller side: apply the polled answer. */
   acceptAnswer: (answer: RTCSessionDescriptionInit) => Promise<void>
   setMuted: (muted: boolean) => void
   cleanup: () => void

@@ -41,7 +41,6 @@ export function SitrepReport() {
   return (
     <div className="flex flex-col gap-4 px-4 py-4">
 
-      {/* Header — no Section title */}
       <SectionCard>
         <InlineRow label="Unit / Callsign">
           <input
@@ -72,7 +71,6 @@ export function SitrepReport() {
         </InlineRow>
       </SectionCard>
 
-      {/* Situation */}
       <Section title="Situation" className="mb-0">
         <SectionCard>
           <TextArea
@@ -84,10 +82,8 @@ export function SitrepReport() {
         </SectionCard>
       </Section>
 
-      {/* Enemy Activity */}
       <Section title="Enemy Activity" className="mb-0">
         <SectionCard>
-          {/* Contact toggle */}
           <div className={rowCx}>
             <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Contact</span>
             <div className="flex gap-1">
@@ -109,7 +105,6 @@ export function SitrepReport() {
 
           {report.enemyContact && (
             <>
-              {/* Type */}
               <div className={rowCx}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Type</span>
                 <div className="flex flex-wrap gap-1 justify-end">
@@ -129,7 +124,6 @@ export function SitrepReport() {
                 </div>
               </div>
 
-              {/* Direction */}
               <div className={rowCx}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Direction</span>
                 <div className="grid grid-cols-4 gap-1">
@@ -149,7 +143,6 @@ export function SitrepReport() {
                 </div>
               </div>
 
-              {/* Distance */}
               <div className={rowCx}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Distance (m)</span>
                 <input
@@ -162,7 +155,6 @@ export function SitrepReport() {
                 />
               </div>
 
-              {/* Actions Taken */}
               <TextArea
                 value={report.actionsTaken ?? ''}
                 onChange={v => update({ actionsTaken: v })}
@@ -174,10 +166,8 @@ export function SitrepReport() {
         </SectionCard>
       </Section>
 
-      {/* Friendly Forces */}
       <Section title="Friendly Forces" className="mb-0">
         <SectionCard>
-          {/* Strength */}
           <div className={rowCx}>
             <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Strength</span>
             <div className="flex items-center gap-1">
@@ -193,7 +183,6 @@ export function SitrepReport() {
             </div>
           </div>
 
-          {/* Morale */}
           <div className={rowCx}>
             <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Morale</span>
             <div className="flex gap-1">
@@ -232,7 +221,6 @@ export function SitrepReport() {
         </SectionCard>
       </Section>
 
-      {/* Assessment */}
       <Section title="Assessment" className="mb-0">
         <SectionCard>
           <TextArea
@@ -244,7 +232,6 @@ export function SitrepReport() {
         </SectionCard>
       </Section>
 
-      {/* Next Action */}
       <Section title="Next Action" className="mb-0">
         <SectionCard>
           <TextArea
@@ -264,7 +251,6 @@ export function SitrepReport() {
         </SectionCard>
       </Section>
 
-      {/* Notes + export */}
       <Section title="Notes" className="mb-0">
         <SectionCard>
           <TextArea

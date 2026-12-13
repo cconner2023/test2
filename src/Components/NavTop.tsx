@@ -1,4 +1,3 @@
-// NavTop.tsx - Simplified version with grouped props
 import { X, ChevronLeft, ChevronDown, Info, MessageSquare, Upload, Search } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useSpring, animated } from '@react-spring/web';
@@ -6,15 +5,17 @@ import type { NavTopProps } from "../Types/NavTopTypes";
 import { useAuth } from "../Hooks/useAuth";
 import { useTotalUnread } from "../stores/useMessagingStore";
 import { useFeatureVotesStore, selectHasUnvotedActiveCycle } from "../stores/useFeatureVotesStore";
-import { useShellSearchStore } from "../stores/useShellSearchStore";
+import { useTopShellCard } from "../stores/useShellStore";
+import { useMapSearchStore } from "../stores/useMapSearchStore";
+import { MAP_FACET_PLACEHOLDER } from "../Hooks/search/searchScope";
 
 export function NavTop({ search, import: importProps, actions, ui }: NavTopProps) {
     const { isAuthenticated } = useAuth()
-    const shellSearch = useShellSearchStore(s => s.takeover)
+    const shellScope = useTopShellCard()?.searchScope ?? null
+    const mapFacet = useMapSearchStore(s => s.facet)
     const totalUnread = useTotalUnread()
     const hasUnvotedCycle = useFeatureVotesStore(selectHasUnvotedActiveCycle)
 
-    // Destructure grouped props for cleaner usage
     const {
         searchInput,
         onSearchChange,
@@ -46,15 +47,14 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
         shell,
     } = ui
 
-    const takeover = isMobile ? shellSearch : null
+    const facetPlaceholder = isMobile && shellScope === 'map' && mapFacet
+        ? MAP_FACET_PLACEHOLDER[mapFacet]
+        : null
 
-    // Refs and computed values
     const internalInputRef = useRef<HTMLInputElement>(null);
     const inputRef = searchInputRef || internalInputRef;
     const hasSearchInput = searchInput.trim().length > 0;
 
-    // Desktop results dropdown — open while typing/focused, dismissed by an
-    // outside click or Escape without discarding the query.
     const desktopSearchRef = useRef<HTMLDivElement>(null);
     const [dropdownOpen, setDropdownOpen] = useState(false);
     useEffect(() => {
@@ -65,13 +65,10 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
         document.addEventListener('pointerdown', onDown);
         return () => document.removeEventListener('pointerdown', onDown);
     }, [dropdownOpen]);
-    // A pick clears the query upstream — close with it.
     useEffect(() => { if (!hasSearchInput) setDropdownOpen(false); }, [hasSearchInput]);
 
-    // Mobile-specific UI flags
     const shouldShowInfoButton = isMobile && isAlgorithmView && !isSearchExpanded && !shell;
 
-    // Desktop back button spring: animates maxWidth to prevent layout push
     const desktopBackSpring = useSpring({
         maxWidth: showBack ? 150 : 0,
         opacity: showBack ? 1 : 0,
@@ -80,20 +77,17 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
         config: { tension: 260, friction: 24 },
     });
 
-    // Import opens the app-level import pane (ImportResultPopover entry stage).
     const { onImportExpandToggle } = importProps ?? {};
 
     const isAnyExpanded = isSearchExpanded;
     const mobileFade = isMobile ? `transition-opacity duration-200 ${mobileSearchOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'}` : '';
 
-    // Focus input when mobile search expands
     useEffect(() => {
         if (isSearchExpanded && inputRef.current) {
             inputRef.current.focus();
         }
     }, [isSearchExpanded, inputRef]);
 
-    // Handle search input focus
     const handleSearchFocus = () => {
         if (!isSearchExpanded && onSearchExpandToggle) {
             onSearchExpandToggle();
@@ -101,7 +95,6 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
         onSearchFocus?.();
     };
 
-    // Handle clear search - unified for both mobile and desktop
     const handleClearSearch = (shouldCollapse = false) => {
         onSearchChange("");
         onSearchClear?.();
@@ -119,10 +112,8 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
 
     return (
         <div className={`flex items-center h-full w-full px-2 md:pl-4 transition-all duration-300 md:bg-themewhite bg-transparent relative`}>
-            {/* Left section: buttons - hidden when mobile search is expanded */}
             {(!isMobile || !isAnyExpanded) && (
                 <div className={`flex items-center shrink-0 ${mobileFade}`}>
-                    {/* Mobile: Back + Avatar button crossfade */}
                     {isMobile && (
                         <div className="flex items-center pl-1">
                                 <button
@@ -150,7 +141,6 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         </div>
                     )}
 
-                    {/* Desktop: Back. The avatar lives in NavRail. */}
                     {!isMobile && (
                         <div className="flex justify-center items-center shrink-0 gap-2">
                             <animated.div
@@ -202,10 +192,8 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                 </div>
             )}
 
-            {/* Search Container - mobile only */}
             {isMobile && (
                 <div className={`flex items-center min-w-0 ${isAnyExpanded ? 'flex-1' : 'shrink-0 justify-end'}`}>
-                    {/* Mobile collapsed: messages + info buttons, with mode-scoped rightSlot tacked into the same pill */}
                     {!isAnyExpanded && (
                         <div className="flex items-center justify-end h-full">
                             <div className={`flex items-center ${mobileFade}`}>
@@ -240,47 +228,22 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         className={`flex-1 min-w-0 flex items-center h-[3rem] rounded-full bg-themewhite border border-themeblue3/20 shadow-xs focus-within:border-themeblue1/40 transition-[clip-path,opacity] duration-300 ease-[cubic-bezier(.22,1,.36,1)] ${mobileSearchOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
                         style={{ clipPath: mobileSearchOpen ? 'inset(0 0 0 0 round 9999px)' : 'inset(0 50% 0 50% round 9999px)' }}
                     >
-                        {takeover?.fieldNode ? (
-                            <div className="flex-1 min-w-0 h-full flex items-center px-3">{takeover.fieldNode}</div>
-                        ) : (
-                            <input
-                                ref={inputRef}
-                                type="search"
-                                enterKeyHint={takeover ? 'search' : undefined}
-                                placeholder={takeover?.placeholder ?? "Search"}
-                                value={takeover ? takeover.value : searchInput}
-                                tabIndex={mobileSearchOpen ? 0 : -1}
-                                aria-label={takeover?.placeholder ?? "Search"}
-                                onChange={(e) => (takeover ? takeover.onChange(e.target.value) : onSearchChange(e.target.value))}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && takeover?.onSubmit) {
-                                        e.preventDefault()
-                                        takeover.onSubmit()
-                                        return
-                                    }
-                                    if (e.key !== 'Escape') return
-                                    if (takeover) {
-                                        if (takeover.value.trim()) takeover.onChange('')
-                                        else onSearchClose?.()
-                                        return
-                                    }
-                                    if (hasSearchInput) onSearchChange('')
-                                    else onSearchClose?.()
-                                }}
-                                className="flex-1 min-w-0 h-full bg-transparent outline-none text-sm text-primary placeholder:text-tertiary px-4 [&::-webkit-search-cancel-button]:hidden"
-                            />
-                        )}
-                        {takeover?.onClear && (
-                            <button
-                                type="button"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={takeover.onClear}
-                                className="shrink-0 w-10 h-10 mr-1 rounded-full flex items-center justify-center text-tertiary active:scale-95"
-                                aria-label="Leave entry mode"
-                            >
-                                <X style={{ width: 18, height: 18 }} />
-                            </button>
-                        )}
+                        <input
+                            ref={inputRef}
+                            type="search"
+                            enterKeyHint="search"
+                            placeholder={facetPlaceholder ?? "Search"}
+                            value={searchInput}
+                            tabIndex={mobileSearchOpen ? 0 : -1}
+                            aria-label={facetPlaceholder ?? "Search"}
+                            onChange={(e) => onSearchChange(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key !== 'Escape') return
+                                if (hasSearchInput) onSearchChange('')
+                                else onSearchClose?.()
+                            }}
+                            className="flex-1 min-w-0 h-full bg-transparent outline-none text-sm text-primary placeholder:text-tertiary px-4 [&::-webkit-search-cancel-button]:hidden"
+                        />
                     </div>
                     <button
                         type="button"
@@ -309,10 +272,8 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                 </div>
             )}
 
-            {/* Desktop: Search + Import + Messages — wrapped so import overlay covers search area */}
             {!isMobile && (
                 <div className="flex-1 min-w-0 flex items-center gap-2 ml-4 mr-2 relative">
-                    {/* Persistent search input + anchored results dropdown */}
                     <div ref={desktopSearchRef} className="flex-1 min-w-0 relative">
                         <div className="flex items-center w-full rounded-full border border-themeblue3/20 shadow-xs focus-within:border-themeblue1/40 focus-within:bg-themewhite2 bg-themewhite transition-all duration-300">
                             <input
@@ -344,7 +305,6 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         </button>
                     )}
 
-                    {/* Import button */}
                     <button
                         onClick={onImportExpandToggle}
                         className={`${BUTTON_CLASSES.desktop} shrink-0`}
@@ -357,14 +317,12 @@ export function NavTop({ search, import: importProps, actions, ui }: NavTopProps
                         </span>
                     </button>
 
-                    {/* Mode-scoped slot (e.g. TC3 chrome) — sits next to Import */}
                     {rightSlot && (
                         <div className="flex items-center gap-0.5 shrink-0">
                             {rightSlot}
                         </div>
                     )}
 
-                    {/* Messages — gated on auth, with unread badge */}
                     {isAuthenticated && (
                         <button
                             onClick={onMessagesClick}

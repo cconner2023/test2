@@ -29,8 +29,6 @@ interface ChatSendPickerProps {
   isOpen: boolean
   payload: ChatSendPayload | null
   onClose: () => void
-  /** Fires once every recipient took it — the originating surface tears down its
-   *  own preview, the way a saved form closes. */
   onSent?: () => void
   zIndex?: number
   desktopZIndex?: number

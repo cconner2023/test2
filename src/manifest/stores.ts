@@ -1,12 +1,3 @@
-/**
- * Store Manifest — Every Zustand store, its shape, and its wiring.
- *
- * Fields: state field names with types.
- * Actions: method names with brief descriptions.
- * Middleware: persist, devtools, custom.
- * Cross-store refs: which other stores this one reads/writes.
- * Services: lib/ modules called by store actions.
- */
 
 export const stores = {
   useAuthStore: {

@@ -6,6 +6,7 @@ import { FooterPill } from '@/Components/primitives/FooterPill';
 import { TextSectionEditor } from './Provider/ProviderPaneSections';
 import { type StackScreen } from './stackNav';
 import { HISTORY_FIELDS, orderedHistoryFields, type NoteHistory, type HistoryKey } from '../Utilities/noteHistory';
+import { beginPointerDrag } from '@/Utilities/GestureUtils';
 
 type SetHistory = (next: SetStateAction<NoteHistory>) => void;
 
@@ -18,34 +19,41 @@ function HistoryRows({ value, onOpen, onReorder }: {
     const dragRef = useRef<{ from: number; to: number; x: number; y: number } | null>(null);
     const [drag, setDrag] = useState<{ from: number; to: number; dx: number; dy: number } | null>(null);
 
+    const live = useRef<{ move: (x: number, y: number) => void; end: () => void }>({ move: () => { }, end: () => { } });
+    live.current = {
+        move: (x, y) => {
+            const d = dragRef.current;
+            if (!d) return;
+            const over = document.elementsFromPoint(x, y)
+                .map(el => (el as HTMLElement).closest?.('[data-hx-index]') as HTMLElement | null)
+                .find(el => el && Number(el.dataset.hxIndex) !== d.from);
+            if (over) d.to = Number(over.dataset.hxIndex);
+            setDrag({ from: d.from, to: d.to, dx: x - d.x, dy: y - d.y });
+        },
+        end: () => {
+            const d = dragRef.current;
+            if (d && d.from !== d.to) {
+                const keys = fields.map(f => f.key);
+                const [moved] = keys.splice(d.from, 1);
+                keys.splice(d.to, 0, moved);
+                onReorder(keys);
+            }
+            dragRef.current = null;
+            setDrag(null);
+        },
+    };
+
     const onDragStart = (index: number, e: React.PointerEvent) => {
         dragRef.current = { from: index, to: index, x: e.clientX, y: e.clientY };
         setDrag({ from: index, to: index, dx: 0, dy: 0 });
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    };
-    const onDragMove = (e: React.PointerEvent) => {
-        const d = dragRef.current;
-        if (!d) return;
-        const over = document.elementsFromPoint(e.clientX, e.clientY)
-            .map(el => (el as HTMLElement).closest?.('[data-hx-index]') as HTMLElement | null)
-            .find(el => el && Number(el.dataset.hxIndex) !== d.from);
-        if (over) d.to = Number(over.dataset.hxIndex);
-        setDrag({ from: d.from, to: d.to, dx: e.clientX - d.x, dy: e.clientY - d.y });
-    };
-    const onDragEnd = () => {
-        const d = dragRef.current;
-        if (d && d.from !== d.to) {
-            const keys = fields.map(f => f.key);
-            const [moved] = keys.splice(d.from, 1);
-            keys.splice(d.to, 0, moved);
-            onReorder(keys);
-        }
-        dragRef.current = null;
-        setDrag(null);
+        beginPointerDrag(e, {
+            onMove: (x, y) => live.current.move(x, y),
+            onEnd: () => live.current.end(),
+        });
     };
 
     return (
-        <div className="grid grid-cols-2 gap-3 md:gap-2" onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}>
+        <div className="grid grid-cols-2 gap-3 md:gap-2">
             {fields.map((f, i) => {
                 const text = value[f.key].trim();
                 const isDragging = drag?.from === i;

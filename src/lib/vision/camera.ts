@@ -1,13 +1,4 @@
-/**
- * camera.ts — utilities for opening a camera stream and capturing frames.
- * Pure browser APIs, no React, no dependencies.
- */
 
-/**
- * Opens a camera stream with the given facing mode and ideal resolution.
- * Defaults to 'environment' (rear camera) at 1080p: a printed Data Matrix needs
- * ~3 px per module, which the 640x480 default never delivers.
- */
 export async function openCamera(
   facingMode: 'environment' | 'user' = 'environment',
   resolution: { width: number; height: number } = { width: 1920, height: 1080 },
@@ -22,17 +13,10 @@ export async function openCamera(
   })
 }
 
-/**
- * Stops all tracks on the stream, releasing the camera.
- */
 export function closeCamera(stream: MediaStream): void {
   stream.getTracks().forEach(track => track.stop())
 }
 
-/**
- * Draws the current video frame to an offscreen canvas and returns raw ImageData.
- * Uses OffscreenCanvas where available, falls back to a regular <canvas>.
- */
 export function captureFrame(video: HTMLVideoElement): ImageData {
   const w = video.videoWidth
   const h = video.videoHeight
@@ -53,10 +37,6 @@ export function captureFrame(video: HTMLVideoElement): ImageData {
   return ctx.getImageData(0, 0, w, h)
 }
 
-/**
- * Captures the current video frame as a base64 data URL (JPEG, quality 0.92).
- * Useful for storing as photo_url on a PropertyItem.
- */
 export function captureFrameAsDataURL(
   video: HTMLVideoElement,
   type = 'image/jpeg',

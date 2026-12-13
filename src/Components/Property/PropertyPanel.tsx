@@ -1,9 +1,10 @@
 import { Fragment, useState, useEffect, useCallback, useRef, useMemo, memo, type CSSProperties, type ReactNode } from 'react'
-import { MoreHorizontal, Check, ChevronLeft, History, Map as MapIcon, Camera, ClipboardList, Download, Package, Plus, Pencil, Rows3 } from 'lucide-react'
+import { MoreHorizontal, Check, ChevronLeft, History, Map as MapIcon, Camera, ClipboardList, Download, FileDown, Package, Plus, Rows3 } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { AddFab } from '@/Components/primitives/AddFab'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import type { SliderStop } from '@/Components/primitives/SliderRail'
 import { useRestingBottom, remeasureRestingBottoms } from '../../Hooks/useRestingBottom'
@@ -33,6 +34,7 @@ import { collectHolderZoneIds, itemIsMine } from '../../Utilities/subCluster'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { useStack } from '@/Components/primitives/useStack'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
+import { StackBodyPad } from '@/Components/primitives/PaneStack'
 import { StackNavContext } from '@/Components/stackNav'
 import { createSheetMorphStore, SheetMorphSlot } from '@/Components/primitives/sheetMorph'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
@@ -45,8 +47,7 @@ import { Da2062Detail, da2062DetailSubtitle, type Da2062DetailHandle } from './D
 import { Da2062Editor, type Da2062EditorHandle } from './Da2062Editor'
 import { PropertyRecordDetail, type PropertyRecordDetailHandle, type SelectedRecord } from './PropertyRecordDetail'
 import { PropertyCSVImport, type PropertyCSVImportHandle } from './PropertyCSVImportDrawer'
-import { PropertyShortagePanel, type PropertyShortageHandle } from './PropertyShortagePanel'
-import { PropertyAuthorizedPanel } from './PropertyAuthorizedPanel'
+import { PropertyAuthorizedPanel, type PropertyAuthorizedHandle, type AuthScope } from './PropertyAuthorizedPanel'
 import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/propertyAuthorized'
 import { SignOutForm, type SignOutFormHandle } from './SignOutForm'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
@@ -243,6 +244,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         nsn: it?.nsn ?? null,
         serial_number: it?.serial_number ?? null,
         quantity: Math.max(1, e.quantity_delta ?? 1),
+        unit_of_issue: it?.unit_of_issue ?? null,
       }
     })
     void exportDA3161({ items, fromHolder, requestNo: `TI-${doc.turnInDocId.slice(0, 8).toUpperCase()}`, date: ymd })
@@ -309,7 +311,7 @@ export const PropertyPanel = memo(function PropertyPanel({
   const recordDetailRef = useRef<PropertyRecordDetailHandle>(null)
   const itemDetailRef = useRef<PropertyItemDetailHandle>(null)
   const authDetailRef = useRef<PropertyItemDetailHandle>(null)
-  const shortageRef = useRef<PropertyShortageHandle>(null)
+  const authorizedRef = useRef<PropertyAuthorizedHandle>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [cardMorphEl, setCardMorphEl] = useState<HTMLDivElement | null>(null)
   const [cardMorphActive, setCardMorphActive] = useState(false)
@@ -370,12 +372,14 @@ export const PropertyPanel = memo(function PropertyPanel({
         ref={startBtnRef}
         type="button"
         onClick={() => setStartMenuOpen(true)}
-        className="pointer-events-auto flex flex-col items-center gap-2 px-6 text-tertiary active:scale-95 transition-transform"
+        className="pointer-events-auto active:scale-95 transition-transform"
       >
-        <Package className="w-6 h-6" />
-        <p className="text-[10pt]">
-          {bookItems.length === 0 ? 'No property added. Tap to start' : 'No zones yet. Tap to add one'}
-        </p>
+        <EmptyState
+          variant="surface"
+          icon={<Package className="w-6 h-6" />}
+          title={bookItems.length === 0 ? 'No property' : 'No zones'}
+          subtitle={bookItems.length === 0 ? 'Tap to add property' : 'Tap to add a zone'}
+        />
       </button>
       {startItems && (
         <AnchoredMenu
@@ -407,8 +411,8 @@ export const PropertyPanel = memo(function PropertyPanel({
   const [importBulkLocationId, setImportBulkLocationId] = useState<string | null>(null)
   const [importEditItems, setImportEditItems] = useState<LocalPropertyItem[] | null>(null)
   const [importEditLocationId, setImportEditLocationId] = useState<string | null>(null)
-  const [shortageOpen, setShortageOpen] = useState(false)
   const [authorizedOpen, setAuthorizedOpen] = useState(false)
+  const [authScope, setAuthScope] = useState<AuthScope>('all')
   const [authForm, setAuthForm] = useState<{ item: LocalPropertyItem | null; parentId: string | null } | null>(null)
   const [authView, setAuthView] = useState<LocalPropertyItem | null>(null)
   const [authImport, setAuthImport] = useState(false)
@@ -421,7 +425,6 @@ export const PropertyPanel = memo(function PropertyPanel({
   const openAuthView = useCallback((item: LocalPropertyItem) => { setAuthImport(false); setAuthForm(null); setAuthView(item) }, [])
   const openAuthAddChild = useCallback((linId: string) => { setAuthImport(false); setAuthView(null); setAuthForm({ item: null, parentId: linId }) }, [])
   const deauthorizeComponent = useCallback((item: LocalPropertyItem) => { void store.editItem(item.id, { quantity_authorized: null }) }, [store])
-  const [authViewMenu, setAuthViewMenu] = useState<{ rect: DOMRect } | null>(null)
   const openAuthImport = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(true) }, [])
   const closeAuthMorph = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(false) }, [])
   useEffect(() => { if (!authorizedOpen) { setAuthForm(null); setAuthView(null); setAuthImport(false) } }, [authorizedOpen])
@@ -495,7 +498,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       setSelectedLocationId(null)
       mapRef.current?.clearSelection()
       setSignOutOpen(false)
-      setShortageOpen(false)
       setAuthorizedOpen(false)
       setImportBulk(false)
       setImportEditItems(null)
@@ -503,7 +505,7 @@ export const PropertyPanel = memo(function PropertyPanel({
     })
   }, [onRegisterImport, store])
 
-  const openShortages = useCallback(() => {
+  const openAuthorized = useCallback((scope: AuthScope = 'all') => {
     setMobileItem(null)
     setMobileForm(null)
     store.setEditingItem(null)
@@ -512,34 +514,18 @@ export const PropertyPanel = memo(function PropertyPanel({
     mapRef.current?.clearSelection()
     setSignOutOpen(false)
     setImportOpen(false)
-    setAuthorizedOpen(false)
     clearDA2062Preview()
-    setShortageOpen(true)
-  }, [store, clearDA2062Preview])
-  useEffect(() => {
-    onRegisterOpenShortages?.(() => openShortages())
-  }, [onRegisterOpenShortages, openShortages])
-  const openAuthorized = useCallback(() => {
-    setMobileItem(null)
-    setMobileForm(null)
-    store.setEditingItem(null)
-    setEditLocationTarget(null)
-    setSelectedLocationId(null)
-    mapRef.current?.clearSelection()
-    setSignOutOpen(false)
-    setImportOpen(false)
-    setShortageOpen(false)
-    clearDA2062Preview()
+    setAuthScope(scope)
     setAuthorizedOpen(true)
   }, [store, clearDA2062Preview])
+  useEffect(() => {
+    onRegisterOpenShortages?.(() => openAuthorized('short'))
+  }, [onRegisterOpenShortages, openAuthorized])
 
   const accountabilityNav = showAccountability ? (
     <div className="flex flex-col">
-      <button className={filterRowCls(authorizedOpen)} onClick={openAuthorized}>
+      <button className={filterRowCls(authorizedOpen)} onClick={() => openAuthorized('all')}>
         <span className="text-[10pt] font-medium text-primary truncate flex-1">Cluster Hand Receipt</span>
-      </button>
-      <button className={filterRowCls(shortageOpen)} onClick={openShortages}>
-        <span className="text-[10pt] font-medium text-primary truncate flex-1">Cluster Shortages</span>
       </button>
     </div>
   ) : null
@@ -566,7 +552,6 @@ export const PropertyPanel = memo(function PropertyPanel({
 
   const handleSelectItem = useCallback((item: LocalPropertyItem) => {
     setAuthorizedOpen(false)
-    setShortageOpen(false)
     setPropertyTab('map')
     const targetZone = item.location_id ?? null
     if (targetZone) {
@@ -659,7 +644,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setEditLocationTarget(null)
     setSignOutOpen(false)
     setImportOpen(false)
-    setShortageOpen(false)
     setAuthorizedOpen(false)
     clearDA2062Preview()
     setSelectedReceiptId(null)
@@ -835,7 +819,6 @@ export const PropertyPanel = memo(function PropertyPanel({
     setSelectedLocationId(null)
     mapRef.current?.clearSelection()
     setSignOutOpen(false)
-    setShortageOpen(false)
     setAuthorizedOpen(false)
     setImportBulk(false)
     setImportEditItems(editItems)
@@ -941,7 +924,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       selectedItem={isMobile ? mobileItem : ((view === 'property-detail' || view === 'property-form') ? selectedItem : null)}
       onSelectZone={(id) => {
         setSelectedLocationId(id)
-        if (id) { setAuthorizedOpen(false); setShortageOpen(false) }
+        if (id) setAuthorizedOpen(false)
         if (id && id === pendingItemZoneRef.current) return
         setMobileItem(null); setMobileForm(null)
         if (!isMobile && (view === 'property-detail' || view === 'property-form')) onBack()
@@ -1112,7 +1095,9 @@ export const PropertyPanel = memo(function PropertyPanel({
   const formDrilled = activeForm != null && formStack.canBack
   const formBody = (
     <StackNavContext.Provider value={formStack.nav}>
-      <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
+      <StackBodyPad surface={isMobile ? 'sheet' : 'pane'}>
+        <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
+      </StackBodyPad>
     </StackNavContext.Provider>
   )
 
@@ -1121,11 +1106,10 @@ export const PropertyPanel = memo(function PropertyPanel({
     locationActionRef.current?.closeCardSheets()
   }, [isMobile, selectedLocationId, selectedItem?.id, mobileItem?.id])
 
-  const detailCardOpen = view === 'property-form' || view === 'property-detail' || !!editLocationTarget || !!selectedLocation || signOutOpen || importOpen || shortageOpen || authorizedOpen || !!da2062Preview || !!selectedReceipt || !!selectedRecord
+  const detailCardOpen = view === 'property-form' || view === 'property-detail' || !!editLocationTarget || !!selectedLocation || signOutOpen || importOpen || authorizedOpen || !!da2062Preview || !!selectedReceipt || !!selectedRecord
   useEscBackout(!isMobile && detailCardOpen, () => {
     if (cardMorphActive) return
     if (importOpen) { setImportOpen(false); return }
-    if (shortageOpen) { setShortageOpen(false); return }
     if (authorizedOpen) { setAuthorizedOpen(false); return }
     if (da2062Preview) { clearDA2062Preview(); return }
     if (editLocationTarget) { setEditLocationTarget(null); return }
@@ -1296,7 +1280,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       body: custodyPanelEl,
     } : null
 
-    const overlayOpen = !!(da2062Preview || authorizedOpen || shortageOpen || importOpen)
+    const overlayOpen = !!(da2062Preview || authorizedOpen || importOpen)
     const overlayCard: CardSpec | null = da2062Preview ? {
       key: 'reprint',
       title: da2062Preview.filename,
@@ -1310,12 +1294,17 @@ export const PropertyPanel = memo(function PropertyPanel({
         leading: authImport && csvImportInPreview
           ? <HeaderPill><PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" /></HeaderPill>
           : authView
-            ? <MoreActionsPill onOpen={(rect) => setAuthViewMenu({ rect })} />
+            ? (
+                <HeaderPill>
+                  <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => openAuthEdit(authView)} label={isLinContainer(authView) ? 'Edit LIN' : 'Edit'} />
+                </HeaderPill>
+              )
             : undefined,
         title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : 'Import Property CSV',
         actions: (
           <>
             {authForm && <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />}
+            {authView && isLinContainer(authView) && <PillButton icon={Plus} iconSize={18} onClick={() => openAuthAddChild(authView.id)} label="Add component" />}
             {authImport && csvImportReady && <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label="Import" />}
           </>
         ),
@@ -1326,7 +1315,12 @@ export const PropertyPanel = memo(function PropertyPanel({
           </HeaderPill>
         ),
         title: 'Authorized items',
-        actions: <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />,
+        actions: (
+          <>
+            {authScope === 'short' && <PillButton icon={FileDown} iconSize={18} onClick={() => authorizedRef.current?.exportAnnex()} label="DA 2062 shortage annex" />}
+            <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />
+          </>
+        ),
       }),
       onClose: () => setAuthorizedOpen(false),
       body: authForm ? (
@@ -1357,9 +1351,14 @@ export const PropertyPanel = memo(function PropertyPanel({
             <PropertyCSVImport ref={csvImportRef} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={closeAuthMorph} />
           ) : (
             <PropertyAuthorizedPanel
+              ref={authorizedRef}
               onClose={() => setAuthorizedOpen(false)}
               onEdit={openAuthEdit}
               onView={openAuthView}
+              scope={authScope}
+              onScopeChange={setAuthScope}
+              stagedTurnInIds={turnInItemIds}
+              cardHost={isMobile ? sheetHost : cardHost}
             />
           )}
         </div>
@@ -1367,16 +1366,6 @@ export const PropertyPanel = memo(function PropertyPanel({
       footer: authView && !authForm
         ? <HistoryFooterAction onOpen={() => authDetailRef.current?.openHistory()} />
         : undefined,
-    } : shortageOpen ? {
-      key: 'shortages',
-      title: 'Shortages',
-      onClose: () => setShortageOpen(false),
-      actions: <PillButton icon={Download} iconSize={18} onClick={() => shortageRef.current?.exportAnnex()} label="DA 2062 shortage annex" />,
-      body: (
-        <div className="px-4 py-4 pb-8">
-          <PropertyShortagePanel ref={shortageRef} onClose={() => setShortageOpen(false)} stagedTurnInIds={turnInItemIds} onLocate={handleSelectItem} cardHost={isMobile ? sheetHost : cardHost} />
-        </div>
-      ),
     } : importOpen ? {
       key: 'import',
       title: importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import Property CSV',
@@ -1411,7 +1400,6 @@ export const PropertyPanel = memo(function PropertyPanel({
                   clinicName={clinicName}
                   holders={store.holders}
                   searchQuery=""
-                  hoverActions
                   currentUserId={currentUserId}
                   activeLocationId={selectedLocationId}
                   onSelectLocation={(loc) => { clearDetailSurfaces(); handleSelectLocationDesktop(loc) }}
@@ -1448,23 +1436,6 @@ export const PropertyPanel = memo(function PropertyPanel({
 
         {locationActionMenuEl}
         {turnIn3161PreviewEl}
-        {authViewMenu && authView && (
-          <AnchoredMenu
-            isOpen
-            anchorRect={authViewMenu.rect}
-            onClose={() => setAuthViewMenu(null)}
-            layout="list"
-            align="left"
-            items={
-              isLinContainer(authView)
-                ? [
-                    { key: 'add', label: 'Add item', icon: Plus, onAction: () => openAuthAddChild(authView.id) },
-                    { key: 'edit', label: 'Edit LIN', icon: Pencil, onAction: () => openAuthEdit(authView) },
-                  ]
-                : [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openAuthEdit(authView) }]
-            }
-          />
-        )}
         {itemActionMenuEl}
 
         <ConfirmDialog
@@ -1533,15 +1504,15 @@ export const PropertyPanel = memo(function PropertyPanel({
   const detailOpen =
     !!selectedLocation || !!mobileItem || !!mobileForm || !!selectedReceipt ||
     !!selectedRecord || signOutOpen || importOpen ||
-    shortageOpen || authorizedOpen || !!da2062Preview
+    authorizedOpen || !!da2062Preview
   const treeStep = showLocations && !detailOpen
   const custodyStep = propertyTab === 'custody' && !!store.clinicId && !showLocations && !detailOpen
   const recordStep = custodyStep || !!selectedReceipt || !!selectedRecord
     || (!!selectedLocation && !!turnInZone && selectedLocation.id === turnInZone.id)
   const sheetOverMap = (showLocations || detailOpen) && !drawingZone && !recordStep && !sheetMorphActive
-    && !(da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen)
+    && !(da2062Preview || signOutOpen || importOpen || authorizedOpen)
   const sheetItemDetailRef =
-    da2062Preview || importOpen || shortageOpen ? null
+    da2062Preview || importOpen ? null
       : authorizedOpen ? (!authForm && authView ? authDetailRef : null)
       : signOutOpen || da2062Editing || selectedReceipt || selectedRecord || mobileForm ? null
       : mobileItem ? itemDetailRef
@@ -1571,7 +1542,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       <Sheet
         loading={formSaving}
         isOpen={((showLocations || detailOpen || custodyStep) && !drawingZone) || sheetMorphActive}
-        onClose={() => { sheetMorph.get()?.onClose(); closeMobileForm(); setMobileItem(null); closeLocationDetail(); closeRosterDetail(); setSignOutOpen(false); setImportOpen(false); setShortageOpen(false); setAuthorizedOpen(false); clearDA2062Preview(); setShowLocations(false); setPropertyTab('map') }}
+        onClose={() => { sheetMorph.get()?.onClose(); closeMobileForm(); setMobileItem(null); closeLocationDetail(); closeRosterDetail(); setSignOutOpen(false); setImportOpen(false); setAuthorizedOpen(false); clearDA2062Preview(); setShowLocations(false); setPropertyTab('map') }}
         title={
           sheetMorphActive
             ? undefined
@@ -1585,8 +1556,6 @@ export const PropertyPanel = memo(function PropertyPanel({
             ? da2062Preview.filename
             : importOpen
             ? (importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import Property CSV')
-            : shortageOpen
-            ? 'Shortages'
             : authorizedOpen
             ? (authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import Property CSV' : 'Authorized items')
             : signOutOpen
@@ -1635,10 +1604,10 @@ export const PropertyPanel = memo(function PropertyPanel({
             </div>
           ) : undefined
         }
-        maxHeight={sheetOverMap ? MAP_SHEET_VH : sheetMorphActive ? 90 : formDrilled ? 85 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : shortageOpen ? 60 : da2062Preview || signOutOpen || importOpen ? 85 : recordStep ? 90 : 50}
+        maxHeight={sheetOverMap ? MAP_SHEET_VH : sheetMorphActive ? 90 : formDrilled ? 85 : authorizedOpen ? (authForm ? 60 : authView ? 50 : 60) : da2062Preview || signOutOpen || importOpen ? 85 : recordStep ? 90 : 50}
         maxBodyHeight={sheetOverMap ? MAP_SHEET_BODY_PX : undefined}
         onHeightChange={setSheetLift}
-        backdrop={da2062Preview || signOutOpen || importOpen || shortageOpen || authorizedOpen ? 'block' : 'none'}
+        backdrop={da2062Preview || signOutOpen || importOpen || authorizedOpen ? 'block' : 'none'}
         zIndex={1200}
         draggable={!formDrilled && !sheetMorphActive}
         leftContent={
@@ -1680,7 +1649,11 @@ export const PropertyPanel = memo(function PropertyPanel({
                   <button onClick={closeAuthMorph} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
                     <ChevronLeft size={20} />
                   </button>
-                  {!authForm && authView && <MoreActionsPill onOpen={(rect) => setAuthViewMenu({ rect })} />}
+                  {!authForm && authView && (
+                    <HeaderPill>
+                      <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => openAuthEdit(authView)} label={isLinContainer(authView) ? 'Edit LIN' : 'Edit'} />
+                    </HeaderPill>
+                  )}
                 </div>
               )
             ) : (
@@ -1719,8 +1692,6 @@ export const PropertyPanel = memo(function PropertyPanel({
             <PillButton icon={Check} iconSize={18} accent="success" onClick={() => da2062EditorRef.current?.submit()} label="Save" />
           ) : da2062Preview ? (
             <PdfSaveAction preview={da2062Preview} onSave={saveReprint} />
-          ) : shortageOpen ? (
-            <PillButton icon={Download} iconSize={18} onClick={() => shortageRef.current?.exportAnnex()} label="DA 2062 shortage annex" />
           ) : signOutOpen ? (
             <PillButton icon={Check} iconSize={18} accent="success" onClick={() => signOutFormRef.current?.submit()} label="Sign out" />
           ) : importOpen ? (
@@ -1731,9 +1702,14 @@ export const PropertyPanel = memo(function PropertyPanel({
             ) : authImport ? (
               csvImportReady ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label="Import" /> : undefined
             ) : authView ? (
-              undefined
+              isLinContainer(authView)
+                ? <PillButton icon={Plus} iconSize={18} onClick={() => openAuthAddChild(authView.id)} label="Add component" />
+                : undefined
             ) : (
-              <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />
+              <>
+                {authScope === 'short' && <PillButton icon={FileDown} iconSize={18} onClick={() => authorizedRef.current?.exportAnnex()} label="DA 2062 shortage annex" />}
+                <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />
+              </>
             )
           ) : mobileForm ? (
             mobileForm.kind === 'item' && !store.editingItem ? (
@@ -1791,8 +1767,6 @@ export const PropertyPanel = memo(function PropertyPanel({
           <div className="px-4 py-4 pb-8">
             <PropertyCSVImport ref={csvImportRef} bulk={importBulk} defaultLocationId={importBulkLocationId} editItems={importEditItems ?? undefined} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={() => setImportOpen(false)} />
           </div>
-        ) : shortageOpen ? (
-          <PropertyShortagePanel ref={shortageRef} onClose={() => setShortageOpen(false)} stagedTurnInIds={turnInItemIds} onLocate={handleSelectItem} cardHost={isMobile ? sheetHost : cardHost} />
         ) : authorizedOpen ? (
           authForm ? (
             formBody
@@ -1815,9 +1789,14 @@ export const PropertyPanel = memo(function PropertyPanel({
             </div>
           ) : (
             <PropertyAuthorizedPanel
+              ref={authorizedRef}
               onClose={() => setAuthorizedOpen(false)}
               onEdit={openAuthEdit}
               onView={openAuthView}
+              scope={authScope}
+              onScopeChange={setAuthScope}
+              stagedTurnInIds={turnInItemIds}
+              cardHost={isMobile ? sheetHost : cardHost}
             />
           )
         ) : signOutOpen ? (
@@ -1879,23 +1858,6 @@ export const PropertyPanel = memo(function PropertyPanel({
 
       {locationActionMenuEl}
       {turnIn3161PreviewEl}
-      {authViewMenu && authView && (
-        <AnchoredMenu
-          isOpen
-          anchorRect={authViewMenu.rect}
-          onClose={() => setAuthViewMenu(null)}
-          layout="list"
-          align="left"
-          items={
-            isLinContainer(authView)
-              ? [
-                  { key: 'add', label: 'Add item', icon: Plus, onAction: () => openAuthAddChild(authView.id) },
-                  { key: 'edit', label: 'Edit LIN', icon: Pencil, onAction: () => openAuthEdit(authView) },
-                ]
-              : [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openAuthEdit(authView) }]
-          }
-        />
-      )}
       {itemActionMenuEl}
 
       <ConfirmDialog

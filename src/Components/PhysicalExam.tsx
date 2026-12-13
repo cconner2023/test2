@@ -24,30 +24,24 @@ interface ItemState {
     status: SystemStatus;
     selectedNormals: string[];
     selectedAbnormals: string[];
-    /** Detail text for "(specify…)" abnormals, keyed by abnormal key. */
     specifyDetails: Record<string, string>;
     findings: string;
-    /** Per-block side for `lateral` blocks (Eyes). */
     laterality?: Laterality;
 }
 
-// ── Helpers ───────────────────────────────────────────────────
 
 function defaultItemState(): ItemState {
     return { status: 'not-examined', selectedNormals: [], selectedAbnormals: [], specifyDetails: {}, findings: '' };
 }
 
-/** Strip tier from MasterPEFinding[] to produce PEFinding[]-compatible shape */
 function toViewFindings(findings: MasterPEFinding[]): PEFinding[] {
     return findings.map(({ key, normal, abnormals }) => ({ key, normal, abnormals }));
 }
 
-/** Convert a MasterPEBlock (or filtered subset) to the PEBlock shape expected by ExamBlockPreview */
 function toViewBlock(block: MasterPEBlock, visibleFindings: MasterPEFinding[]): PEBlock {
     return { key: block.key, label: block.label, findings: toViewFindings(visibleFindings), ...(block.lateral && { lateral: true as const }) };
 }
 
-/** Get the findings that should be visible for a block given expansion state */
 function getVisibleFindings(block: MasterPEBlock, isExpanded: boolean): MasterPEFinding[] {
     if (isExpanded) return block.findings;
     return block.findings.filter(f => f.tier === 'baseline');
@@ -63,7 +57,6 @@ function allNormalsSelected(findings: PEFinding[]): ItemState {
     };
 }
 
-// ── Parse a single exam line against a PEBlock's findings ─────
 function parseItemLine(
     line: string,
     label: string,
@@ -72,7 +65,6 @@ function parseItemLine(
     const upper = line.toUpperCase();
     const uLabel = label.toUpperCase();
     if (!upper.startsWith(uLabel)) return null;
-    // Optional laterality tag between label and colon — "EYES (L):"
     const head = /^\s*(?:\((L|R|BILAT)\))?\s*:/.exec(upper.slice(uLabel.length));
     if (!head) return null;
     const tagLat: Laterality | undefined = block.lateral && head[1]
@@ -137,7 +129,6 @@ function parseItemLine(
     return { status, selectedNormals, selectedAbnormals, specifyDetails, findings: freeTextParts.join('; '), laterality: tagLat };
 }
 
-// ── Parse initial text against master blocks ──────────────────
 function parseInitialText(
     text: string,
     blocks: MasterPEBlock[],
@@ -158,7 +149,6 @@ function parseInitialText(
 
     if (!text) return { blockStates, laterality, spineRegion, additional, vitals };
 
-    // Build PEBlock views for ALL master blocks (full findings) to maximize parse matching
     const viewBlocks: PEBlock[] = MASTER_BLOCKS.map(b => toViewBlock(b, b.findings));
 
     const lines = text.split(/\r?\n/);
@@ -181,7 +171,6 @@ function parseInitialText(
             continue;
         }
 
-        // Parses one "Label: value unit (conversion)" vital segment; false if unrecognized.
         const parseVitalSegment = (seg: string): boolean => {
             const bpMatch = seg.match(/^\s*BP:\s*(.+?)\/(.+?)\s*mmHg/);
             if (bpMatch) {
@@ -209,10 +198,9 @@ function parseInitialText(
         if (line.startsWith('Vital Signs:') || line === 'Vital Signs') {
             const rest = line.replace(/^Vital Signs:?/, '').trim();
             if (rest) {
-                // Single-line format: segments separated by " | "
                 rest.split('|').forEach(seg => parseVitalSegment(seg));
             } else {
-                inVitals = true; // legacy multi-line format
+                inVitals = true;
             }
             continue;
         }
@@ -224,7 +212,6 @@ function parseInitialText(
 
         if (!line.trim()) continue;
 
-        // Skip category headers and old section labels
         if (line.trim() === 'General:') continue;
         if (line.startsWith('Vitals:')) continue;
         if (line.match(/^(HEENT|Gastrointestinal|Cardiorespiratory|Genitourinary|Neuropsychiatric|Constitutional|Eye|Gynecological|Dermatological|Environmental|Miscellaneous|Misc Return|Musculoskeletal)(\s*[-:]|$)/)) {
@@ -242,7 +229,6 @@ function parseInitialText(
             continue;
         }
 
-        // Try matching against all master blocks (full findings for best parse coverage)
         let matched = false;
         for (const vb of viewBlocks) {
             const state = parseItemLine(line, vb.label, vb);
@@ -254,7 +240,6 @@ function parseInitialText(
         }
         if (matched) continue;
 
-        // Backward compat: skip old labels we recognize but don't care about
         if (line.match(/^(General Appearance|Skin|Neuro|Psych|GEN|EYES|HENT|NEURO|PSYCH)\s*:/i)) continue;
 
         if (line.trim() && !line.match(/^(Vitals:|PE:)/)) {
@@ -270,7 +255,6 @@ function parseInitialText(
     return { blockStates, laterality, spineRegion, additional, vitals };
 }
 
-// ── Text generation ──────────────────────────────────────────
 
 function formatExamLine(label: string, state: ItemState, findings: PEFinding[], lateral?: boolean): string {
     const uLabel = lateralLabel(label.toUpperCase(), lateral ? state.laterality : undefined);
@@ -337,7 +321,6 @@ function generateText(
     return parts.join('\n');
 }
 
-/** Structured state from legacy PE text; examined blocks become the template. */
 export function parsePEText(text: string, categoryLetter: CategoryLetter): PEState {
     const p = parseInitialText(text, []);
     const items = toEncodableState(p.blockStates);
@@ -368,7 +351,6 @@ export function generatePEText(peState: PEState): string {
     );
 }
 
-// ── State encoding ────────────────────────────────────────────
 
 function toEncodableState(blockStates: Record<string, ItemState>): Record<string, PEItemState> {
     const result: Record<string, PEItemState> = {};

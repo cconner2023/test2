@@ -83,7 +83,6 @@ describe('computeLegs', () => {
   it('100 m/min pace gives ~10 minutes per kilometer', () => {
     const data = computeLegs({
       overlayName: 'Ov',
-      // Two points ~1km apart along a meridian (~0.009 deg lat ≈ 1km).
       route: route([[38.89, -77.05], [38.899, -77.05]]),
       bearingReference: 'true', pace: '100', now: NOW,
     })
@@ -138,9 +137,9 @@ describe('format helpers', () => {
 
   it('formatPaceMinutes handles null + various ranges', () => {
     expect(formatPaceMinutes(null)).toBe('—')
-    expect(formatPaceMinutes(0.5)).toMatch(/^0:\d{2}$/)        // < 10 min → m:ss
-    expect(formatPaceMinutes(15)).toMatch(/^15m \d{2}s$/)      // ≥ 10 min → Mm SSs
-    expect(formatPaceMinutes(95)).toMatch(/^1h \d{2}m$/)       // ≥ 60 min → Hh MMm
+    expect(formatPaceMinutes(0.5)).toMatch(/^0:\d{2}$/)
+    expect(formatPaceMinutes(15)).toMatch(/^15m \d{2}s$/)
+    expect(formatPaceMinutes(95)).toMatch(/^1h \d{2}m$/)
   })
 
   it('formatBearingForRow zero-pads to 3 digits and appends suffix', () => {

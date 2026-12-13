@@ -6,16 +6,6 @@ import { useLinkGate, releaseLinkGate } from '../lib/authLinkGate'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { LoadingSpinner } from '@/Components/primitives/LoadingSpinner'
 
-/**
- * Shown when an auth-email link opened on this browser turns out to belong to a
- * different account than the one already signed in here.
- *
- * The link has already been spent by the time we can name the account it is for,
- * so both answers are consequential and the copy says so: continuing erases the
- * incumbent's local data, declining wastes the link. Nothing here reads app data
- * — it renders above every lock and only ever decides which account this browser
- * belongs to.
- */
 export function ForeignLinkSwitchScreen() {
   const { holding, incoming, incumbent, incumbentSession } = useLinkGate()
   const discardLocalIdentity = useAuthStore(s => s.discardLocalIdentity)
@@ -28,9 +18,6 @@ export function ForeignLinkSwitchScreen() {
     setError(null)
     setBusy('switch')
 
-    // Capture the incoming tokens first. The local wipe below destroys the
-    // encrypted session store, so a JS-held copy is the only way back to this
-    // session — and the link that minted it is single-use and already spent.
     const { data } = await supabase.auth.getSession()
     const accessToken = data.session?.access_token
     const refreshToken = data.session?.refresh_token
@@ -40,9 +27,6 @@ export function ForeignLinkSwitchScreen() {
       return
     }
 
-    // Release without replay: the parked event belongs to the session about to be
-    // torn down, and the wipe is driven by a SIGNED_OUT the gate would otherwise
-    // park too.
     releaseLinkGate(false)
     await discardLocalIdentity()
 
@@ -55,8 +39,6 @@ export function ForeignLinkSwitchScreen() {
       setBusy(null)
       return
     }
-    // setSession fires SIGNED_IN, not PASSWORD_RECOVERY — that event only ever
-    // fires at the exchange, so the reset prompt has to be re-armed by hand.
     if (incoming.kind === 'recovery') setPasswordRecovery(true)
     setBusy(null)
   }, [busy, incoming, discardLocalIdentity, setPasswordRecovery])
@@ -66,11 +48,8 @@ export function ForeignLinkSwitchScreen() {
     setBusy('decline')
     releaseLinkGate(false)
     if (incumbentSession) {
-      // Put the incumbent's session back exactly as it was before the exchange.
       await supabase.auth.setSession(incumbentSession).catch(() => {})
     } else {
-      // Nothing live to restore (the incumbent was already locked out of its
-      // Supabase session); drop the foreign one so it can't be resumed.
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
     }
     setBusy(null)

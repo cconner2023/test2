@@ -43,7 +43,6 @@ export const ColumnA = memo(function ColumnA({ onNavigate, onEdgeDrag, onEdgeDra
     className: 'absolute inset-0 overflow-y-auto bg-themewhite motion-reduce:!transition-none',
   })
 
-  // Panel scroll refs
   const panel0ScrollRef = useRef<HTMLDivElement>(null)
   const subcategoryScrollRef = useRef<HTMLDivElement>(null)
 

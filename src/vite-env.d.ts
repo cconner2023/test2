@@ -8,7 +8,6 @@ declare module '*.svg' {
   export default src
 }
 
-// Virtual module from vite-plugin-pwa
 declare module 'virtual:pwa-register' {
   export interface RegisterSWOptions {
     immediate?: boolean

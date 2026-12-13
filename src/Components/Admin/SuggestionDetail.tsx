@@ -10,17 +10,10 @@ import { invalidate } from '../../stores/useInvalidationStore'
 
 export interface SuggestionDetailProps {
   suggestion: FeatureVoteSuggestion
-  /** Return to the list / close the detail pane after dismiss. */
   onClose: () => void
-  /** Publish header actions (ellipsis extras) so the drawer renders them. */
   onHeaderActions?: (node: ReactNode | null) => void
 }
 
-/**
- * Feature-suggestion detail — the read-out for a pending suggestion in the
- * admin inbox, rendered in the drawer's detail pane / Sheet. Dismiss lives in
- * the header ellipsis.
- */
 export function SuggestionDetail({ suggestion, onClose, onHeaderActions }: SuggestionDetailProps) {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -60,7 +53,7 @@ export function SuggestionDetail({ suggestion, onClose, onHeaderActions }: Sugge
     <div className={processing ? 'opacity-50 pointer-events-none' : undefined}>
       {error && <div className="pb-3"><ErrorDisplay message={error} /></div>}
 
-      <div className="rounded-2xl bg-themewhite2 px-4 py-3 space-y-2">
+      <div className="py-3 space-y-2">
         <p className="text-sm font-medium text-primary">{suggestion.title}</p>
         {suggestion.description && (
           <p className="text-[10pt] font-normal text-primary whitespace-pre-wrap">{suggestion.description}</p>

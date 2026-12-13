@@ -8,16 +8,12 @@ const logger = createLogger('GroupNameCrypto')
 const ENC_PREFIX = 'genc:'
 const enc = new TextEncoder()
 
-// ---- Group Secret IDB helpers ----
 
-/** Stored group-secret record. `epoch` is the membership epoch the secret was
- *  minted under; absent on legacy records → treated as 0. */
 export interface GroupSecretMeta {
   secret: string
   epoch: number
 }
 
-/** Retrieve the stored random secret for a group, or null if absent. */
 export async function getGroupSecret(groupId: string): Promise<string | null> {
   try {
     const db = await getDb()
@@ -29,7 +25,6 @@ export async function getGroupSecret(groupId: string): Promise<string | null> {
   }
 }
 
-/** Retrieve the secret plus its epoch, or null if absent. */
 export async function getGroupSecretMeta(groupId: string): Promise<GroupSecretMeta | null> {
   try {
     const db = await getDb()
@@ -42,7 +37,6 @@ export async function getGroupSecretMeta(groupId: string): Promise<GroupSecretMe
   }
 }
 
-/** Persist a group secret tagged with the membership epoch it belongs to. */
 export async function setGroupSecret(groupId: string, secret: string, epoch = 0): Promise<void> {
   try {
     const db = await getDb()
@@ -52,7 +46,6 @@ export async function setGroupSecret(groupId: string, secret: string, epoch = 0)
   }
 }
 
-/** Delete a group secret (e.g. on removal/leave cleanup). No-op if absent. */
 export async function deleteGroupSecret(groupId: string): Promise<void> {
   try {
     const db = await getDb()
@@ -62,19 +55,12 @@ export async function deleteGroupSecret(groupId: string): Promise<void> {
   }
 }
 
-/** Generate a fresh 256-bit group secret and return it as base64. */
 export function generateGroupSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   return bytesToBase64(bytes)
 }
 
-// ---- Key derivation ----
 
-/**
- * Derive an AES-256-GCM key from a secret string.
- * When secret is the group's stored random bytes, the server cannot
- * reconstruct the key (it only sees the public groupId).
- */
 async function deriveKey(secret: string): Promise<CryptoKey> {
   const ikm = await crypto.subtle.importKey(
     'raw',
@@ -97,22 +83,15 @@ async function deriveKey(secret: string): Promise<CryptoKey> {
   )
 }
 
-/**
- * Load the group secret from IDB and derive the AES key.
- * Falls back to the legacy groupId-based derivation for groups created
- * before secrets were introduced (backward compat during migration).
- */
 async function resolveKey(groupId: string): Promise<CryptoKey> {
   const secret = await getGroupSecret(groupId)
   if (secret) {
     return deriveKey(secret)
   }
-  // Legacy fallback: derive from the public groupId (existing groups)
   logger.warn(`No group secret found for ${groupId} — falling back to legacy groupId derivation`)
   return deriveKey(groupId)
 }
 
-// ---- Public API ----
 
 export async function encryptGroupName(groupId: string, name: string): Promise<string> {
   const key = await resolveKey(groupId)

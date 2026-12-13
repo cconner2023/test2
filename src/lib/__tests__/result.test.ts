@@ -1,7 +1,3 @@
-/**
- * Tests for result.ts — covers ok/err constructors, getErrorMessage,
- * callRpc success/error/exception paths, fromSupabase, and ServiceResult helpers.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
@@ -14,9 +10,6 @@ import {
   fail,
 } from '../result'
 
-// ═════════════════════════════════════════════════════════════════════════
-// 1. ok / err constructors
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('ok / err constructors', () => {
   it('ok wraps data', () => {
@@ -71,9 +64,6 @@ describe('ok / err constructors', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 2. fromSupabase
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('fromSupabase', () => {
   it('returns ok when data is present and no error', () => {
@@ -98,9 +88,6 @@ describe('fromSupabase', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 3. getErrorMessage
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('getErrorMessage', () => {
   it('extracts message from Error instance', () => {
@@ -132,9 +119,6 @@ describe('getErrorMessage', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 4. callRpc
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('callRpc', () => {
   const mockLogger = { error: vi.fn() }
@@ -209,9 +193,6 @@ describe('callRpc', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 5. succeed / fail (ServiceResult helpers)
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('succeed / fail', () => {
   it('succeed() returns { success: true }', () => {

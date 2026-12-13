@@ -1,8 +1,3 @@
-/**
- * My Notes — reactive view over savedNotesDb for the side nav + WriteNotePage.
- * Scoped to the signed-in user (null = guest); call load() when that changes.
- * IDB timeouts and wedged-connection retries live in savedNotesDb.
- */
 
 import { create } from 'zustand'
 import { listSavedNotes, putSavedNote, deleteSavedNote, type SavedNote } from '../lib/savedNotesDb'
@@ -15,7 +10,6 @@ interface SavedNotesState {
   ownerId: string | null
   hydrated: boolean
   load: (userId: string | null) => Promise<void>
-  /** Resolves the id on success; null after showing the failure to the user. */
   save: (note: Omit<SavedNote, 'id' | 'savedAt'> & { id?: string }) => Promise<string | null>
   remove: (id: string) => Promise<void>
 }
@@ -38,8 +32,6 @@ export const useSavedNotesStore = create<SavedNotesState>((set, get) => ({
   },
 
   save: async (note) => {
-    // Prove it reopens before writing — a saved note that can't be restored is
-    // worse than a failed save the medic can see and work around.
     try {
       await decodeSavedNote(note)
     } catch (e) {

@@ -1,14 +1,3 @@
-/**
- * MessagesContext — Keeps messaging orchestration alive across Settings drawer open/close.
- *
- * The useMessages() hook lives here at the app level, so realtime subscriptions
- * and crypto state persist even when MessagesPanel unmounts.
- *
- * Messaging state (conversations, unreadCounts, groups, etc.) is in useMessagingStore.
- * This context only holds the hook's action API + notification state.
- *
- * Also wires up message notifications (toast + sound) for incoming messages.
- */
 
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react'
 import { useMessages, type UseMessagesReturn } from './useMessages'
@@ -43,10 +32,6 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const groupsForResolver = useMessagingStore(s => s.groups)
   const { notification, notify, dismiss } = useMessageNotifications()
 
-  // Reactively resolve profiles for any conversation peer we don't yet know.
-  // Replaces useOrphanedProfiles: writes results to peerProfiles (IDB-backed)
-  // so resolution survives refresh and the same map serves every consumer
-  // (notifications, list, chat header).
   const inflightRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!isAuthenticated || !user?.id) return
@@ -104,9 +89,6 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       })
   }, [isAuthenticated, user?.id, conversations, medics, peerProfiles, groupsForResolver, setPeerProfile])
 
-  // Build a name lookup map from clinic medics AND resolved peer profiles —
-  // cluster-agnostic, matches the discovery model: cluster is suggestions,
-  // peerProfiles persists everyone we've ever messaged.
   const nameMap = useMemo(() => {
     const map = new Map<string, string>()
     const buildLabel = (m: ClinicMedic): string => {
@@ -126,12 +108,10 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     return map
   }, [medics, peerProfiles])
 
-  // Wire the incoming message ref to fire notifications
   useEffect(() => {
     if (!isAuthenticated || !user?.id) return
 
     onIncomingRef.current = (msg: DecryptedSignalMessage) => {
-      // Skip if the user is currently viewing this conversation
       const conversationKey = msg.groupId ?? msg.senderId
       if (activePeerRef.current === conversationKey) return
 
@@ -154,13 +134,6 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     return () => { onIncomingRef.current = null }
   }, [isAuthenticated, user?.id, nameMap, onIncomingRef, activePeerRef, notify])
 
-  // Dev-only: surface drained SYSTEM-recipient replies as the same toast.
-  // The drain (realtime + on-mount paths) saves to IDB + addMessage; this
-  // listener only adds the user-visible side effect. Skipping when the dev
-  // is already viewing the peer's system thread mirrors the personal-toast
-  // active-peer guard above. The synthetic SYSTEM peer never appears as a
-  // sender for user→SYSTEM replies — senderId is the replier's userId — but
-  // guard anyway so any future dev-self traffic doesn't toast itself.
   useEffect(() => {
     if (!isAuthenticated || !user?.id || !isDevRole) return
     const selfId = user.id
@@ -178,8 +151,6 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     })
   }, [isAuthenticated, user?.id, isDevRole, nameMap, activePeerRef, notify])
 
-  // Memoize context value — only the action functions and notification state.
-  // State reads go through useMessagingStore selectors directly.
   const value = useMemo<MessagesContextValue | null>(() => {
     if (!isAuthenticated) return null
     return {
@@ -196,7 +167,6 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** Consume the app-level messaging action API. Returns null if not authenticated. */
 // eslint-disable-next-line react-refresh/only-export-components
 export function useMessagesContext(): MessagesContextValue | null {
   return useContext(MessagesContext)

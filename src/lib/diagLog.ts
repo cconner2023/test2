@@ -1,13 +1,3 @@
-// diagLog.ts — on-device diagnostics ring buffer.
-//
-// iOS standalone has no reachable console without a Mac, so warnings, errors,
-// uncaught exceptions and boot milestones are mirrored into localStorage and
-// surfaced in Settings → Local Storage → Error Log (ErrorLogSheet). Stays on
-// the device; the user copies it out.
-//
-// Must be the FIRST import in main.tsx: createLogger() binds console.warn /
-// console.error at module scope, so the patch has to land before any other
-// module evaluates. Dependency-free for the same reason.
 
 export type DiagLevel = 'boot' | 'info' | 'warn' | 'error'
 
@@ -15,7 +5,6 @@ export interface DiagEntry {
   t: number
   level: DiagLevel
   msg: string
-  /** Boot sequence number — groups entries by cold load. */
   boot: number
 }
 
@@ -41,13 +30,12 @@ let saveQueued = false
 function save(): void {
   if (saveQueued) return
   saveQueued = true
-  // Batch bursts; flush synchronously on pagehide below.
   setTimeout(flush, 250)
 }
 
 function flush(): void {
   saveQueued = false
-  try { localStorage.setItem(KEY, JSON.stringify(entries)) } catch { /* quota / unavailable */ }
+  try { localStorage.setItem(KEY, JSON.stringify(entries)) } catch { }
 }
 
 function fmt(arg: unknown): string {
@@ -94,7 +82,6 @@ export function formatDiag(list: DiagEntry[] = entries): string {
   }).join('\n')
 }
 
-// ─── Install ─────────────────────────────────────────────────────────
 load()
 
 const origWarn = console.warn.bind(console)

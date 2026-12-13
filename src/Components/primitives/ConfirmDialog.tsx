@@ -19,14 +19,9 @@ interface ConfirmDialogProps {
   processingLabel?: string
   onConfirm?: () => void
   onCancel: () => void
-  /** When true, renders as a read-only notification (single dismiss button). */
   notifyOnly?: boolean
-  /** Auto-dismiss after N ms. Meaningful only with notifyOnly. */
   autoDismissMs?: number
-  /** Bump above default Z.MODAL when launched from inside a popover/overlay at a higher tier. */
   zIndex?: number
-  /** When provided, renders a required text field between subtitle and buttons.
-   * Confirm is gated until the value is non-empty. Ignored when notifyOnly. */
   inputValue?: string
   onInputChange?: (value: string) => void
   inputPlaceholder?: string

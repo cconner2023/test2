@@ -1,8 +1,3 @@
-/**
- * Hook for lazy-loading DA Form 2062 PDF generation.
- * Double-lazy: the hook itself is cheap; pdf-lib is only loaded
- * when the user actually triggers an export.
- */
 import { useCallback } from 'react'
 import type { DA2062Params } from '../Utilities/DA2062Export'
 import { usePdfExport } from './usePdfExport'

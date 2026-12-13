@@ -247,10 +247,9 @@ export const PlanPanel = ({ cardHost }: { cardHost?: CardMorphHost } = {}) => {
                         <EmptyState
                             variant="surface"
                             icon={<ListChecks className="w-6 h-6" />}
-                            title={clinicId
-                                ? canManage
-                                    ? 'No order sets or tags exist yet. Tap to add one'
-                                    : 'No order sets or tags exist yet'
+                            title={clinicId ? 'No order sets or tags' : 'No cluster'}
+                            subtitle={clinicId
+                                ? canManage ? 'Tap to add one' : undefined
                                 : 'Order sets and tags live in a cluster'}
                             onTap={canManage ? newTag : undefined}
                             className="w-full py-16"

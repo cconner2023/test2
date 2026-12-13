@@ -15,9 +15,7 @@
 
   <title>V%APP_VERSION%</title>
 
-  <!-- Theme colors -->
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1a1a1a">
+  <meta name="theme-color" content="rgb(255, 251, 251)">
 
   <!-- PWA capabilities -->
   <meta name="mobile-web-app-capable" content="yes" />
@@ -31,6 +29,11 @@
   <link rel="apple-touch-icon" href="/test2/icon-192.png" />
   <link rel="apple-touch-icon" sizes="144x144" href="/test2/icon-144.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="/test2/icon-192.png" />
+
+  <!-- iOS native launch images — links injected at dev/build by the Vite plugin
+       from scripts/iosSplashDevices.mjs. Regenerate the PNGs with
+       npm run gen:ios-splash. iOS fetches them only when the app is added. -->
+  <!--IOS_SPLASH-->
 
   <!-- Windows tiles -->
   <meta name="msapplication-TileColor" content="#646cff" />
@@ -50,10 +53,6 @@
       padding: 0
     }
 
-    /* Splash colors are baked binary light/dark (default-* theme values) so the
-       pre-React splash paints correctly on the very first frame — no dependency
-       on build-injected theme vars (that caused a white flash on cold start).
-       Dark is applied via the .splash-dark class set by the inline script. */
     .splash {
       position: fixed;
       inset: 0;
@@ -62,18 +61,34 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: rgba(240, 242, 245, 1);
       overflow: hidden;
+      --sp-bg: rgb(240, 242, 245);
+      --sp-meta: rgb(255, 251, 251);
+      --sp-ink: rgb(0, 66, 92);
+      --sp-accent: rgb(21, 142, 172);
+      --sp-dim: rgb(129, 161, 181);
+      --sp-ink-65: rgba(0, 66, 92, 0.65);
+      --sp-ink-10: rgba(0, 66, 92, 0.1);
+      background: var(--sp-bg);
+      animation: splashIn 300ms ease-out both;
       transition: opacity 0.5s ease-out
     }
 
-    .splash.splash-dark {
-      background: rgba(30, 38, 47, 1)
-    }
+    <!--SPLASH_THEME-->
 
     .splash.splash-out {
+      animation: none;
       opacity: 0;
       pointer-events: none
+    }
+
+    @keyframes splashIn {
+      from {
+        opacity: 0
+      }
+      to {
+        opacity: 1
+      }
     }
 
     .splash-title {
@@ -82,7 +97,7 @@
       font-size: 18px;
       font-weight: 600;
       letter-spacing: 2px;
-      color: rgba(0, 66, 92, 1)
+      color: var(--sp-ink)
     }
 
     .splash-bar-track {
@@ -90,14 +105,14 @@
       width: 140px;
       height: 3px;
       border-radius: 2px;
-      background: rgba(0, 66, 92, 0.1);
+      background: var(--sp-ink-10);
       overflow: hidden
     }
 
     .splash-bar-fill {
       height: 100%;
       width: 30%;
-      background: rgba(21, 142, 172, 1);
+      background: var(--sp-accent);
       border-radius: 2px;
       animation: splashPulse 1.2s ease-in-out infinite
     }
@@ -106,7 +121,7 @@
       margin-top: 24px;
       font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
       font-size: 14px;
-      color: rgba(0, 66, 92, 0.65)
+      color: var(--sp-ink-65)
     }
 
     @keyframes splashPulse {
@@ -118,29 +133,20 @@
       }
     }
 
-    /* Dark-mode text/track tweaks (applied via .splash-dark, set by inline script). */
-    .splash-dark .splash-title { color: rgba(129, 161, 181, 1) }
-    .splash-dark .splash-bar-track { background: rgba(255, 255, 255, 0.15) }
-    .splash-dark .splash-subtitle { color: rgba(129, 161, 181, 0.8) }
-
-    /* ── HUD loader. Geometry + structural styles are injected from
-       src/lib/hudGeometry.ts; colors are baked binary light/dark here (the
-       themeblue1/2/3 values are identical across default light & dark — only
-       the star flips for contrast on the dark background). ── */
     .splash-hud { width: 150px; height: 150px; }
     @keyframes hudCW { to { transform: rotate(360deg); } }
     @keyframes hudCCW { to { transform: rotate(-360deg); } }
     @keyframes hudBreathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
     .splash-hud g.hud-spin,
     .splash-hud .hud-breathe { transform-box: view-box; transform-origin: 100px 100px; }
-    .splash-hud .hud-dim { stroke: rgba(129, 161, 181, 1); }
-    .splash-hud .hud-bri { stroke: rgba(21, 142, 172, 1); }
-    .splash-hud .hud-sweep { fill: rgba(21, 142, 172, 1); }
-    .splash-hud .hud-glow-stop { stop-color: rgba(21, 142, 172, 1); }
-    .splash-hud .hud-star { fill: rgba(0, 66, 92, 1); }
-    .splash-dark .splash-hud .hud-star { fill: rgba(129, 161, 181, 1); }
+    .splash-hud .hud-dim { stroke: var(--sp-dim); }
+    .splash-hud .hud-bri { stroke: var(--sp-accent); }
+    .splash-hud .hud-sweep { fill: var(--sp-accent); }
+    .splash-hud .hud-glow-stop { stop-color: var(--sp-accent); }
+    .splash-hud .hud-star { fill: var(--sp-ink); }
     .splash-hud .hud-breathe { animation: hudBreathe 1.2s ease-in-out infinite; }
     @media (prefers-reduced-motion: reduce) {
+      .splash { animation: none; opacity: 1; }
       .splash-hud g.hud-spin { animation: none !important; }
       .splash-hud .hud-breathe { animation: none; opacity: 1; }
     }
@@ -149,17 +155,24 @@
     <script>
       (function () {
         var t; try { t = localStorage.getItem('theme') } catch (e) { }
-        // Binary dark/light only — derive the mode from the stored theme id's
-        // suffix (e.g. 'ironclad-dark' -> dark), honor legacy 'light'/'dark',
-        // and fall back to system preference. Add .splash-dark so the baked
-        // dark colors paint on the very first frame (no build-injected vars).
-        var dark;
-        if (t === 'dark') dark = true;
-        else if (t === 'light') dark = false;
-        else if (/-dark$/.test(t)) dark = true;
-        else if (/-light$/.test(t)) dark = false;
-        else dark = window.matchMedia('(prefers-color-scheme:dark)').matches;
-        if (dark) document.getElementById('splash').classList.add('splash-dark');
+        var names = ['default', 'ironclad', 'void', 'slipstream', 'topo', 'violet'];
+        var id = '';
+        if (t === 'light') id = 'default-light';
+        else if (t === 'dark') id = 'default-dark';
+        else if (t) {
+          var cut = t.lastIndexOf('-');
+          var nm = cut < 0 ? '' : t.slice(0, cut);
+          var md = cut < 0 ? '' : t.slice(cut + 1);
+          if (names.indexOf(nm) >= 0 && (md === 'light' || md === 'dark')) id = nm + '-' + md;
+        }
+        if (!id) id = window.matchMedia('(prefers-color-scheme:dark)').matches ? 'default-dark' : 'default-light';
+        var sp = document.getElementById('splash');
+        if (sp) {
+          sp.setAttribute('data-splash-theme', id);
+          var meta = getComputedStyle(sp).getPropertyValue('--sp-meta').trim();
+          var mc = document.querySelector('meta[name="theme-color"]');
+          if (meta && mc) mc.setAttribute('content', meta);
+        }
         // Update reload: skipWaiting() stamps postUpdateNav; silent/non-optional
         // updates stamp updateReloadPending. Either way, surface it so the reload
         // reads as an intentional patch, not a glitch. The silent flag has no other

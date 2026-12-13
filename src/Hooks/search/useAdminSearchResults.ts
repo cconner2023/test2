@@ -1,3 +1,4 @@
+import { User, Building2, MapPin } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useInvalidation } from '../../stores/useInvalidationStore'
@@ -48,7 +49,7 @@ export function useAdminSearchResults(query: string): SearchResultType[] {
             out.push({
                 type: 'admin-user',
                 id: `adm:user:${u.id}`,
-                icon: '👤',
+                icon: User,
                 text: fullName(u),
                 data: { adminId: u.id, subtitle: [u.rank, u.clinic_name].filter(Boolean).join(' · ') || undefined },
             })
@@ -61,7 +62,7 @@ export function useAdminSearchResults(query: string): SearchResultType[] {
             out.push({
                 type: 'admin-clinic',
                 id: `adm:clinic:${c.id}`,
-                icon: '🏥',
+                icon: Building2,
                 text: c.name,
                 data: { adminId: c.id, subtitle: locName || undefined },
             })
@@ -74,7 +75,7 @@ export function useAdminSearchResults(query: string): SearchResultType[] {
             out.push({
                 type: 'admin-location',
                 id: `adm:location:${l.id}`,
-                icon: '📍',
+                icon: MapPin,
                 text: l.display_name,
                 data: { adminId: l.id, subtitle: [l.installation, l.command].filter(Boolean).join(' · ') || undefined },
             })

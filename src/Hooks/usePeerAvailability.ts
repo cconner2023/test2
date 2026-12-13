@@ -1,13 +1,3 @@
-/**
- * usePeerAvailability — checks which peers have registered devices and key bundles.
- *
- * Offline-first: hydrates from localStorage cache immediately, then fetches
- * from the server in the background and silently updates. Progressive rechecks
- * at 5s and 15s catch peers whose vaults were still being created. The same peer
- * set is re-checked at most every FRESH_MS (the cache already holds the answer);
- * the MessagesPanel remounts and re-renders often enough that this was ~3
- * requests per open.
- */
 
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
@@ -19,10 +9,8 @@ const RECHECK_DELAYS_MS = [5_000, 15_000, 45_000, 120_000]
 const CACHE_KEY = 'adtmc_peer_availability'
 const FRESH_MS = 10 * 60 * 1000
 const UNAVAILABLE_FRESH_MS = 20 * 1000
-/** Sorted peer-set key -> last server check (ms). Memory-only: a reload re-checks. */
 const checkedAt = new Map<string, number>()
 
-// ---- Cache helpers ----
 
 type CachedEntry = { reason: UnavailableReason; ts: number }
 type CacheShape = Record<string, CachedEntry>
@@ -31,7 +19,7 @@ function readCache(): CacheShape {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
     if (raw) return JSON.parse(raw) as CacheShape
-  } catch { /* ignore */ }
+  } catch { }
   return {}
 }
 
@@ -39,13 +27,11 @@ function writeCache(map: Map<string, UnavailableReason>): void {
   try {
     const now = Date.now()
     const cache = readCache()
-    // Merge: update entries that are still unavailable, remove ones that became available
     const freshIds = new Set<string>()
     for (const [id, reason] of map) {
       cache[id] = { reason, ts: now }
       freshIds.add(id)
     }
-    // Prune entries older than 1 hour (stale peers that logged in long ago)
     const pruneThreshold = now - 60 * 60 * 1000
     for (const id of Object.keys(cache)) {
       if (!freshIds.has(id) && cache[id].ts < pruneThreshold) {
@@ -53,10 +39,9 @@ function writeCache(map: Map<string, UnavailableReason>): void {
       }
     }
     localStorage.setItem(CACHE_KEY, JSON.stringify(cache))
-  } catch { /* ignore — offline storage may be full */ }
+  } catch { }
 }
 
-/** Remove peers from cache that are now available. */
 function evictFromCache(availableIds: string[]): void {
   try {
     const cache = readCache()
@@ -68,7 +53,7 @@ function evictFromCache(availableIds: string[]): void {
       }
     }
     if (changed) localStorage.setItem(CACHE_KEY, JSON.stringify(cache))
-  } catch { /* ignore */ }
+  } catch { }
 }
 
 function hydrateFromCache(userIds: string[]): Map<string, UnavailableReason> {
@@ -82,7 +67,6 @@ function hydrateFromCache(userIds: string[]): Map<string, UnavailableReason> {
   return map
 }
 
-// ---- Server fetch ----
 
 async function fetchAvailability(
   userIds: string[]
@@ -91,7 +75,6 @@ async function fetchAvailability(
     p_user_ids: userIds,
   })
 
-  // null on failure: an empty map would read as "everyone available".
   if (error || !data) return null
   const map = new Map<string, UnavailableReason>()
 
@@ -105,20 +88,16 @@ async function fetchAvailability(
   return map
 }
 
-// ---- Hook ----
 
 export function usePeerAvailability(medicIds: string[]): Map<string, UnavailableReason> {
-  // Compute a stable sorted key for dedup — also used for cache hydration
   const sorted = medicIds.length > 0 ? [...new Set(medicIds)].sort() : []
   const key = sorted.join(',')
 
-  // Initialize state directly from localStorage cache — synchronous, no flash
   const [unavailableMap, setUnavailableMap] = useState<Map<string, UnavailableReason>>(
     () => sorted.length > 0 ? hydrateFromCache(sorted) : new Map()
   )
   const prevKeyRef = useRef(key)
 
-  // Re-hydrate from cache when the input list changes
   if (key !== prevKeyRef.current) {
     prevKeyRef.current = key
     const cached = sorted.length > 0 ? hydrateFromCache(sorted) : new Map<string, UnavailableReason>()
@@ -126,14 +105,11 @@ export function usePeerAvailability(medicIds: string[]): Map<string, Unavailable
   }
 
   useEffect(() => {
-    // Keyed on `key`, not the medicIds array: callers rebuild the array every
-    // render, which re-ran this effect (and the RPC) on unrelated state changes.
     const sorted = key ? key.split(',') : []
     if (sorted.length === 0) return
     if (Date.now() - (checkedAt.get(key) ?? 0) < FRESH_MS) return
     checkedAt.set(key, Date.now())
 
-    // Background server fetch + silent update
     let cancelled = false
     const timers: ReturnType<typeof setTimeout>[] = []
 
@@ -143,8 +119,6 @@ export function usePeerAvailability(medicIds: string[]): Map<string, Unavailable
         checkedAt.delete(key)
         return
       }
-      // Persist before the cancel check: the FRESH_MS memo skips the next mount's
-      // fetch, so that mount must find this answer in the cache.
       writeCache(serverMap)
       if (serverMap.size > 0) {
         checkedAt.set(key, Date.now() - FRESH_MS + UNAVAILABLE_FRESH_MS)
@@ -156,7 +130,6 @@ export function usePeerAvailability(medicIds: string[]): Map<string, Unavailable
       }
       if (cancelled) return
 
-      // Silent update — only set state if data actually changed
       setUnavailableMap(prev => {
         if (prev.size !== serverMap.size) return serverMap
         for (const [id, reason] of serverMap) {
@@ -165,7 +138,6 @@ export function usePeerAvailability(medicIds: string[]): Map<string, Unavailable
         return prev
       })
 
-      // Progressive rechecks for still-unavailable peers
       if (serverMap.size > 0) {
         let currentMap = serverMap
 

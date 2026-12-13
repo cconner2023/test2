@@ -8,7 +8,6 @@ import { parseCalendarCSV, downloadCalendarCSVTemplate } from '../../lib/calenda
 import type { ParsedCalendarRow } from '../../lib/calendarCSV'
 
 interface CalendarCSVImportProps {
-  /** Close the host surface (right pane / mobile drawer). */
   onClose: () => void
   clinicId: string
   userId: string
@@ -16,8 +15,6 @@ interface CalendarCSVImportProps {
 
 type Step = 'pick' | 'preview' | 'importing' | 'done'
 
-/** Surfaceless CSV-import wizard body, hosted in CalendarPanel's right pane
- *  (desktop, panelView='import') / mobile drawer — the host owns header + close. */
 export function CalendarCSVImport({ onClose, clinicId, userId }: CalendarCSVImportProps) {
   const [step, setStep] = useState<Step>('pick')
   const [parsedRows, setParsedRows] = useState<ParsedCalendarRow[]>([])

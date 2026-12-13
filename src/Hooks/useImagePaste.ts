@@ -1,14 +1,5 @@
 import { useEffect } from 'react'
 
-/**
- * Listens for clipboard paste events containing images.
- * Text pastes pass through untouched to normal input handling.
- *
- * Two paths:
- *  1. Synchronous: read image from ClipboardEvent.clipboardData.items (desktop browsers)
- *  2. Async fallback: navigator.clipboard.read() (mobile PWA, iOS Safari, Android Chrome)
- *     — clipboardData.items often arrives empty on mobile even when the clipboard holds an image
- */
 export function useImagePaste(enabled: boolean, onImage: (file: File) => void) {
   useEffect(() => {
     if (!enabled) return
@@ -17,7 +8,6 @@ export function useImagePaste(enabled: boolean, onImage: (file: File) => void) {
       if (e.defaultPrevented) return
       const items = e.clipboardData?.items
 
-      // ── Synchronous path: clipboardData.items (works on desktop browsers) ──
       if (items?.length) {
         const copied = Array.from(e.clipboardData?.files ?? []).find(f => f.type.startsWith('image/'))
         if (copied) {
@@ -33,13 +23,9 @@ export function useImagePaste(enabled: boolean, onImage: (file: File) => void) {
             return
           }
         }
-        // clipboardData had items but none were images → text paste, let it through
         return
       }
 
-      // ── Async fallback: Clipboard API (mobile PWA, iOS Safari) ──
-      // clipboardData.items was empty/null — common on mobile for image pastes.
-      // Try the async Clipboard API which has better mobile support.
       if (navigator.clipboard?.read) {
         navigator.clipboard.read().then(async (clipboardItems) => {
           for (const item of clipboardItems) {
@@ -51,7 +37,6 @@ export function useImagePaste(enabled: boolean, onImage: (file: File) => void) {
             }
           }
         }).catch(() => {
-          // Clipboard read denied or unsupported — fall through silently
         })
       }
     }

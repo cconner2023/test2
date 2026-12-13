@@ -1,9 +1,3 @@
-/**
- * Database Manifest — Supabase tables and IndexedDB databases.
- *
- * For each table: which services read/write it, and what feature owns it.
- * For each IDB database: stores inside it, services that access it.
- */
 
 export const supabaseTables = {
   profiles:              { owner: 'auth',      readers: ['authService', 'supervisorService', 'feedbackService', 'activityHeartbeat', 'adminService'], writers: ['authService', 'activityHeartbeat'] },

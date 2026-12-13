@@ -12,7 +12,6 @@ interface WeatherCache {
   fetchedAt: number
 }
 
-// Module-level cache — survives remounts within a session
 let moduleCache: WeatherCache | null = null
 
 function isCacheFresh(): boolean {

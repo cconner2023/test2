@@ -16,7 +16,6 @@ export function casualtyName(card: TC3Card): string {
   return [card.casualty.lastName, card.casualty.firstName].filter(Boolean).join(', ')
 }
 
-/** Military date-time — 31OCT26 1423. */
 function fmtDtgTime(iso: string): string {
   const d = new Date(iso)
   if (!Number.isFinite(d.getTime())) return ''
@@ -80,10 +79,7 @@ export function CasualtyRailRow({ card, code, active = false, onMore, onClick }:
 }
 
 interface CasualtyListProps {
-  /** Fired after a card is made active (mobile closes the sheet; desktop no-op). */
   onAfterSelect?: () => void
-  /** 'pane' = desktop rail (tracking-board rail rows, fills height, own scroll); 'sheet' =
-   *  mobile bottom sheet (full cards, the Sheet scrolls). Default 'pane'. */
   variant?: 'pane' | 'sheet'
 }
 
@@ -156,14 +152,8 @@ export const CasualtyList = memo(function CasualtyList({ onAfterSelect, variant 
     : []
 
   const isPane = variant === 'pane'
-  // Reveal surface under the swipe content — match the host so the tint reads the same.
   const surface = isPane ? 'bg-themewhite' : 'rounded-2xl'
 
-  // In a sheet the Sheet's own fit-body is the scroll region (it has the iOS
-  // scroll-region fix) — nesting a second capped scroller here fights it: the
-  // sheet's overflow-hidden card clips the inner region before its cap is hit,
-  // so rows past what fits are unreachable. Let the rows flow and the Sheet
-  // scroll them. The pane keeps its own flex scroll.
   const bodyClass = variant === 'sheet' ? '' : 'flex-1 min-h-0 overflow-y-auto'
 
   return (

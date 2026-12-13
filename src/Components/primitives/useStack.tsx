@@ -2,45 +2,24 @@ import { useState, useRef, useMemo, useLayoutEffect, type ReactNode } from 'reac
 import { StackBody } from '@/Components/primitives/StackBody'
 import { type StackNav, type StackScreen } from '@/Components/stackNav'
 
-/** A frame may carry its OWN screen (ad-hoc, via nav.pushScreen) — when present it
- *  wins over the host-declared `screens[key]` lookup so leaves can drill without the
- *  host pre-declaring them. */
 interface Frame { key: string; params: unknown; screen?: StackScreen }
 
 export interface StackController {
-  /** Live nav — put on StackNavContext AND hand to `navRef` consumers. */
   nav: StackNav
-  /** Current depth (1 = root). */
   depth: number
-  /** True when deeper than the root. Shells swap their own chrome for the stack's
-   *  Back + title here. */
   canBack: boolean
-  /** False when the top frame resolved to no screen (bad key + no ad-hoc). Shells
-   *  that own their whole surface (OverlayStack) should render nothing then. */
   hasScreen: boolean
-  // ── Resolved chrome for the TOP screen (recomputed fresh every render, so
-  //    inline-closure screens over host state stay live) ──
   title?: string
-  /** Default back = pop when deep (or a screen's own `onBack`); undefined at root. */
   onBack?: () => void
   footer?: ReactNode
   rightFooter?: ReactNode
   headerActions?: ReactNode
   headerLeft?: ReactNode
   searchPlaceholder?: string
-  /** Per-screen width override, if the top screen declared one. */
   screenMaxWidth?: number | string
-  /** Per-screen scroll-height override, if the top screen declared one. */
   screenPreviewMaxHeight?: string
-  /** The morphing body for the current screen. Pass the live search filter (default '').
-   *  UNMOUNT-morph: renders ONLY the top screen (StackBody keys+unmounts on push).
-   *  Correct when frame state lives in the host (OverlayStack consumers). */
   body: (filter?: string) => ReactNode
-  /** Direction of the last nav (1 = push/right, -1 = pop/left). */
   dir: 1 | -1
-  /** Every live frame, top-inclusive, each with its own body renderer. Feeds the
-   *  MOUNT-PRESERVING shell (LayeredStackBody): all frames stay mounted so a base
-   *  screen with local state (e.g. an edit form) survives a selector drill. */
   frames: { key: string; render: (filter?: string) => ReactNode }[]
 }
 
@@ -50,22 +29,15 @@ export function useStack({
   screens,
   navRef,
 }: {
-  /** Drives the reset-to-root: whenever the shell (re)opens the stack returns to
-   *  its entry point. The shell owns lifecycle; the engine just resets. */
   isOpen: boolean
-  /** The root screen, restored each time `isOpen` (or the root key) changes. */
   initial: { key: string; params?: unknown }
-  /** Declared screens (key → StackScreen). Ad-hoc pushes bypass this map. */
   screens: Record<string, StackScreen>
-  /** Populated with the live nav each render — for handler / async-driven nav. */
   navRef?: React.MutableRefObject<StackNav | null>
 }): StackController {
   const [stack, setStack] = useState<Frame[]>([{ key: initial.key, params: initial.params }])
   const [dir, setDir] = useState<1 | -1>(1)
   const adHocId = useRef(0)
 
-  // Restore the root screen whenever the shell (re)opens. `initial` is a fresh
-  // literal each render, so key the reset on isOpen + the root key (not `initial`).
   const initialKey = initial.key
   useLayoutEffect(() => {
     if (isOpen) { setStack([{ key: initial.key, params: initial.params }]); setDir(1) }
@@ -84,7 +56,6 @@ export function useStack({
     depth: stack.length,
   }), [stack.length])
 
-  // Expose the live nav for handler / async-driven navigation in the host.
   useLayoutEffect(() => {
     if (navRef) navRef.current = nav
   }, [navRef, nav])
@@ -107,8 +78,6 @@ export function useStack({
     ? () => screen.onBack!(nav)
     : (canBack ? nav.pop : undefined)
 
-  // Searchable screens feed the live filter into render()'s 3rd arg; plain screens
-  // get ''. Either way the same StackBody morph layer keys on the top frame.
   const body = (filter = '') =>
     screen ? (
       <StackBody screenKey={top.key} dir={dir}>
@@ -116,9 +85,6 @@ export function useStack({
       </StackBody>
     ) : null
 
-  // Resolved renderer per frame — for the mount-preserving LayeredStackBody. Each
-  // frame's render closure runs while it's the base too (it's always mounted), so a
-  // base form keeps rendering (hidden) under a drilled selector.
   const frames = stack.map((f, i) => {
     const s = f.screen ?? screens[f.key]
     return {

@@ -10,8 +10,6 @@ interface EnrollScanStepProps {
   itemName: string
   onEnrolled: (fingerprint: VisualFingerprint) => void
   onSkip: () => void
-  /** Skip the initial "Scan Now / Skip" card and open the camera immediately
-   * (used when enrollment was already confirmed upstream via ConfirmDialog). */
   autoStart?: boolean
 }
 
@@ -24,7 +22,6 @@ export function EnrollScanStep({ itemName, onEnrolled, onSkip, autoStart }: Enro
   const fingerprintRef = useRef<VisualFingerprint | null>(null)
   const autoStartedRef = useRef(false)
 
-  // Auto-call onEnrolled once done phase is reached
   useEffect(() => {
     if (phase === 'done' && fingerprintRef.current) {
       const timer = setTimeout(() => {
@@ -34,14 +31,12 @@ export function EnrollScanStep({ itemName, onEnrolled, onSkip, autoStart }: Enro
     }
   }, [phase, onEnrolled])
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (streamRef.current) closeCamera(streamRef.current)
     }
   }, [])
 
-  // Confirmed upstream — jump straight to the camera, no initial card.
   useEffect(() => {
     if (autoStart && !autoStartedRef.current) {
       autoStartedRef.current = true
@@ -59,7 +54,6 @@ export function EnrollScanStep({ itemName, onEnrolled, onSkip, autoStart }: Enro
       }
       setPhase('camera')
     } catch {
-      // Camera denied or unavailable — stay on initial
     }
   }
 
@@ -126,7 +120,6 @@ export function EnrollScanStep({ itemName, onEnrolled, onSkip, autoStart }: Enro
             muted
           />
 
-          {/* Cancel button */}
           <button
             onClick={handleCancel}
             className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/50 flex items-center justify-center active:scale-95 transition-all"
@@ -135,7 +128,6 @@ export function EnrollScanStep({ itemName, onEnrolled, onSkip, autoStart }: Enro
           </button>
         </div>
 
-        {/* Capture button */}
         <div className="flex justify-center mt-4 pb-2">
           <button
             onClick={handleCapture}
@@ -157,7 +149,6 @@ export function EnrollScanStep({ itemName, onEnrolled, onSkip, autoStart }: Enro
     )
   }
 
-  // done
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-8">
       <CheckCircle2 size={40} className="text-themegreen" />

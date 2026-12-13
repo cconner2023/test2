@@ -1,4 +1,3 @@
-// Multi-symbol Data Matrix: split → parse → collect (any order) → reassemble
 import { describe, it, expect } from 'vitest';
 import {
     splitEnvelope,
@@ -72,7 +71,6 @@ describe('round-trip', () => {
             const c = new BarcodePartCollector();
             const scans = shuffle([...parts, parts[0], parts[parts.length - 1]]);
             for (const bytes of scans) {
-                // Camera path: ISO-8859-1 text → bytes
                 const part = parseBarcodePart(scannedSymbolBytes(latin1(bytes)));
                 expect(part).not.toBeNull();
                 c.add(part!);
@@ -111,10 +109,9 @@ describe('parseBarcodePart', () => {
         let hits = 0;
         for (let i = 0; i < 20000; i++) {
             const env = randomBytes(200, i + 1);
-            env[0] = 0xd1; // worst case: magic byte matches
+            env[0] = 0xd1;
             if (parseBarcodePart(env)) hits++;
         }
-        // CRC-8 + index/total constraint: ~2e-5 even with the magic forced
         expect(hits).toBeLessThan(5);
     });
 

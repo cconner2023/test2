@@ -1,14 +1,3 @@
-/**
- * End-to-end tests for messaging, backup, keys, and logout purge.
- *
- * Tests:
- *   1. Self-note message routing + IDB persistence path
- *   2. Group message sync routing (Bug 2 fix verification)
- *   3. Conversation key computation — all message types
- *   4. Backup encrypt → compress → decompress → decrypt round-trip
- *   5. Key store / session / message store purge on sign-out
- *   6. SyncMessagePayload integrity through serialization
- */
 
 import { describe, it, expect } from 'vitest'
 import { deflateRaw, inflateRaw } from 'pako'
@@ -18,7 +7,6 @@ import type { DecryptedSignalMessage } from '../transportTypes'
 import type { SyncMessagePayload } from '../transportTypes'
 import type { MessageContent } from '../messageContent'
 
-// ── Helpers ──────────────────────────────────────────────────────────────
 
 function makeMsg(overrides: Partial<DecryptedSignalMessage> = {}): DecryptedSignalMessage {
   return {
@@ -33,25 +21,14 @@ function makeMsg(overrides: Partial<DecryptedSignalMessage> = {}): DecryptedSign
   }
 }
 
-/**
- * Replicates the addMessage routing logic from useMessages.ts:374.
- * This is the exact logic used to determine which conversation a message lands in.
- */
 function computeConversationKey(msg: DecryptedSignalMessage, userId: string): string {
   return msg.groupId ?? (msg.senderId === userId ? msg.recipientId : msg.senderId)
 }
 
-/**
- * Replicates the saveMessage peerId computation from messageStore.ts:118.
- * Determines the IDB index key for a stored message.
- */
 function computeIdbPeerId(msg: DecryptedSignalMessage, localUserId: string): string {
   return msg.groupId ?? (msg.senderId === localUserId ? msg.recipientId : msg.senderId)
 }
 
-// ═══════════════════════════════════════════════════════════════════════
-// 1. Self-note routing and persistence
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('self-note message routing', () => {
   const userId = 'user-1'
@@ -84,7 +61,6 @@ describe('self-note message routing', () => {
   })
 
   it('self-note request status is "none" (bypasses request gate)', () => {
-    // Self-notes have no request/accept flow — status should always be none
     const selfNotes = [
       makeMsg({ senderId: userId, recipientId: userId, messageType: 'message' }),
     ]
@@ -92,7 +68,6 @@ describe('self-note message routing', () => {
   })
 
   it('confirmed self-note has correct shape for IDB save', () => {
-    // Simulates the confirmed message that should be saved directly to IDB
     const confirmedId = crypto.randomUUID()
     const now = new Date().toISOString()
     const confirmed: DecryptedSignalMessage = {
@@ -107,9 +82,7 @@ describe('self-note message routing', () => {
       originId: crypto.randomUUID(),
     }
 
-    // Should not have 'sending' status (that would skip IDB save)
     expect(confirmed.status).toBeUndefined()
-    // Should route to self
     expect(computeIdbPeerId(confirmed, userId)).toBe(userId)
   })
 
@@ -119,49 +92,38 @@ describe('self-note message routing', () => {
       recipientId: userId,
       status: 'sending',
     })
-    // The addMessage function skips IDB when status === 'sending'
     expect(msg.status).toBe('sending')
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 2. Group message sync routing (Bug 2 fix)
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('group sync routing (forPeerId fix)', () => {
   const userId = 'user-1'
   const groupId = 'group-abc'
 
   it('group sync with forGroupId routes to group', () => {
-    // Simulates a sync received on another device — the normal path
     const msg = makeMsg({
       senderId: userId,
-      recipientId: groupId,   // forPeerId is now groupId (fix)
-      groupId: groupId,       // forGroupId present
+      recipientId: groupId,
+      groupId: groupId,
     })
     expect(computeConversationKey(msg, userId)).toBe(groupId)
   })
 
   it('group sync WITHOUT forGroupId still routes to group (fix)', () => {
-    // Before the fix: forPeerId was userId, so this would route to notes
-    // After the fix: forPeerId is groupId, so it still routes to group
     const msg = makeMsg({
       senderId: userId,
-      recipientId: groupId,   // forPeerId = groupId (after fix)
-      // groupId is MISSING — the scenario we're protecting against
+      recipientId: groupId,
     })
     expect(computeConversationKey(msg, userId)).toBe(groupId)
     expect(computeConversationKey(msg, userId)).not.toBe(userId)
   })
 
   it('OLD behavior: group sync with forPeerId=userId and missing groupId routes to NOTES (bug)', () => {
-    // Demonstrates the bug that existed before the fix
     const msg = makeMsg({
       senderId: userId,
-      recipientId: userId,   // OLD: forPeerId was userId
-      // groupId missing
+      recipientId: userId,
     })
-    // This would incorrectly route to notes (userId)
     expect(computeConversationKey(msg, userId)).toBe(userId)
   })
 
@@ -184,9 +146,6 @@ describe('group sync routing (forPeerId fix)', () => {
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 3. Conversation key for all message types
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('conversation key computation — all types', () => {
   const userId = 'alice'
@@ -222,7 +181,6 @@ describe('conversation key computation — all types', () => {
   })
 
   it('1:1 sync (own sent message on other device) → routes to peer', () => {
-    // Sync decryption produces: senderId=userId, recipientId=forPeerId
     const msg = makeMsg({ senderId: userId, recipientId: 'bob' })
     expect(computeConversationKey(msg, userId)).toBe('bob')
   })
@@ -247,9 +205,6 @@ describe('conversation key computation — all types', () => {
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 4. SyncMessagePayload serialization integrity
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('SyncMessagePayload serialization', () => {
   it('round-trips forGroupId through JSON serialization', () => {
@@ -287,16 +242,14 @@ describe('SyncMessagePayload serialization', () => {
     expect(parsed.originalMessageType).toBe('request')
     expect(parsed.originalTimestamp).toBe('2024-01-01T00:00:00Z')
     expect(parsed.originalMessageId).toBe('msg-abc')
-    // Optional fields should be absent (not null/undefined in JSON)
     expect(parsed.forGroupId).toBeUndefined()
     expect(parsed.originId).toBeUndefined()
   })
 
   it('sync payload for group message uses groupId as forPeerId', () => {
-    // Validates the Bug 2 fix — group syncs now set forPeerId to groupId
     const groupId = 'group-abc'
     const payload: SyncMessagePayload = {
-      forPeerId: groupId,  // the fix
+      forPeerId: groupId,
       serialized: '{"t":"t","d":"hi group"}',
       originalMessageType: 'message',
       originalTimestamp: new Date().toISOString(),
@@ -304,7 +257,6 @@ describe('SyncMessagePayload serialization', () => {
       forGroupId: groupId,
     }
 
-    // Simulate receiving on another device (sync decryption)
     const received: DecryptedSignalMessage = {
       id: payload.originalMessageId,
       senderId: 'user-1',
@@ -318,7 +270,6 @@ describe('SyncMessagePayload serialization', () => {
 
     expect(computeConversationKey(received, 'user-1')).toBe(groupId)
 
-    // Even without forGroupId, it routes to group
     const receivedNoGroup: DecryptedSignalMessage = {
       ...received,
       groupId: undefined,
@@ -327,9 +278,6 @@ describe('SyncMessagePayload serialization', () => {
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 5. Backup encrypt → compress → decompress → decrypt round-trip
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('backup payload round-trip', () => {
   interface BackupPayload {
@@ -351,11 +299,9 @@ describe('backup payload round-trip', () => {
       messages,
     }
 
-    // Compress
     const json = JSON.stringify(payload)
     const compressed = deflateRaw(new TextEncoder().encode(json))
 
-    // Decompress
     const decompressed = inflateRaw(compressed)
     const restored: BackupPayload = JSON.parse(new TextDecoder().decode(decompressed))
 
@@ -378,10 +324,8 @@ describe('backup payload round-trip', () => {
       messages,
     }
 
-    // Simulate the backup service crypto flow
     const compressed = deflateRaw(new TextEncoder().encode(JSON.stringify(payload)))
 
-    // Derive key from password (same as backupService)
     const password = 'test-password-123'
     const enc = new TextEncoder()
     const keyMaterial = await crypto.subtle.importKey(
@@ -396,18 +340,15 @@ describe('backup payload round-trip', () => {
       ['encrypt', 'decrypt'],
     )
 
-    // Encrypt
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, compressed)
 
-    // Decrypt
     const decrypted = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv },
       key,
       encrypted,
     )
 
-    // Decompress
     const restored: BackupPayload = JSON.parse(
       new TextDecoder().decode(inflateRaw(new Uint8Array(decrypted)))
     )
@@ -424,7 +365,6 @@ describe('backup payload round-trip', () => {
     const enc = new TextEncoder()
     const salt = crypto.getRandomValues(new Uint8Array(32))
 
-    // Encrypt with password A
     const keyMatA = await crypto.subtle.importKey('raw', enc.encode('password-A'), 'PBKDF2', false, ['deriveKey'])
     const keyA = await crypto.subtle.deriveKey(
       { name: 'PBKDF2', salt, iterations: 100, hash: 'SHA-256' },
@@ -433,7 +373,6 @@ describe('backup payload round-trip', () => {
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, keyA, data)
 
-    // Try to decrypt with password B
     const keyMatB = await crypto.subtle.importKey('raw', enc.encode('password-B'), 'PBKDF2', false, ['deriveKey'])
     const keyB = await crypto.subtle.deriveKey(
       { name: 'PBKDF2', salt, iterations: 100, hash: 'SHA-256' },
@@ -479,25 +418,14 @@ describe('backup payload round-trip', () => {
       messages = messages.slice(0, Math.floor(messages.length / 2))
     }
 
-    // Each halving should reduce compressed size
     expect(sizes[1]).toBeLessThan(sizes[0])
     expect(sizes[2]).toBeLessThan(sizes[1])
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 6. Logout purge completeness
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('logout purge completeness', () => {
-  /**
-   * Validates that the SIGNED_OUT handler in useAuthStore calls all
-   * required cleanup functions. This is a "design contract" test —
-   * it verifies the expected list of cleanup actions.
-   */
 
-  // The list of stores/caches that MUST be cleared on sign-out.
-  // If a new store is added, add it here to enforce cleanup.
   const REQUIRED_CLEANUPS = [
     'clearProfileStorage',
     'removePin',
@@ -525,7 +453,6 @@ describe('logout purge completeness', () => {
   ]
 
   it('all required cleanup functions are documented', () => {
-    // This test exists to make the cleanup list explicit and reviewable
     expect(REQUIRED_CLEANUPS.length).toBeGreaterThanOrEqual(11)
     expect(REQUIRED_CLEANUPS).toContain('clearMessageStore')
     expect(REQUIRED_CLEANUPS).toContain('clearSignalKeys')
@@ -535,7 +462,6 @@ describe('logout purge completeness', () => {
   })
 
   it('signal key store clears all 5 stores', () => {
-    // Validates that clearSignalStore clears all required object stores
     const expectedStores = [
       'localIdentity',
       'preKeys',
@@ -544,7 +470,6 @@ describe('logout purge completeness', () => {
       'sessions',
     ]
 
-    // Each of these stores must exist and be cleared
     expect(expectedStores).toHaveLength(5)
     expect(expectedStores).toContain('localIdentity')
     expect(expectedStores).toContain('sessions')
@@ -563,42 +488,27 @@ describe('logout purge completeness', () => {
   })
 
   it('signOut cleans up remote resources BEFORE invalidating token', () => {
-    // The signOut flow must:
-    // 1. Delete key bundles from Supabase (requires auth)
-    // 2. Unregister device (requires auth)
-    // 3. THEN call supabase.auth.signOut()
-    // The onAuthStateChange handler then clears local state.
-    //
-    // This ordering is critical: after signOut(), the auth token is dead
-    // and Supabase calls would fail silently.
     const steps = [
-      'unregisterDevice + deleteKeyBundle',  // requires auth token
-      'supabase.auth.signOut()',              // kills token
-      'onAuthStateChange SIGNED_OUT',         // clears local state
+      'unregisterDevice + deleteKeyBundle',
+      'supabase.auth.signOut()',
+      'onAuthStateChange SIGNED_OUT',
     ]
     expect(steps).toHaveLength(3)
-    // Step ordering must be maintained
     expect(steps[0]).toContain('unregister')
     expect(steps[1]).toContain('signOut')
     expect(steps[2]).toContain('SIGNED_OUT')
   })
 
   it('primary device logout also destroys linked devices', () => {
-    // When a primary device signs out, it must call primaryLogoutAll()
-    // to destroy linked device sessions, bundles, and registrations.
-    // This prevents orphaned linked devices from holding valid sessions.
     const primarySteps = [
-      'primaryLogoutAll',              // destroys all linked devices
-      'unregisterDevice + deleteKeyBundle',  // own cleanup
+      'primaryLogoutAll',
+      'unregisterDevice + deleteKeyBundle',
       'supabase.auth.signOut()',
     ]
     expect(primarySteps[0]).toContain('primaryLogoutAll')
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 7. Content serialization with replies (thread support)
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('message content with thread replies', () => {
   it('text with replyTo round-trips', () => {
@@ -646,9 +556,6 @@ describe('message content with thread replies', () => {
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// 8. Message dedup and routing edge cases
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('routing edge cases', () => {
   const userId = 'user-1'
@@ -665,7 +572,6 @@ describe('routing edge cases', () => {
     ]
     const incoming = makeMsg({ id: 'acc-2', senderId: 'bob', messageType: 'request-accepted' })
 
-    // addMessage dedup: same sender + request-accepted → skip
     const isDupAccept = existing.some(
       m => m.messageType === 'request-accepted' && m.senderId === incoming.senderId
     )
@@ -690,9 +596,9 @@ describe('routing edge cases', () => {
 
   it('unread count skips own messages', () => {
     const msgs = [
-      makeMsg({ senderId: 'bob', readAt: null }),     // unread from bob
-      makeMsg({ senderId: userId, readAt: null }),     // own message (not counted)
-      makeMsg({ senderId: 'bob', readAt: '2024-01-01T00:00:00Z' }), // read
+      makeMsg({ senderId: 'bob', readAt: null }),
+      makeMsg({ senderId: userId, readAt: null }),
+      makeMsg({ senderId: 'bob', readAt: '2024-01-01T00:00:00Z' }),
     ]
 
     const unread = msgs.filter(m => m.senderId !== userId && !m.readAt)

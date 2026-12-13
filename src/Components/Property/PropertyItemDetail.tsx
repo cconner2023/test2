@@ -1,11 +1,13 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState, useEffect } from 'react'
 import { AlertTriangle, MoreHorizontal, Eye, Pencil, Trash2 } from 'lucide-react'
 import { SectionHeader } from '@/Components/primitives/Section'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type { LocalPropertyItem, LocalPropertyLocation, HolderInfo } from '../../Types/PropertyTypes'
 import { expiryStatus } from '../../Types/PropertyTypes'
-import { isLinContainer, groupAuthorized, fillersByLineKey, lineKeyOf } from '../../Utilities/propertyAuthorized'
+import { isLinContainer, groupAuthorized, fillersByLineKey, lineKeyOf, type AuthLine } from '../../Utilities/propertyAuthorized'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { fetchItemLedger } from '../../lib/propertyService'
 import { ItemTimeline, type ItemTimelineHandle } from '../Timeline/ItemTimeline'
@@ -16,19 +18,10 @@ interface PropertyItemDetailProps {
   locations: LocalPropertyLocation[]
   holders: Map<string, HolderInfo>
   items: LocalPropertyItem[]
-  /** Auth-context component actions. When provided AND the viewed item is a LIN container, the
-   *  Components section renders cards IDENTICAL to the Cluster Hand Receipt (name · nomenclature ·
-   *  NSN · on-hand / authorized) with a trailing ellipsis (View · Edit · Delete = de-authorize);
-   *  a row tap opens the component's own card. ADD lives in the host header ellipsis, not here.
-   *  Omitted everywhere else → the plain read-only sub-item list. */
   onViewComponent?: (item: LocalPropertyItem) => void
   onEditComponent?: (item: LocalPropertyItem) => void
   onDeleteComponent?: (item: LocalPropertyItem) => void
-  /** Locate a filler ON THE MAP from the "On hand" section (see below). Wired to the host's
-   *  handleSelectItem. When omitted the fillers render as read-only rows. */
   onLocateFiller?: (item: LocalPropertyItem) => void
-  /** History browses by morphing the host's detail card (desktop) / bottom sheet
-   *  (mobile); omitted → it opens as its own pane overlay. */
   cardHost?: CardMorphHost
 }
 
@@ -46,6 +39,16 @@ function DetailRow({ label, value }: { label: string; value: string | null | und
   )
 }
 
+function ComponentLine({ line }: { line: AuthLine }) {
+  return (
+    <>
+      <span className="block text-[10pt] text-primary truncate">{line.name}</span>
+      {line.nomenclature && <span className="block text-[9pt] text-tertiary truncate">{line.nomenclature}</span>}
+      {line.nsn && <span className="block text-[9pt] text-tertiary truncate">Material/NSN {line.nsn}</span>}
+    </>
+  )
+}
+
 const EXPIRY_LABELS = {
   expired: { label: 'EXPIRED', dot: 'bg-themeredred', text: 'text-themeredred' },
   expiring: { label: 'EXPIRING SOON', dot: 'bg-themeyellow', text: 'text-themeyellow' },
@@ -60,14 +63,6 @@ function WarnBadge({ label }: { label: string }) {
   )
 }
 
-/**
- * The item detail BODY — info only. All item actions live in the shared
- * ItemActionMenu (mounted by PropertyPanel, opened from the header ellipsis); this
- * surface just reads the item: identity fields, the split-across-holders "Signed
- * out" fold, the "On hand" fillers (for an authorized line — the located stacks that
- * make up its aggregated on-hand, each tapping through to locate on the map), notes,
- * components, and the lifecycle timeline.
- */
 export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyItemDetailProps>(function PropertyItemDetail(
   { item, locations, holders, items, onViewComponent, onEditComponent, onDeleteComponent, onLocateFiller, cardHost },
   ref,
@@ -77,11 +72,6 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
   useImperativeHandle(ref, () => ({ openHistory: () => timelineRef.current?.open() }), [])
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
 
-  // Outstanding custody for a non-serialized stack: who holds how many right now,
-  // folded from this item's open ledger receipts (Σ sign_down − Σ sign_up per
-  // recipient). A stack can be split across several holders, so this is the
-  // accountability view the single Holder row can't show. Re-runs when on-hand qty
-  // changes (a sign-out/sign-in mutates quantity → effect refetches).
   const [outstanding, setOutstanding] = useState<{ key: string; label: string; qty: number }[]>([])
   useEffect(() => {
     if (item.is_serialized) { setOutstanding([]); return }
@@ -120,43 +110,29 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
   const location = item.location_id ? locations.find(l => l.id === item.location_id) : null
   const holder = item.current_holder_id ? holders.get(item.current_holder_id) : null
 
-  // Ownership (personal vs cluster) — read-only here for the Owner row; the toggle
-  // lives in the shared ItemActionMenu. See personal-zone-pcs-rehome.md.
   const isMine = !!currentUserId && item.owner_user_id === currentUserId
   const ownerLabel = item.owner_user_id
     ? (isMine ? 'You' : holders.get(item.owner_user_id)?.displayName ?? 'Personal')
     : null
   const parentItem = item.parent_item_id ? items.find(i => i.id === item.parent_item_id) : null
-  // Live physical components under this item (skip off-the-books rows).
   const subItems = items.filter(i => i.parent_item_id === item.id && !i.deleted_at && !i.turned_in_at)
   const isMissing = item.condition_code === 'missing'
   const expiry = expiryStatus(item.expiry_date ?? null)
   const isExpired = expiry === 'expired'
-  // A LIN is a pure hand-receipt header (quantity 0, never stocked itself) — it must never wear
-  // the Depleted badge; depletion is a property of its component lines, not the LIN.
   const isLin = isLinContainer(item)
   const isDepleted = !item.is_serialized && item.quantity <= 0 && !isLin
 
-  // Auth-context Components for a LIN: the SAME tracked lines the Cluster Hand Receipt shows
-  // (name · nomenclature · NSN · on-hand / authorized), reused verbatim from groupAuthorized so
-  // the cards are identical and the on-hand aggregation never diverges. Only computed when the
-  // host wired the component actions AND this is a LIN.
   const authLines = useMemo(
-    () => (onViewComponent && isLin ? groupAuthorized(items).groups.find(g => g.skoId === item.id)?.lines ?? [] : null),
-    [onViewComponent, isLin, items, item.id],
+    () => (isLin ? groupAuthorized(items).groups.find(g => g.skoId === item.id)?.lines ?? [] : null),
+    [isLin, items, item.id],
   )
+  const hasCompMenu = !!onViewComponent || !!onEditComponent || !!onDeleteComponent
 
-  // "On hand" fillers — the located physical stacks that make up an AUTHORIZED line's on-hand.
-  // A tracked line's on-hand is an AGGREGATE summed over every live row sharing its (LIN + NSN)
-  // key (the target itself is location-less and holds no stock), so this is the only place the
-  // user can see WHAT fills the line and WHERE. Only computed for a tracked line; a plain
-  // physical item is itself a filler, not a line, so it never shows this section.
   const fillers = useMemo(
     () => (item.quantity_authorized != null ? fillersByLineKey(items).get(lineKeyOf(item)) ?? [] : []),
     [item, items],
   )
 
-  // Component ellipsis (View · Edit · Delete=de-authorize) anchor.
   const [compMenu, setCompMenu] = useState<{ item: LocalPropertyItem; rect: DOMRect } | null>(null)
 
   const padX = isMobile ? 'px-4' : 'px-3'
@@ -250,38 +226,42 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
         )}
 
         {authLines ? (
+          authLines.length === 0 ? (
+            <div className={rowPad}>
+              <EmptyState title="No components" bordered={false} />
+            </div>
+          ) : (
           <div>
             <div className={`${padX} ${isMobile ? 'pt-3' : 'pt-2.5'}`}>
               <SectionHeader>Components</SectionHeader>
             </div>
-            {authLines.length === 0 ? (
-              <div className={`${rowPad} text-[10pt] text-tertiary`}>
-                No components assigned yet — add one with +
-              </div>
-            ) : (
-              authLines.map(l => {
+            {authLines.map(l => {
                 const comp = items.find(i => i.id === l.itemId)
                 return (
                   <div key={l.itemId} className={`flex items-center gap-2 ${rowPad} border-b border-primary/5 last:border-b-0`}>
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => comp && onViewComponent?.(comp)}>
-                      <span className="block text-[10pt] text-primary truncate">{l.name}</span>
-                      {l.nomenclature && <span className="block text-[9pt] text-tertiary truncate">{l.nomenclature}</span>}
-                      {l.nsn && <span className="block text-[9pt] text-tertiary truncate">Material/NSN {l.nsn}</span>}
-                    </button>
+                    {onViewComponent ? (
+                      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => comp && onViewComponent(comp)}>
+                        <ComponentLine line={l} />
+                      </button>
+                    ) : (
+                      <div className="min-w-0 flex-1"><ComponentLine line={l} /></div>
+                    )}
                     <span className="text-[10pt] text-tertiary tabular-nums shrink-0">{l.onHand} / {l.authorizedBase}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); comp && setCompMenu({ item: comp, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() }) }}
-                      aria-label="Component actions"
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all shrink-0"
-                    >
-                      <MoreHorizontal size={15} />
-                    </button>
+                    {hasCompMenu && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); comp && setCompMenu({ item: comp, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() }) }}
+                        aria-label="Component actions"
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all shrink-0"
+                      >
+                        <MoreHorizontal size={15} />
+                      </button>
+                    )}
                   </div>
                 )
-              })
-            )}
+              })}
           </div>
+          )
         ) : subItems.length > 0 && (
           <div>
             <div className={`${padX} ${isMobile ? 'pt-3' : 'pt-2.5'}`}>
@@ -319,7 +299,6 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
         />
       </div>
 
-      {/* Component ellipsis menu (auth context) — View · Edit · Delete (de-authorize). */}
       {compMenu && (
         <AnchoredMenu
           isOpen
@@ -328,9 +307,9 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
           layout="list"
           align="right"
           items={[
-            { key: 'view', label: 'View', icon: Eye, onAction: () => onViewComponent?.(compMenu.item) },
-            { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => onEditComponent?.(compMenu.item) },
-            { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDeleteComponent?.(compMenu.item) },
+            ...(onViewComponent ? [{ key: 'view', label: 'View', icon: Eye, onAction: () => onViewComponent(compMenu.item) } as ContextMenuItem] : []),
+            ...(onEditComponent ? [{ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => onEditComponent(compMenu.item) } as ContextMenuItem] : []),
+            ...(onDeleteComponent ? [{ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDeleteComponent(compMenu.item) } as ContextMenuItem] : []),
           ]}
         />
       )}

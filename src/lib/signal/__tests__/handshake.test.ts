@@ -1,10 +1,3 @@
-/**
- * Two-party session tests for the X3DH handshake and pairwise session lifecycle.
- *
- * Each party gets its own fresh module graph (vi.resetModules) so session.ts /
- * keyManager.ts module state and the in-memory keyStore are fully isolated —
- * the same way two real devices are. Real Web Crypto throughout.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PublicKeyBundle, InitialMessage } from '../types'
@@ -20,8 +13,6 @@ vi.mock('../../../Utilities/Logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
 }))
 
-// Shared "server" directory of published identities, keyed by userId. Lives on
-// globalThis so every party's fresh signalService mock sees the same directory.
 interface Directory { identities: Map<string, Array<{ signing: string; dh: string }>> }
 const g = globalThis as unknown as { __dir: Directory }
 g.__dir = { identities: new Map() }
@@ -34,7 +25,6 @@ vi.mock('../signalService', () => ({
   }),
 }))
 
-// In-memory keyStore — a fresh one is doMock'd per party (see makeParty).
 function makeStore() {
   const identity: { v: unknown } = { v: null }
   const preKeys = new Map<number, unknown>()
@@ -76,13 +66,11 @@ interface Party {
   deviceId: string
   session: SessionMod
   km: KeyManagerMod
-  /** Server-side copy of this party's OTPK list (popped on fetch). */
   serverOtpks: PublicKeyBundle['oneTimePreKeys']
   bundle: PublicKeyBundle
   store: ReturnType<typeof makeStore>
 }
 
-/** Simulate an app reload/update: fresh module graph over the same persisted store. */
 async function reload(p: Party): Promise<void> {
   vi.resetModules()
   vi.doMock('../keyStore', () => p.store)
@@ -107,7 +95,6 @@ async function makeParty(userId: string, otpkCount = 5): Promise<Party> {
   return { userId, deviceId: identity.deviceId, session, km, serverOtpks: [...bundle.oneTimePreKeys], bundle, store }
 }
 
-/** Server consume_peer_bundle_for_device: hand out the bundle, popping one OTPK. */
 function fetchBundle(p: Party): PublicKeyBundle {
   const otpk = p.serverOtpks.shift()
   return { ...p.bundle, oneTimePreKeys: otpk ? [otpk] : [] }
@@ -145,7 +132,6 @@ describe('1:1 handshake', () => {
     const fromB = await send(b, a, 'b1')
     expect(await recv(b, a, fromA)).toBe('a1')
     expect(await recv(a, b, fromB)).toBe('b1')
-    // Subsequent traffic in both directions must decrypt.
     expect(await recv(b, a, await send(a, b, 'a2'))).toBe('a2')
     expect(await recv(a, b, await send(b, a, 'b2'))).toBe('b2')
     expect(await recv(b, a, await send(a, b, 'a3'))).toBe('a3')
@@ -153,12 +139,11 @@ describe('1:1 handshake', () => {
 
   it('replayed initial (no one-time pre-key) does not clobber the live session', async () => {
     const a = await makeParty('alice')
-    const b = await makeParty('bob', 0) // OTPK pool empty
+    const b = await makeParty('bob', 0)
     const first = await send(a, b, 'hi')
     expect(await recv(b, a, first)).toBe('hi')
     expect(await recv(a, b, await send(b, a, 'yo'))).toBe('yo')
     expect(await recv(b, a, await send(a, b, 'm2'))).toBe('m2')
-    // Catch-up replays the original initial row after a reload.
     await recv(b, a, first).catch(() => {})
     expect(await recv(b, a, await send(a, b, 'm3'))).toBe('m3')
     expect(await recv(a, b, await send(b, a, 'r3'))).toBe('r3')
@@ -188,8 +173,6 @@ describe('1:1 handshake', () => {
     const a = await makeParty('alice')
     const b = await makeParty('bob')
     const before = await b.km.getPreKeyCount()
-    // Hand-build an initial whose ephemeral key is wrong: bob loads the OTPK,
-    // derives a different secret, and the first ratchet message fails to open.
     const aId = await a.km.ensureLocalIdentity()
     const bundle = fetchBundle(b)
     const x = await x3dhInitiate(aId, bundle)
@@ -213,7 +196,6 @@ describe('1:1 handshake', () => {
     const a = await makeParty('alice')
     const b = await makeParty('bob')
     const m = await makeParty('mallory')
-    // Mallory seals with her own keys but claims to be alice.
     const forged = await m.session.createOutboundSession(b.userId, b.deviceId, fetchBundle(b), 'i am alice', a.userId)
     await expect(b.session.processIncomingMessage(m.deviceId, forged, b.userId)).rejects.toThrow(/not published/i)
   })
@@ -222,24 +204,21 @@ describe('1:1 handshake', () => {
     const a = await makeParty('alice')
     const vault = await makeParty('bob')
     const aId = await a.km.ensureLocalIdentity()
-    const cachedBundle = { ...vault.bundle, oneTimePreKeys: [] } // read, never consumed
+    const cachedBundle = { ...vault.bundle, oneTimePreKeys: [] }
     const m1 = await encryptAsSystemWith(aId, a.userId, vault.userId, cachedBundle, 'one')
     expect(await recv(vault, a, m1)).toBe('one')
-    // Next drain holds no ratchet state from the previous one.
     await vault.session.deleteSession(a.userId, a.deviceId)
     const m2 = await encryptAsSystemWith(aId, a.userId, vault.userId, cachedBundle, 'two')
     expect(await recv(vault, a, m2)).toBe('two')
-    expect(await vault.km.getPreKeyCount()).toBe(5) // pool untouched
+    expect(await vault.km.getPreKeyCount()).toBe(5)
   })
 
   it('session saved before base keys existed still opens a repeated header', async () => {
     const a = await makeParty('alice')
     const b = await makeParty('bob')
-    expect(await recv(b, a, await send(a, b, 'm1'))).toBe('m1') // consumed bob's OTPK
-    // Bob's session was written by the previous build: no baseKey recorded.
+    expect(await recv(b, a, await send(a, b, 'm1'))).toBe('m1')
     for (const rec of b.store.__sessions.values()) delete (rec as { baseKey?: string }).baseKey
     await reload(b)
-    // Alice's session is still pending, so m2 repeats the X3DH header.
     expect(await recv(b, a, await send(a, b, 'm2'))).toBe('m2')
     expect(await recv(a, b, await send(b, a, 'r1'))).toBe('r1')
   })
@@ -259,7 +238,6 @@ describe('1:1 handshake', () => {
       preKeys: [],
     }
     const env = await encryptAsSystemWith(aId, a.userId, vault.userId, { ...vault.bundle, oneTimePreKeys: [] }, 'hello')
-    // Two different devices of bob (fresh module graphs) both open the same row.
     expect((await vault.session.openVaultEnvelope(a.deviceId, env, vault.userId, keys)).plaintext).toBe('hello')
     const otherDevice = await makeParty('bob')
     expect((await otherDevice.session.openVaultEnvelope(a.deviceId, env, vault.userId, keys)).plaintext).toBe('hello')
@@ -274,7 +252,6 @@ describe('1:1 handshake', () => {
       keyId: number; publicKey: CryptoKey; privateKey: CryptoKey; publicKeyBase64: string
     }
     const keys = { dhPrivateKey: vId.dhPrivateKey, dhPublicKeyBase64: vId.dhPublicKeyBase64, signedPreKeys: [spk], preKeys: [] }
-    // Mallory claims to be alice.
     const forged = await encryptAsSystemWith(mId, 'alice', vault.userId, { ...vault.bundle, oneTimePreKeys: [] }, 'i am alice')
     await expect(vault.session.openVaultEnvelope(m.deviceId, forged, vault.userId, keys)).rejects.toThrow(/not published/i)
   })
@@ -282,7 +259,7 @@ describe('1:1 handshake', () => {
   it('lost initial: the follow-up still carries the handshake', async () => {
     const a = await makeParty('alice')
     const b = await makeParty('bob')
-    void await send(a, b, 'lost') // initial never delivered
+    void await send(a, b, 'lost')
     expect(await recv(b, a, await send(a, b, 'y'))).toBe('y')
     expect(await recv(a, b, await send(b, a, 'z'))).toBe('z')
   })

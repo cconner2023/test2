@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Smartphone, Monitor, LogOut, Shield, QrCode, Trash2 } from 'lucide-react'
-import { ActionPill } from '@/Components/primitives/ActionPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section'
@@ -189,7 +188,7 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
       )
     }
     return (
-      <div className="relative">
+      <div>
         <SectionCard>
           {devices.map((device, idx) => {
             const isCurrent = device.deviceId === localDeviceId
@@ -225,16 +224,6 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
             )
           })}
         </SectionCard>
-        {isPrimary && otherDevicesExist && (
-          <ActionPill shadow="sm" placement="overlay">
-            <ActionButton
-              icon={LogOut}
-              label="Sign out all other sessions"
-              variant="danger"
-              onClick={() => setConfirmLogoutAll(true)}
-            />
-          </ActionPill>
-        )}
       </div>
     )
   }
@@ -242,7 +231,22 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
   return (
     <>
       <section className={className}>
-        <PageSectionHeader>Linked Devices</PageSectionHeader>
+        <PageSectionHeader
+          action={isPrimary && otherDevicesExist ? (
+            <SectionMenu
+              label="Linked device actions"
+              items={[{
+                key: 'signout-all',
+                label: 'Sign out all other sessions',
+                icon: LogOut,
+                destructive: true,
+                onAction: () => setConfirmLogoutAll(true),
+              }]}
+            />
+          ) : undefined}
+        >
+          Linked Devices
+        </PageSectionHeader>
 
         {error && devices.length === 0 ? (
           <ErrorDisplay type="error" message={error} />

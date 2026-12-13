@@ -1,9 +1,21 @@
 import type { ReactNode } from 'react';
 import { Copy, Share2, FileDown, Plus } from 'lucide-react';
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
+import { SectionMenu } from '@/Components/primitives/SectionMenu';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 
 const SECTION_HEADER_CLASS = 'text-[9pt] font-semibold text-tertiary tracking-widest uppercase';
+
+export function NoteSection({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+    return (
+        <section>
+            <div className="pb-2 flex items-center justify-between gap-2">
+                <p className={SECTION_HEADER_CLASS}>{title}</p>
+                {action}
+            </div>
+            {children}
+        </section>
+    );
+}
 
 export function noteExportOptions(a: {
     onExportSF600: () => void;
@@ -34,33 +46,27 @@ export function NoteOutputSections({
 }) {
     return (
         <>
-            <section>
-                <div className="pb-2 flex items-center gap-2">
-                    <p className={SECTION_HEADER_CLASS}>Note Preview</p>
-                </div>
-                <div className="relative">
-                    <OverlayActionMenu shadow="sm" items={[{ key: 'copy', label: 'Copy note text', icon: Copy, onAction: onCopyNote }]} />
-                    <div className="rounded-2xl bg-themewhite2 overflow-hidden">
-                        <div className="px-4 pt-3 pb-3 text-tertiary text-[9pt] whitespace-pre-wrap max-h-48 overflow-y-auto">
-                            {previewNote || "No content selected"}
-                        </div>
+            <NoteSection
+                title="Note Preview"
+                action={<SectionMenu items={[{ key: 'copy', label: 'Copy note text', icon: Copy, onAction: onCopyNote }]} />}
+            >
+                <div className="rounded-2xl bg-themewhite2 overflow-hidden">
+                    <div className="px-4 pt-3 pb-3 text-tertiary text-[9pt] whitespace-pre-wrap max-h-48 overflow-y-auto">
+                        {previewNote || "No content selected"}
                     </div>
                 </div>
-            </section>
+            </NoteSection>
 
-            <section>
-                <div className="pb-2 flex items-center gap-2">
-                    <p className={SECTION_HEADER_CLASS}>Encoded Note</p>
-                </div>
-                <div className="relative">
-                    <OverlayActionMenu shadow="sm" items={[{ key: 'copy', label: 'Copy encoded text', icon: Copy, onAction: onCopyEncoded }]} />
-                    <div className="rounded-2xl bg-themewhite2 overflow-hidden">
-                        <div className="px-4 pt-3 pb-3">
-                            {barcode}
-                        </div>
+            <NoteSection
+                title="Encoded Note"
+                action={<SectionMenu items={[{ key: 'copy', label: 'Copy encoded text', icon: Copy, onAction: onCopyEncoded }]} />}
+            >
+                <div className="rounded-2xl bg-themewhite2 overflow-hidden">
+                    <div className="px-4 pt-3 pb-3">
+                        {barcode}
                     </div>
                 </div>
-            </section>
+            </NoteSection>
         </>
     );
 }

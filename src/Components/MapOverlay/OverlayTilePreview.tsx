@@ -10,25 +10,9 @@ import { createPinElement } from './WaypointIcon'
 import { addOverlayLayers, applyBasemap, baseStyle, bboxBounds, setOverlayData, toLibreZoom } from './maplibreKit'
 import { OverlaySnapshot } from './OverlaySnapshot'
 
-/**
- * Static, non-interactive map preview with REAL themed tiles. Unlike
- * OverlaySnapshot (a tile-less SVG of geometry only), this mounts a locked
- * Leaflet map and renders the actual basemap behind the features — served
- * offline from the per-overlay IDB tile cache (getTileFromCache), falling
- * back to network only when a tile isn't cached.
- *
- * No GPS watcher, no controls, no panning — cheap enough for a detail panel
- * (1–2 instances), but heavier than OverlaySnapshot. Prefer OverlaySnapshot
- * for scrolling lists / message bubbles where live tiles aren't worth it.
- *
- * NO-PHI INVARIANT: renders only geometry/labels/glyphs already on the
- * OverlayFeature.
- */
 interface OverlayTilePreviewProps {
   features: OverlayFeature[]
-  /** Overlay whose downloaded tiles back the offline cache. Uncached tiles fall back to network. */
   overlayId?: string
-  /** Tile source the overlay's tiles were cached under (defaults to OSM street). */
   basemapId?: string
   onClick?: () => void
   className?: string

@@ -3,25 +3,15 @@ import { listLineOncallRosters, type LineOncallSummary } from './oncallService'
 
 interface WarmEntry {
   lines?: IntakeLine[] | null
-  /** Per-line duty counts — membership-gated, so warmed for every member, not just
-   *  supervisors. Also answers "is any outside channel live", which is what decides
-   *  whether the on-call surface renders at all. */
   lineRosters?: LineOncallSummary[]
-  /** When prewarm last hit the wire for this clinic (TTL gate). */
   warmedAt?: number
 }
 
 const cache = new Map<string, WarmEntry>()
 const inflight = new Map<string, Promise<void>>()
 
-// On-call presence is Tier-3 (live-ish), but the messaging drawer re-mounts and
-// re-prewarms on EVERY open — the hottest surface in a comms app. A short TTL
-// collapses rapid reopen/close churn (each open re-issued the roster
-// + lines RPCs) while presence stays current within the window.
 const WARM_TTL_MS = 45_000
 
-// `undefined` return = cache miss (never warmed). An empty array = warmed, the
-// cluster has no lines. Callers distinguish the two to decide loud vs silent load.
 export function getWarmLines(clinicId: string | null): IntakeLine[] | null | undefined {
   return clinicId ? cache.get(clinicId)?.lines : undefined
 }
@@ -29,8 +19,6 @@ export function getWarmLineRosters(clinicId: string | null): LineOncallSummary[]
   return clinicId ? cache.get(clinicId)?.lineRosters : undefined
 }
 
-// Write-throughs so the live components keep the cache fresh after their own
-// fetches/optimistic toggles — the next open stays warm and correct.
 export function setWarmLines(clinicId: string, lines: IntakeLine[] | null): void {
   cache.set(clinicId, { ...cache.get(clinicId), lines })
 }
@@ -38,17 +26,10 @@ export function setWarmLineRosters(clinicId: string, lineRosters: LineOncallSumm
   cache.set(clinicId, { ...cache.get(clinicId), lineRosters })
 }
 
-/**
- * Fire the settings reads ahead of time. `includeCredential` gates the
- * supervisor-only Outside-contact fetch so non-supervisors don't make (and log)
- * a wasted RPC. In-flight requests are deduped per clinic.
- */
 export function prewarmMessagingSettings(clinicId: string | null, includeLines: boolean): Promise<void> {
   if (!clinicId) return Promise.resolve()
   const existing = inflight.get(clinicId)
   if (existing) return existing
-  // Fresh within the TTL → the components already seed from the warm cache, so
-  // skip the redundant reads on a quick reopen.
   const warm = cache.get(clinicId)
   if (warm?.warmedAt && Date.now() - warm.warmedAt < WARM_TTL_MS) return Promise.resolve()
   const p = (async () => {

@@ -10,11 +10,6 @@ export interface ImageBarcodeResult {
   byteSegments: Uint8Array | null
 }
 
-/**
- * Decode a barcode from an image file using ZXing.
- * Tries HybridBinarizer first, falls back to GlobalHistogramBinarizer.
- * Extracts raw BYTE_SEGMENTS for binary Data Matrix support.
- */
 export async function decodeImageBarcode(file: File): Promise<ImageBarcodeResult> {
   const canvas = await fileToCanvas(file)
   return decodeCanvas(canvas, createReader())
@@ -25,19 +20,6 @@ export async function decodeImageBarcodeAs(file: File, formats: BarcodeFormat[])
   return decodeCanvas(canvas, createReader(formats))
 }
 
-/**
- * Decode every multi-symbol part in an image (a shared grid PNG, a DD689 page,
- * or a photo of a printed series). A multi-symbol image usually defeats a
- * whole-image decode, so a failure there is not fatal:
- *   1. whole image (single-symbol images and lucky multi-symbol ones)
- *   2. gutter segmentation — XY-cut on white rows/columns, decode each blob
- *   3. overlapping tile sweep at increasing density (skewed/rotated photos)
- * Returns distinct results for one set (first = a part of that set), or the
- * single non-series symbol found. Throws if no barcode is found at all.
- * `known` = parts of a set already collected (earlier image / camera): they
- * count toward completion, so a follow-up image of just the missing symbol
- * stops as soon as it is found.
- */
 export async function decodeImageBarcodes(
   file: File,
   known?: { setId: number; indices: number[] } | null,
@@ -57,7 +39,6 @@ export async function decodeImageBarcodes(
     return n >= total
   }
 
-  /** Record a decode; returns true when it was a new part of the chosen set. */
   const consider = (r: ImageBarcodeResult): void => {
     const p = parseBarcodePart(scannedSymbolBytes(r.text, r.byteSegments))
     if (!p) { single ??= r; return }
@@ -67,11 +48,10 @@ export async function decodeImageBarcodes(
     results.push(r)
   }
   const tryDecode = (c: HTMLCanvasElement) => {
-    try { consider(decodeCanvas(c, reader)) } catch { /* no symbol here */ }
+    try { consider(decodeCanvas(c, reader)) } catch { }
   }
 
   tryDecode(canvas)
-  // A clean single (non-series) symbol decoded from the whole image — done.
   if (single && setId === null) return [single]
 
   const crop = document.createElement('canvas')
@@ -84,7 +64,6 @@ export async function decodeImageBarcodes(
     cctx.drawImage(canvas, x, y, w, h, pad, pad, w, h)
   }
 
-  // 2. Gutter segmentation
   if (!done()) {
     for (const b of segmentSymbols(canvas)) {
       if (done()) break
@@ -93,10 +72,6 @@ export async function decodeImageBarcodes(
     }
   }
 
-  // 3. Tile sweep: d tiles per axis, each 2/(d+1) of the image with 50% overlap.
-  // Up to d=7 so a 5×5 DD689 grid gets tiles about one cell wide. When the
-  // gutter pass already found parts, the image is likely a partial set (the
-  // missing symbol simply isn't there) — only a cheap coarse sweep then.
   const maxD = found.size > 1 ? 3 : 7
   for (let d = 2; d <= maxD && !done(); d++) {
     const tw = Math.round((canvas.width * 2) / (d + 1))
@@ -109,7 +84,6 @@ export async function decodeImageBarcodes(
         tryDecode(crop)
       }
     }
-    // No series anywhere after the first sweep, but a lone symbol turned up.
     if (setId === null && single) break
   }
 
@@ -120,12 +94,6 @@ export async function decodeImageBarcodes(
 
 interface Box { x: number; y: number; w: number; h: number }
 
-/**
- * Find candidate symbol boxes by recursive XY-cut: split along rows/columns
- * that are (nearly) all white. Data Matrix finder bars mean no row/column
- * through a symbol is ever empty, so each leaf is one symbol (or a label).
- * Works on a downscaled grayscale copy; boxes are returned in full-res pixels.
- */
 function segmentSymbols(canvas: HTMLCanvasElement): Box[] {
   const MAX_DIM = 1200
   const k = Math.min(1, MAX_DIM / Math.max(canvas.width, canvas.height))
@@ -138,7 +106,6 @@ function segmentSymbols(canvas: HTMLCanvasElement): Box[] {
   sctx.drawImage(canvas, 0, 0, W, H)
   const px = sctx.getImageData(0, 0, W, H).data
 
-  // Threshold midway between the 5th and 95th luminance percentiles.
   const lum = new Uint8Array(W * H)
   const hist = new Uint32Array(256)
   for (let i = 0; i < W * H; i++) {
@@ -154,7 +121,7 @@ function segmentSymbols(canvas: HTMLCanvasElement): Box[] {
   }
   const lo = pct(0.05)
   const hi = pct(0.95)
-  if (hi - lo < 40) return [] // no contrast — nothing to segment
+  if (hi - lo < 40) return []
   const thr = (lo + hi) / 2
   const dark = new Uint8Array(W * H)
   for (let i = 0; i < W * H; i++) dark[i] = lum[i] < thr ? 1 : 0
@@ -163,7 +130,6 @@ function segmentSymbols(canvas: HTMLCanvasElement): Box[] {
   const MIN_GAP = 3
   const leaves: Box[] = []
 
-  /** Split [a,b) along an axis into non-empty runs separated by gaps ≥ MIN_GAP. */
   const runs = (counts: number[], tol: number): [number, number][] => {
     const out: [number, number][] = []
     let start = -1
@@ -192,11 +158,9 @@ function segmentSymbols(canvas: HTMLCanvasElement): Box[] {
         if (dark[off + x]) { rowCounts[y]++; colCounts[x]++ }
       }
     }
-    // Tolerate speckle: a gutter row/column may hold ~1% dark pixels.
     const rows = runs(rowCounts, Math.floor(b.w * 0.01))
     const cols = runs(colCounts, Math.floor(b.h * 0.01))
     if (rows.length <= 1 && cols.length <= 1) {
-      // Leaf — tighten to its content and keep if symbol-sized and squarish.
       const y0 = rows[0]?.[0] ?? 0, y1 = rows[0]?.[1] ?? b.h
       const x0 = cols[0]?.[0] ?? 0, x1 = cols[0]?.[1] ?? b.w
       const w = x1 - x0, h = y1 - y0
@@ -213,7 +177,6 @@ function segmentSymbols(canvas: HTMLCanvasElement): Box[] {
   }
   cut({ x: 0, y: 0, w: W, h: H }, 0)
 
-  // Back to full-res pixels.
   return leaves.map(b => ({
     x: Math.floor(b.x / k), y: Math.floor(b.y / k),
     w: Math.ceil(b.w / k), h: Math.ceil(b.h / k),

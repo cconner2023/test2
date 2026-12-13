@@ -10,7 +10,6 @@ interface LocationPickerProps {
   linkedOverlays: readonly string[]
   linkedFeatures: readonly LinkedFeatureRef[]
   onChange: (linkedOverlays: string[], linkedFeatures: LinkedFeatureRef[]) => void
-  /** Footer Add action — invoked with the typed name. Should return the new overlay's id so we can auto-link it. */
   onCreateOverlay?: (name: string) => Promise<string | null>
 }
 
@@ -45,7 +44,6 @@ export function LocationPicker({
     if (fullCount === 0 && partialFeatures.length === 0) return ''
     const parts: string[] = []
     if (fullCount > 0) parts.push(`${fullCount} map${fullCount === 1 ? '' : 's'}`)
-    // Name each partially-linked feature rather than counting — resolve label from its overlay.
     for (const f of partialFeatures) {
       const label = overlays.find(o => o.id === f.overlay_id)?.features?.find(x => x.id === f.feature_id)?.label
       parts.push(label ?? 'feature')

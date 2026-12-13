@@ -3,7 +3,6 @@ import { lngToTileX, latToTileY, tileToLngLat, bboxToTileRange, tileCount, pickM
 
 describe('tile coordinate math', () => {
   it('zoom 0 has exactly one tile covering most of the world (right/bottom edges excluded by floor)', () => {
-    // Use bounds that are strictly inside the world tile to avoid edge-floor overshoot.
     const range = bboxToTileRange([-179.9, -84.9, 179.9, 84.9], 0)
     expect(tileCount(range)).toBe(1)
     expect(range).toEqual({ xMin: 0, xMax: 0, yMin: 0, yMax: 0 })
@@ -16,7 +15,7 @@ describe('tile coordinate math', () => {
 
   it('lngToTileX maps Greenwich correctly', () => {
     expect(lngToTileX(0, 0)).toBe(0)
-    expect(lngToTileX(0, 1)).toBe(1) // right edge of zoom-1 left half
+    expect(lngToTileX(0, 1)).toBe(1)
   })
 
   it('north → smaller y, south → larger y (XYZ axis)', () => {

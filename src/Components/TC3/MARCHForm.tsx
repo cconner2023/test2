@@ -17,10 +17,8 @@ import {
   TourniquetEditor, DressingEditor,
 } from './TreatmentEditors'
 
-// Bare select input (no rounded-full / shadow), iOS-zoom-safe — MARCH-local.
 const cellSelect = 'w-full bg-transparent text-primary focus:outline-none text-base md:text-sm -ml-0.5'
 
-// ── Constants ────────────────────────────────────
 const SIDE_OPTIONS: NeedleDecompSide[] = ['left', 'right', 'bilateral']
 const MED_ROUTES: MedRoute[] = ['IV', 'IM', 'IO', 'PO', 'IN', 'PR', 'topical']
 const ROUTE_OPTIONS: ('IV' | 'IO')[] = ['IV', 'IO']
@@ -67,7 +65,6 @@ const COMMON_BLOOD = [
   { type: 'Platelets', volume: '1 unit' },
 ]
 
-// ── MARCH category primitives ────────────────────
 type MarchCat = 'H' | 'A' | 'B' | 'C'
 
 const MARCH_COLORS: Record<MarchCat, string> = {
@@ -77,10 +74,8 @@ const MARCH_COLORS: Record<MarchCat, string> = {
   C: 'bg-themegreen/15 text-themegreen',
 }
 
-/** Display letters spell MARCH: H→M, A→A, B→R, C→C */
 const MARCH_LABELS: Record<MarchCat, string> = { H: 'M', A: 'A', B: 'R', C: 'C' }
 
-/** Small dot used in the add-menu overlay */
 function MarchBadge({ cat }: { cat: MarchCat }) {
   return (
     <span className={`text-[9pt] md:text-[9pt] font-bold w-4 h-4 rounded flex items-center justify-center shrink-0 ${MARCH_COLORS[cat]}`}>
@@ -89,7 +84,6 @@ function MarchBadge({ cat }: { cat: MarchCat }) {
   )
 }
 
-/** Full-size icon used in list card rows */
 function MarchIcon({ cat }: { cat: MarchCat }) {
   return (
     <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-tertiary/10">
@@ -98,7 +92,6 @@ function MarchIcon({ cat }: { cat: MarchCat }) {
   )
 }
 
-// ── Helpers ───────────────────────────────────────
 function nowHHMM() {
   return new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })
 }
@@ -116,7 +109,6 @@ function InjuryBadge({ injuryId }: { injuryId?: string }) {
   )
 }
 
-// ── Types for unified row system ─────────────────
 type RowKind =
   | { cat: 'H'; kind: 'tourniquet'; id: string }
   | { cat: 'H'; kind: 'dressing'; id: string }
@@ -137,7 +129,6 @@ const BREATHING_LABELS: Record<BreathingKey, string> = {
   needleDecomp: 'Needle-D', chestSeal: 'Chest Seal', chestTube: 'Chest Tube', o2: 'O₂',
 }
 
-// ── Add-menu items ───────────────────────────────
 type AddMenuItem = { cat: MarchCat; label: string; action: string }
 const ADD_MENU: AddMenuItem[] = [
   { cat: 'H', label: 'Tourniquet', action: 'tourniquet' },
@@ -157,10 +148,6 @@ const ADD_MENU: AddMenuItem[] = [
   { cat: 'C', label: 'Blood Product', action: 'blood' },
 ]
 
-// ── Popover previews ─────────────────────────────
-// Both delegate to the shared treatment editors (TreatmentEditors.tsx) — the
-// SAME editor the body-marker popover renders. MARCH wraps it with the linked
-// InjuryBadge; the location cell stays on (MARCH owns placing the pin).
 function TourniquetPreview({ id }: { id: string }) {
   const injuryId = useTC3Store((s) => s.card.march.massiveHemorrhage.tourniquets.find((t) => t.id === id)?.injuryId)
   return (
@@ -241,9 +228,7 @@ function AirwayTypePreview() {
   )
 }
 
-// ── Main component ───────────────────────────────
 export const MARCHForm = memo(function MARCHForm() {
-  // --- H: Hemorrhage ---
   const tourniquets = useTC3Store((s) => s.card.march.massiveHemorrhage.tourniquets)
   const hemostatics = useTC3Store((s) => s.card.march.massiveHemorrhage.hemostatics)
   const addTourniquet = useTC3Store((s) => s.addTourniquet)
@@ -251,18 +236,15 @@ export const MARCHForm = memo(function MARCHForm() {
   const addHemostatic = useTC3Store((s) => s.addHemostatic)
   const removeHemostatic = useTC3Store((s) => s.removeHemostatic)
 
-  // --- A: Airway ---
   const airway = useTC3Store((s) => s.card.march.airway)
   const updateAirway = useTC3Store((s) => s.updateAirway)
 
-  // --- B: Breathing ---
   const respiration = useTC3Store((s) => s.card.march.respiration)
   const updateNeedleDecomp = useTC3Store((s) => s.updateNeedleDecomp)
   const updateChestSeal = useTC3Store((s) => s.updateChestSeal)
   const updateChestTube = useTC3Store((s) => s.updateChestTube)
   const updateRespirationO2 = useTC3Store((s) => s.updateRespirationO2)
 
-  // --- C: Circulation ---
   const ivAccess = useTC3Store((s) => s.card.march.circulation.ivAccess)
   const addIVAccess = useTC3Store((s) => s.addIVAccess)
   const removeIVAccess = useTC3Store((s) => s.removeIVAccess)
@@ -279,78 +261,63 @@ export const MARCHForm = memo(function MARCHForm() {
   const addBloodProduct = useTC3Store((s) => s.addBloodProduct)
   const removeBloodProduct = useTC3Store((s) => s.removeBloodProduct)
 
-  // --- UI state ---
   const [editing, setEditing] = useState<RowKind | null>(null)
   const [showAddMenu, setShowAddMenu] = useState(false)
-  const [addMenuPopover, setAddMenuPopover] = useState<string | null>(null) // for med/fluid/blood add popovers
+  const [addMenuPopover, setAddMenuPopover] = useState<string | null>(null)
 
-  // --- Draft state for C items ---
   const [draftIV, setDraftIV] = useState<TC3IVAccess>({ id: '', type: 'IV', site: '', gauge: '18g', time: '' })
   const [draftMed, setDraftMed] = useState<TC3Medication>({ id: '', name: '', dose: '', route: 'IV', time: '', category: 'Other' })
   const [draftFluid, setDraftFluid] = useState({ type: '', volume: '', route: 'IV' as MedRoute, time: '' })
   const [draftBlood, setDraftBlood] = useState({ type: '', volume: '', route: 'IV' as MedRoute, time: '' })
 
-  // --- Build flat row list sorted H → A → B → C ---
   const rows: RowKind[] = []
 
-  // H
   tourniquets.forEach(tq => rows.push({ cat: 'H', kind: 'tourniquet', id: tq.id }))
   hemostatics.forEach(h => rows.push({ cat: 'H', kind: 'dressing', id: h.id }))
 
-  // A
   const airwayKeys: AirwayKey[] = ['npa', 'cric', 'ett', 'supraglottic', 'chinLift']
   airwayKeys.forEach(key => { if (airway[key]) rows.push({ cat: 'A', kind: 'airway', key }) })
 
-  // B
   if (respiration.needleDecomp.performed) rows.push({ cat: 'B', kind: 'breathing', key: 'needleDecomp' })
   if (respiration.chestSeal.applied) rows.push({ cat: 'B', kind: 'breathing', key: 'chestSeal' })
   if (respiration.chestTube) rows.push({ cat: 'B', kind: 'breathing', key: 'chestTube' })
   if (respiration.o2) rows.push({ cat: 'B', kind: 'breathing', key: 'o2' })
 
-  // C
   ivAccess.forEach(iv => rows.push({ cat: 'C', kind: 'iv', id: iv.id }))
   medications.forEach(med => rows.push({ cat: 'C', kind: 'med', id: med.id }))
   fluids.forEach((_, i) => rows.push({ cat: 'C', kind: 'fluid', index: i }))
   bloodProducts.forEach((_, i) => rows.push({ cat: 'C', kind: 'blood', index: i }))
 
-  // --- Row click opens edit popover ---
   const openEdit = useCallback((row: RowKind) => {
     setEditing(row)
     setShowAddMenu(false)
     setAddMenuPopover(null)
   }, [])
 
-  // --- Close everything ---
   const closeAll = useCallback(() => {
     setEditing(null)
     setShowAddMenu(false)
     setAddMenuPopover(null)
   }, [])
 
-  // --- FAB opens add menu ---
   const handleFab = useCallback(() => {
     setShowAddMenu(true)
     setEditing(null)
     setAddMenuPopover(null)
   }, [])
 
-  // --- Add menu item handler ---
   const handleAddAction = useCallback((action: string) => {
-    // Airway toggles — instant add, open edit for type details
     if (action.startsWith('a:')) {
       const key = action.slice(2) as AirwayKey
       updateAirway({ [key]: true })
       setShowAddMenu(false)
-      // Open the airway type popover for NPA/CRIC/etc that might need detail
       return
     }
-    // Breathing toggles
     if (action.startsWith('b:')) {
       const key = action.slice(2) as BreathingKey
       if (key === 'needleDecomp') {
         updateNeedleDecomp({ performed: true })
         setShowAddMenu(false)
-        // Auto-open side picker
         setEditing({ cat: 'B', kind: 'breathing', key: 'needleDecomp' })
       } else if (key === 'chestSeal') {
         updateChestSeal({ applied: true })
@@ -366,7 +333,6 @@ export const MARCHForm = memo(function MARCHForm() {
       }
       return
     }
-    // H: Tourniquet — create and open edit
     if (action === 'tourniquet') {
       const id = crypto.randomUUID()
       addTourniquet({
@@ -377,7 +343,6 @@ export const MARCHForm = memo(function MARCHForm() {
       setEditing({ cat: 'H', kind: 'tourniquet', id })
       return
     }
-    // H: Dressing
     if (action === 'dressing') {
       const id = crypto.randomUUID()
       addHemostatic({
@@ -387,7 +352,6 @@ export const MARCHForm = memo(function MARCHForm() {
       setEditing({ cat: 'H', kind: 'dressing', id })
       return
     }
-    // C: IV/IO
     if (action === 'iv') {
       const iv: TC3IVAccess = { id: crypto.randomUUID(), type: 'IV', site: '', gauge: '18g', time: nowHHMM() }
       setDraftIV(iv)
@@ -395,21 +359,18 @@ export const MARCHForm = memo(function MARCHForm() {
       setAddMenuPopover('iv')
       return
     }
-    // C: Medication
     if (action === 'med') {
       setDraftMed({ id: '', name: '', dose: '', route: 'IV', time: nowHHMM(), category: 'Other' })
       setShowAddMenu(false)
       setAddMenuPopover('med')
       return
     }
-    // C: Fluid
     if (action === 'fluid') {
       setDraftFluid({ type: '', volume: '', route: 'IV', time: nowHHMM() })
       setShowAddMenu(false)
       setAddMenuPopover('fluid')
       return
     }
-    // C: Blood
     if (action === 'blood') {
       setDraftBlood({ type: '', volume: '', route: 'IV', time: nowHHMM() })
       setShowAddMenu(false)
@@ -418,7 +379,6 @@ export const MARCHForm = memo(function MARCHForm() {
     }
   }, [updateAirway, updateNeedleDecomp, updateChestSeal, updateChestTube, updateRespirationO2, addTourniquet, addHemostatic])
 
-  // --- Remove handler for editing popover ---
   const handleRemove = useCallback(() => {
     if (!editing) return
     if (editing.kind === 'tourniquet') removeTourniquet(editing.id)
@@ -437,7 +397,6 @@ export const MARCHForm = memo(function MARCHForm() {
     setEditing(null)
   }, [editing, removeTourniquet, removeHemostatic, updateAirway, updateNeedleDecomp, updateChestSeal, updateChestTube, updateRespirationO2, removeIVAccess, removeMedication, removeFluid, removeBloodProduct])
 
-  // --- Done handlers for C add popovers ---
   const handleDoneIV = useCallback(() => { addIVAccess(draftIV); closeAll() }, [draftIV, addIVAccess, closeAll])
   const handleDoneMed = useCallback(() => {
     if (!draftMed.name.trim()) { closeAll(); return }
@@ -452,7 +411,6 @@ export const MARCHForm = memo(function MARCHForm() {
     addBloodProduct(draftBlood); closeAll()
   }, [draftBlood, addBloodProduct, closeAll])
 
-  // --- Quick-add helpers ---
   const handleQuickAddMed = useCallback((med: { name: string; dose: string; route: MedRoute }, category: MedCategory) => {
     addMedication({ id: crypto.randomUUID(), name: med.name, dose: med.dose, route: med.route, time: nowHHMM(), category })
     closeAll()
@@ -464,7 +422,6 @@ export const MARCHForm = memo(function MARCHForm() {
     addBloodProduct({ type, volume, route: 'IV', time: nowHHMM() }); closeAll()
   }, [addBloodProduct, closeAll])
 
-  // --- Edit popovers for C items (tap existing row) ---
   const handleEditDoneIV = useCallback(() => {
     if (!editing || editing.kind !== 'iv') return
     removeIVAccess(editing.id); addIVAccess(draftIV); setEditing(null)
@@ -482,7 +439,6 @@ export const MARCHForm = memo(function MARCHForm() {
     removeBloodProduct(editing.index); addBloodProduct(draftBlood); setEditing(null)
   }, [editing, draftBlood, removeBloodProduct, addBloodProduct])
 
-  // --- Open edit for C items loads draft ---
   const openEditC = useCallback((row: RowKind) => {
     if (row.kind === 'iv') {
       const iv = ivAccess.find(v => v.id === row.id)
@@ -500,7 +456,6 @@ export const MARCHForm = memo(function MARCHForm() {
     setAddMenuPopover(null)
   }, [ivAccess, medications, fluids, bloodProducts])
 
-  // --- Resolve current popover content ---
   let popoverPreview: React.ReactNode = null
   let popoverActions: { key: string; label: string; icon: typeof Check; onAction: () => void; variant?: 'default' | 'danger' }[] = []
 
@@ -521,7 +476,6 @@ export const MARCHForm = memo(function MARCHForm() {
       if (editing.key === 'needleDecomp') popoverPreview = <NeedleDecompPreview />
       else if (editing.key === 'chestSeal') popoverPreview = <ChestSealPreview />
       else if (editing.key === 'o2') popoverPreview = <O2Preview />
-      // chestTube has no sub-fields — just remove/done
       popoverActions = [removeAction, doneAction]
     } else if (editing.kind === 'iv') {
       const handleIVSite = (label: string, region: BodyRegion | '') => {
@@ -675,7 +629,6 @@ export const MARCHForm = memo(function MARCHForm() {
     }
   }
 
-  // --- Add menu popovers (for C items that need forms) ---
   const chipCls = 'px-3 py-1.5 text-[10pt] font-medium rounded-full border border-themeblue3/10 bg-themewhite2 text-primary hover:bg-themeredred/5 hover:border-themeredred/20 transition-all active:scale-95'
 
   if (addMenuPopover === 'iv') {
@@ -796,14 +749,11 @@ export const MARCHForm = memo(function MARCHForm() {
     popoverActions = [{ key: 'done', label: 'Done', icon: Check, onAction: handleDoneBlood }]
   }
 
-  // Split the computed actions: the terminal Done rides bottom-right, everything
-  // else (Remove) stays bottom-left. Every branch ends with a key:'done' action.
   const popoverDoneAction = popoverActions.find(a => a.key === 'done')
   const popoverLeftActions = popoverActions.filter(a => a.key !== 'done')
 
   const isPopoverOpen = editing !== null || addMenuPopover !== null
 
-  // --- Filter add menu to hide already-active airway/breathing toggles ---
   const filteredAddMenu = ADD_MENU.filter(item => {
     if (item.action.startsWith('a:')) {
       const key = item.action.slice(2) as AirwayKey
@@ -819,7 +769,6 @@ export const MARCHForm = memo(function MARCHForm() {
     return true
   })
 
-  // --- Render row ---
   function renderRow(row: RowKind, idx: number, isLast: boolean) {
     const isC = row.kind === 'iv' || row.kind === 'med' || row.kind === 'fluid' || row.kind === 'blood'
     const onClick = isC ? () => openEditC(row) : () => openEdit(row)
@@ -916,7 +865,6 @@ export const MARCHForm = memo(function MARCHForm() {
         )}
       </Section>
 
-      {/* Add menu popover */}
       <TC3EditorSurface
         isOpen={showAddMenu}
         onClose={closeAll}
@@ -954,7 +902,6 @@ export const MARCHForm = memo(function MARCHForm() {
         actions={[]}
       />
 
-      {/* Edit / Add-form popover */}
       <TC3EditorSurface
         isOpen={isPopoverOpen}
         onClose={closeAll}

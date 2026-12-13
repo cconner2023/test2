@@ -6,6 +6,7 @@ import { TextExpanderSuggestion, EXPANDER_LIST_ID, EXPANDER_BAR_H, expanderOptio
 import { TextTemplatePicker } from '@/Components/TextTemplatePicker';
 import { TemplateOverlay } from '@/Components/TemplateOverlay';
 import { TOUCH_HIT } from '@/Components/primitives/HeaderPill';
+import { MAP_CTRL_SKIN, MAP_CTRL_ARMED } from '@/Components/MapOverlay/mapControls';
 import { useIsMobile } from '@/Hooks/useIsMobile';
 import type { TextExpander } from '@/Data/User';
 import type { MergedTextExpander } from '@/Hooks/useMergedNoteContent';
@@ -16,10 +17,8 @@ interface ExpandableInputProps {
     expanders: MergedTextExpander[];
     placeholder?: string;
     className?: string;
-    /** Render as <textarea> instead of <input> */
     multiline?: boolean;
     onClick?: (e: React.MouseEvent) => void;
-    /** Suppress the trailing clear (X) button — use when matching a plain text-input look. */
     hideClear?: boolean;
 }
 
@@ -57,8 +56,6 @@ export function ExpandableInput({
     const hasSuggestions = focused && suggestions.length > 0 && !templateSession.isActive;
     const hasValue = value.trim().length > 0;
     const showClose = focused || hasValue;
-    // Browse affordance: only on multiline note editors that actually have templates,
-    // and hidden while a template fill session is running.
     const showTemplatesTrigger = multiline && expanders.length > 0 && !templateSession.isActive;
 
     const applyCursor = useCallback((pos: number) => {
@@ -83,23 +80,17 @@ export function ExpandableInput({
         const result = accept(expander);
         if (!result) return;
 
-        // Template expander — start a template session instead of plain insertion
         if (target?.template && target.template.length > 0) {
-            // accept() replaced the abbreviation with '' — result.newText has abbr removed
             const tmpl = startSession(result.newText, result.newCursorPosition, target.template);
             onChange(tmpl.newText);
             applyCursor(tmpl.cursorPosition);
             return;
         }
 
-        // Simple expander — apply the expansion text directly
         onChange(result.newText);
         applyCursor(result.newCursorPosition);
     }, [accept, suggestions, selectedIndex, onChange, startSession, applyCursor]);
 
-    // Browse-picker insertion — no typed abbreviation to replace, so insert at the
-    // caret (or end of text). A templated entry kicks off its fill session, just
-    // like accepting one from the abbreviation suggestion list.
     const handlePick = useCallback((expander: TextExpander) => {
         const raw = inputRef.current?.selectionStart;
         const pos = Math.min(typeof raw === 'number' ? raw : value.length, value.length);
@@ -117,7 +108,6 @@ export function ExpandableInput({
     }, [value, onChange, startSession, applyCursor]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-        // --- Template session keyboard handlers ---
         if (templateSession.isActive && templateSession.activeNode) {
             const { activeNode } = templateSession;
 
@@ -161,7 +151,6 @@ export function ExpandableInput({
             return;
         }
 
-        // --- Text expander keyboard handlers ---
         if (!hasSuggestions) return;
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -193,13 +182,11 @@ export function ExpandableInput({
         setFocused(false);
     }, [templateSession.isActive, endSession]);
 
-    // Auto-resize textarea to fit content
     useEffect(() => {
         const el = inputRef.current;
         if (el && multiline) {
             el.style.height = 'auto';
             el.style.height = `${el.scrollHeight}px`;
-            // Scroll into view after resize so the input doesn't grow off-screen
             if (document.activeElement === el) {
                 el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             }
@@ -290,9 +277,9 @@ export function ExpandableInput({
                         aria-label="Browse text templates"
                         title="Browse text templates"
                         style={{ borderRadius: touch ? 12 : 10 }}
-                        className={`relative shrink-0 flex items-center justify-center active:scale-95 transition-all duration-200 ${TOUCH_HIT} ${
+                        className={`relative shrink-0 flex items-center justify-center border border-primary/10 ${MAP_CTRL_SKIN} ${TOUCH_HIT} ${
                             touch ? 'w-11 h-11' : 'w-9 h-9'
-                        } ${pickerOpen ? 'bg-themeblue2 text-white' : 'bg-themeblue3 text-white'}`}
+                        } ${pickerOpen ? MAP_CTRL_ARMED : ''}`}
                     >
                         <Brackets size={touch ? 22 : 20} />
                     </button>

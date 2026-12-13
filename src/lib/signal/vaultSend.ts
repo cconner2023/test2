@@ -1,21 +1,3 @@
-/**
- * Vault-first send path — ONE row per recipient user.
- *
- * Every personal message (1:1, own-device sync, receipts, call signaling,
- * deletes, group content) is a self-contained X3DH InitialMessage from this
- * device's identity to the recipient's VAULT identity, written as a single
- * row with recipient_device_id = 'vault'. Each of the recipient's devices
- * reads it from its vault cursor (see vaultCursor.ts) and opens it with the
- * vault keys (session.openVaultEnvelope). No pairwise sessions, no per-device
- * fan-out, no per-send device lookup.
- *
- * - X3DH uses the vault's signed pre-key only (no one-time pre-key): the vault
- *   never replies and every device of the user must be able to open the row.
- * - The vault bundle is READ (never consumed) and cached; the vault retains its
- *   previous signed pre-keys for weeks, so a cached copy keeps opening.
- * - SYSTEM has no vault; its inbox device ('primary') gets the same stateless
- *   envelope (drainSystemInbox opens InitialMessages).
- */
 
 import { createLogger } from '../../Utilities/Logger'
 import { err, ok, type Result } from '../result'
@@ -36,8 +18,6 @@ import type { FanOutMessageInput, SignalMessageType } from './transportTypes'
 const logger = createLogger('VaultSend')
 
 
-/** Bundles are read, never consumed; refresh often enough that a re-provisioned
- *  vault (password reset) is picked up quickly. */
 const BUNDLE_TTL_MS = 10 * 60 * 1000
 const bundleCache = new Map<string, { bundle: PublicKeyBundle; at: number }>()
 
@@ -64,7 +44,6 @@ async function getInboxBundle(userId: string): Promise<PublicKeyBundle | null> {
   return bundle
 }
 
-/** Drop a cached inbox bundle (e.g. after the recipient's vault re-provisions). */
 export function forgetInboxBundle(userId: string): void {
   bundleCache.delete(userId)
 }
@@ -113,10 +92,6 @@ export async function flushPendingVaultSends(): Promise<number> {
   return sent.length
 }
 
-/**
- * Encrypt `serialized` for a recipient user's inbox (their vault). Returns null
- * when the recipient has no vault yet (never signed in on a vault-first build).
- */
 export async function encryptForUser(
   recipientId: string,
   serialized: string,
@@ -134,13 +109,6 @@ export async function encryptForUser(
   }
 }
 
-/**
- * Encrypt and send one row to a recipient user's inbox. Sending to yourself
- * (own-device sync) writes to your own vault; this device skips its own rows
- * on receive (sender_device_id).
- *
- * @returns the server row id
- */
 export async function sendToUser(
   senderId: string,
   senderDeviceId: string,

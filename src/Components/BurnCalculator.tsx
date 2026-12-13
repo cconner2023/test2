@@ -1,10 +1,9 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Section } from '@/Components/primitives/Section'
-import { ActionButton } from '@/Components/primitives/ActionButton'
 import { REGIONS_MAP } from './BurnDiagram/burnRegions'
 import { BurnBodyDiagram } from './BurnDiagram/BurnBodyDiagram'
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 
 type PatientType = 'adult' | 'pediatric'
 
@@ -89,45 +88,43 @@ export function BurnCalculator() {
             />
 
             <div ref={measurementsRef}>
-                <Section title="Measurements">
-                    <div className="relative">
-                        <div>
-                            <div className="flex items-center gap-3 px-4 py-3.5">
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-sm font-medium text-primary">Wt</p>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <div className="w-16 rounded-full border border-themeblue3/10 shadow-xs bg-themewhite focus-within:border-themeblue1/30 focus-within:bg-themewhite2 transition-all duration-300">
-                                        <input
-                                            type="text"
-                                            inputMode="decimal"
-                                            value={weight}
-                                            onChange={e => setWeight(e.target.value)}
-                                            placeholder="170"
-                                            className="w-full bg-transparent outline-none text-base md:text-sm text-primary px-3 py-1.5 rounded-full text-center placeholder:text-tertiary"
-                                        />
-                                    </div>
-                                    <span className="text-[10pt] text-tertiary">lbs</span>
-                                    {wtKgDisplay && (
-                                        <span className="text-[9pt] text-secondary">= {wtKgDisplay} kg</span>
-                                    )}
-                                </div>
+                <Section
+                    title="Measurements"
+                    action={<SectionMenu items={[{ key: 'clear', label: 'Clear', icon: RefreshCw, destructive: true, onAction: handleReset }]} />}
+                >
+                    <div>
+                        <div className="flex items-center gap-3 px-4 py-3.5">
+                            <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium text-primary">Wt</p>
                             </div>
-
-                            <div className="flex items-center gap-3 px-4 py-3.5 border-t border-primary/6">
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-sm font-medium text-primary">TBSA</p>
+                            <div className="flex items-center gap-2">
+                                <div className="w-16 rounded-full border border-themeblue3/10 shadow-xs bg-themewhite focus-within:border-themeblue1/30 focus-within:bg-themewhite2 transition-all duration-300">
+                                    <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        value={weight}
+                                        onChange={e => setWeight(e.target.value)}
+                                        placeholder="170"
+                                        className="w-full bg-transparent outline-none text-base md:text-sm text-primary px-3 py-1.5 rounded-full text-center placeholder:text-tertiary"
+                                    />
                                 </div>
-                                <span className={`text-sm font-bold ${
-                                    totalTBSA > 0 ? 'text-primary' : 'text-tertiary'
-                                }`}>
-                                    {totalTBSA.toFixed(1)}%
-                                </span>
+                                <span className="text-[10pt] text-tertiary">lbs</span>
+                                {wtKgDisplay && (
+                                    <span className="text-[9pt] text-secondary">= {wtKgDisplay} kg</span>
+                                )}
                             </div>
                         </div>
-                        <ActionPill shadow="sm" placement="overlay">
-                            <ActionButton icon={RefreshCw} label="Clear" variant="danger" onClick={handleReset} />
-                        </ActionPill>
+
+                        <div className="flex items-center gap-3 px-4 py-3.5 border-t border-primary/6">
+                            <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium text-primary">TBSA</p>
+                            </div>
+                            <span className={`text-sm font-bold ${
+                                totalTBSA > 0 ? 'text-primary' : 'text-tertiary'
+                            }`}>
+                                {totalTBSA.toFixed(1)}%
+                            </span>
+                        </div>
                     </div>
                 </Section>
             </div>

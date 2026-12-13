@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ClipboardList, Copy, Share2 } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
 import { Section, SectionCard } from '@/Components/primitives/Section'
@@ -26,14 +26,12 @@ function casualtyName(card: TC3Card): string {
   return [card.casualty.lastName, card.casualty.firstName].filter(Boolean).join(', ')
 }
 
-// ── Single-card section — owns its own encode/copy/share state ────────────
 
 interface TC3CardSectionProps {
   card: TC3Card
   profile: UserTypes
   userId: string | undefined
   isAuthenticated: boolean
-  /** Reports the encoded string up to the shell, for the header's save action. */
   onEncoded?: (text: string) => void
 }
 
@@ -55,7 +53,6 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, onEncoded }: T
     return () => { cancelled = true }
   }, [compactString, isAuthenticated, onEncoded])
 
-  // Plain text — the card carries no rich flavor worth preserving.
   const handleCopy = (text: string, label?: string) => { void copyText(text, label) }
 
   const handleShare = async () => {
@@ -63,14 +60,11 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, onEncoded }: T
     try {
       await navigator.share({ title: 'TC3 Casualty Card', text: noteText })
     } catch {
-      // User cancelled the share sheet — nothing to report.
     }
   }
 
   const hasMarkers = card.markers.length > 0
 
-  // Corner actions self-consolidate via OverlayActionMenu: one action renders as
-  // its own tile, several collapse behind a single ellipsis.
   const noteItems: ContextMenuItem[] = [
     { key: 'mist', label: 'Copy MIST handoff', icon: ClipboardList, onAction: () => handleCopy(formatMISTReport(card), 'MIST handoff copied') },
     { key: 'note', label: 'Copy note text', icon: Copy, onAction: () => handleCopy(noteText) },
@@ -84,7 +78,6 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, onEncoded }: T
 
   return (
     <div className="space-y-4">
-      {/* Body diagram with markers */}
       {hasMarkers && (
         <Section title="Injury Diagram" className="">
           <SectionCard className="p-3">
@@ -93,28 +86,20 @@ function TC3CardSection({ card, profile, userId, isAuthenticated, onEncoded }: T
         </Section>
       )}
 
-      {/* Note text */}
-      <Section title="Note Preview" className="">
-        <div className="relative">
-          <OverlayActionMenu items={noteItems} shadow="sm" />
-          <SectionCard>
-            <pre className="px-4 pt-3 pb-4 text-tertiary text-[9pt] whitespace-pre-wrap">
-              {noteText || 'No content'}
-            </pre>
-          </SectionCard>
-        </div>
+      <Section title="Note Preview" className="" action={<SectionMenu items={noteItems} label="Note actions" />}>
+        <SectionCard>
+          <pre className="px-4 pt-3 pb-4 text-tertiary text-[9pt] whitespace-pre-wrap">
+            {noteText || 'No content'}
+          </pre>
+        </SectionCard>
       </Section>
 
-      {/* Encoded barcode */}
-      <Section title="Encoded Note" className="">
-        <div className="relative">
-          <OverlayActionMenu items={encodedItems} shadow="sm" />
-          <SectionCard>
-            <div className="px-3 pt-3 pb-4">
-              {encodedText && <BarcodeDisplay encodedText={encodedText} layout={encodedText.length > 300 ? 'col' : 'row'} />}
-            </div>
-          </SectionCard>
-        </div>
+      <Section title="Encoded Note" className="" action={<SectionMenu items={encodedItems} label="Encoded note actions" />}>
+        <SectionCard>
+          <div className="px-3 pt-3 pb-4">
+            {encodedText && <BarcodeDisplay encodedText={encodedText} layout={encodedText.length > 300 ? 'col' : 'row'} />}
+          </div>
+        </SectionCard>
       </Section>
     </div>
   )
@@ -159,25 +144,20 @@ function TC3AllSection({ entries, profile }: TC3AllSectionProps) {
   ]
 
   return (
-    <Section title={`All Casualties (${entries.length})`} className="">
-      <div className="relative">
-        <OverlayActionMenu items={items} shadow="sm" />
-        <SectionCard>
-          <pre className="px-4 pt-3 pb-4 text-tertiary text-[9pt] whitespace-pre-wrap">
-            {noteText || 'No content'}
-          </pre>
-        </SectionCard>
-      </div>
+    <Section title={`All Casualties (${entries.length})`} className="" action={<SectionMenu items={items} label="All casualties actions" />}>
+      <SectionCard>
+        <pre className="px-4 pt-3 pb-4 text-tertiary text-[9pt] whitespace-pre-wrap">
+          {noteText || 'No content'}
+        </pre>
+      </SectionCard>
     </Section>
   )
 }
 
-// ── Pane shell ────────────────────────────────────────────────────────────
 
 interface TC3WriteNoteProps {
   isVisible: boolean
   onClose: () => void
-  /** Preview a specific card (single, from queue) */
   card?: TC3Card
 }
 
@@ -196,10 +176,8 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
 
   const singleCard = cardProp ?? storeCard
 
-  // The live active card carries the casualty switcher.
   const isLiveActive = singleCard.id === storeCard.id
 
-  // A different casualty is a different My Notes entry — never an update of the last.
   useEffect(() => { savedIdRef.current = undefined }, [singleCard.id, isVisible])
 
   useEffect(() => { setShowAll(false) }, [isVisible])
@@ -288,9 +266,7 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
           <>
             <TC3AllSection entries={allEntries} profile={profile} />
 
-            <Section title="9-Line MEDEVAC" className="">
-              <TC3NineLine card={singleCard} scope="all" />
-            </Section>
+            <TC3NineLine card={singleCard} scope="all" />
           </>
         ) : (
           <>
@@ -302,10 +278,7 @@ export const TC3WriteNote = memo(function TC3WriteNote({ isVisible, onClose, car
               onEncoded={setEncoded}
             />
 
-            {/* Auto-derived 9-line MEDEVAC */}
-            <Section title="9-Line MEDEVAC" className="">
-              <TC3NineLine card={singleCard} />
-            </Section>
+            <TC3NineLine card={singleCard} />
           </>
         )}
       </div>

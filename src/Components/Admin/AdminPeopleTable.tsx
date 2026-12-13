@@ -1,16 +1,19 @@
-import { useState, useEffect, useMemo } from 'react'
-import { ChevronDown, ChevronUp, Check } from 'lucide-react'
-import { listAllUsers, listClinics, type AdminUser, type AdminClinic } from '../../lib/adminService'
-import { useInvalidation } from '../../stores/useInvalidationStore'
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { ChevronDown, ChevronUp, Check, MoreHorizontal } from 'lucide-react'
+import { listAllUsers, listClinics, deleteUser, type AdminUser, type AdminClinic } from '../../lib/adminService'
+import { useInvalidation, invalidate } from '../../stores/useInvalidationStore'
+import { useAuthStore } from '../../stores/useAuthStore'
 import { EmptyState } from '@/Components/primitives/EmptyState'
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ASSIGNABLE_ROLES } from '../../Utilities/roles'
+import { UI_TIMING } from '../../Utilities/constants'
 import { buildScopeIndex } from './adminScope'
 import { RoleBadge } from './adminUtils'
+import { useUserActions } from './useUserActions'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
 
-// ── Filter model ─────────────────────────────────────────────────────────────
-// Two groups. Within a group, selections OR; across groups they AND; an empty
-// group passes everything. "Needs attention" flags are the questions the tree
-// can't answer — who is floating, who can't do anything, who has gone quiet.
 
 export type PeopleFlag = 'unassigned' | 'no-roles' | 'inactive'
 
@@ -58,8 +61,6 @@ const userMatches = (u: AdminUser, q: string) =>
   [`${u.first_name ?? ''} ${u.last_name ?? ''}`, u.email, u.rank, u.uic, u.clinic_name, u.credential]
     .some(f => (f ?? '').toLowerCase().includes(q))
 
-/** Users + clusters for the people views. Both reads are cache-first delta reads,
- *  so the table and the filter panel sharing them costs no extra egress. */
 function useAdminPeople() {
   const gen = useInvalidation('users', 'clinics')
   const [users, setUsers] = useState<AdminUser[] | null>(null)
@@ -76,7 +77,6 @@ function useAdminPeople() {
   return { users, clinics }
 }
 
-/** Ids of `rootId` and every cluster beneath it. */
 function subtreeIds(clinics: AdminClinic[], rootId: string): Set<string> {
   const { clinicChildren } = buildScopeIndex(clinics)
   const out = new Set<string>()
@@ -89,10 +89,9 @@ function subtreeIds(clinics: AdminClinic[], rootId: string): Set<string> {
   return out
 }
 
-// ── Filter panel (rail) ──────────────────────────────────────────────────────
 
-const filterRowCls = (active: boolean) =>
-  `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
+const filterRowCls = (active: boolean, trailingInset: string) =>
+  `w-full flex items-center gap-3 py-2.5 pl-4 ${trailingInset} text-left transition-colors active:scale-95 ${
     active ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3' : 'border-l-2 border-l-transparent hover:bg-secondary/5'
   }`
 
@@ -104,13 +103,9 @@ export function RailGroupLabel({ children }: { children: string }) {
   )
 }
 
-/**
- * The People filter as rail rows (Property's desktop rail idiom — the filter
- * lives in the rail above the tree, not behind chips). Counts are over the
- * whole roster so a zero tells you there's nothing to chase.
- */
 export function AdminPeopleFilterPanel({ value, onChange }: { value: PeopleFilter; onChange: (f: PeopleFilter) => void }) {
   const { users } = useAdminPeople()
+  const { trailingInset } = useRowDensity()
   const now = Date.now()
   const counts = useMemo(() => {
     const m = new Map<string, number>()
@@ -128,17 +123,19 @@ export function AdminPeopleFilterPanel({ value, onChange }: { value: PeopleFilte
   }
 
   const row = (key: string, label: string, active: boolean, count: number | undefined, onClick: () => void) => (
-    <button key={key} type="button" className={filterRowCls(active)} onClick={onClick}>
+    <button key={key} type="button" className={filterRowCls(active, trailingInset)} onClick={onClick}>
       <span className="text-[10pt] font-medium text-primary truncate flex-1">{label}</span>
       {!!count && <span className="text-[9pt] text-tertiary tabular-nums shrink-0">{count}</span>}
       {active && <Check size={14} className="text-themeblue2 shrink-0" />}
     </button>
   )
 
+  const attention = PEOPLE_FLAGS.filter(f => !!counts.get(f.id) || value.flags.has(f.id))
+
   return (
     <div className="flex flex-col">
-      <RailGroupLabel>Needs attention</RailGroupLabel>
-      {PEOPLE_FLAGS.map(f => row(f.id, f.label, value.flags.has(f.id), counts.get(f.id),
+      {attention.length > 0 && <RailGroupLabel>Needs attention</RailGroupLabel>}
+      {attention.map(f => row(f.id, f.label, value.flags.has(f.id), counts.get(f.id),
         () => onChange({ ...value, flags: toggle(value.flags, f.id) })))}
       <RailGroupLabel>Role</RailGroupLabel>
       {ASSIGNABLE_ROLES.map(r => row(r, ROLE_LABEL[r] ?? r, value.roles.has(r), counts.get(`role:${r}`),
@@ -147,27 +144,47 @@ export function AdminPeopleFilterPanel({ value, onChange }: { value: PeopleFilte
   )
 }
 
-// ── Table (main pane) ────────────────────────────────────────────────────────
 
 type SortKey = 'name' | 'cluster'
+
+const CELL_COLS = 'grid grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_7rem] gap-3 items-center'
+const ROW_COLS = 'grid grid-cols-[minmax(0,1fr)_1.75rem] gap-1 items-center px-5'
 
 interface AdminPeopleTableProps {
   searchQuery: string
   filter: PeopleFilter
-  /** Narrow to this cluster and everything beneath it. */
   scopeClinicId: string | null
   activeUserId: string | null
   onSelectUser: (user: AdminUser) => void
+  onEditUser: (user: AdminUser) => void
+  onChatUser?: (user: AdminUser) => void
 }
 
-/**
- * The desktop Directory's main pane: every user as a sortable table, narrowed
- * by the rail's search, filter and cluster scope. The tree answers "how is the
- * org shaped"; this answers "who do I need to act on".
- */
-export function AdminPeopleTable({ searchQuery, filter, scopeClinicId, activeUserId, onSelectUser }: AdminPeopleTableProps) {
+export function AdminPeopleTable({ searchQuery, filter, scopeClinicId, activeUserId, onSelectUser, onEditUser, onChatUser }: AdminPeopleTableProps) {
   const { users, clinics } = useAdminPeople()
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'name', desc: false })
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; label: string } | null>(null)
+  const [deleteProcessing, setDeleteProcessing] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const currentUserId = useAuthStore(s => s.user?.id ?? null)
+  const { buildItems, overlays: userActionOverlays } = useUserActions({
+    currentUserId,
+    onOpenConversation: onChatUser
+      ? (userId) => { const u = (users ?? []).find(x => x.id === userId); if (u) onChatUser(u) }
+      : undefined,
+  })
+
+  const handleDeleteConfirm = useCallback(async () => {
+    if (!confirmDelete) return
+    setDeleteProcessing(true)
+    const result = await deleteUser(confirmDelete.id)
+    setDeleteProcessing(false)
+    setConfirmDelete(null)
+    if (!result.success) { setDeleteError(result.error || `Failed to delete ${confirmDelete.label}`); return }
+    invalidate('users', 'clinics', 'requests')
+  }, [confirmDelete])
 
   const q = searchQuery.trim().toLowerCase()
   const rows = useMemo(() => {
@@ -178,27 +195,36 @@ export function AdminPeopleTable({ searchQuery, filter, scopeClinicId, activeUse
       (!scope || (u.clinic_id && scope.has(u.clinic_id)))
       && (!q || userMatches(u, q))
       && matchesFilter(u, filter, now))
-    // listAllUsers already returns last, first order — 'name' asc is that order.
-    if (sort.key === 'cluster') out.sort((a, b) => (a.clinic_name ?? '￿').localeCompare(b.clinic_name ?? '￿'))
+    if (sort.key === 'cluster') out.sort((a, b) => (a.clinic_name ?? '\uffff').localeCompare(b.clinic_name ?? '\uffff'))
     if (sort.desc) out.reverse()
     return out
   }, [users, clinics, scopeClinicId, q, filter, sort])
 
   if (!users) return null
 
-  const header = (key: SortKey | null, label: string, className: string) => {
+  const header = (key: SortKey | null, label: string) => {
     const active = key && sort.key === key
     const Arrow = active && sort.desc ? ChevronUp : ChevronDown
     return key ? (
       <button
         type="button"
         onClick={() => setSort(s => ({ key, desc: s.key === key ? !s.desc : false }))}
-        className={`flex items-center gap-1 text-left hover:text-primary transition-colors ${active ? 'text-primary' : ''} ${className}`}
+        className={`flex items-center gap-1 text-left hover:text-primary transition-colors ${active ? 'text-primary' : ''}`}
       >
         {label}
         {active && <Arrow size={12} />}
       </button>
-    ) : <span className={className}>{label}</span>
+    ) : <span>{label}</span>
+  }
+
+  const menuItems = (): ContextMenuItem[] => {
+    const user = rows.find(u => u.id === menu?.id)
+    if (!user) return []
+    return buildItems(user, {
+      onView: onSelectUser,
+      onEdit: onEditUser,
+      onDelete: u => setConfirmDelete({ id: u.id, label: fullName(u) }),
+    })
   }
 
   const narrowed = !!scopeClinicId || !!q || isFilterActive(filter)
@@ -206,44 +232,87 @@ export function AdminPeopleTable({ searchQuery, filter, scopeClinicId, activeUse
   return (
     <div className="h-full flex flex-col">
 
-      <div className="shrink-0 grid grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_7rem_6rem] gap-3 px-5 pt-4 pb-2 border-b border-primary/10 text-[9pt] font-semibold uppercase tracking-wider text-tertiary">
-        {header('name', 'Name', '')}
-        {header('cluster', 'Cluster', '')}
-        {header(null, 'Roles', '')}
-        {header(null, 'UIC', '')}
+      <div className={`shrink-0 ${ROW_COLS} pt-4 pb-2 border-b border-primary/10 text-[9pt] font-semibold uppercase tracking-wider text-tertiary`}>
+        <div className={CELL_COLS}>
+          {header('name', 'Name')}
+          {header('cluster', 'Cluster')}
+          {header(null, 'Roles')}
+        </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-6">
         {rows.length === 0 ? (
           <EmptyState title={narrowed ? 'No one matches' : 'No users yet'} bordered={false} />
         ) : rows.map(u => (
-          <button
+          <div
             key={u.id}
-            type="button"
-            onClick={() => onSelectUser(u)}
-            className={`w-full grid grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_7rem_6rem] gap-3 items-center px-5 py-2.5 text-left border-b border-primary/6 border-l-2 transition-colors ${
+            className={`${ROW_COLS} w-full border-b border-primary/6 border-l-2 transition-colors ${
               activeUserId === u.id ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
             }`}
           >
-            <span className="min-w-0">
-              <span className="block text-[10pt] font-medium text-primary truncate">
-                {u.rank && <span className="text-tertiary font-normal">{u.rank} </span>}
-                {fullName(u)}
+            <button
+              type="button"
+              onClick={() => onSelectUser(u)}
+              className={`${CELL_COLS} min-w-0 py-2.5 text-left active:opacity-70`}
+            >
+              <span className="min-w-0">
+                <span className="block text-[10pt] font-medium text-primary truncate">
+                  {u.rank && <span className="text-tertiary font-normal">{u.rank} </span>}
+                  {fullName(u)}
+                </span>
+                <span className="block text-[9pt] text-tertiary truncate">{[u.credential, u.email].filter(Boolean).join(' · ')}</span>
               </span>
-              <span className="block text-[9pt] text-tertiary truncate">{[u.credential, u.email].filter(Boolean).join(' · ')}</span>
-            </span>
-            <span className={`text-[10pt] truncate ${u.clinic_name ? 'text-secondary' : 'text-tertiary italic'}`}>
-              {u.clinic_name ?? 'Unassigned'}
-            </span>
-            <span className="flex items-center gap-1 min-w-0 overflow-hidden">
-              {(u.roles ?? []).length > 0
-                ? u.roles.map(r => <RoleBadge key={r} role={r} />)
-                : <span className="text-[9pt] text-tertiary italic">None</span>}
-            </span>
-            <span className="text-[10pt] text-secondary tabular-nums truncate">{u.uic ?? ''}</span>
-          </button>
+              <span className="min-w-0">
+                <span className={`block text-[10pt] truncate ${u.clinic_name ? 'text-secondary' : 'text-tertiary italic'}`}>
+                  {u.clinic_name ?? 'Unassigned'}
+                </span>
+                {u.uic && <span className="block text-[9pt] text-tertiary tabular-nums truncate">{u.uic}</span>}
+              </span>
+              <span className="flex items-center gap-1 min-w-0 overflow-hidden">
+                {(u.roles ?? []).length > 0
+                  ? u.roles.map(r => <RoleBadge key={r} role={r} />)
+                  : <span className="text-[9pt] text-tertiary italic">None</span>}
+              </span>
+            </button>
+            {u.id !== currentUserId && (
+              <button
+                type="button"
+                aria-label={`${fullName(u)} actions`}
+                onClick={e => setMenu({ id: u.id, rect: e.currentTarget.getBoundingClientRect() })}
+                className="w-7 h-7 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all shrink-0"
+              >
+                <MoreHorizontal size={15} />
+              </button>
+            )}
+          </div>
         ))}
       </div>
+
+      {menu && (
+        <AnchoredMenu isOpen layout="list" anchorRect={menu.rect} items={menuItems()} onClose={() => setMenu(null)} />
+      )}
+
+      {userActionOverlays}
+
+      <ConfirmDialog
+        visible={!!confirmDelete}
+        title={`Delete ${confirmDelete?.label ?? ''}?`}
+        subtitle="Permanent."
+        confirmLabel="Delete"
+        variant="danger"
+        processing={deleteProcessing}
+        onConfirm={handleDeleteConfirm}
+        onCancel={() => setConfirmDelete(null)}
+      />
+
+      <ConfirmDialog
+        visible={!!deleteError}
+        title={deleteError ?? ''}
+        variant="danger"
+        notifyOnly
+        autoDismissMs={UI_TIMING.FEEDBACK_DURATION}
+        onCancel={() => setDeleteError(null)}
+      />
     </div>
   )
 }

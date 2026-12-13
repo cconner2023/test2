@@ -9,6 +9,11 @@ export interface ReleaseNoteTypes {
 }
 
 export const ReleaseNotes: ReleaseNoteTypes[] = [
+    { version: '2.8.1.4', type: 'added', sectionId: 'writing-notes', text: 'You can now modify or add algorithm from blank note' },
+    { version: '2.8.1.4', type: 'changed', sectionId: 'team-readiness', text: 'Training Simplification' },
+    { version: '2.8.1.4', type: 'bug', sectionId: 'clinic-management', text: 'Cold load pulled server data in loop. Fixed' },
+    { version: '2.8.1.4', type: 'bug', sectionId: 'working-offline', text: 'DHA wifi on personal device kept wiping the cache when kind of connected. Fixed' },
+    { version: '2.8.1.4', type: 'started', sectionId: 'property-book', text: 'Algorithm PMCS your vehicle in property.' },
     { version: '2.8.1.3', type: 'bug', sectionId: 'messaging', text: 'simplified tracking board filter errored the vault sync (deletes). Additional fix for pending initial message remaining shown as pending' },
     { version: '2.8.1.3', type: 'changed', sectionId: 'getting-around', text: 'text-template simplification. Consolidated to primitive' },
     { version: '2.8.1.3', type: 'changed', sectionId: 'getting-around', text: 'plan tags are only cluster-wide for simplification. Users still can add them, but as shared with cluster.' },

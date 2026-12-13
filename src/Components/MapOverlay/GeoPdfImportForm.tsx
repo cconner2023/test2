@@ -5,7 +5,6 @@ import { ActionButton } from '@/Components/primitives/ActionButton'
 import { detectGeoRefFromFile, type DetectedGeoRef } from '../../lib/mapImporters/lgiParser'
 
 interface GeoPdfImportFormProps {
-  /** Close the host surface (right pane / mobile sheet). */
   onClose: () => void
   onSubmit: (file: File, bounds: [number, number, number, number]) => void
 }
@@ -32,8 +31,6 @@ function parseBounds(b: BoundsForm): [number, number, number, number] | string {
   return [w, s, e, n]
 }
 
-/** Surfaceless geo-PDF import form, hosted in MapOverlayPanel's right pane
- *  (desktop) / detail sheet (mobile) — the host owns the header + close. */
 export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
   const [file, setFile] = useState<File | null>(null)
   const [bounds, setBounds] = useState<BoundsForm>(EMPTY_BOUNDS)
@@ -79,7 +76,6 @@ export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
     setFile(f)
     setError(null)
     setDetected(null)
-    // Auto-attempt detection on pick — silent on failure, populates on success.
     tryAutoDetect(f)
   }, [tryAutoDetect])
 
@@ -93,7 +89,7 @@ export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
   }, [file, bounds, onSubmit, onClose, reset])
 
   const updateBound = (k: keyof BoundsForm) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setDetected(null) // any manual edit invalidates the "auto-detected" badge
+    setDetected(null)
     setBounds(prev => ({ ...prev, [k]: e.target.value }))
   }
 
@@ -115,7 +111,6 @@ export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
           because the PDF compresses its metadata stream — type the bounds in.
         </p>
 
-        {/* File picker */}
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -156,7 +151,6 @@ export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
           className="hidden"
         />
 
-        {/* Detection status row */}
         {file && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-themewhite2 text-[10pt]">
             {detecting ? (
@@ -187,7 +181,6 @@ export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
           </div>
         )}
 
-        {/* Bounds — N/W/E/S in compass order */}
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 col-span-2">
             <span className="text-[9pt] font-semibold text-secondary uppercase tracking-wide">North (lat)</span>

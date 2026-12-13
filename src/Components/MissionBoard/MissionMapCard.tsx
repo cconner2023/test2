@@ -134,7 +134,6 @@ export function MissionMapCard({ onClick, overlayFeatures, overlayId: _overlayId
       {failed
         ? <div className="w-full h-full flex items-center justify-center bg-themewhite2 text-tertiary"><MapIcon size={18} /></div>
         : <div ref={mapDivRef} className="w-full h-full" />}
-      {/* Transparent tap target over the map */}
       <div
         className="absolute inset-0 z-[500] cursor-pointer"
         onClick={onClick}

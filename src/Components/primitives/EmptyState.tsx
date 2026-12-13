@@ -38,19 +38,21 @@ export const EmptyState = ({
         return (
             <div className={`flex flex-col items-center justify-center px-4 py-8 ${className}`}>
                 {icon && <div className="text-tertiary mb-3">{icon}</div>}
-                <p className="text-[10pt] font-medium text-secondary mb-1">{title}</p>
-                {subtitle && <p className="text-[10pt] text-tertiary text-center">{subtitle}</p>}
+                <p className="text-[11pt] font-semibold text-secondary text-center">{title}</p>
+                {subtitle && <p className="mt-1 text-[10pt] text-tertiary text-center">{subtitle}</p>}
             </div>
         )
     }
 
     if (variant === 'surface') {
-        const column = `flex flex-col items-center gap-2 px-6 text-tertiary ${className}`
+        const column = `flex flex-col items-center gap-2.5 px-6 text-tertiary ${className}`
         const body = (
             <>
                 {icon}
-                <p className="text-[10pt] text-center">{title}</p>
-                {subtitle && <p className="text-[10pt] text-center">{subtitle}</p>}
+                <div className="flex flex-col items-center gap-1">
+                    <p className="text-[11pt] font-semibold text-secondary text-center">{title}</p>
+                    {subtitle && <p className="text-[10pt] text-tertiary text-center">{subtitle}</p>}
+                </div>
             </>
         )
         return onTap ? (

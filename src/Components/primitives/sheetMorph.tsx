@@ -3,10 +3,7 @@ import { ChevronLeft } from 'lucide-react'
 
 interface SheetMorphView {
   title?: string
-  /** Back at any depth: pops a level, or closes the morph at the root (returning the
-   *  sheet to whatever it showed before). */
   onBack: () => void
-  /** Closes just the morph. The host's X calls this and then dismisses the sheet. */
   onClose: () => void
   headerActions?: ReactNode
   headerLeft?: ReactNode
@@ -33,7 +30,6 @@ export function createSheetMorphStore(): SheetMorphStore {
 
 type Part = 'back' | 'title' | 'actions' | 'right' | 'footer' | 'body'
 
-/** One piece of the published view, dropped into the matching Sheet prop. */
 export function SheetMorphSlot({ store, part }: { store: SheetMorphStore; part: Part }) {
   const view = useSyncExternalStore(store.subscribe, store.get)
   if (!view) return null

@@ -12,7 +12,7 @@ import { getInitials } from '../../Utilities/nameUtils';
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog';
 import { PinKeypad } from '@/Components/primitives/PinKeypad';
 import { isPinEnabled, verifyPin } from '../../lib/pinService';
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu';
+import { SectionMenu } from '@/Components/primitives/SectionMenu';
 import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { PillButton } from '@/Components/primitives/HeaderPill';
 import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section';
@@ -85,7 +85,7 @@ export const ProfilePage = ({
         } catch { }
     }, [user?.id])
 
-    const toolbarRef = useRef<HTMLDivElement>(null)
+    const toolbarRef = useRef<HTMLSpanElement>(null)
     const [sharePopoverAnchor, setSharePopoverAnchor] = useState<DOMRect | null>(null)
     const openShare = useCallback(() => {
         if (!toolbarRef.current) return
@@ -345,8 +345,20 @@ export const ProfilePage = ({
             <SettingsPage className="flex-1 min-h-0" split={false}>
                 <SettingsColumn>
                 <section className="order-1">
-                    <PageSectionHeader>Profile</PageSectionHeader>
-                    <div className="relative">
+                    <PageSectionHeader
+                        action={user?.id ? (
+                            <SectionMenu
+                                ref={toolbarRef}
+                                label="Profile actions"
+                                items={[
+                                    { key: 'copy', label: 'Copy user ID', icon: Copy, onAction: handleCopyId },
+                                    { key: 'qr', label: 'Share ID QR', icon: QrCode, onAction: openShare },
+                                ]}
+                            />
+                        ) : undefined}
+                    >
+                        Profile
+                    </PageSectionHeader>
                 <SectionCard>
                     <div className="flex items-center gap-4 px-4 py-4">
                         <div className="flex flex-col items-center shrink-0">
@@ -394,17 +406,6 @@ export const ProfilePage = ({
                         )}
                     </div>
                     </SectionCard>
-                    {user?.id && (
-                        <OverlayActionMenu
-                            ref={toolbarRef}
-                            shadow="sm"
-                            items={[
-                                { key: 'copy', label: 'Copy user ID', icon: Copy, onAction: handleCopyId },
-                                { key: 'qr', label: 'Share ID QR', icon: QrCode, onAction: openShare },
-                            ]}
-                        />
-                    )}
-                    </div>
                 </section>
 
                 <LinkedDevicesSection className="order-2" />

@@ -7,23 +7,18 @@ const SWIPE_MAX = 120
 
 export interface SwipeSide {
   icon: LucideIcon
-  /** Tailwind bg class for the reveal panel. */
   panel: string
   danger?: boolean
   onFire: (rect: DOMRect) => void
 }
 
 interface SwipeActionRowProps {
-  /** Swipe right (dx > 0) — reveal sits on the LEFT. */
   ltr?: SwipeSide | null
-  /** Swipe left (dx < 0) — reveal sits on the RIGHT. */
   rtl?: SwipeSide | null
   onClick?: () => void
   onLongPress?: (rect: DOMRect) => void
   longPressMs?: number
-  /** Clipping wrapper classes — pass the row's rounding (e.g. `rounded-2xl`). */
   className?: string
-  /** Content surface bg (covers the reveal at rest). Default `bg-themewhite2`. */
   surfaceClassName?: string
   reveal?: 'panel' | 'chip'
   children: ReactNode
@@ -41,7 +36,6 @@ export function SwipeActionRow({
   const drag = useRef<{ startX: number; startY: number; locked: boolean | null } | null>(null)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Set when a swipe locks horizontal or a long-press fires; eats the trailing click.
   const consumed = useRef(false)
 
   const setX = (x: number) => {
@@ -115,7 +109,6 @@ export function SwipeActionRow({
     }
     const side = dx > 0 ? ltr : rtl
     if (!chip) showReveal(side ? (dx > 0 ? 'left' : 'right') : null)
-    // Bound side travels to SWIPE_MAX; an unbound side rubber-bands a hair.
     const offset = side
       ? Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, dx))
       : Math.max(-8, Math.min(8, dx * 0.1))
@@ -182,7 +175,6 @@ export function SwipeActionRow({
         onClick={onClick}
         onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } : undefined}
         onContextMenu={onLongPress ? (e) => { e.preventDefault(); fireLongPress(); consumed.current = false } : undefined}
-        // iOS: suppress the native callout/selection that would touchcancel the long-press.
         style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', touchAction: 'pan-y' }}
         className={`relative will-change-transform select-none ${surfaceClassName}`}
       >

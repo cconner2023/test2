@@ -1,16 +1,6 @@
-/**
- * Tests for pinService.ts — covers PIN hashing, verification, storage,
- * lockout tiers, permanent lock, session unlock, and inactivity timeout.
- *
- * secureStorage is mocked (IDB is unavailable in Vitest's jsdom env).
- * cryptoUtils is NOT mocked — real PBKDF2 runs for accurate hash verification.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// ═════════════════════════════════════════════════════════════════════════
-// Mocks — must be declared before importing the module under test
-// ═════════════════════════════════════════════════════════════════════════
 
 vi.mock('../secureStorage', () => ({
   secureSet: vi.fn(async () => {}),
@@ -48,11 +38,7 @@ const mockSecureSet = vi.mocked(secureSet)
 const mockSecureGet = vi.mocked(secureGet)
 const mockSecureRemove = vi.mocked(secureRemove)
 
-// ═════════════════════════════════════════════════════════════════════════
-// Helpers
-// ═════════════════════════════════════════════════════════════════════════
 
-/** Storage stubs for localStorage and sessionStorage. */
 function createStorageStub(): Storage {
   const store = new Map<string, string>()
   return {
@@ -65,34 +51,24 @@ function createStorageStub(): Storage {
   }
 }
 
-// ═════════════════════════════════════════════════════════════════════════
-// Global setup
-// ═════════════════════════════════════════════════════════════════════════
 
 beforeEach(() => {
-  // Reset mocks
   mockSecureSet.mockClear()
   mockSecureGet.mockClear().mockResolvedValue(null)
   mockSecureRemove.mockClear()
 
-  // Fresh storage stubs each test
   vi.stubGlobal('localStorage', createStorageStub())
   vi.stubGlobal('sessionStorage', createStorageStub())
 
-  // Reset module-level mutable state via exported functions
   removePin()
   resetLockout()
   clearPinPermanentLock()
 
-  // Clear mocks again after reset (removePin/resetLockout call secureRemove)
   mockSecureSet.mockClear()
   mockSecureGet.mockClear().mockResolvedValue(null)
   mockSecureRemove.mockClear()
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 1. hashPin
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('hashPin', () => {
   it('returns a PBKDF2-prefixed hash and hex salt', async () => {
@@ -108,9 +84,6 @@ describe('hashPin', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 2. savePin + verifyPin round-trip
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('savePin + verifyPin round-trip', () => {
   it('saves a PIN and verifies the correct PIN returns true', async () => {
@@ -131,9 +104,6 @@ describe('savePin + verifyPin round-trip', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 3. isPinEnabled
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('isPinEnabled', () => {
   it('returns false when no PIN has been saved', () => {
@@ -146,9 +116,6 @@ describe('isPinEnabled', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 4. removePin
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('removePin', () => {
   it('clears PIN state so isPinEnabled returns false', async () => {
@@ -177,9 +144,6 @@ describe('removePin', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 5. getStoredPin
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('getStoredPin', () => {
   it('returns null when no PIN is set', () => {
@@ -195,9 +159,6 @@ describe('getStoredPin', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 6. Session unlock
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('session unlock', () => {
   it('is not unlocked by default', () => {
@@ -218,9 +179,6 @@ describe('session unlock', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 7. recordFailedAttempt — lockout tiers
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('recordFailedAttempt', () => {
   it('first failure triggers 30s cooldown', () => {
@@ -231,17 +189,17 @@ describe('recordFailedAttempt', () => {
   })
 
   it('second failure triggers 60s cooldown', () => {
-    recordFailedAttempt() // 1st
-    const state = recordFailedAttempt() // 2nd
+    recordFailedAttempt()
+    const state = recordFailedAttempt()
     expect(state.isLockedOut).toBe(true)
     expect(state.remainingSeconds).toBe(60)
     expect(state.isPermanentlyLocked).toBeUndefined()
   })
 
   it('third failure triggers permanent lock', () => {
-    recordFailedAttempt() // 1st
-    recordFailedAttempt() // 2nd
-    const state = recordFailedAttempt() // 3rd
+    recordFailedAttempt()
+    recordFailedAttempt()
+    const state = recordFailedAttempt()
     expect(state.isLockedOut).toBe(true)
     expect(state.remainingSeconds).toBe(0)
     expect(state.isPermanentlyLocked).toBe(true)
@@ -260,9 +218,6 @@ describe('recordFailedAttempt', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 8. isPinPermanentlyLocked / clearPinPermanentLock
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('permanent lock', () => {
   it('is not locked by default', () => {
@@ -298,9 +253,6 @@ describe('permanent lock', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 9. checkLockout
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('checkLockout', () => {
   it('returns not locked out when no failures', () => {
@@ -339,17 +291,14 @@ describe('checkLockout', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 10. resetLockout
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('resetLockout', () => {
   it('clears failure count so next attempt starts at tier 0', () => {
-    recordFailedAttempt() // 1st -> 30s
-    recordFailedAttempt() // 2nd -> 60s
+    recordFailedAttempt()
+    recordFailedAttempt()
     resetLockout()
 
-    const state = recordFailedAttempt() // should be 1st again -> 30s
+    const state = recordFailedAttempt()
     expect(state.remainingSeconds).toBe(30)
   })
 
@@ -370,9 +319,6 @@ describe('resetLockout', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 11. Inactivity timeout
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('getInactivityTimeoutMs / setInactivityTimeoutMs', () => {
   it('returns 0 (default) when nothing is stored', () => {
@@ -390,17 +336,8 @@ describe('getInactivityTimeoutMs / setInactivityTimeoutMs', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 12. initPinService
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('initPinService', () => {
-  // Note: initPinService calls hydratePinCache() and hydrateLockoutCache()
-  // which have internal guards (_pinHydrated, _lockoutHydrated) that prevent
-  // re-hydration once set. Since beforeEach calls removePin() (which sets
-  // _pinHydrated = true), we test initPinService behavior indirectly:
-  // verifyPin already exercises hydratePinCache, and recordFailedAttempt
-  // exercises the lockout state. Here we verify it doesn't throw.
 
   it('completes without error', async () => {
     await expect(initPinService()).resolves.toBeUndefined()
@@ -408,9 +345,6 @@ describe('initPinService', () => {
 
   it('calls secureGet to read PIN hash and salt', async () => {
     mockSecureGet.mockClear()
-    // initPinService may short-circuit due to hydration guard,
-    // but we verify it's callable and stable
     await initPinService()
-    // No error thrown = success
   })
 })

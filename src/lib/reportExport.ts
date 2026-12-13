@@ -1,5 +1,3 @@
-// lib/reportExport.ts
-// Text, download, and print-to-PDF export for all tactical report formats.
 
 import type { LaceReport, Sitrep, Opord } from '../Types/ReportTypes'
 import type { MedevacRequest } from '../Types/MedevacTypes'
@@ -17,7 +15,6 @@ import {
   type MedevacNationality,
 } from '../Types/MedevacTypes'
 
-// ── 9-Line MEDEVAC ────────────────────────────────────────────────────────────
 
 export function medevacToText(req: MedevacRequest): string {
   const isWartime = req.mode !== 'peacetime'
@@ -60,7 +57,6 @@ export function medevacToText(req: MedevacRequest): string {
   return lines.join('\n')
 }
 
-// ── LACE ──────────────────────────────────────────────────────────────────────
 
 export function laceToText(r: LaceReport): string {
   const lines: string[] = ['LACE REPORT', '']
@@ -101,7 +97,6 @@ export function laceToText(r: LaceReport): string {
   return lines.join('\n')
 }
 
-// ── SITREP ────────────────────────────────────────────────────────────────────
 
 export function sitrepToText(r: Sitrep): string {
   const lines: string[] = ['SITUATION REPORT (SITREP)', '']
@@ -133,7 +128,6 @@ export function sitrepToText(r: Sitrep): string {
   return lines.join('\n')
 }
 
-// ── OPORD ─────────────────────────────────────────────────────────────────────
 
 export function opordToText(r: Opord): string {
   const lines: string[] = [
@@ -196,7 +190,6 @@ export function opordToText(r: Opord): string {
   return lines.join('\n')
 }
 
-// ── 9-Line compact encoding (for data matrix / import) ───────────────────────
 
 const MEDEVAC_COMPACT_PREFIX = '9L:'
 
@@ -216,14 +209,11 @@ function _b64ToUtf8(b64: string): string {
   )
 }
 
-/** Compact base64 encoding of a MedevacRequest — used for data matrix barcodes. */
 export function medevacToCompact(req: MedevacRequest): string {
-  // Strip cross-domain link fields that are meaningless out of context
   const { tc3CardId: _a, featureId: _b, overlayId: _c, ...rest } = req
   return MEDEVAC_COMPACT_PREFIX + _utf8ToB64(JSON.stringify(rest))
 }
 
-/** Decode a compact-encoded string back to a MedevacRequest. Returns null on failure. */
 export function medevacFromCompact(str: string): MedevacRequest | null {
   try {
     const trimmed = str.trim()
@@ -237,10 +227,7 @@ export function medevacFromCompact(str: string): MedevacRequest | null {
   }
 }
 
-// ── Shared export utilities ───────────────────────────────────────────────────
 
-/** Report copies go through the shared helper so they raise the same confirmation
- *  as every other copy in the app. */
 export async function copyToClipboard(text: string, label?: string): Promise<void> {
   await copyText(text, label)
 }

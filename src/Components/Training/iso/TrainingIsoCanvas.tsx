@@ -20,6 +20,8 @@ import {
   type Size,
 } from './isoCamera'
 import {
+  DIAL_INNER,
+  DIAL_START,
   levelZ,
   PAD_H,
   PAD_W,
@@ -31,6 +33,7 @@ import {
   type SceneRect,
   type SceneStem,
 } from './echelonScene'
+import { beginPointerDrag } from '@/Utilities/GestureUtils'
 
 export type IsoTone = 'ink' | 'hot' | 'dim'
 
@@ -69,6 +72,43 @@ export interface IsoRingPlan {
   center: { value: string; caption: string }
 }
 
+export interface IsoDialTick {
+  key: string
+  label: string
+  value: string
+  at: number
+  v: number
+  tone: IsoTone
+  open?: boolean
+  dash?: boolean
+}
+
+export interface IsoDialSeg {
+  key: string
+  name: string
+  a0: number
+  a1: number
+  v: number
+  label: string
+  tone: IsoTone
+  count: number
+  inert?: boolean
+  ticks: IsoDialTick[]
+}
+
+export interface IsoDial {
+  key: string
+  level: number
+  cx: number
+  cy: number
+  r: number
+  v: number
+  label: string
+  tone: IsoTone
+  center: { value: string; caption: string }
+  segs: IsoDialSeg[]
+}
+
 export interface IsoCalloutLine {
   text: string
   size: number
@@ -94,13 +134,14 @@ export interface TrainingIsoCanvasProps {
   insets: IsoInsets
   reserve?: FrameReserve
   markGlyph?: string
-  selectedBuildingId: string | null
-  selectedStemId: string | null
+  selectedBuildingId?: string | null
+  selectedStemId?: string | null
   selectedGroupId: string | null
   stemValue?: (stem: SceneStem) => StemValue
   buildingValue?: (building: SceneBuilding) => BuildingValue
   callout: IsoCalloutLine[] | null
   ringPlan?: IsoRingPlan | null
+  dials?: IsoDial[]
   selectedRingKey?: string | null
   chrome?: boolean
   locked?: boolean
@@ -162,6 +203,11 @@ const STEM_BOX = 16.5
 const BUILDING_BOX = 19
 const DEFAULT_STEM_VALUE: StemValue = { v: 0, label: '', tone: 'dim' }
 const DEFAULT_BUILDING_VALUE: BuildingValue = { v: 0, label: '', hot: false }
+const NO_DIALS: IsoDial[] = []
+const DIAL_TRACK_PX = 10
+const DIAL_SEG_PX = 8
+const DIAL_HIT_PX = 20
+const DIAL_FILL = 0.85
 const defaultStemValue = () => DEFAULT_STEM_VALUE
 const defaultBuildingValue = () => DEFAULT_BUILDING_VALUE
 const noop = () => {}
@@ -186,14 +232,15 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   insets,
   reserve = {},
   markGlyph = UNIT_GLYPH,
-  selectedBuildingId,
-  selectedStemId,
+  selectedBuildingId = null,
+  selectedStemId = null,
   selectedGroupId,
   stemValue = defaultStemValue,
   buildingValue = defaultBuildingValue,
   callout,
   ringPlan,
-  selectedRingKey,
+  dials = NO_DIALS,
+  selectedRingKey = null,
   chrome = true,
   locked = false,
   tilt = 1,
@@ -228,8 +275,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   const [tick, setTick] = useState(0)
   const [palette, setPalette] = useState<Palette>(FALLBACK_PALETTE)
 
-  const live = useRef({ scene, level, insets, reserve, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan })
-  live.current = { scene, level, insets, reserve, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan }
+  const live = useRef({ scene, level, insets, reserve, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan, dials, selectedRingKey })
+  live.current = { scene, level, insets, reserve, stemValue, buildingValue, selectedBuildingId, selectedStemId, selectedGroupId, callout, palette, ringPlan, dials, selectedRingKey }
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -317,18 +364,46 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     return n
   }, [])
 
+  const dialsRect = useCallback((levelIndex: number | null): SceneRect | null => {
+    const ds = live.current.dials.filter(d => levelIndex == null || d.level === levelIndex)
+    if (ds.length === 0) return null
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const d of ds) {
+      minX = Math.min(minX, d.cx - d.r)
+      minY = Math.min(minY, d.cy - d.r)
+      maxX = Math.max(maxX, d.cx + d.r)
+      maxY = Math.max(maxY, d.cy + d.r)
+    }
+    const a = isoAngles(tRef.current)
+    const spin = Math.max(a.ca + a.sa, 0.001)
+    const w = (maxX - minX) / spin
+    const h = (maxY - minY) / spin
+    return { x: (minX + maxX) / 2 - w / 2, y: (minY + maxY) / 2 - h / 2, w, h }
+  }, [])
+
   const stackRect = useCallback((): Frame => {
     const { scene: sc } = live.current
     const zs = sc.levels.map(l => zOf(l.index))
-    const rect = marginRect(sc.groups) ?? { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }
-    return { rect, z0: Math.min(0, ...zs), z1: Math.max(0, ...zs) }
-  }, [marginRect, zOf])
+    const ring = dialsRect(null)
+    const rect = ring ?? marginRect(sc.groups) ?? { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }
+    return {
+      rect,
+      z0: Math.min(0, ...zs),
+      z1: Math.max(0, ...zs),
+      fill: ring ? DIAL_FILL : undefined,
+    }
+  }, [dialsRect, marginRect, zOf])
 
   const overviewRect = useCallback((): Frame => {
     const { scene: sc, level: lv, ringPlan: rp } = live.current
     if (stackRef.current && sc.levels.length > 1) return stackRect()
     const z0 = zOf(lv)
     const groups = sc.groups.filter(g => g.level === lv)
+    const ring = dialsRect(lv)
+    if (ring) return { rect: ring, z0, z1: z0, fill: DIAL_FILL }
     if (rp && rp.rings.length > 0 && groups.length === 1) {
       const g = groups[0]
       const r = Math.min(g.w, g.h) * RING_SPAN * RING_OUTER
@@ -339,7 +414,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     const rect = marginRect(groups)
     if (rect) return { rect, z0, z1: z0 }
     return { rect: { x: 1, y: 1, w: PAD_W - 2, h: PAD_H + 4 }, z0, z1: z0 }
-  }, [marginRect, stackRect, zOf])
+  }, [dialsRect, marginRect, stackRect, zOf])
 
   const stemFrame = useCallback((stem: SceneStem, building: SceneBuilding): Frame => {
     const win = stemWindow(memberCount(building.id), building)
@@ -350,8 +425,9 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
   }, [memberCount, zOf])
 
   const focusRect = useCallback((): Frame => {
-    const { scene: sc, selectedBuildingId: bid, selectedStemId: sid, selectedGroupId: gid } = live.current
+    const { scene: sc, dials: ds, selectedBuildingId: bid, selectedStemId: sid, selectedGroupId: gid } = live.current
     if (stackRef.current && sc.levels.length > 1) return stackRect()
+    if (ds.length > 0) return overviewRect()
     if (sid) {
       const st = sc.stems.find(x => x.id === sid)
       const b = st ? sc.buildings.find(x => x.id === st.buildingId) : undefined
@@ -506,11 +582,22 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     return a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0
   }, [])
 
+  const drive = useRef<{
+    move: (x: number, y: number, ev: PointerEvent) => void
+    end: (x: number, y: number, id: number, cancelled: boolean) => void
+  }>({ move: () => {}, end: () => {} })
+
   const onPointerDown = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return
-    if (locked) { dragRef.current = { x: e.clientX, y: e.clientY, cam: { ...camTRef.current }, moved: false }; return }
-    pointsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    svgRef.current?.setPointerCapture(e.pointerId)
+    const id = e.pointerId
+    const arm = () => beginPointerDrag(e, {
+      onMove: (x, y, ev) => drive.current.move(x, y, ev),
+      onEnd: (x, y) => drive.current.end(x, y, id, false),
+      onCancel: (x, y) => drive.current.end(x, y, id, true),
+    })
+    if (locked) { dragRef.current = { x: e.clientX, y: e.clientY, cam: { ...camTRef.current }, moved: false }; arm(); return }
+    pointsRef.current.set(id, { x: e.clientX, y: e.clientY })
+    arm()
     if (pointsRef.current.size >= 2) {
       cancelFrame()
       dragRef.current = null
@@ -520,13 +607,13 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     dragRef.current = { x: e.clientX, y: e.clientY, cam: { ...camTRef.current }, moved: false }
   }, [cancelFrame, locked, pinchDistance])
 
-  const onPointerMove = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {
+  const driveMove = (x: number, y: number, ev: PointerEvent) => {
     if (locked) {
       const held = dragRef.current
-      if (held && !held.moved && Math.hypot(e.clientX - held.x, e.clientY - held.y) > TAP_SLOP) held.moved = true
+      if (held && !held.moved && Math.hypot(x - held.x, y - held.y) > TAP_SLOP) held.moved = true
       return
     }
-    if (pointsRef.current.has(e.pointerId)) pointsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pointsRef.current.has(ev.pointerId)) pointsRef.current.set(ev.pointerId, { x, y })
     const pinch = pinchRef.current
     if (pinch) {
       if (pointsRef.current.size < 2) return
@@ -539,8 +626,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     }
     const drag = dragRef.current
     if (!drag) return
-    const dx = e.clientX - drag.x
-    const dy = e.clientY - drag.y
+    const dx = x - drag.x
+    const dy = y - drag.y
     if (!drag.moved && Math.hypot(dx, dy) <= TAP_SLOP) return
     if (!drag.moved) cancelFrame()
     drag.moved = true
@@ -549,16 +636,15 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     camRef.current.x = panned.x
     camRef.current.y = panned.y
     kick()
-  }, [cancelFrame, clampS, kick, locked, pinchDistance])
+  }
 
-  const onPointerUp = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {
-    pointsRef.current.delete(e.pointerId)
+  const endGesture = useCallback((x: number, y: number, id: number, cancelled: boolean) => {
+    pointsRef.current.delete(id)
     if (pointsRef.current.size < 2) pinchRef.current = null
     const drag = dragRef.current
     dragRef.current = null
-    try { svgRef.current?.releasePointerCapture(e.pointerId) } catch {}
-    if (!drag || drag.moved || e.type === 'pointercancel') return
-    const hit = document.elementFromPoint(e.clientX, e.clientY)
+    if (!drag || drag.moved || cancelled) return
+    const hit = document.elementFromPoint(x, y)
     const node = hit?.closest('[data-iso-ring],[data-iso-stem],[data-iso-building],[data-iso-group],[data-iso-level]') as HTMLElement | null
     if (!node) { onBackdrop(); return }
     const sc = live.current.scene
@@ -589,6 +675,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       onSelectLevel(next)
     }
   }, [onBackdrop, onSelectBuilding, onSelectGroup, onSelectLevel, onSelectRing, onSelectStem, refit])
+
+  drive.current = { move: driveMove, end: endGesture }
 
   useEffect(() => {
     const svg = svgRef.current
@@ -671,7 +759,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     const pt = (x: number, y: number, z: number) => projectPoint(x, y, z, cam, a, size)
 
     out.push(
-      `<defs><filter id="isoGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`,
+      `<defs><filter id="isoGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
+      + `<filter id="isoPlaneGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${(1.4 / Math.max(cam.s, 0.001)).toFixed(4)}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`,
     )
 
     if (chrome && dots) {
@@ -704,7 +793,8 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
       for (const group of scene.groups.filter(g => g.level === lv.index)) {
         const groupSel = selectedGroupId === group.id
         const ga = alpha * (lv.index !== SELF_LEVEL && selectedGroupId && !groupSel && e < 0.5 ? 0.45 : 1)
-        if (chrome) {
+        const dial = dials.find(d => d.key === group.id) ?? null
+        if (chrome && !dial) {
           const pad = [
             [group.x, group.y],
             [group.x + group.w, group.y],
@@ -727,7 +817,9 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
             ticks += `M${pt(x + sx * tickLen, y, z0)}L${pt(x, y, z0)}L${pt(x, y + sy * tickLen, z0)}`
           }
           out.push(`<path d="${ticks}" fill="none" stroke="${ink}${(0.6 * ga).toFixed(2)})" stroke-width="1.4" pointer-events="none"/>`)
+        }
 
+        if (chrome) {
           const la = ga * (group.name === lv.name ? 1 - e : 1)
           if (la > 0.15) {
             const [lx, ly] = P(group.x - group.w * 0.01, group.y + group.h * 1.12, z0)
@@ -742,6 +834,130 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
               )
             }
           }
+        }
+
+        if (dial) {
+          const m = planeMatrix(cam, a, size, z0)
+          const active = lv.index === level
+          const rk = selectedRingKey
+          const selTick = rk ? dial.segs.flatMap(s => s.ticks).find(t => t.key === rk) ?? null : null
+          const selSeg = rk
+            ? dial.segs.find(s => s.key === rk || s.ticks.some(t => t.key === rk)) ?? null
+            : null
+          const owned = rk === dial.key || !!selSeg
+          const da = ga * (rk && !owned ? 0.5 : 1)
+          const R = dial.r
+          const RI = R * DIAL_INNER
+          const cx = dial.cx
+          const cy = dial.cy
+          const plane: string[] = []
+          const labels: string[] = []
+          const at = (ang: number, rad: number) =>
+            `${(cx + Math.cos(ang) * rad).toFixed(2)},${(cy + Math.sin(ang) * rad).toFixed(2)}`
+
+          plane.push(
+            `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${R.toFixed(2)}" fill="none" stroke="${dim}${(0.18 * da).toFixed(2)})" stroke-width="${DIAL_TRACK_PX}" vector-effect="non-scaling-stroke" pointer-events="none"/>`,
+          )
+          if (dial.v > 0.002) {
+            plane.push(
+              `<path d="${worldArc(cx, cy, R, DIAL_START, DIAL_START + TAU * dial.v, Math.max(8, Math.round(120 * dial.v)))}" fill="none" stroke="${toneOf(dial.tone, 0.9 * da)}" stroke-width="${DIAL_TRACK_PX}" stroke-linecap="round" vector-effect="non-scaling-stroke" filter="url(#isoPlaneGlow)" pointer-events="none"/>`,
+            )
+          }
+          plane.push(
+            `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${R.toFixed(2)}" fill="none" stroke="transparent" stroke-width="${DIAL_HIT_PX}" vector-effect="non-scaling-stroke" pointer-events="stroke" data-iso-ring="${dial.key}" style="cursor:pointer"/>`,
+          )
+
+          for (const seg of dial.segs) {
+            const segSel = selSeg?.key === seg.key
+            const sa2 = da * (selSeg && !segSel ? 0.45 : 1)
+            const sw = segSel ? DIAL_SEG_PX + 2 : DIAL_SEG_PX
+            plane.push(
+              `<path d="${worldArc(cx, cy, RI, seg.a0, seg.a1, 36)}" fill="none" stroke="${dim}${(0.2 * sa2).toFixed(2)})" stroke-width="${sw}" vector-effect="non-scaling-stroke" pointer-events="none"/>`,
+            )
+            if (seg.v > 0.002) {
+              plane.push(
+                `<path d="${worldArc(cx, cy, RI, seg.a0, seg.a0 + (seg.a1 - seg.a0) * seg.v, 36)}" fill="none" stroke="${toneOf(seg.tone, (segSel ? 1 : 0.85) * sa2)}" stroke-width="${sw}" vector-effect="non-scaling-stroke" filter="url(#isoPlaneGlow)" pointer-events="none"/>`,
+              )
+            }
+            if (!seg.inert) {
+              plane.push(
+                `<path d="${worldArc(cx, cy, RI, seg.a0, seg.a1, 24)}" fill="none" stroke="transparent" stroke-width="${DIAL_HIT_PX}" vector-effect="non-scaling-stroke" pointer-events="stroke" data-iso-ring="${seg.key}" style="cursor:pointer"/>`,
+              )
+            }
+            if (!active) continue
+            for (const t of seg.ticks) {
+              const tickSel = selTick?.key === t.key
+              const tl = R * 0.085 * (tickSel ? 1.5 : 1)
+              const d = `M${at(t.at, RI - tl)}L${at(t.at, RI + tl)}`
+              plane.push(
+                `<path d="${d}" fill="none" stroke="${toneOf(t.tone, (tickSel ? 1 : 0.8) * sa2)}" stroke-width="${tickSel ? 3.2 : 2}" stroke-linecap="round"${t.dash ? ' stroke-dasharray="1.5 2"' : ''} vector-effect="non-scaling-stroke"${tickSel ? ' filter="url(#isoPlaneGlow)"' : ''} pointer-events="none"/>`,
+              )
+              plane.push(
+                `<path d="${d}" fill="none" stroke="transparent" stroke-width="12" vector-effect="non-scaling-stroke" pointer-events="stroke" data-iso-ring="${t.key}" style="cursor:pointer"/>`,
+              )
+            }
+          }
+
+          if (active) {
+            for (const seg of dial.segs) {
+              const segSel = selSeg?.key === seg.key
+              const sa2 = da * (selSeg && !segSel ? 0.45 : 1)
+              const mid = (seg.a0 + seg.a1) / 2
+              const [ex, ey] = P(cx + Math.cos(mid) * R, cy + Math.sin(mid) * R, z0)
+              const [ox, oy] = P(cx + Math.cos(mid) * (R + 1), cy + Math.sin(mid) * (R + 1), z0)
+              const rl = Math.hypot(ox - ex, oy - ey) || 1
+              const nx = (ox - ex) / rl
+              const ny = (oy - ey) / rl
+              const off = segSel ? 24 : 18
+              const lx2 = ex + nx * off
+              const ly2 = ey + ny * off
+              labels.push(
+                `<path d="M${ex.toFixed(1)},${ey.toFixed(1)}L${lx2.toFixed(1)},${ly2.toFixed(1)}" fill="none" stroke="${toneOf(seg.tone, 0.55 * sa2)}" stroke-width="1" pointer-events="none"/>`,
+              )
+              labels.push(
+                chipLabel(
+                  lx2,
+                  ly2,
+                  nx < -0.05,
+                  segSel ? 13 : 11.5,
+                  [
+                    { text: seg.name, fill: `${ink}0.95)`, weight: 700 },
+                    { text: seg.label, fill: toneOf(seg.tone, 1), weight: 700 },
+                  ],
+                  sa2,
+                  seg.inert ? ' pointer-events="none"' : ` data-iso-ring="${seg.key}" style="cursor:pointer"`,
+                ),
+              )
+            }
+
+            const [vx, vy] = P(cx, cy, z0)
+            labels.push(
+              `<text x="${vx.toFixed(1)}" y="${vy.toFixed(1)}" fill="${ink}${(0.95 * da).toFixed(2)})" font-size="20" font-weight="700" text-anchor="middle" font-family='${MONO}' pointer-events="none">${dial.center.value}</text>`,
+            )
+            labels.push(
+              `<text x="${vx.toFixed(1)}" y="${(vy + 12).toFixed(1)}" fill="${dim}${(0.9 * da).toFixed(2)})" font-size="8" font-weight="500" letter-spacing="1.4" text-anchor="middle" font-family='${MONO}' pointer-events="none">${dial.center.caption}</text>`,
+            )
+
+            if (callout && callout.length > 0 && selTick) {
+              const [x1, y1] = P(cx + Math.cos(selTick.at) * RI, cy + Math.sin(selTick.at) * RI, z0)
+              const goLeft = x1 > (view.l + view.r) / 2
+              const lx = goLeft ? x1 - 40 : x1 + 40
+              const ly = Math.max(view.t + 56, y1 - 62)
+              const ex2 = goLeft ? Math.max(view.l + 8, lx - 124) : Math.min(view.r - 8, lx + 124)
+              labels.push(
+                `<path d="M${x1.toFixed(1)},${(y1 - 8).toFixed(1)} L${lx.toFixed(1)},${ly.toFixed(1)} H${ex2.toFixed(1)}" fill="none" stroke="${ink}0.9)" pointer-events="none"/>`,
+              )
+              labels.push(`<circle cx="${ex2.toFixed(1)}" cy="${ly.toFixed(1)}" r="2.5" fill="${ink}0.9)" pointer-events="none"/>`)
+              callout.forEach((line, k) => {
+                labels.push(
+                  `<text x="${ex2.toFixed(1)}" y="${(ly - 8 - (callout.length - 1 - k) * 13).toFixed(1)}" fill="${toneOf(line.tone, line.tone === 'ink' ? 0.95 : 0.7)}" font-size="${line.size}" font-weight="${line.weight}" text-anchor="${goLeft ? 'start' : 'end'}" letter-spacing="0.8" font-family='${MONO}' pointer-events="none">${line.text}</text>`,
+                )
+              })
+            }
+          }
+
+          out.push(`<g class="body-glitch"><g transform="${m}">${plane.join('')}</g></g>`)
+          out.push(...labels)
         }
 
         if (ringPlan && ringPlan.rings.length > 0 && lv.index === level) {
@@ -998,7 +1214,7 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
     return out.join('')
   }, [
     tick, dots, scene, level, chromeRect, marginRect, markGlyph, palette, selectedBuildingId, selectedStemId, selectedGroupId,
-    stemValue, buildingValue, callout, ringPlan, selectedRingKey, chrome,
+    stemValue, buildingValue, callout, ringPlan, dials, selectedRingKey, chrome,
   ])
 
   const { w, h } = sizeRef.current
@@ -1011,9 +1227,6 @@ export const TrainingIsoCanvas = forwardRef<TrainingIsoCanvasHandle, TrainingIso
         className="w-full h-full block"
         style={{ touchAction: locked ? 'auto' : 'none', cursor: locked ? 'default' : 'grab' }}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
         dangerouslySetInnerHTML={{ __html: markup }}
       />
     </div>

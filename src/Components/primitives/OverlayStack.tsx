@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { StackNavContext, type StackNav, type StackScreen } from '@/Components/stackNav'
-import { PaneStack } from '@/Components/primitives/PaneStack'
+import { PaneStack, StackBodyPad } from '@/Components/primitives/PaneStack'
 import { useStack, type StackController } from '@/Components/primitives/useStack'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { SearchDropdownCard } from '@/Components/primitives/SearchDropdown'
@@ -12,10 +12,6 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import type { SheetMorphStore } from '@/Components/primitives/sheetMorph'
 
-/** A lifted detail card that a stack can morph into instead of opening an overlay.
- *  The host owns the slot and hides its own card while `onActiveChange(true)` holds.
- *  With `sheet` set (mobile), the stack publishes into the host's bottom Sheet instead
- *  and `el` is unused. */
 export interface CardMorphHost {
   el: HTMLElement | null
   onActiveChange: (active: boolean) => void
@@ -35,7 +31,6 @@ function SheetStackPublisher({ stack, host, sheet, onClose, loading }: {
     return () => { onActiveChange(false); sheet.set(null) }
   }, [onActiveChange, sheet])
 
-  // Every render on purpose: screens close over the host's live state.
   useLayoutEffect(() => {
     sheet.set({
       title: stack.title,
@@ -53,7 +48,9 @@ function SheetStackPublisher({ stack, host, sheet, onClose, loading }: {
         <StackNavContext.Provider value={stack.nav}>
           <div className="relative">
             <LoadingOverlay visible={!!loading} />
-            <LayeredStackBody frames={stack.frames} searchPlaceholder={stack.searchPlaceholder} />
+            <StackBodyPad surface="sheet">
+              <LayeredStackBody frames={stack.frames} searchPlaceholder={stack.searchPlaceholder} />
+            </StackBodyPad>
           </div>
         </StackNavContext.Provider>
       ),
@@ -62,8 +59,6 @@ function SheetStackPublisher({ stack, host, sheet, onClose, loading }: {
   return null
 }
 
-/** The lifted-card shell for useStack: same engine and screens as the overlay, but
- *  rendered into the host's card slot, with no scrim so the canvas stays live. */
 function CardStackShell({ stack, host, onClose, loading }: {
   stack: StackController
   host: CardMorphHost
@@ -86,8 +81,6 @@ function CardStackShell({ stack, host, onClose, loading }: {
         ariaLabel={stack.title}
         header={
           <PaneHeader
-            // Back at the root closes the morph, which reveals the host card this
-            // stack replaced (the same back the Sheet publisher gives on mobile).
             onBack={stack.onBack ?? onClose}
             leading={stack.headerLeft}
             title={stack.title}
@@ -107,7 +100,9 @@ function CardStackShell({ stack, host, onClose, loading }: {
         ) : undefined}
       >
         <LoadingOverlay visible={!!loading} />
-        <LayeredStackBody frames={stack.frames} searchPlaceholder={stack.searchPlaceholder} />
+        <StackBodyPad>
+          <LayeredStackBody frames={stack.frames} searchPlaceholder={stack.searchPlaceholder} />
+        </StackBodyPad>
       </SearchDropdownCard>
     </StackNavContext.Provider>,
     host.el,
@@ -123,11 +118,8 @@ interface OverlayStackProps {
   maxWidth?: number | string
   previewMaxHeight?: string
   zIndex?: number
-  /** Desktop PaneCard z-index — raise it to clear a host pane on a higher tier. */
   desktopZIndex?: number
   loading?: boolean
-  /** A commit is in flight: the card collapses to the HUD loader and drops its
-   *  header actions until it resolves. */
   busy?: boolean
   cardHost?: CardMorphHost
 }

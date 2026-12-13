@@ -1,4 +1,3 @@
-/** Minimal WGS-84 UTM projection — forward and inverse Transverse Mercator. */
 
 const A = 6378137
 const F = 1 / 298.257223563

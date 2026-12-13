@@ -5,24 +5,20 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { ToggleSwitch } from './Settings/ToggleSwitch'
 import { fileToCanvas, cropToFile, type RasterImage } from '../lib/imageEdit'
 import { createLogger } from '../Utilities/Logger'
+import { beginPointerDrag } from '../Utilities/GestureUtils'
 
 const logger = createLogger('ImageEditor')
 
 interface ImageEditorProps {
-  /** The picked/pasted/captured image awaiting review; null keeps the overlay closed. */
   file: File | null
   onCancel: () => void
-  /** Receives the cropped JPEG File (caller sends it, then clears `file`). `original`
-   *  asks the send pipeline to skip its 800px downscale; the crop is already a canvas
-   *  re-encode, so EXIF/GPS is stripped either way. */
   onConfirm: (edited: File, original: boolean) => void
 }
 
-/** Crop rectangle as normalised edges (0..1) on the source image. */
 interface Rect { x0: number; y0: number; x1: number; y1: number }
 
 const FULL: Rect = { x0: 0, y0: 0, x1: 1, y1: 1 }
-const MIN_SIZE = 0.08 // smallest crop edge, so a corner can't collapse the box
+const MIN_SIZE = 0.08
 const MAX_ZOOM = 6
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -37,7 +33,6 @@ export function ImageEditor({ file, onCancel, onConfirm }: ImageEditorProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Decode the picked file when it changes; reset the crop + zoom each time.
   useEffect(() => {
     if (!file) { setSrc(null); setSrcUrl(''); return }
     let cancelled = false
@@ -59,7 +54,6 @@ export function ImageEditor({ file, onCancel, onConfirm }: ImageEditorProps) {
     return () => { cancelled = true }
   }, [file])
 
-  // Per pick: a new image starts compressed again.
   const [original, setOriginal] = useState(false)
   useEffect(() => { setOriginal(false) }, [file])
 
@@ -124,7 +118,6 @@ export function ImageEditor({ file, onCancel, onConfirm }: ImageEditorProps) {
   )
 }
 
-// ── Crop stage ────────────────────────────────────────────────────────────────
 
 type PMode = 'none' | 'corner' | 'pan' | 'pinch'
 
@@ -141,7 +134,6 @@ function CropStage({
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map())
-  // Live gesture snapshot (refs so pointer handlers don't need re-binding).
   const g = useRef({
     mode: 'none' as PMode,
     corner: -1,
@@ -153,8 +145,6 @@ function CropStage({
   const rectRef = useRef(rect); rectRef.current = rect
   const viewRef = useRef(view); viewRef.current = view
 
-  // The transformed element whose on-screen rect maps 1:1 to normalised image
-  // coords (the <img> fills it, so scaling both keeps the ratio exact).
   const imgRectNorm = (clientX: number, clientY: number) => {
     const el = wrapRef.current
     if (!el) return { nx: 0, ny: 0 }
@@ -168,7 +158,6 @@ function CropStage({
   const clampPan = useCallback((scale: number, tx: number, ty: number) => {
     const el = wrapRef.current
     if (!el) return { tx, ty }
-    // Allow panning up to half the overflow in each axis.
     const w = el.offsetWidth
     const h = el.offsetHeight
     const maxX = Math.max(0, ((scale - 1) * w) / 2)
@@ -178,7 +167,6 @@ function CropStage({
 
   const setCorner = (idx: number, nx: number, ny: number) => {
     const r = { ...rectRef.current }
-    // idx: 0 TL, 1 TR, 2 BR, 3 BL
     if (idx === 0 || idx === 3) r.x0 = Math.min(nx, r.x1 - MIN_SIZE)
     else r.x1 = Math.max(nx, r.x0 + MIN_SIZE)
     if (idx === 0 || idx === 1) r.y0 = Math.min(ny, r.y1 - MIN_SIZE)
@@ -190,8 +178,13 @@ function CropStage({
   }
 
   const onPointerDown = (e: React.PointerEvent) => {
-    ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const id = e.pointerId
+    beginPointerDrag(e, {
+      onMove: (x, y) => movePointer(id, x, y),
+      onEnd: () => endPointer(id),
+      onCancel: () => endPointer(id),
+    })
 
     if (pointers.current.size === 2) {
       const pts = [...pointers.current.values()]
@@ -218,9 +211,9 @@ function CropStage({
     }
   }
 
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (!pointers.current.has(e.pointerId)) return
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  const movePointer = (id: number, cx: number, cy: number) => {
+    if (!pointers.current.has(id)) return
+    pointers.current.set(id, { x: cx, y: cy })
     const gs = g.current
 
     if (gs.mode === 'pinch' && pointers.current.size >= 2) {
@@ -235,22 +228,20 @@ function CropStage({
     }
 
     if (gs.mode === 'corner') {
-      const { nx, ny } = imgRectNorm(e.clientX, e.clientY)
+      const { nx, ny } = imgRectNorm(cx, cy)
       setCorner(gs.corner, nx, ny)
       return
     }
 
     if (gs.mode === 'pan') {
-      const { tx, ty } = clampPan(viewRef.current.scale, gs.startTx + (e.clientX - gs.startMidX), gs.startTy + (e.clientY - gs.startMidY))
+      const { tx, ty } = clampPan(viewRef.current.scale, gs.startTx + (cx - gs.startMidX), gs.startTy + (cy - gs.startMidY))
       onView({ scale: viewRef.current.scale, tx, ty })
     }
   }
 
-  const endPointer = (e: React.PointerEvent) => {
-    pointers.current.delete(e.pointerId)
+  const endPointer = (id: number) => {
+    pointers.current.delete(id)
     if (pointers.current.size === 1) {
-      // Dropped from a pinch to one finger — re-anchor pan to the survivor so
-      // the next move doesn't jump.
       const [p] = [...pointers.current.values()]
       g.current.mode = 'pan'
       g.current.startTx = viewRef.current.tx
@@ -295,9 +286,6 @@ function CropStage({
         className="relative flex items-center justify-center overflow-hidden rounded-xl bg-black/90 select-none touch-none"
         style={{ maxHeight: '52dvh' }}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endPointer}
-        onPointerCancel={endPointer}
         onWheel={onWheel}
       >
         <div
@@ -315,11 +303,9 @@ function CropStage({
             style={{ maxHeight: '52dvh' }}
             draggable={false}
           />
-          {/* Crop outline + dimmed exterior */}
           <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1 1" preserveAspectRatio="none">
             <polygon points={points} fill="none" stroke="#63b3ed" strokeWidth={2} vectorEffect="non-scaling-stroke" />
           </svg>
-          {/* Corner handles */}
           {corners.map(([px, py], i) => (
             <div
               key={i}

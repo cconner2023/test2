@@ -1,11 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { checkLockout } from '../lib/pinService'
 
-/**
- * Shared hook for PIN lockout countdown timer.
- * Used by PinLockScreen and PinSetupPanel to avoid duplicating
- * the setInterval-based countdown logic.
- */
 export function usePinLockoutTimer() {
   const [lockout, setLockout] = useState(checkLockout())
   const [error, setError] = useState('')

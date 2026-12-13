@@ -1,8 +1,11 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
-import { PaneStack } from '@/Components/primitives/PaneStack'
+import { Check } from 'lucide-react'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
+import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
+import { FieldLabel } from '@/Components/primitives/FieldCell'
 import {
   getClinicEncryptionKey,
   updateSupervisorClinic,
@@ -45,15 +48,16 @@ export function ClinicIdentityEditPopover({
   onClose,
   onSaved,
 }: ClinicIdentityEditPopoverProps) {
-  // Unit name (initialName) is admin-owned and read-only here; supervisors edit the nickname.
   const savedNickname = useClusterDirectoryStore((s) => (clinicId ? s.entries[clinicId]?.nickname ?? '' : ''))
+  const { isMobile } = useRowDensity()
   const [nickname, setNickname] = useState(savedNickname)
   const [locationId, setLocationId] = useState<string | null>(initialLocationId)
   const [uics, setUics] = useState(initialUics.join(', '))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Re-seed on open / when underlying values change while closed
+  const row = `flex items-center gap-3 border-b border-primary/6 ${isMobile ? 'px-4 py-3' : 'px-3 py-2.5'}`
+
   useEffect(() => {
     if (isOpen) {
       setNickname(savedNickname)
@@ -63,9 +67,16 @@ export function ClinicIdentityEditPopover({
     }
   }, [isOpen, savedNickname, initialLocationId, initialUics])
 
-  const selectedLocation = useMemo(
-    () => locations.find(l => l.id === locationId) ?? null,
-    [locations, locationId],
+  const options = useMemo(
+    () => [
+      { value: '', label: 'No location' },
+      ...locations.map((l) => ({
+        value: l.id,
+        label: l.display_name,
+        hint: l.country_code,
+      })),
+    ],
+    [locations],
   )
 
   const handleSave = useCallback(async () => {
@@ -79,9 +90,6 @@ export function ClinicIdentityEditPopover({
       .map((u) => u.trim().toUpperCase())
       .filter(Boolean)
 
-    // uics / legacy-location go through the existing RPC; pass current legacy
-    // location through unchanged (supervisors edit it via picker now). Unit
-    // name is never sent — the RPC ignores it for non-dev callers anyway.
     const detailResult = await updateSupervisorClinic(
       clinicId,
       {
@@ -127,148 +135,61 @@ export function ClinicIdentityEditPopover({
     onClose()
   }, [clinicId, nickname, savedNickname, initialName, locationId, uics, initialLocation, initialLocationId, onSaved, onClose])
 
-  const buildGroups = useCallback((filterStr: string) => {
-    const q = filterStr.toLowerCase().trim()
-    const filtered = locations.filter(l => {
-      if (!q) return true
-      return (
-        l.installation.toLowerCase().includes(q) ||
-        (l.sub_area?.toLowerCase().includes(q) ?? false) ||
-        l.display_name.toLowerCase().includes(q) ||
-        l.country_code.toLowerCase() === q ||
-        (l.subdivision?.toLowerCase() === q) ||
-        (l.command?.toLowerCase().includes(q) ?? false)
-      )
-    })
-    const groups: Array<{ country: string; rows: AdminLocation[] }> = []
-    for (const row of filtered) {
-      const last = groups[groups.length - 1]
-      if (last && last.country === row.country_code) last.rows.push(row)
-      else groups.push({ country: row.country_code, rows: [row] })
-    }
-    return groups
-  }, [locations])
-
   return (
-    <PaneStack
+    <PaneSurface
       isOpen={isOpen}
-      loading={saving}
       onClose={onClose}
-      initial={{ key: 'edit' }}
+      loading={saving}
+      title="Edit cluster"
       width={360}
       maxHeight={60}
-      screens={{
-        edit: {
-          title: 'Edit cluster',
-          headerActions: !saving ? (
-            <PillButton icon={Check} label="Save" accent="success" onClick={handleSave} />
-          ) : undefined,
-          render: (_p, nav) => (
-            <div>
-              <div className="flex items-center border-b border-primary/6 px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Unit</span>
-                <span className="flex-1 text-sm text-tertiary truncate min-w-0">{initialName}</span>
-              </div>
-              <div className="flex items-center border-b border-primary/6 px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Nickname</span>
-                <input
-                  type="text"
-                  value={nickname}
-                  maxLength={NICKNAME_MAX}
-                  onChange={(e) => setNickname(e.target.value)}
-                  placeholder="Optional — shown to your and linked clusters"
-                  className="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => nav.push('pick')}
-                className="w-full flex items-center border-b border-primary/6 px-4 py-3 active:bg-primary/5 transition-colors"
-              >
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0 text-left">Location</span>
-                <span className={`flex-1 text-left text-sm truncate ${selectedLocation ? 'text-primary' : 'text-tertiary'}`}>
-                  {selectedLocation ? selectedLocation.display_name : (initialLocation || 'Select location')}
-                </span>
-                <ChevronDown size={16} className="shrink-0 text-tertiary ml-2" />
-              </button>
-              {!selectedLocation && initialLocation && (
-                <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
-                  Legacy location text — tap above to pick a canonical post.
-                </p>
-              )}
-              <div className="flex items-center px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">UICs</span>
-                <input
-                  type="text"
-                  value={uics}
-                  onChange={(e) => setUics(e.target.value.toUpperCase())}
-                  placeholder="W0ABCD, W0EFGH"
-                  className="flex-1 bg-transparent font-mono tracking-wider text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0"
-                />
-              </div>
-              {error && (
-                <div className="px-4 py-2">
-                  <ErrorPill>{error}</ErrorPill>
-                </div>
-              )}
-            </div>
-          ),
-        },
-        pick: {
-          title: 'Location',
-          searchPlaceholder: 'Search by post, country, or code...',
-          render: (_p, nav, q) => {
-            const groups = buildGroups(q)
-            if (groups.length === 0) {
-              return <p className="text-[9pt] text-tertiary text-center py-4">No locations match.</p>
-            }
-            return (
-              <div role="listbox">
-                {locationId && (
-                  <button
-                    type="button"
-                    onClick={() => { setLocationId(null); nav.pop() }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors text-[10pt] text-tertiary border-b border-primary/6"
-                  >
-                    Clear selection
-                  </button>
-                )}
-                {groups.map(g => (
-                  <div key={g.country}>
-                    <div className="px-3.5 pt-2 pb-1 text-[8pt] uppercase tracking-widest text-tertiary">
-                      {g.country}
-                    </div>
-                    {g.rows.map(l => {
-                      const sel = l.id === locationId
-                      return (
-                        <button
-                          key={l.id}
-                          type="button"
-                          role="option"
-                          aria-selected={sel}
-                          onClick={() => { setLocationId(l.id); nav.pop() }}
-                          className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between gap-2"
-                        >
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
-                              {l.installation}
-                              {l.sub_area && <span className="text-tertiary font-normal"> — {l.sub_area}</span>}
-                            </p>
-                            <p className="text-[9pt] text-tertiary mt-0.5">
-                              {[l.subdivision, l.command].filter(Boolean).join(' · ')}
-                            </p>
-                          </div>
-                          {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                        </button>
-                      )
-                    })}
-                  </div>
-                ))}
-              </div>
-            )
-          },
-        },
-      }}
-    />
+      actions={<PillButton icon={Check} label="Save" accent="success" onClick={handleSave} />}
+    >
+      <div>
+        <div className={row}>
+          <FieldLabel className="w-24">Unit</FieldLabel>
+          <span className="flex-1 text-sm text-tertiary truncate min-w-0">{initialName}</span>
+        </div>
+        <div className={row}>
+          <FieldLabel className="w-24">Nickname</FieldLabel>
+          <TextInput
+            bare
+            value={nickname}
+            maxLength={NICKNAME_MAX}
+            onChange={setNickname}
+            placeholder="Optional — shown to your and linked clusters"
+            inputClassName="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-sm min-w-0"
+          />
+        </div>
+        <PickerInput
+          searchable
+          value={locationId ?? ''}
+          onChange={(val) => setLocationId(val || null)}
+          options={options}
+          placeholder="Select location"
+          label="Location"
+        />
+        {!locationId && initialLocation && (
+          <p className={`${isMobile ? 'px-4' : 'px-3'} py-2 text-[9pt] text-tertiary border-b border-primary/6`}>
+            Legacy location: {initialLocation}. Pick a canonical post above.
+          </p>
+        )}
+        <div className={`flex items-center gap-3 ${isMobile ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
+          <FieldLabel className="w-24">UICs</FieldLabel>
+          <TextInput
+            bare
+            value={uics}
+            onChange={(val) => setUics(val.toUpperCase())}
+            placeholder="W0ABCD, W0EFGH"
+            inputClassName="flex-1 bg-transparent font-mono tracking-wider text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0"
+          />
+        </div>
+        {error && (
+          <div className={`${isMobile ? 'px-4' : 'px-3'} py-2`}>
+            <ErrorPill>{error}</ErrorPill>
+          </div>
+        )}
+      </div>
+    </PaneSurface>
   )
 }

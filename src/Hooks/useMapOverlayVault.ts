@@ -1,14 +1,3 @@
-/**
- * useMapOverlayVault — Map overlay send/delete via Signal Protocol fan-out.
- *
- * Mirrors useCalendarVault. Overlays are encrypted per-device via X3DH/
- * Double Ratchet and fanned out as a clinic self-message
- * (recipient_id = clinicId) to all clinic devices — the vault device plus
- * each member's clinic-scoped device — for EVERY target cluster: the owning
- * cluster, plus related clusters while the overlay carries tracking pins
- * (target_clinic_ids; see useMapOverlayWrite). Signal fns are called in a loop
- * only — not a signal/* refactor.
- */
 
 import { useCallback } from 'react'
 import { useAuth } from './useAuth'
@@ -31,14 +20,6 @@ import { fanOutToClinics, type FanOutOutcome } from '../lib/clinicFanOut'
 
 const logger = createLogger('MapOverlayVault')
 
-/**
- * Seal `serialized` into every target cluster's vault + member devices. One
- * originId is shared across every cluster batch (so the stored originId
- * resolves pair-clean in any cluster holding a copy). A failure in one
- * cluster doesn't abort the rest; succeeds if at least one batch landed.
- * Foreign clusters seal fine — encryption uses their PUBLIC bundles, no
- * membership needed (same as the calendar / property cross-cluster fan).
- */
 async function fanOutDetailed(userId: string | null, targets: string[], serialized: string, what: string, originId?: string): Promise<{ originId: string; outcome: FanOutOutcome } | null> {
   if (targets.length === 0 || !userId) return null
   const localDeviceId = useMessagingStore.getState().localDeviceId
@@ -54,11 +35,6 @@ async function fanOut(userId: string | null, targets: string[], serialized: stri
   return r && r.outcome.landed.length > 0 ? r.originId : null
 }
 
-/**
- * Target set, in priority order: explicit `fanTo` (edits whose fan set is the
- * union of old + new targets) → the payload's `target_clinic_ids` → the
- * owning cluster → the active cluster.
- */
 function resolveTargets(activeClinicId: string | null, fanTo: string[] | undefined, stamped: string[] | undefined, owner: string | undefined): string[] {
   if (fanTo && fanTo.length > 0) return Array.from(new Set(fanTo))
   if (stamped && stamped.length > 0) return Array.from(new Set(stamped))
@@ -129,9 +105,6 @@ async function runOverlayDrain(): Promise<void> {
     const result = await fanOutDetailed(userId, fanNow, serializeContent(content), 'map overlay', stableOriginId)
     if (!result || result.outcome.landed.length === 0) continue
     const { originId, outcome } = result
-    // If the overlay was deleted while this send was in flight, fan-out
-    // a matching 'd' so the vault pair-cleans the freshly sent 'c' on
-    // the next replay pass.
     if (getOverlayTombstones().has(item.id)) {
       sendOverlayVault(userId, activeClinicId, 'd', {
         id: item.id,
@@ -175,40 +148,16 @@ export function drainPendingOverlaySends(): Promise<void> {
   return overlayDrainInflight
 }
 
-// ---- Hook ----
 
 interface UseMapOverlayVaultResult {
-  /** True when the hook has enough context to send (clinic + userId + deviceId). */
   ready: boolean
-  /**
-   * Encrypt and send a map overlay action via Signal fan-out. Returns the
-   * originId on success.
-   *
-   * Fan-out targets: `fanTo` when given (union of old + new targets on an
-   * edit), else `data.target_clinic_ids`, else `data.clinic_id`, else the
-   * active clinic. One originId shared across every cluster batch.
-   */
   sendOverlay: (action: 'c' | 'u' | 'd', data: MapOverlayPayload, fanTo?: string[]) => Promise<string | null>
-  /**
-   * Per-feature sibling of sendOverlay — fans out a single OverlayFeature so
-   * incremental edits don't re-encrypt the whole overlay for every recipient.
-   * Returns the originId on success so callers can pair-clean a prior c/u for
-   * the same feature when this one supersedes it.
-   *
-   * Fan-out targets: `fanTo` when given (the overlay's target_clinic_ids), else
-   * `data.clinic_id`, else the active clinic.
-   */
   sendFeature: (action: 'c' | 'u' | 'd', data: MapFeaturePayload, fanTo?: string[]) => Promise<string | null>
-  /** Hard-delete vault messages by origin ID. Caller passes the clinic that owns the vault. */
   deleteOverlayMessages: (originIds: string[], clinicId: string) => Promise<void>
 }
 
 export function useMapOverlayVault(): UseMapOverlayVaultResult {
   const { clinicId, supervisingClinicId, user } = useAuth()
-  // Mirror the calendar / messaging convention: when a supervisor is
-  // operating-as a loan clinic, the vault fan-out must land on THAT clinic's
-  // vault, not the home clinic. Callers that pass `data.clinic_id` win;
-  // unscoped callers fall back to the active clinic.
   const activeClinicId = supervisingClinicId ?? clinicId
   const userId = user?.id ?? null
 

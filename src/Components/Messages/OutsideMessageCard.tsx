@@ -10,28 +10,14 @@ interface Props {
   onLongPress?: (x: number, y: number, rect?: DOMRect, html?: string) => void
 }
 
-/**
- * Outside→cluster one-way message — rendered as a normal inbound chat bubble:
- * sender name as the header, the note as the message body. No icon, no timestamp.
- * Authored by the `outside-message-submit` edge fn as a real per-device SYSTEM
- * Signal envelope, so the body is already decrypted by the normal group pipeline
- * (parseMessageContent t:'om') by the time it reaches here — no unseal, no
- * per-clinic key. Delete/Copy ride the existing long-press context menu.
- */
 export function OutsideMessageCard({ content, messageId, onLongPress }: Props) {
-  // Snapshot the bubble's rect + markup so the lifted menu clones the whole card
-  // (text included) instead of opening cloneless at the cursor/icon.
   const rowRef = useRef<HTMLDivElement>(null)
   const captureCard = useCallback((): { rect?: DOMRect; html?: string } => {
     const el = rowRef.current
     if (!el) return {}
     return { rect: el.getBoundingClientRect(), html: el.outerHTML }
   }, [])
-  // Touch long-press opens the context menu (Delete/Copy) on mobile — desktop
-  // gets it via onContextMenu. iOS Safari can't rely on onContextMenu alone.
   const longPress = useLongPress((x, y) => { const s = captureCard(); onLongPress?.(x, y, s.rect, s.html) })
-  // Desktop hover ellipsis — lifts the whole card (matching MessageBubble), not
-  // a cloneless menu anchored to the icon.
   const onEllipsis = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -51,7 +37,6 @@ export function OutsideMessageCard({ content, messageId, onLongPress }: Props) {
         onTouchEnd={longPress.onTouchEnd}
         onTouchCancel={longPress.onTouchCancel}
       >
-        {/* In-bubble sender header — name + separator, like a group chat bubble. */}
         <div className="pb-1.5 mb-1.5 border-b border-current/10">
           <span className="text-[9pt] font-semibold text-themeblue2 truncate">
             {content.requester_name || 'Outside sender'}

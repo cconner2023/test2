@@ -83,8 +83,8 @@ interface MapViewProps {
   myLocationShared?: boolean;
 }
 
-const DEFAULT_CENTER: [number, number] = [38.8977, -77.0365];
-const DEFAULT_ZOOM = 13;
+export const DEFAULT_CENTER: [number, number] = [38.8977, -77.0365];
+export const DEFAULT_ZOOM = 13;
 const TEMP_COLOR = '#2563EB';
 const MEASURE_COLOR = '#F59E0B';
 const PITCH_3D = 60;

@@ -26,6 +26,35 @@ export type ShellSearchScope =
     | 'guide'
     | 'settings'
 
+export type MapSearchFacet = 'pins' | 'address' | 'mgrs' | 'latlng'
+
+export const MAP_FACETS: readonly MapSearchFacet[] = ['pins', 'address', 'mgrs', 'latlng']
+
+export const MAP_FACET_LABEL: Record<MapSearchFacet, string> = {
+    pins: 'Pins',
+    address: 'Address',
+    mgrs: 'MGRS',
+    latlng: 'Lat/Long',
+}
+
+export const MAP_FACET_HINT: Record<MapSearchFacet, string> = {
+    pins: 'Every pin on the map',
+    address: 'Street, city, or place',
+    mgrs: 'Grid, from the map centre',
+    latlng: 'Decimal or degrees',
+}
+
+export const MAP_FACET_PLACEHOLDER: Record<MapSearchFacet, string> = {
+    pins: 'Pin or overlay name',
+    address: 'Street, city, place',
+    mgrs: '18S UJ 2337 0649',
+    latlng: '38.89767, -77.03655',
+}
+
+export function isCoordFacet(facet: MapSearchFacet | null): boolean {
+    return facet === 'mgrs' || facet === 'latlng'
+}
+
 export const DOMAIN_TYPES: Record<SearchDomain, readonly SearchResultKind[]> = {
     clinical: ['category', 'CC', 'DDX', 'training', 'medication', 'screener', 'calculator'],
     kb: ['kb-entry'],

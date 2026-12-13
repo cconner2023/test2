@@ -1,17 +1,3 @@
-/**
- * IndexedDB persistence for clinic device Signal Protocol key material.
- *
- * Separate database from the personal signal store (adtmc-signal-store)
- * to isolate clinic device crypto state.
- *
- * Database: adtmc-clinic-signal-store
- * Stores:
- *   localIdentity  - Clinic device identity key pairs (single record, key="self")
- *   preKeys        - One-time pre-key pairs (keyed by keyId)
- *   signedPreKeys  - Signed pre-key pairs (keyed by keyId)
- *   peerIdentities - Known peer identity public keys (keyed by identityKey)
- *   sessions       - Double Ratchet session state (keyed by sessionKey)
- */
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../../Utilities/Logger'
@@ -26,27 +12,26 @@ import type {
 
 const logger = createLogger('ClinicSignalKeyStore')
 
-// ---- Database Schema ----
 
 interface ClinicSignalDB extends DBSchema {
   localIdentity: {
-    key: string               // always "self"
+    key: string
     value: StoredLocalIdentity
   }
   preKeys: {
-    key: number               // keyId
+    key: number
     value: StoredPreKey
   }
   signedPreKeys: {
-    key: number               // keyId
+    key: number
     value: StoredSignedPreKey
   }
   peerIdentities: {
-    key: string               // identityKey: `${userId}:${deviceId}`
+    key: string
     value: StoredPeerIdentity
   }
   sessions: {
-    key: string               // sessionKey: `${peerId}:${peerDeviceId}`
+    key: string
     value: StoredSession
     indexes: { 'by-peerId': string }
   }
@@ -71,7 +56,6 @@ export const { getDb, destroy: destroyClinicSignalDb } = createIdbSingleton<Clin
   },
 )
 
-// ---- Local Identity ----
 
 export async function loadLocalIdentity(): Promise<StoredLocalIdentity | null> {
   try {
@@ -89,7 +73,6 @@ export async function saveLocalIdentity(identity: StoredLocalIdentity): Promise<
   await db.put('localIdentity', identity, LOCAL_IDENTITY_KEY)
 }
 
-// ---- Pre-Keys ----
 
 export async function loadPreKey(keyId: number): Promise<StoredPreKey | null> {
   try {
@@ -130,7 +113,6 @@ export async function getAllPreKeyIds(): Promise<number[]> {
   }
 }
 
-// ---- Signed Pre-Keys ----
 
 export async function loadSignedPreKey(keyId: number): Promise<StoredSignedPreKey | null> {
   try {
@@ -170,7 +152,6 @@ export async function loadLatestSignedPreKey(): Promise<StoredSignedPreKey | nul
   }
 }
 
-// ---- Peer Identities ----
 
 export async function loadPeerIdentity(identityKey: string): Promise<StoredPeerIdentity | null> {
   try {
@@ -188,7 +169,6 @@ export async function savePeerIdentity(peer: StoredPeerIdentity): Promise<void> 
   await db.put('peerIdentities', peer, peer.identityKey)
 }
 
-// ---- Sessions ----
 
 export async function loadSession(sessionKey: string): Promise<StoredSession | null> {
   try {
@@ -227,7 +207,6 @@ export async function loadSessionsForPeer(peerId: string): Promise<StoredSession
   }
 }
 
-// ---- Cleanup ----
 
 export async function clearClinicSignalStore(): Promise<void> {
   try {

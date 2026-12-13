@@ -1,13 +1,3 @@
-/**
- * Encrypted outbound message queue (IndexedDB).
- *
- * Stores messages that couldn't be sent due to network failure.
- * Payload is encrypted at rest using encryptString/decryptString
- * from secureStorage (same AES-GCM key as messageStore).
- *
- * Database: adtmc-outbound-queue
- * Store: queue (keyed by message id)
- */
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../../Utilities/Logger'
@@ -19,26 +9,24 @@ import { serverNowIso } from '../serverClock'
 
 const logger = createLogger('OutboundQueue')
 
-// ---- Stored Shape ----
 
 export interface OutboundQueueEntry {
-  id: string              // crypto.randomUUID() — client-generated
-  senderId?: string       // optional (used only for notification skip check)
+  id: string
+  senderId?: string
   recipientId: string
   senderDeviceId: string | null
   recipientDeviceId: string | null
-  groupId: string | null  // set for group messages
-  originId?: string | null // shared fan-out UUID (deletes/receipts/read-sync match on it); absent on pre-fix entries
+  groupId: string | null
+  originId?: string | null
   messageType: SignalMessageType
-  payload: string         // encrypted via encryptString()
-  createdAt: string       // ISO timestamp
+  payload: string
+  createdAt: string
   status: 'pending' | 'sending' | 'failed'
   retryCount: number
-  batchId: string | null  // groups fan-out entries
-  silent?: boolean        // suppress push notification on flush (e.g. calendar events)
+  batchId: string | null
+  silent?: boolean
 }
 
-// ---- Database Schema ----
 
 export interface PendingVaultSend {
   id: string
@@ -56,7 +44,7 @@ export interface PendingVaultSend {
 
 interface OutboundQueueDB extends DBSchema {
   queue: {
-    key: string // entry id
+    key: string
     value: OutboundQueueEntry
     indexes: {
       'by-status': string
@@ -91,9 +79,7 @@ const { getDb, destroy: destroyQueueDb } = createIdbSingleton<OutboundQueueDB>(
   },
 )
 
-// ---- Enqueue ----
 
-/** Queue a single message for offline delivery. */
 export async function enqueue(params: SendMessageParams): Promise<void> {
   try {
     const encPayload = await encryptString(JSON.stringify(params.payload))
@@ -123,7 +109,6 @@ export async function enqueue(params: SendMessageParams): Promise<void> {
   }
 }
 
-/** Queue a batch of fan-out messages for offline delivery. */
 export async function enqueueBatch(params: SendBatchParams): Promise<void> {
   try {
     const batchId = crypto.randomUUID()
@@ -158,9 +143,7 @@ export async function enqueueBatch(params: SendBatchParams): Promise<void> {
   }
 }
 
-// ---- Dequeue ----
 
-/** Read all pending entries, decrypt payloads, and return as SendMessageParams. */
 export async function dequeueAll(): Promise<SendMessageParams[]> {
   try {
     const db = await getDb()
@@ -195,9 +178,7 @@ export async function dequeueAll(): Promise<SendMessageParams[]> {
   }
 }
 
-// ---- Status Updates ----
 
-/** Mark entries as sent (removes them from the queue). */
 export async function markSent(ids: string[]): Promise<void> {
   try {
     const db = await getDb()
@@ -210,7 +191,6 @@ export async function markSent(ids: string[]): Promise<void> {
   }
 }
 
-/** Mark entries as failed and increment retry count. */
 export async function markFailed(ids: string[]): Promise<void> {
   try {
     const db = await getDb()
@@ -221,8 +201,6 @@ export async function markFailed(ids: string[]): Promise<void> {
       if (entry) {
         entry.status = 'failed'
         entry.retryCount += 1
-        // Reset to pending so the next flush attempt picks it up
-        // (unless retry count is too high)
         if (entry.retryCount < 10) {
           entry.status = 'pending'
         }
@@ -236,7 +214,6 @@ export async function markFailed(ids: string[]): Promise<void> {
   }
 }
 
-// ---- Vault-pending (recipient has no vault yet) ----
 
 const PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const PENDING_MAX_ATTEMPTS = 120
@@ -311,9 +288,7 @@ export async function bumpVaultPending(ids: string[]): Promise<void> {
   }
 }
 
-// ---- Cleanup ----
 
-/** Wipe all queued messages. Called on sign-out. */
 export async function clearOutboundQueue(): Promise<void> {
   try {
     const db = await getDb()
@@ -325,10 +300,6 @@ export async function clearOutboundQueue(): Promise<void> {
   }
 }
 
-/**
- * Aggressively destroy the entire outbound queue database.
- * Closes the connection, deletes the DB, and resets module state.
- */
 export async function destroyOutboundQueue(): Promise<void> {
   logger.info('Destroyed outbound queue database')
   await destroyQueueDb()

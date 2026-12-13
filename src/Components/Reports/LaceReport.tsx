@@ -1,4 +1,3 @@
-// src/Components/Reports/LaceReport.tsx
 import { useState } from 'react'
 import { Copy, Download, Printer, Plus, X } from 'lucide-react'
 import { ActionButton } from '@/Components/primitives/ActionButton'
@@ -116,7 +115,6 @@ export function LaceReport() {
   return (
     <div className="space-y-4 px-4 py-4">
 
-      {/* Header — Unit + DTG */}
       <SectionCard>
         <div className={rowCx}>
           <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-16 shrink-0">Unit</span>
@@ -140,7 +138,6 @@ export function LaceReport() {
         </div>
       </SectionCard>
 
-      {/* L — Liquids */}
       <Section title="L — Liquids" className="mb-0">
         <SectionCard>
           <div className={rowCx}>
@@ -178,7 +175,6 @@ export function LaceReport() {
         </SectionCard>
       </Section>
 
-      {/* A — Ammunition */}
       <Section title="A — Ammunition" className="mb-0">
         <SectionCard>
           {DEFAULT_AMMO_TYPES.map((type, i) => (
@@ -209,7 +205,6 @@ export function LaceReport() {
         </SectionCard>
       </Section>
 
-      {/* C — Casualties */}
       <Section title="C — Casualties" className="mb-0">
         <SectionCard>
           <div className={rowCx}>
@@ -263,7 +258,6 @@ export function LaceReport() {
         </SectionCard>
       </Section>
 
-      {/* E — Equipment */}
       <Section title="E — Equipment" className="mb-0">
         <SectionCard>
           {report.equipment.length === 0 && (
@@ -316,7 +310,6 @@ export function LaceReport() {
         </button>
       </Section>
 
-      {/* Notes + export */}
       <Section title="Notes" className="mb-0">
         <SectionCard>
           <TextArea

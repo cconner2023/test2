@@ -48,7 +48,7 @@ function startOfLocalDay(): number {
 
 export function rollupEncounterReads(
   events: AuditEvent[],
-  soldierIds: Set<string> | null = null,
+  soldierIds: Set<string> | null,
 ): EncounterRollup {
   const catMap = buildAlgorithmCategoryMap()
   const nameMap = new Map(listAllAlgorithms().map(a => [a.id, a.name]))

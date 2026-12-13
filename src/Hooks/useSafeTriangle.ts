@@ -9,16 +9,6 @@ function inTriangle(p: Pt, a: Pt, b: Pt, c: Pt) {
   return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))
 }
 
-/**
- * Safe-triangle hover intent for an interactive hover card beside its trigger
- * (the collapsed rail's note card). After the pointer leaves the trigger, the
- * card stays open while the pointer travels inside the triangle from the exit
- * point to the card's near edge, or rests on the card or trigger. Leaving that
- * area, leaving the card, or stalling short of it closes the card.
- *
- * `track` goes on the trigger's mouseleave; `holds(point)` tells other triggers
- * the pointer is mid-aim so they don't steal the card; `cancel` on reopen/close.
- */
 export function useSafeTriangle(cardRef: RefObject<HTMLElement | null>, onClose: () => void, stallMs = 300) {
   const closeRef = useRef(onClose)
   useEffect(() => { closeRef.current = onClose }, [onClose])
@@ -45,7 +35,6 @@ export function useSafeTriangle(cardRef: RefObject<HTMLElement | null>, onClose:
       if (!card) return false
       if (inRect(p, card) || inRect(p, trigger)) return true
       if (onCard) return false
-      // Near edge = whichever vertical edge faces the trigger.
       const x = card.left >= trigger.right ? card.left : card.right
       return inTriangle(p, apex, { x, y: card.top }, { x, y: card.bottom })
     }

@@ -18,15 +18,6 @@ const OUTCOME_LABEL: Record<OncallCallContent['outcome'], string> = {
   voicemail: 'Voicemail',
 }
 
-/**
- * Resolved on-call call record — rendered as a normal inbound chat bubble:
- * requester name as the header, the outcome (+ duration) as the message body.
- * No decorative outcome icon, no timestamp — it reads like any other message.
- * For a voicemail it plays the E2E-encrypted audio: download the ciphertext blob
- * from the message-attachments bucket and decrypt with the AES key carried inside
- * the envelope (same path as an internal voice message). Delete/Copy ride the
- * existing long-press context menu.
- */
 export function OncallCallCard({ content, messageId, onLongPress }: Props) {
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -47,7 +38,6 @@ export function OncallCallCard({ content, messageId, onLongPress }: Props) {
     try {
       const res = await downloadDecryptedAttachment(vm.path, vm.key, vm.store, vm.mime)
       if (!res.ok) { setError(true); return null }
-      // Tag the decrypted bytes with the recorded mime so <audio> can play them.
       const blob = new Blob([await res.data.arrayBuffer() as BlobPart], { type: vm.mime || 'audio/webm' })
       const url = URL.createObjectURL(blob)
       setAudioUrl(url)
@@ -60,8 +50,6 @@ export function OncallCallCard({ content, messageId, onLongPress }: Props) {
     }
   }, [audioUrl, content])
 
-  // Snapshot the bubble's rect + markup so the lifted menu clones the whole card
-  // (text included) instead of opening cloneless at the cursor/icon.
   const rowRef = useRef<HTMLDivElement>(null)
   const captureCard = useCallback((): { rect?: DOMRect; html?: string } => {
     const el = rowRef.current
@@ -69,12 +57,8 @@ export function OncallCallCard({ content, messageId, onLongPress }: Props) {
     return { rect: el.getBoundingClientRect(), html: el.outerHTML }
   }, [])
 
-  // Touch long-press opens the context menu (Delete/Copy) on mobile — desktop
-  // gets it via onContextMenu. iOS Safari can't rely on onContextMenu alone.
   const longPress = useLongPress((x, y) => { const s = captureCard(); onLongPress?.(x, y, s.rect, s.html) })
 
-  // Desktop hover ellipsis — lifts the whole card (matching MessageBubble), not
-  // a cloneless menu anchored to the icon.
   const onEllipsis = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -88,7 +72,6 @@ export function OncallCallCard({ content, messageId, onLongPress }: Props) {
     if (el && !el.paused) { el.pause(); setPlaying(false); return }
     const url = await prepare()
     if (!url) return
-    // wait a tick for the <audio> src to bind
     requestAnimationFrame(() => {
       const a = audioRef.current
       if (a) { a.play().then(() => setPlaying(true)).catch(() => setError(true)) }
@@ -107,7 +90,6 @@ export function OncallCallCard({ content, messageId, onLongPress }: Props) {
         onTouchEnd={longPress.onTouchEnd}
         onTouchCancel={longPress.onTouchCancel}
       >
-        {/* In-bubble sender header — name + separator, like a group chat bubble. */}
         <div className="pb-1.5 mb-1.5 border-b border-current/10">
           <span className="text-[9pt] font-semibold text-themeblue2 truncate">
             {content.requester_name || 'Outside caller'}

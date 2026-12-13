@@ -1,6 +1,3 @@
-/**
- * Shared AES-256-GCM encrypt/decrypt with 12-byte IV prepend.
- */
 export async function aesGcmEncrypt(
   key: CryptoKey,
   plaintext: Uint8Array,

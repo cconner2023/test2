@@ -1,5 +1,3 @@
-// Utilities/tc3MarkerCatalog.ts
-// Single source of truth for what can be placed on the TC3 body diagram.
 
 import type {
   BodyRegion,
@@ -12,24 +10,16 @@ import type {
 } from '../Types/TC3Types'
 import { getBodyRegion } from './bodyRegionMap'
 
-/** Coarse region class a treatment is allowed on. No `regions` = anywhere. */
 export type RegionClass = 'head' | 'neck' | 'thorax' | 'torso' | 'extremity' | 'junctional'
 
 export interface MarkerCatalogItem {
-  /** Stable menu key — unique across the whole catalog. */
   id: string
   kind: MarkerKind
-  /** MARCH section this treatment belongs to — prefixes its menu row. */
   letter?: 'M' | 'A' | 'R' | 'C' | 'H'
-  /** Regions this item may be placed on. Omitted = anywhere on the figure. */
   regions?: RegionClass[]
-  /** Value stored on the marker's `code`. */
   code: string
-  /** Full name, shown in the context menu and the editor title. */
   label: string
-  /** Mono leader-line code on the figure. */
   short: string
-  /** Secondary line in the context menu (dose · route, volume). */
   sub?: string
   dose?: string
   volume?: string
@@ -45,7 +35,6 @@ export interface MarkerTypeGroup {
   items: MarkerCatalogItem[]
 }
 
-/* ── Injuries ─────────────────────────────────────────────────────────────── */
 
 const INJURIES: MarkerCatalogItem[] = [
   { id: 'inj:GSW', kind: 'injury', code: 'GSW', label: 'Gunshot wound', short: 'GSW' },
@@ -57,13 +46,7 @@ const INJURIES: MarkerCatalogItem[] = [
   { id: 'inj:other', kind: 'injury', code: 'other', label: 'Other injury', short: 'OTH' },
 ]
 
-/* ── Treatments — MARCH ───────────────────────────────────────────────────── */
 
-/** Treatment IS the MARCH axis. C lives in its own two menu types (Intervention
- *  for IV/IO access, Fluid / blood for products), so this set is M · A · R · H.
- *  `code` doubles as the march field key for the flag-backed rows (npa, cric,
- *  ett, supraglottic, chinLift, chestTube, o2, splint, eyeShield, hypothermia) —
- *  the store derives those booleans from the pins that carry them. */
 const TREATMENTS: MarkerCatalogItem[] = [
   { id: 'tx:tourniquet', kind: 'treatment', letter: 'M', code: 'tourniquet', label: 'Tourniquet', short: 'TQ', regions: ['extremity', 'junctional'] },
   { id: 'tx:hemostatic', kind: 'treatment', letter: 'M', code: 'hemostatic', label: 'Hemostatic dressing', short: 'HEM', dressingType: 'Hemostatic' },
@@ -85,10 +68,8 @@ const TREATMENTS: MarkerCatalogItem[] = [
   { id: 'tx:splint', kind: 'treatment', letter: 'H', code: 'splint', label: 'Splint', short: 'SPLINT', regions: ['extremity', 'junctional'] },
 ]
 
-/** Airway pins — these are the codes whose `detail` feeds march.airway.airwayType. */
 export const AIRWAY_CODES = ['chinLift', 'npa', 'supraglottic', 'cric', 'ett']
 
-/** O2 delivery methods — an O2 pin's `detail` feeds march.respiration.o2Method. */
 export const O2_METHODS = ['Nasal cannula', 'NRB mask', 'BVM', 'Ventilator', 'Blow-by']
 
 export function isAirwayMarker(m: TC3Marker): boolean {
@@ -99,14 +80,12 @@ export function isO2Marker(m: TC3Marker): boolean {
   return m.kind === 'treatment' && m.code === 'o2'
 }
 
-/* ── Interventions — access established AT the site ───────────────────────── */
 
 const INTERVENTIONS: MarkerCatalogItem[] = [
   { id: 'acc:IV', kind: 'intervention', code: 'IV', label: 'IV access', short: 'IV', gauge: '18g' },
   { id: 'acc:IO', kind: 'intervention', code: 'IO', label: 'IO access', short: 'IO', gauge: '15g' },
 ]
 
-/* ── Medications ──────────────────────────────────────────────────────────── */
 
 const MED_CATALOG: { name: string; dose: string; route: MedRoute; category: MedCategory; short: string }[] = [
   { name: 'Ketamine', dose: '50mg', route: 'IV', category: 'Analgesic', short: 'KET' },
@@ -134,7 +113,6 @@ const MEDS: MarkerCatalogItem[] = MED_CATALOG.map((m) => ({
   medCategory: m.category,
 }))
 
-/* ── Fluids + blood products ──────────────────────────────────────────────── */
 
 const FLUID_CATALOG: { kind: MarkerKind; name: string; volume: string; short: string }[] = [
   { kind: 'blood', name: 'Whole Blood', volume: '1 unit', short: 'WB' },
@@ -158,9 +136,7 @@ const FLUIDS: MarkerCatalogItem[] = FLUID_CATALOG.map((f) => ({
   route: 'IV' as MedRoute,
 }))
 
-/* ── Menu ─────────────────────────────────────────────────────────────────── */
 
-/** First level of the place/edit context menu; `items` is the second level. */
 export const MARKER_TYPES: MarkerTypeGroup[] = [
   { key: 'injury', label: 'Injury', items: INJURIES },
   { key: 'treatment', label: 'Treatment', items: TREATMENTS },
@@ -171,12 +147,10 @@ export const MARKER_TYPES: MarkerTypeGroup[] = [
 
 const ALL_ITEMS: MarkerCatalogItem[] = MARKER_TYPES.flatMap((g) => g.items)
 
-/** The group a marker's kind belongs to — fluid and blood share one group. */
 export function groupKeyForKind(kind: MarkerKind): string {
   return kind === 'blood' ? 'fluid' : kind
 }
 
-/** Catalog row a marker came from, matched on the fields the menu set. */
 export function catalogItemFor(m: TC3Marker): MarkerCatalogItem | undefined {
   return ALL_ITEMS.find(
     (it) =>
@@ -210,10 +184,6 @@ function regionClasses(region: BodyRegion | ''): Set<RegionClass> {
   return out
 }
 
-/** Second-level items for a type group, hard-scoped by region where it matters —
- *  a tourniquet only on a limb, a cric only on the neck, a chest seal only on the
- *  thorax. A tap that lands outside every mapped region scopes to nothing, so it
- *  offers the whole set rather than an empty menu. */
 export function itemsForGroup(key: string, region: BodyRegion | ''): MarkerCatalogItem[] {
   const group = MARKER_TYPES.find((g) => g.key === key)
   if (!group) return []
@@ -222,11 +192,7 @@ export function itemsForGroup(key: string, region: BodyRegion | ''): MarkerCatal
   return group.items.filter((it) => !it.regions || it.regions.some((r) => classes.has(r)))
 }
 
-/* ── Marker construction ──────────────────────────────────────────────────── */
 
-/** A pin for a catalog item at a point on the figure. `dateTime` is the caller's
- *  (the diagram snaps it to the nearest half hour so the time picker can render
- *  an exactly matching option). */
 export function markerFromItem(
   item: MarkerCatalogItem,
   x: number,
@@ -259,8 +225,6 @@ export function markerFromItem(
   }
 }
 
-/** Where a product pin sits on the line it ran through — stacked above it, so a
- *  second unit of blood through the same IV does not land on the first. */
 export function stackOnAccess(
   access: TC3Marker,
   markers: TC3Marker[],
@@ -270,7 +234,6 @@ export function stackOnAccess(
   return { x: access.x, y: Math.max(0, access.y - stacked * 1.6), bodyRegion: access.bodyRegion }
 }
 
-/** Swap what a pin holds, keeping its place, time and note. */
 export function applyItemToMarker(item: MarkerCatalogItem): Partial<TC3Marker> {
   return {
     kind: item.kind,
@@ -286,9 +249,7 @@ export function applyItemToMarker(item: MarkerCatalogItem): Partial<TC3Marker> {
   }
 }
 
-/* ── Labels ───────────────────────────────────────────────────────────────── */
 
-/** Full name of what the pin holds — context-menu row, editor title. */
 export function markerLabel(m: TC3Marker): string {
   const item = catalogItemFor(m)
   if (item) return item.label
@@ -298,7 +259,6 @@ export function markerLabel(m: TC3Marker): string {
   return m.code || 'Marker'
 }
 
-/** Detail line under the name — dose · route, volume, gauge, TQ type. */
 export function markerDetail(m: TC3Marker): string {
   switch (m.kind) {
     case 'med':
@@ -317,7 +277,6 @@ export function markerDetail(m: TC3Marker): string {
   }
 }
 
-/** Shape code on the figure — see Pin in TC3BodyDiagramSvg. */
 export type MarkerGlyph = 'injury' | 'tq' | 'treatment' | 'intervention' | 'med' | 'fluid'
 
 export function markerGlyph(m: TC3Marker): MarkerGlyph {

@@ -1,11 +1,13 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useMemo } from 'react';
 import { Check, Plus, GripVertical, RotateCcw, Trash2, ChevronLeft, ChevronRight, Activity, Type } from 'lucide-react';
-import { SearchInput } from '@/Components/primitives/SearchInput';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { ListItemRow } from '@/Components/primitives/ListItemRow';
 import { EmptyState } from '@/Components/primitives/EmptyState';
+import { SectionHeader } from '@/Components/primitives/Section';
+import { SectionMenu } from '@/Components/primitives/SectionMenu';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
-import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
+import type { ContextMenuItem, MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu';
+import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import { ExamBlockPreview, addCustomFinding, removeCustomFinding } from '../ExamBlockPreview';
 import { TextSectionEditor } from './ProviderPaneSections';
 import { VitalSignsCalculator } from '../VitalSignsCalculator';
@@ -23,6 +25,7 @@ import {
 } from '../../Data/PhysicalExamData';
 import type { MasterPEBlock, PEBlock, Laterality } from '../../Data/PhysicalExamData';
 import type { PEState, PEItemState } from '../../Types/PETypes';
+import { beginPointerDrag } from '@/Utilities/GestureUtils';
 
 export function defaultItemState(): PEItemState {
   return { status: 'not-examined', selectedNormals: [], selectedAbnormals: [], specifyDetails: {}, findings: '' };
@@ -99,64 +102,40 @@ function summarize(block: PEBlock, state: PEItemState): { normals: string[]; abn
   return { normals, abnormals };
 }
 
-function PESystemSelector({ selectedKeys, onToggle }: {
-  selectedKeys: string[];
-  onToggle: (key: string) => void;
-}) {
-  const [filter, setFilter] = useState('');
-  const lc = filter.trim().toLowerCase();
-  const tl = lc ? MASTER_BLOCKS_TOP_LEVEL.filter(b => b.label.toLowerCase().includes(lc)) : MASTER_BLOCKS_TOP_LEVEL;
-  const childMatch = lc ? MSK_CHILD_KEYS.filter(k => MASTER_BLOCK_LIBRARY[k]?.label.toLowerCase().includes(lc)) : [];
-  const showMsk = tl.some(b => b.key === 'msk') || childMatch.length > 0;
-  const blocks = showMsk && !tl.some(b => b.key === 'msk') ? [...tl, MASTER_BLOCK_LIBRARY['msk']!] : tl;
+function peSystemPickerSpec(selectedKeys: string[], onToggleSystem: (key: string) => void): SearchLevelSpec {
+  const sel = new Set(selectedKeys);
+  return {
+    title: 'Systems',
+    placeholder: 'Search systems',
+    emptyText: 'No system matches',
+    rowVariant: 'personnel',
+    multi: true,
+    rows: (filter: string) => {
+      const lc = filter.trim().toLowerCase();
+      const tl = lc ? MASTER_BLOCKS_TOP_LEVEL.filter(b => b.label.toLowerCase().includes(lc)) : MASTER_BLOCKS_TOP_LEVEL;
+      const childMatch = lc ? MSK_CHILD_KEYS.filter(k => MASTER_BLOCK_LIBRARY[k]?.label.toLowerCase().includes(lc)) : [];
+      const hasMsk = tl.some(b => b.key === 'msk');
+      const blocks = !hasMsk && childMatch.length > 0 ? [...tl, MASTER_BLOCK_LIBRARY['msk']!] : tl;
+      const rows: MenuCardRow[] = [];
+      for (const block of blocks) {
+        if (!block) continue;
+        rows.push({ id: block.key, label: block.label, selected: sel.has(block.key) });
+        if (block.key !== 'msk' || !sel.has('msk')) continue;
+        for (const childKey of MSK_CHILD_KEYS) {
+          const child = MASTER_BLOCK_LIBRARY[childKey];
+          if (!child) continue;
+          if (lc && !child.label.toLowerCase().includes(lc)) continue;
+          rows.push({ id: childKey, label: child.label, sub: 'Musculoskeletal', selected: sel.has(childKey) });
+        }
+      }
+      return rows;
+    },
+    onPick: (row: MenuCardRow) => onToggleSystem(row.id),
+  };
+}
 
-  return (
-    <div>
-      <div className="px-1 pb-2">
-        <SearchInput value={filter} onChange={setFilter} placeholder="Search systems" className="w-full" />
-      </div>
-      <div className="flex flex-col py-1">
-        {blocks.map(block => {
-          if (!block) return null;
-          const selected = selectedKeys.includes(block.key);
-          return (
-            <div key={block.key}>
-              <button
-                type="button"
-                onClick={() => onToggle(block.key)}
-                className={`group w-full flex items-center gap-2 py-2 pl-4 pr-4 text-left transition-colors border-l-2 ${
-                  selected ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
-                }`}
-              >
-                <span className="flex-1 min-w-0 text-[10pt] font-medium text-primary truncate">{block.label}</span>
-                {selected && <Check size={15} strokeWidth={2.5} className="shrink-0 text-themeblue3" />}
-              </button>
-              {block.key === 'msk' && selected && MSK_CHILD_KEYS
-                .filter(k => !lc || MASTER_BLOCK_LIBRARY[k]?.label.toLowerCase().includes(lc))
-                .map(childKey => {
-                  const child = MASTER_BLOCK_LIBRARY[childKey];
-                  if (!child) return null;
-                  const childSel = selectedKeys.includes(childKey);
-                  return (
-                    <button
-                      key={childKey}
-                      type="button"
-                      onClick={() => onToggle(childKey)}
-                      className={`group w-full flex items-center gap-2 py-2 pl-8 pr-4 text-left transition-colors border-l-2 ${
-                        childSel ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
-                      }`}
-                    >
-                      <span className="flex-1 min-w-0 text-[9pt] font-medium text-secondary truncate">{child.label}</span>
-                      {childSel && <Check size={14} strokeWidth={2.5} className="shrink-0 text-themeblue3" />}
-                    </button>
-                  );
-                })}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+function usePESystemPicker(selectedBlockKeys: string[], onToggleSystem: (key: string) => void): SearchLevelSpec {
+  return useMemo(() => peSystemPickerSpec(selectedBlockKeys, onToggleSystem), [selectedBlockKeys, onToggleSystem]);
 }
 
 function PEDetailRow({ block, state, index, isDragging, dragOffset, onDragStart, onTap }: {
@@ -215,39 +194,44 @@ function PEDetailList({ blocks, items, onTap, onReorder }: {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
 
+  const live = useRef<{ move: (x: number, y: number) => void; end: () => void }>({ move: () => { }, end: () => { } });
+  live.current = {
+    move: (_x, y) => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      const dy = y - ds.startY;
+      setDragOffset(dy);
+      const shift = Math.round(dy / ds.itemHeight);
+      ds.currentIndex = Math.max(0, Math.min(blocks.length - 1, ds.dragIndex + shift));
+    },
+    end: () => {
+      const ds = dragStateRef.current;
+      if (ds && ds.dragIndex !== ds.currentIndex) {
+        const keys = blocks.map(b => b.key);
+        const [moved] = keys.splice(ds.dragIndex, 1);
+        keys.splice(ds.currentIndex, 0, moved);
+        onReorder(keys);
+      }
+      dragStateRef.current = null;
+      setDragIndex(null);
+      setDragOffset(0);
+    },
+  };
+
   const handleDragStart = useCallback((index: number, e: React.PointerEvent) => {
     const target = (e.currentTarget as HTMLElement).closest('[data-block-row]') as HTMLElement | null;
     if (!target) return;
     dragStateRef.current = { dragIndex: index, currentIndex: index, startY: e.clientY, itemHeight: target.getBoundingClientRect().height };
     setDragIndex(index);
     setDragOffset(0);
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    beginPointerDrag(e, {
+      onMove: (x, y) => live.current.move(x, y),
+      onEnd: () => live.current.end(),
+    });
   }, []);
 
-  const handleDragMove = useCallback((e: React.PointerEvent) => {
-    const ds = dragStateRef.current;
-    if (!ds) return;
-    const dy = e.clientY - ds.startY;
-    setDragOffset(dy);
-    const shift = Math.round(dy / ds.itemHeight);
-    ds.currentIndex = Math.max(0, Math.min(blocks.length - 1, ds.dragIndex + shift));
-  }, [blocks.length]);
-
-  const handleDragEnd = useCallback(() => {
-    const ds = dragStateRef.current;
-    if (ds && ds.dragIndex !== ds.currentIndex) {
-      const keys = blocks.map(b => b.key);
-      const [moved] = keys.splice(ds.dragIndex, 1);
-      keys.splice(ds.currentIndex, 0, moved);
-      onReorder(keys);
-    }
-    dragStateRef.current = null;
-    setDragIndex(null);
-    setDragOffset(0);
-  }, [blocks, onReorder]);
-
   return (
-    <div onPointerMove={handleDragMove} onPointerUp={handleDragEnd} onPointerCancel={handleDragEnd}>
+    <div>
       {blocks.map((block, i) => (
         <PEDetailRow
           key={block.key}
@@ -285,7 +269,7 @@ interface PEBodyProps {
   selectedBlockKeys: string[];
   items: Record<string, PEItemState>;
   vitals?: Record<string, string>;
-  onOpenSelector: () => void;
+  onToggleSystem: (key: string) => void;
   onOpenBlock: (blockKey: string) => void;
   onOpenVitals?: () => void;
   onReorder: (keys: string[]) => void;
@@ -293,18 +277,46 @@ interface PEBodyProps {
   onOpenFreeText?: () => void;
 }
 
+export function PESectionMenu({ selectedBlockKeys, onToggleSystem, onOpenFreeText }: Pick<PEBodyProps, 'selectedBlockKeys' | 'onToggleSystem' | 'onOpenFreeText'>) {
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const picker = usePESystemPicker(selectedBlockKeys, onToggleSystem);
+  const items: ContextMenuItem[] = [
+    { key: 'systems', label: 'Add systems', icon: Plus, onAction: () => setPickerOpen(true) },
+  ];
+  if (onOpenFreeText) items.push({ key: 'freetext', label: 'Additional findings', icon: Type, onAction: onOpenFreeText });
+  return (
+    <>
+      <SectionMenu ref={anchor} items={items} label="Exam sections" />
+      <AnchoredMenu
+        isOpen={pickerOpen}
+        anchorRect={null}
+        anchorRef={anchor}
+        layout="list"
+        items={[]}
+        rootSearch={picker}
+        onClose={() => setPickerOpen(false)}
+      />
+    </>
+  );
+}
+
 export function PECenter(body: PEBodyProps) {
   return (
-    <div className="space-y-3 md:space-y-2">
-      <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider">Physical Exam</p>
+    <div>
+      <SectionHeader action={<PESectionMenu selectedBlockKeys={body.selectedBlockKeys} onToggleSystem={body.onToggleSystem} onOpenFreeText={body.onOpenFreeText} />}>
+        Physical Exam
+      </SectionHeader>
       <PEBody {...body} />
     </div>
   );
 }
 
-export function PEBody({ selectedBlockKeys, items, vitals = {}, onOpenSelector, onOpenBlock, onOpenVitals, onReorder, additional = '', onOpenFreeText }: PEBodyProps) {
+export function PEBody({ selectedBlockKeys, items, vitals = {}, onToggleSystem, onOpenBlock, onOpenVitals, onReorder, additional = '', onOpenFreeText }: PEBodyProps) {
   const blocks = getBlocksForTemplate(selectedBlockKeys);
   const vitalsSummary = summarizeVitals(vitals);
+  const [pickerRect, setPickerRect] = useState<DOMRect | null>(null);
+  const picker = usePESystemPicker(selectedBlockKeys, onToggleSystem);
   return (
     <div className="space-y-3 md:space-y-2">
       {onOpenVitals && (
@@ -326,7 +338,7 @@ export function PEBody({ selectedBlockKeys, items, vitals = {}, onOpenSelector, 
       {blocks.length > 0 && (
         <PEDetailList blocks={blocks} items={items} onTap={onOpenBlock} onReorder={onReorder} />
       )}
-      {onOpenFreeText && (
+      {onOpenFreeText ? (
         <ListItemRow
           as="div"
           onClick={onOpenFreeText}
@@ -341,10 +353,19 @@ export function PEBody({ selectedBlockKeys, items, vitals = {}, onOpenSelector, 
             </>
           }
         />
-      )}
-      <EmptyState
-        title={blocks.length ? 'Add system' : 'Add physical exam'}
-        action={{ icon: Plus, label: blocks.length ? 'Add system' : 'Add physical exam', onClick: () => onOpenSelector() }}
+      ) : blocks.length === 0 ? (
+        <EmptyState
+          title="Add physical exam"
+          action={{ icon: Plus, label: 'Add physical exam', onClick: (anchor) => setPickerRect(anchor.getBoundingClientRect()) }}
+        />
+      ) : null}
+      <AnchoredMenu
+        isOpen={!!pickerRect}
+        anchorRect={pickerRect}
+        layout="list"
+        items={[]}
+        rootSearch={picker}
+        onClose={() => setPickerRect(null)}
       />
     </div>
   );
@@ -377,9 +398,8 @@ export function usePEPaneScreens({
   onPeNoteChange: (text: string) => void;
   onClose: () => void;
   keyPrefix?: string;
-}): { screens: Record<string, StackScreen>; reorder: (keys: string[]) => void } {
+}): { screens: Record<string, StackScreen>; reorder: (keys: string[]) => void; toggleSystem: (key: string) => void } {
   const base = peState ?? FRESH_PE_STATE;
-  const SELECT_KEY = `${keyPrefix}s-pe`;
   const BLOCK_KEY = `${keyPrefix}s-pe-block`;
   const VITALS_KEY = `${keyPrefix}s-pe-vitals`;
   const FREETEXT_KEY = `${keyPrefix}s-pe-freetext`;
@@ -419,13 +439,6 @@ export function usePEPaneScreens({
   };
 
   const screens: Record<string, StackScreen> = {
-    [SELECT_KEY]: {
-      title: 'Physical Exam',
-      headerActions: (
-        <PillButton icon={Check} iconSize={18} accent="success" onClick={onClose} label="Accept" />
-      ),
-      render: () => <PESystemSelector selectedKeys={selectedBlockKeys} onToggle={toggleSystem} />,
-    },
     [VITALS_KEY]: {
       title: 'Vital Signs',
       headerLeft: (
@@ -511,5 +524,5 @@ export function usePEPaneScreens({
     },
   };
 
-  return { screens, reorder };
+  return { screens, reorder, toggleSystem };
 }

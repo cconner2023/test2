@@ -66,18 +66,6 @@ const collectDescendants = (parentId: string, allLocs: LocalPropertyLocation[]):
   return children.flatMap(c => [c.id, ...collectDescendants(c.id, allLocs)])
 }
 
-/**
- * Pending Turn-In is a zone you can walk stock back out of. There is no bulk curation
- * surface for it — a line leaves the depot run the same way anything leaves any zone: you
- * move it somewhere else. So every location change that takes an item OUT of the staging
- * zone UN-STAGES it first (purge the turn_in ledger row, reverse the stage's authorized
- * split), and the caller's move then applies to whatever line the reversal left behind.
- *
- * Returns the item id the move should now target: the un-staged item itself for a
- * full-moved line, or the zeroed authorized BOM line it merged back into when the stage
- * had split one off. Null = the un-stage failed, so the caller must not move anything.
- * A no-op (item isn't staged, or is staying in the zone) returns the id unchanged.
- */
 async function unstageBeforeMove(
   get: () => PropertyState,
   item: LocalPropertyItem,
@@ -86,14 +74,11 @@ async function unstageBeforeMove(
   const { locations, clinicId } = get()
   const zone = locations.find(l => l.is_turn_in_zone)
   if (!zone || !clinicId || item.location_id !== zone.id || nextLocationId === zone.id) return item.id
-  // In the zone but carrying no pending row (legacy stock, or already un-staged) — a plain move.
   const docId = (await getPendingTurnInDocIds(clinicId)).get(item.id)
   if (!docId) return item.id
   if (!(await get().unstageTurnInItem(docId, item.id))) return null
   const items = get().items
   if (items.some(i => i.id === item.id && !i.deleted_at)) return item.id
-  // The staged line was a child split off an authorized BOM line, so un-staging merged it
-  // back and deleted it — same match the service reversal uses (name + NSN).
   const norm = (s: string | null) => (s ?? '').trim().toLowerCase()
   const source = items.find(i =>
     i.quantity_authorized != null &&
@@ -120,7 +105,6 @@ interface PropertyState {
   defaultLocationId: string | null
   tagVersion: number
   transitionState: 'idle' | 'zooming-in' | 'zooming-out'
-  /** Active floor per level-container (containerLocationId → active level locationId). */
   activeLevelByContainer: Record<string, string>
 
   visibleLocations: () => LocalPropertyLocation[]
@@ -138,9 +122,6 @@ interface PropertyState {
   provision: () => Promise<string | null>
   addItem: (data: Omit<PropertyItem, 'id' | 'created_at' | 'updated_at' | 'signed_out_external' | 'owner_user_id' | 'quantity_authorized' | 'turned_in_at' | 'item_type' | 'unit_of_issue' | 'pack_size'> & { quantity_authorized?: number | null; item_type?: ItemType; unit_of_issue?: UnitOfIssue | null; pack_size?: number | null }) => Promise<LocalPropertyItem | null>
   editItem: (id: string, updates: Partial<PropertyItem>, opts?: { skipAudit?: boolean }) => Promise<void>
-  /** Apply a reconciled CSV import in one shot: batch-creates LIN containers + new items
-   *  (coalesced vault fan-out), applies merges/de-auths, then commits ONE state update.
-   *  Returns the number of applied operations. */
   applyImport: (plan: ReconcilePlan) => Promise<number>
   removeItem: (id: string) => Promise<void>
   addLocation: (data: Omit<PropertyLocation, 'id' | 'created_at' | 'updated_at'>) => Promise<{ success: boolean; location?: LocalPropertyLocation }>
@@ -151,47 +132,21 @@ interface PropertyState {
   refreshLocations: () => Promise<void>
   enrollFingerprint: (itemId: string, fingerprint: VisualFingerprint) => Promise<void>
   expendItem: (itemId: string, quantityDelta: number) => Promise<void>
-  /** Sign 1..N items out on a single DA 2062 hand receipt. `toHolderId` set =
-   *  internal cluster member; null + `externalName` = outside-cluster recipient.
-   *  Resolves to the new hand_receipt_id (for immediate printing) or null. */
   signOut: (params: { itemIds: string[]; quantities?: Record<string, number>; toHolderId: string | null; externalName: string | null; notes: string | null; moveToZone?: boolean }) => Promise<string | null>
-  /** Sign a hand receipt back in — clears each item's custodian. `toLocationId`
-   *  re-places the returned items at the chosen zone (absent = leave as-is). */
   signIn: (handReceiptId: string, fromHolderId: string | null, itemIds: string[], toLocationId?: string | null) => Promise<boolean>
-  /** Stage items for turn-in (rolling pending bucket; reversible). Returns the doc id. */
   stageTurnIn: (itemIds: string[], notes?: string | null) => Promise<string | null>
-  /** Verify a staged turn-in (depot accepted) → the items leave the active book. `itemIds` = a subset. */
   verifyTurnIn: (turnInDocId: string, itemIds?: string[]) => Promise<boolean>
-  /** Drop one item from a pending turn-in before the depot run. */
-  /** Re-cut a staged line to `quantity` (reduce only) — the rest goes back on the books. */
   setTurnInQuantity: (turnInDocId: string, itemId: string, quantity: number) => Promise<boolean>
   unstageTurnInItem: (turnInDocId: string, itemId: string) => Promise<boolean>
-  /** Delete a submitted DA 3161 record — does NOT restore equipment (items stay turned in). */
   deleteTurnInDoc: (turnInDocId: string) => Promise<boolean>
-  /** Clinic-wide custody ledger (newest first) for the accountability surface. */
   fetchLedger: () => Promise<CustodyLedgerEntry[]>
   splitItem: (itemId: string, qty: number, targetLocationId: string | null) => Promise<void>
   mergeItems: (sourceId: string, targetId: string) => Promise<void>
-  /** Reverse the most recent (head) timeline event of an item. Caller passes the
-   *  head event it is displaying. Only move/assign/edit/split heads are undoable
-   *  (terminal merge/turn-in/delete and custody have their own flows). */
   undoLastEvent: (itemId: string, head: AuditEvent) => Promise<void>
-  /** Record a PMCS check — the whole check in one event. `readings` carries the
-   *  vehicle intake (mileage, fuel), who did it, an optional 5988E, and the faults
-   *  the check found/corrected (faultsOpened/faultsCorrected); omit for a
-   *  non-vehicle clean-check paper-trail entry. Faults live in the audit row, not
-   *  subject state. */
   recordPmcs: (subjectType: 'item' | 'location', subjectId: string, readings?: PmcsReadings) => Promise<boolean>
-  /** Edit a PMCS history entry in place — `payload` is the full new event payload
-   *  ({ description } for a fault, { corrects, note } for a correction). */
   editPmcsEntry: (eventId: string, payload: Record<string, unknown>) => Promise<boolean>
-  /** Delete a PMCS history entry (fault / correction / clean check). Also used
-   *  for dispatch history rows (generic audit edit/delete by event id). */
   deletePmcsEntry: (eventId: string) => Promise<boolean>
-  /** Put a vehicle on dispatch (DA 5982/5987). Resolves to the dispatch.opened
-   *  event id (so a later return can close it) or null. */
   openDispatch: (subjectId: string, input: DispatchOpenInput) => Promise<string | null>
-  /** Close (return) an open dispatch — `input.dispatches` is the opened event id. */
   closeDispatch: (subjectId: string, input: DispatchCloseInput) => Promise<boolean>
 }
 
@@ -248,9 +203,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     set({ isLoading: true })
 
     try {
-      // clinic_id is already resolved at login (useAuthStore.clinic_id, sync-hydrated
-      // from cached roles). Reuse it instead of a duplicate profiles GET; only fall
-      // back to the wire if the store hasn't populated it yet (init before profile).
       let clinicId = useAuthStore.getState().clinicId ?? null
       if (!clinicId) {
         const { data: profile } = await supabase
@@ -295,10 +247,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         }
       }
 
-      // Set initial data — keep isLoading true so PropertyPanel spinner holds
-      // if the first fetch returned nothing (the reconciliation below may fix it).
-      // If locations already has data, PropertyPanel's hasData guard will render
-      // the list immediately without waiting for isLoading to flip.
       set({
         items,
         locations,
@@ -323,9 +271,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         onSyncComplete: () => set({ isSyncing: false }),
       })
 
-      // Vault-authoritative refresh: live per-device fan-out and the clinic-vault
-      // drain fold property changes into IDB and bump invalidate('properties').
-      // Re-read items + zones from IDB on each bump so peer changes surface live.
       if (cleanupInvalidation) { cleanupInvalidation(); cleanupInvalidation = null }
       let lastGen = useInvalidationStore.getState().generations.properties
       cleanupInvalidation = useInvalidationStore.subscribe((s) => {
@@ -396,10 +341,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const user = useAuthStore.getState().user
     if (!user) return
 
-    // A relocation out of the turn-in staging zone un-stages the line first (see
-    // unstageBeforeMove). When the reversal folded it back into its authorized BOM line the
-    // stock is already on the books where that line sits, so there is nothing left at this
-    // id to relocate — the un-stage WAS the move.
     if (updates.location_id !== undefined) {
       const current = get().items.find(i => i.id === id)
       if (current && (await unstageBeforeMove(get, current, updates.location_id ?? null)) !== id) return
@@ -418,8 +359,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const { clinicId, locations, items } = get()
     if (!clinicId) return 0
 
-    // Locations referenced by CREATE rows — auto-created by name (same as the single-item CSV
-    // path). Created via the service directly so they don't each trigger their own set().
     const visibleLocs = locations.filter(l => l.name !== ROOT_LOCATION_NAME && !l.is_turn_in_zone)
     const locMap = new Map<string, string>()
     for (const l of visibleLocs) locMap.set(l.name.toLowerCase(), l.id)
@@ -438,7 +377,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       }
     }
 
-    // Existing LIN containers, then batch-create the ones the plan flagged as missing.
     const containerMap = new Map<string, string>()
     for (const it of items) {
       if (!it.deleted_at && !it.turned_in_at && isLinContainer(it) && it.lin) {
@@ -460,7 +398,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       if (c) containerMap.set(lin.trim().toLowerCase(), c.id)
     })
 
-    // New items — one coalesced batch, each parented under its LIN container.
     const createRows = await createItemsBatch(
       plan.creates.map(row => {
         const locationId = row.location.trim() ? (locMap.get(row.location.trim().toLowerCase()) ?? null) : null
@@ -479,8 +416,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       user.id,
     )
 
-    // Merges + de-auths — each is a per-item vault update (retract-old + refan, order-sensitive),
-    // so NOT coalesced; they still fold into the single state update below.
     const updatedById = new Map<string, LocalPropertyItem>()
     for (const m of plan.merges) {
       const res = await updateItem(m.itemId, {
@@ -494,10 +429,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       if (res.success) updatedById.set(d.itemId, res.item)
     }
 
-    // Bulk-EDIT rows — id-keyed in-place updates. Resolve location/LIN, diff vs the live item,
-    // update only the fields that ACTUALLY changed (unchanged items don't re-fan or emit a
-    // spurious item.edited). A LIN change re-parents to that receipt's container (created on
-    // demand); an unchanged LIN never touches parent_item_id (leaves decoupled stock as-is).
     const itemById = new Map(items.map(i => [i.id, i]))
     const onDemandContainers: LocalPropertyItem[] = []
     let updateCount = 0
@@ -511,8 +442,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       if ((cur.nomenclature ?? null) !== (u.nomenclature || null)) patch.nomenclature = u.nomenclature || null
       if ((cur.nsn ?? null) !== (u.nsn || null)) patch.nsn = u.nsn || null
 
-      // LIN re-link — ONLY when the code changed. Resolve or create the container, set lin +
-      // parent_item_id together so they never desync.
       const curLin = cur.lin ?? null
       const newLin = u.lin.trim() || null
       if (curLin !== newLin) {
@@ -552,7 +481,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       if (res.success) { updatedById.set(u.itemId, res.item); updateCount++ }
     }
 
-    // ONE state update for the whole import — no per-item re-render storm.
     set(s => ({
       locations: mergeById(s.locations, newLocations, 'end'),
       items: mergeById(
@@ -679,7 +607,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     const allLocs = get().locations
 
-    // The turn-in staging zone is a standing, auto-provisioned concept — never deletable.
     if (allLocs.find(l => l.id === id)?.is_turn_in_zone) return
     const defaultZoneIds = new Set(allLocs.filter(l => l.is_turn_in_zone).map(l => l.id))
 
@@ -691,11 +618,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       await deleteLocation(locId, user.id)
     }
 
-    // Zone shadows: a removed zone's hand-receipt COMPONENT shadow goes too (vehicle, case, bag —
-    // any zone that is itself accountable property). Matched by represents_location_id, plus the
-    // legacy isLinContainer-at-zone fallback for un-rescued pre-model header shadows. Detach +
-    // de-authorize any children FIRST so removeItem doesn't cascade-delete BII — they survive as
-    // loose stock (the location null-out below strands them from the removed zone).
     const shadows = get().items.filter(
       (i) =>
         (i.represents_location_id && allRemovedIds.has(i.represents_location_id)) ||
@@ -757,15 +679,10 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const item = items.find(i => i.id === itemId)
     if (!item) return
 
-    // Never hard-delete on expend: clamp to 0 so the record survives as a
-    // reorder signal (qty 0 = depleted, needs restock) vs. re-inputting from scratch.
     const newQty = Math.max(0, item.quantity - quantityDelta)
-    // recordExpendedEntry logs item.expended — skip the redundant item.edited.
     await get().editItem(itemId, { quantity: newQty }, { skipAudit: true })
 
     await recordExpendedEntry(itemId, quantityDelta, clinicId, user.id)
-    // Refresh subscribers (the item timeline watches the 'properties' generation
-    // so the "Expended ×N" event shows immediately).
     invalidate('properties')
   },
 
@@ -814,7 +731,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     invalidate('properties')
     await get().refreshItems()
-    get().bumpTagVersion() // the staging-zone tile may have just appeared on the map
+    get().bumpTagVersion()
     return result.turnInDocId
   },
 
@@ -828,7 +745,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     invalidate('properties')
     await get().refreshItems()
-    get().bumpTagVersion() // the staging zone may have emptied → tile dropped
+    get().bumpTagVersion()
     return true
   },
 
@@ -855,7 +772,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     invalidate('properties')
     await get().refreshItems()
-    get().bumpTagVersion() // the staging zone may have emptied → tile dropped
+    get().bumpTagVersion()
     return true
   },
 
@@ -867,7 +784,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const result = await deleteTurnInDocSvc(turnInDocId, clinicId, user.id)
     if (!result.success) return false
 
-    invalidate('properties') // drops the doc from the Turn-In history fold; items untouched
+    invalidate('properties')
     return true
   },
 
@@ -878,9 +795,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const staged = get().items.find(i => i.id === itemId)
     if (!staged || staged.is_serialized) return
 
-    // Moving stock out of the turn-in staging zone un-stages it first, then moves whatever
-    // line the reversal left on the books (see unstageBeforeMove) — which is a DIFFERENT
-    // item when the stage had split an authorized BOM line, so re-resolve before splitting.
     const sourceId = await unstageBeforeMove(get, staged, targetLocationId)
     if (!sourceId) return
     const items = get().items
@@ -890,7 +804,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const clampedQty = Math.max(1, Math.min(qty, source.quantity))
     const isFull = clampedQty >= source.quantity
 
-    // Check if target already has a matching non-serialized item (same name + nsn)
     const match = items.find(i =>
       i.id !== sourceId &&
       !i.is_serialized &&
@@ -899,15 +812,11 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       (source.nsn ? i.nsn === source.nsn : !i.nsn)
     )
 
-    // WHOLE quantity to an empty target = a MOVE, not a split — the same stack
-    // relocates (reversible item.moved), no new row and no orphan delete.
     if (isFull && !match) {
       await get().editItem(sourceId, { location_id: targetLocationId })
       return
     }
 
-    // WHOLE quantity onto an identical stack = a MERGE (terminal): the source
-    // ceases and the target becomes the tracked entity. Not undoable.
     if (isFull && match) {
       await get().editItem(match.id, { quantity: match.quantity + source.quantity }, { skipAudit: true })
       await recordItemMerge(match.id, source.name, source.quantity, source.clinic_id, user.id)
@@ -916,10 +825,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       return
     }
 
-    // PARTIAL = a real split (a branch). The moved portion lands in the matching
-    // stack if one exists, else a fresh row; the source keeps the remainder. The
-    // split is recorded on the source so it is visible AND reversible (undo
-    // merges the portion back).
     let destId: string
     if (match) {
       await get().editItem(match.id, { quantity: match.quantity + clampedQty }, { skipAudit: true })
@@ -943,7 +848,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         visual_fingerprint: null,
         expiry_date: source.expiry_date,
         notes: source.notes,
-        item_type: source.item_type, // split-off stock keeps the source's class + issue unit
+        item_type: source.item_type,
         unit_of_issue: source.unit_of_issue,
         pack_size: source.pack_size,
       })
@@ -963,9 +868,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const target = items.find(i => i.id === targetId)
     if (!source || !target || source.is_serialized || target.is_serialized) return
 
-    // TERMINAL merge: target absorbs the source's quantity and is the tracked
-    // entity; the source row is deleted and its history ceases. The item.merged
-    // event on the target records the absorption ("Absorbed ×N from X").
     await get().editItem(targetId, { quantity: target.quantity + source.quantity }, { skipAudit: true })
     await recordItemMerge(targetId, source.name, source.quantity, target.clinic_id, user.id)
     await get().removeItem(sourceId)
@@ -979,17 +881,12 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     switch (head.eventType) {
       case 'item.moved':
-        // Reverse a relocation: put it back where it was.
         await get().editItem(itemId, { location_id: (p.from_location_id as string | null) ?? null })
         break
       case 'item.assigned':
-        // Reverse a holder reassignment (NOT a custody sign-out — that has its
-        // own sign-in flow).
         await get().editItem(itemId, { current_holder_id: (p.from_holder_id as string | null) ?? null })
         break
       case 'item.edited': {
-        // Restore each changed field to its `from` value. Legacy rows lack the
-        // before/after map → not undoable.
         const changes = p.changes as Record<string, { from: unknown }> | undefined
         if (!changes) return
         const updates: Record<string, unknown> = {}
@@ -998,8 +895,6 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         break
       }
       case 'item.split': {
-        // Merge the branched portion back into the source. If the destination is
-        // left empty it is removed.
         const destId = p.to_item_id as string | undefined
         const qty = typeof p.quantity === 'number' ? p.quantity : 0
         if (!destId || qty <= 0) return
@@ -1012,15 +907,10 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
           if (dest.quantity - qty <= 0) await get().removeItem(destId)
           else await get().editItem(destId, { quantity: dest.quantity - qty }, { skipAudit: true })
         }
-        // Record the pull-back as a (terminal) merge on the source so the head is
-        // no longer the now-reversed split — otherwise a second Undo would re-add
-        // the quantity. Terminal heads are not undoable.
         await recordItemMerge(itemId, dest?.name ?? source.name, qty, source.clinic_id, user.id)
         break
       }
       default:
-        // Terminal (merge/turn-in/delete), custody, expend, created, faults/PMCS
-        // are not undoable here — the affordance is hidden for those heads.
         return
     }
     invalidate('properties')

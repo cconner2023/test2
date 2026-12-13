@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useMemo, useImperativeHandle, memo } from 'react'
 import { Move } from 'lucide-react'
 import { traceCompositeOutline } from '../../lib/tagIndex'
+import { beginPointerDrag } from '../../Utilities/GestureUtils'
 import type { LocationTag, ZoneRect } from '../../Types/PropertyTypes'
 
 export interface CanvasEditHandle {
@@ -18,20 +19,10 @@ interface CanvasEditOverlayProps {
   drawMode: boolean
   scale?: number
   onSave: (tags: (Omit<LocationTag, 'id'> & { id?: string })[], lineage: (string[] | null)[]) => void
-  /** Called when an existing zone is deleted — triggers cascade delete of the location + children */
   onDeleteZone?: (targetId: string, label: string) => void
-  /** Imperative handle for triggering save from parent */
   editRef?: React.Ref<CanvasEditHandle>
-  /** Called when shift-selection changes so parent can re-render toolbar */
   onSelectionChange?: (count: number) => void
-  /** Map of target_id → photo_data base64 URL for zone background images */
   photoMap?: Map<string, string>
-  /**
-   * Fires when a new zone rectangle is committed (canvas-local 0..1 coords). The
-   * parent opens the name/parent/type sheet — the single consolidated add-zone
-   * flow. Drawing NEVER names a zone inline, in either the draw-first FAB flow or
-   * the edit-layout pencil tool.
-   */
   onDrawComplete?: (rect: { x: number; y: number; width: number; height: number }) => void
 }
 
@@ -43,7 +34,6 @@ type DragAction =
 type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se'
 
 interface EditableTag {
-  /** Preserved from the original LocationTag so IDs survive round-trips. */
   _origId?: string
   target_type: 'location' | 'item'
   target_id: string
@@ -92,6 +82,11 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
   const containerRef = useRef<HTMLDivElement>(null)
   const emptyDownRef = useRef<{ x: number; y: number } | null>(null)
   const gripRef = useRef<{ idx: number; x: number; y: number; offsetX: number; offsetY: number } | null>(null)
+  const live = useRef({
+    move: (_x: number, _y: number) => {},
+    up: (_x: number, _y: number) => {},
+    zoneUp: (_x: number, _y: number) => {},
+  })
 
   const toNorm = useCallback(
     (clientX: number, clientY: number) => {
@@ -128,26 +123,28 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
 
       if (!drawMode) {
         emptyDownRef.current = { x: e.clientX, y: e.clientY }
-        return
+      } else {
+        const { nx, ny } = toNorm(e.clientX, e.clientY)
+        setDragAction({ type: 'draw', startX: nx, startY: ny, currentX: nx, currentY: ny })
       }
-
-      const { nx, ny } = toNorm(e.clientX, e.clientY)
-      setDragAction({ type: 'draw', startX: nx, startY: ny, currentX: nx, currentY: ny })
-      ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+      beginPointerDrag(e, {
+        onMove: (x, y) => live.current.move(x, y),
+        onEnd: (x, y) => live.current.up(x, y),
+      })
     },
     [toNorm, drawMode],
   )
 
   const handlePointerMove = useCallback(
-    (e: React.PointerEvent) => {
+    (clientX: number, clientY: number) => {
       const grip = gripRef.current
       if (grip && !dragAction) {
-        if (Math.abs(e.clientX - grip.x) < 4 && Math.abs(e.clientY - grip.y) < 4) return
+        if (Math.abs(clientX - grip.x) < 4 && Math.abs(clientY - grip.y) < 4) return
         setDragAction({ type: 'move', tagIdx: grip.idx, offsetX: grip.offsetX, offsetY: grip.offsetY })
         return
       }
       if (!dragAction) return
-      const { nx, ny } = toNorm(e.clientX, e.clientY)
+      const { nx, ny } = toNorm(clientX, clientY)
 
       if (dragAction.type === 'draw') {
         setDragAction({ ...dragAction, currentX: nx, currentY: ny })
@@ -202,7 +199,7 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     [dragAction, toNorm],
   )
 
-  const handlePointerUp = useCallback((e: React.PointerEvent) => {
+  const handlePointerUp = useCallback((clientX: number, clientY: number) => {
     const grip = gripRef.current
     if (grip) {
       gripRef.current = null
@@ -215,8 +212,8 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
     const ed = emptyDownRef.current
     if (ed) {
       emptyDownRef.current = null
-      const dx = Math.abs(e.clientX - ed.x)
-      const dy = Math.abs(e.clientY - ed.y)
+      const dx = Math.abs(clientX - ed.x)
+      const dy = Math.abs(clientY - ed.y)
       if (dx < 8 && dy < 8 && selectedIndices.size > 0) clearSelection()
     }
 
@@ -246,20 +243,20 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       if (e.button !== 0) return
 
       zoneDownRef.current = { idx, x: e.clientX, y: e.clientY }
-      ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+      beginPointerDrag(e, { onEnd: (x, y) => live.current.zoneUp(x, y) })
     },
     [],
   )
 
   const handleZonePointerUp = useCallback(
-    (e: React.PointerEvent) => {
+    (clientX: number, clientY: number) => {
       const down = zoneDownRef.current
       if (!down) return
       zoneDownRef.current = null
 
       if (!dragAction) {
-        const dx = Math.abs(e.clientX - down.x)
-        const dy = Math.abs(e.clientY - down.y)
+        const dx = Math.abs(clientX - down.x)
+        const dy = Math.abs(clientY - down.y)
         if (dx < 8 && dy < 8) {
           handleToggleSelect(down.idx)
         }
@@ -279,7 +276,10 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         handle,
         startRect: { x: tag.x, y: tag.y, w: tag.width, h: tag.height },
       })
-      ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+      beginPointerDrag(e, {
+        onMove: (x, y) => live.current.move(x, y),
+        onEnd: (x, y) => live.current.up(x, y),
+      })
     },
     [editTags],
   )
@@ -291,10 +291,15 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       const { nx, ny } = toNorm(e.clientX, e.clientY)
       const tag = editTags[idx]
       gripRef.current = { idx, x: e.clientX, y: e.clientY, offsetX: nx - tag.x, offsetY: ny - tag.y }
-      ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+      beginPointerDrag(e, {
+        onMove: (x, y) => live.current.move(x, y),
+        onEnd: (x, y) => live.current.up(x, y),
+      })
     },
     [editTags, toNorm],
   )
+
+  live.current = { move: handlePointerMove, up: handlePointerUp, zoneUp: handleZonePointerUp }
 
   const existingTargetIds = useMemo(
     () => new Set(tags.map((t) => t.target_id)),
@@ -362,10 +367,9 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
 
     setEditTags((prev) => {
       const selected = sortedAsc.map((i) => prev[i])
-      const survivor = selected[0] // lowest index keeps identity
+      const survivor = selected[0]
       const from = [...new Set(selected.flatMap((z) => z._from ?? []))]
 
-      // Compute bounding box across all N zones
       const bbX = Math.min(...selected.map((z) => z.x))
       const bbY = Math.min(...selected.map((z) => z.y))
       const bbX2 = Math.max(...selected.map((z) => z.x + z.width))
@@ -373,11 +377,9 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
       const bbW = bbX2 - bbX
       const bbH = bbY2 - bbY
 
-      // Build rects array — composite-aware
       const rects: ZoneRect[] = []
       for (const zone of selected) {
         if (zone.rects && zone.rects.length > 0) {
-          // Existing composite: convert each sub-rect from local → canvas → new bounding box
           for (const r of zone.rects) {
             const cx = zone.x + r.x * zone.width
             const cy = zone.y + r.y * zone.height
@@ -386,7 +388,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
             rects.push({ x: (cx - bbX) / bbW, y: (cy - bbY) / bbH, w: cw / bbW, h: ch / bbH })
           }
         } else {
-          // Simple zone: one rect from its bounding box
           rects.push({ x: (zone.x - bbX) / bbW, y: (zone.y - bbY) / bbH, w: zone.width / bbW, h: zone.height / bbH })
         }
       }
@@ -403,7 +404,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         _from: from.length > 0 ? from : undefined,
       }
 
-      // Remove all selected (descending order to preserve indices)
       const next = [...prev]
       for (const idx of sortedDesc) next.splice(idx, 1)
       next.push(merged)
@@ -442,7 +442,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
 
   const handleDeleteSelected = useCallback(() => {
     if (selectedIndices.size === 0) return
-    // Delete in reverse order to preserve indices
     const sorted = [...selectedIndices].sort((a, b) => b - a)
     for (const idx of sorted) {
       const tag = editTags[idx]
@@ -484,8 +483,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
         minHeight: '100%',
       }}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
     >
         {editTags.some((t) => t.rects && t.rects.length > 0) && (
           <svg className="absolute" width="0" height="0">
@@ -531,7 +528,6 @@ export const CanvasEditOverlay = memo(function CanvasEditOverlay({
               ...(isComposite ? { clipPath: `url(#ebb-${idx})` } : {}),
             }}
             onPointerDown={(e) => handleZonePointerDown(e, idx)}
-            onPointerUp={handleZonePointerUp}
           >
             {photo && !isComposite && (
               <img src={photo} alt={tag.label} className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${isSel ? 'opacity-[0.32]' : 'opacity-[0.16]'}`} draggable={false} />

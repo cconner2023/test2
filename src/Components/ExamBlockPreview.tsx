@@ -15,8 +15,6 @@ interface ItemState {
   laterality?: Laterality;
 }
 
-/** Custom (free-text) findings ride the per-block `findings` string, '; '-joined —
- *  the field the codec already encodes and the note text already renders. */
 export function splitCustomFindings(findings: string): string[] {
   return findings.split(';').map(s => s.trim()).filter(Boolean);
 }
@@ -42,14 +40,10 @@ interface ExamBlockPreviewProps {
   onToggleNormal: (findingKey: string) => void;
   onToggleAbnormal: (abnormalKey: string) => void;
   onSpecifyChange?: (abnormalKey: string, value: string) => void;
-  /** Mark every finding normal / abnormal — renders a tap row atop the block. */
   onAllNormal?: () => void;
   onAllAbnormal?: () => void;
-  /** Per-block side — rendered only for `lateral` blocks. Re-tapping the active side clears it. */
   onLateralityChange?: (lat: Laterality) => void;
-  /** Removes a custom finding (index into splitCustomFindings(state.findings)). */
   onRemoveCustom?: (index: number) => void;
-  /** Renders an inline "Add custom finding" row — omit when the host supplies its own add input. */
   onAddCustom?: (text: string) => void;
 }
 
@@ -105,12 +99,8 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
           ))}
         </div>
       )}
-      {/* Findings grid — left: normal, right: abnormals (one per row).
-          The block label is owned by the hosting overlay header, not repeated here. */}
       {filtered.length > 0 || customs.length > 0 ? (
         <div className="mb-4 border border-tertiary/10 rounded-xl overflow-hidden">
-          {/* Quick actions — mark the whole block normal / abnormal. Not a finding
-              row; sits above the first, aligned to the normal / abnormal columns. */}
           {(onAllNormal || onAllAbnormal) && (
             <div className="grid grid-cols-[7rem_1fr] border-b border-tertiary/10">
               <button
@@ -138,7 +128,6 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                 key={finding.key}
                 className={`grid grid-cols-[7rem_1fr] ${i > 0 ? 'border-t border-tertiary/10' : ''}`}
               >
-                {/* Normal cell — spans all abnormal rows */}
                 {hasNormal ? (
                   <button
                     type="button"
@@ -158,7 +147,6 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                   <div style={{ gridRow: `span ${abnormalCount}` }} />
                 )}
 
-                {/* Abnormal rows */}
                 {finding.abnormals.length > 0 ? (
                   finding.abnormals.map((ab, j) => {
                     const selected = state.selectedAbnormals.includes(ab.key);
@@ -203,7 +191,6 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
               </div>
             );
           })}
-          {/* Custom findings — free text entered by the examiner; always abnormal. */}
           {customs.map(({ label, index }) => (
             <div key={`custom-${index}`} className="grid grid-cols-[7rem_1fr] border-t border-tertiary/10">
               <div />

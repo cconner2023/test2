@@ -4,19 +4,6 @@ import type { ClinicMedic, AvatarBlob, VoicemailGreeting } from '../Types/Superv
 
 const logger = createLogger('PeerLookup')
 
-/**
- * Resolve a single user's public profile by their user id (the "user code" /
- * user QR payload is the bare profiles.id UUID — see ProfilePage Share ID QR).
- *
- * Goes through `fetch_profiles_by_ids`, the SAME global, authenticated-only
- * resolver MessagesContext uses to hydrate inbound senders. It is NOT clinic-
- * scoped — that is the whole point: starting a conversation by code/QR must
- * reach users OUTSIDE the caller's affiliated clusters.
- *
- * Do NOT use supervisor_get_member_profile here: it raises 'insufficient role'
- * for non-supervisors and 'clinic mismatch' for any target outside the caller's
- * auth_clinic_ids() reach — which silently broke every cross-cluster code/QR add.
- */
 export async function fetchProfileById(id: string): Promise<ClinicMedic | null> {
   try {
     const { data, error } = await supabase.rpc('fetch_profiles_by_ids', { user_ids: [id] })

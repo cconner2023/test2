@@ -2,48 +2,21 @@ import type { ReactNode } from 'react'
 import { ChevronRight, ChevronDown, MoreHorizontal } from 'lucide-react'
 import { useIsMobile } from '@/Hooks/useIsMobile'
 
-/**
- * The surfaceless two-level list row shared by the property book's report surfaces —
- * Cluster Hand Receipt (authorized), Cluster Shortages, and a DA 2062's item rows.
- * No card frame: these lists are navigation, not content, so the row carries only a
- * hover tint and a transparent left rail, and selecting one renders the object in the
- * host pane (right pane desktop / detail sheet mobile).
- *
- * Layout is [chevron] title + identifier lines | trailing | ellipsis. Group nodes take
- * `emphasis` and a chevron; their children take depth 1, which indents past the
- * chevron so both titles share a left edge.
- *
- * Two title weights carry the level, and there are only two in the whole rail:
- * a group node is semibold primary, a leaf is normal secondary. Colour does the
- * grouping work indentation alone was doing, which matters most in a narrow rail
- * where the indent step is only 22px. Semibold rather than bold — the rail's
- * section labels are semibold too, and a third weight above them made the tree
- * shout past the headers that organise it.
- */
 
-/** Depth 1 aligns under the parent's title, clearing the parent's chevron. */
 function indentOf(depth: number): string {
   return `${16 + depth * 22}px`
 }
 
 interface TreeRowProps {
   depth?: number
-  /** Collapse state. Omit on a leaf — no chevron renders and the indent is unchanged. */
   expanded?: boolean
   onToggle?: () => void
   title: string
-  /** Identifier lines under the title (nomenclature, NSN, LIN, serial). Falsy entries drop
-   *  out rather than render blank. */
   sub?: (string | null | undefined | false)[]
-  /** Bold title — the group node of a two-level list. */
   emphasis?: boolean
-  /** Omit for a non-selectable row; the title block then renders inert. */
   onTap?: () => void
-  /** Fills the reserved left rail and tints the row — this is the selected node. */
   active?: boolean
-  /** Count or fill bar, sitting between the title block and the ellipsis. */
   trailing?: ReactNode
-  /** Renders the trailing ellipsis; receives the button's own rect for menu anchoring. */
   onOpenMenu?: (rect: DOMRect) => void
   menuLabel?: string
 }
@@ -115,10 +88,6 @@ export function TreeRow({
   )
 }
 
-/**
- * The numeric trailing a TreeRow carries — a fill count, a signed quantity, a shortfall.
- * `short` reddens it: a line the list only exists to flag as missing.
- */
 export function TreeRowCount({ tone = 'muted', children }: { tone?: 'muted' | 'short'; children: ReactNode }) {
   return (
     <span

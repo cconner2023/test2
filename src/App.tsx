@@ -7,7 +7,7 @@ import { SideNav } from './Components/SideNav'
 import { NavRail } from './Components/NavRail'
 import { SearchResults } from './Components/SearchResults'
 import { MobileGlobalSearch } from './Components/MobileGlobalSearch'
-import { useShellSearchStore } from './stores/useShellSearchStore'
+import { useMapSearchStore } from './stores/useMapSearchStore'
 import { ThemeProvider, parseThemeId, useTheme } from './Utilities/ThemeContext'
 import { AvatarProvider } from './Utilities/AvatarContext'
 import { AlgorithmPage } from './Components/AlgorithmPage'
@@ -58,6 +58,7 @@ import { OutsideSessionCallHost } from './Components/Messages/OutsideSessionCall
 import { MessageNotificationToast } from './Components/MessageNotificationToast'
 import { PushNotificationToast } from './Components/PushNotificationToast'
 import { CopiedModal } from '@/Components/primitives/CopiedModal'
+import { PointerDiagOverlay } from '@/Components/primitives/PointerDiagOverlay'
 import { ErrorToastHost } from './Components/StorageErrorToast'
 import { usePushNotifications } from './Hooks/usePushNotifications'
 import type { MessageNotification } from './Hooks/useMessageNotifications'
@@ -79,7 +80,6 @@ import { WriteNotePage } from './Components/WriteNotePage'
 import { SymptomInfoDrawer } from './Components/SymptomInfoDrawer'
 import { TrainingTaskPane } from './Components/Training/TrainingTaskPane'
 
-// PWA App Shortcut: capture ?view= URL parameter once at module load time
 const _initialViewParam = (() => {
   const params = new URLSearchParams(window.location.search)
   const view = params.get('view')
@@ -89,7 +89,6 @@ const _initialViewParam = (() => {
   return view
 })()
 
-// Auth-email landing:
 void (async () => {
   const params = new URLSearchParams(window.location.search)
   const tokenHash = params.get('token_hash')
@@ -224,7 +223,6 @@ function AppContent() {
     navigation.setShowKnowledgeBase(true, 'report-9line', null, null, req)
   }, [kbEnabled, barcodeImport, navigation.setShowKnowledgeBase])
 
-  // PWA App Shortcut / Post-update: open the appropriate view on mount
   useEffect(() => {
     if (_postUpdateNav === 'release-notes') {
       setSettingsInitialPanel('release-notes')
@@ -242,7 +240,6 @@ function AppContent() {
 
   }, [])
 
-  // Closing the import entry 
   const setImportText = barcodeImport.setImportText
   useEffect(() => {
     if (!navigation.isImportExpanded) setImportText('')
@@ -266,7 +263,6 @@ function AppContent() {
     setSettingsInitialPanel('main')
   }, [])
 
-  // Cross-drawer deep-link: dispatch a window event with `{ panel }` to open Settings at a panel
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<{ panel?: SettingsPanelTarget }>).detail
@@ -392,7 +388,6 @@ case 'mapOverlay':
   }, [search.searchInput, navigation.isSearchExpanded, navigation.setSearchExpanded])
 
   const handleNavigationClick = useCallback((result: SearchResultType) => {
-    // Intercept training items — split by guidelineType
     if (result.type === 'training' && result.data?.guidelineType) {
       if (!kbEnabled) { search.clearSearch(); return }
 
@@ -462,35 +457,30 @@ case 'mapOverlay':
       return
     }
 
-    // Calendar event → open calendar drawer scoped to that event
     if (result.type === 'calendar-event' && result.data?.eventId) {
       navigation.openCalendarEvent(result.data.eventId)
       search.clearSearch()
       return
     }
 
-    // Map overlay / feature → open the overlay drawer
     if ((result.type === 'map-overlay' || result.type === 'map-feature') && result.data?.overlayId) {
       navigation.setShowMapOverlayDrawer(true, result.data.overlayId, result.data.featureId ?? null)
       search.clearSearch()
       return
     }
 
-    // Property item → open the property drawer deep-linked to that item
     if (result.type === 'property-item' && result.data?.itemId) {
       navigation.setShowPropertyDrawer(true, result.data.itemId)
       search.clearSearch()
       return
     }
 
-    // Property zone → open the property drawer and pan the canvas to the zone
     if (result.type === 'property-zone' && result.data?.zoneId) {
       navigation.openPropertyZone(result.data.zoneId)
       search.clearSearch()
       return
     }
 
-    // DA 2062 hand receipt → open the property drawer to the Custody tab
     if (result.type === 'da2062') {
       navigation.openPropertyCustody()
       search.clearSearch()
@@ -541,7 +531,6 @@ case 'mapOverlay':
       return
     }
 
-    // Screener / calculator → open KB to the right view
     if (result.type === 'screener' && result.data?.kbCategoryId) {
       if (kbEnabled) navigation.setShowKnowledgeBase(true, 'screener', null, result.data.kbCategoryId)
       search.clearSearch()
@@ -553,7 +542,6 @@ case 'mapOverlay':
       return
     }
 
-    // Navigation state change drives the grid column transition and Column A carousel
     navigation.handleNavigation(result)
     search.clearSearch()
   }, [kbEnabled, navigation.handleNavigation, search.clearSearch, openTrainingTask, navigation.setShowKnowledgeBase, navigation.openMessagesConversation, navigation.openCalendarEvent, navigation.setShowMapOverlayDrawer, navigation.setShowPropertyDrawer, navigation.openPropertyZone, navigation.openPropertyCustody])
@@ -561,13 +549,9 @@ case 'mapOverlay':
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const closeMobileSearch = useCallback(() => {
     setMobileSearchOpen(false)
-    useShellSearchStore.getState().takeover?.onClose?.()
+    useMapSearchStore.getState().setFacet(null)
     search.clearSearch()
   }, [search.clearSearch])
-  useEffect(() => {
-    useShellSearchStore.getState().setDismiss(closeMobileSearch)
-    return () => useShellSearchStore.getState().setDismiss(null)
-  }, [closeMobileSearch])
   const handleMobileSearchPick = useCallback((result: SearchResultType) => {
     setMobileSearchOpen(false)
     handleNavigationClick(result)
@@ -586,7 +570,6 @@ case 'mapOverlay':
       return
     }
 
-    // State change drives grid column transition and Column A carousel
     navigation.handleBackClick()
   }
 
@@ -597,7 +580,6 @@ case 'mapOverlay':
     search.handleSearchChange(value)
   }
 
-  // Title: empty when searching, otherwise from navigation
   const title = search.searchInput ? "" : navigation.dynamicTitle
 
   const showAlgorithm = !!(navigation.selectedSymptom && navigation.showQuestionCard)
@@ -655,12 +637,10 @@ case 'mapOverlay':
               />
             </div>
           )}
-          {/* Content — takes full viewport width */}
           <div
             className={`flex flex-col h-full flex-1 min-w-0 relative ${navigation.isMobile ? (topCard ? 'bg-themewhite2' : 'bg-themewhite') : ''}`}
             style={navigation.isMobile ? { ...menuSlide.cardStyle, transition: `${menuSlide.cardStyle.transition}, background-color 450ms cubic-bezier(.22,1,.36,1)` } : undefined}
           >
-          {/* Navbar - overlaps content on mobile for blur effect, extends into safe area on iOS */}
           <div className={`${navigation.isMobile
             ? 'absolute top-0 left-0 right-0 z-30 pt-[var(--sat)] backdrop-blur-xs bg-themewhite/10 overflow-hidden h-[calc(var(--sat,0px)+var(--nav-h,4rem))]'
             : 'relative z-30 h-13.75'
@@ -709,13 +689,11 @@ case 'mapOverlay':
             />
           </div>
 
-          {/* Content area — ADTMC 2-column grid (TC3 now lives in its own drawer) */}
           <div className="md:flex-1 h-full overflow-hidden absolute inset-0 md:relative md:inset-auto md:mt-2 md:mx-2">
             <div
               className={navigation.isMobile ? 'h-full relative' : 'h-full grid gap-1 grid-cols-[min(45%,560px)_minmax(0,1fr)] @container'}
               {...(navigation.isMobile ? swipe.touchHandlers : {})}
             >
-              {/* Column A: ADTMC navigation */}
               <div {...mobileColumn(0)}>
                 <ColumnA
                   onNavigate={handleNavigationClick}
@@ -724,7 +702,6 @@ case 'mapOverlay':
                 />
               </div>
 
-              {/* Column B: Content — algorithm, search, or empty */}
               <div ref={columnBRef} {...mobileColumn(1)}>
                 <div key={desktopContentKey} className={`h-full md:pt-3 ${navigation.isMobile ? '' : 'animate-desktopContentIn'}`}>
                   {renderAlgorithm ? (
@@ -747,7 +724,6 @@ case 'mapOverlay':
 
           </div>
 
-          {/* Menu close target — tap/drag the revealed card to close. */}
           {navigation.isMobile && <div
             className="absolute inset-0 z-40"
             style={{
@@ -798,13 +774,13 @@ case 'mapOverlay':
             isOpen={mobileSearchOpen}
             value={search.searchInput}
             onClose={closeMobileSearch}
+            onQueryChange={handleSearchChange}
             results={search.searchResults}
             isSearching={search.isSearching}
             onResultClick={handleMobileSearchPick}
           />
         )}
 
-        {/* ── Import pane (entry / scan / staged image / decoding) ── */}
         <ImportResultPopover
           entry={{
             isOpen: navigation.isImportExpanded,
@@ -830,7 +806,6 @@ case 'mapOverlay':
           onClose={() => { setImportPreview(null); barcodeImport.reset(); }}
         />
 
-        {/* ── Drawers — outside the transform wrapper so position:fixed works correctly ── */}
         <ErrorBoundary>
         <DrawerMount isVisible={navigation.showSettings}>
           <Settings
@@ -896,6 +871,7 @@ case 'mapOverlay':
             onClose={() => navigation.setShowMapOverlayDrawer(false)}
             initialOverlayId={navigation.mapOverlayDrawerOverlayId}
             initialFeatureId={navigation.mapOverlayDrawerFeatureId}
+            focusSeq={navigation.mapOverlayDrawerSeq}
           />
         </DrawerMount>
         </ErrorBoundary>
@@ -923,7 +899,6 @@ case 'mapOverlay':
           />
         </DrawerMount>
         </ErrorBoundary>
-        {/* TC3WriteNote — lifted to root to escape transform stacking context */}
         <DrawerMount isVisible={showTC3Export}>
           <TC3WriteNote isVisible={showTC3Export} onClose={closeTC3Export} card={tc3ExportCard ?? undefined} />
         </DrawerMount>
@@ -943,8 +918,6 @@ case 'mapOverlay':
           />
           </ErrorBoundary>
         )}
-        {/* ── Decoded import (barcode or chat "Decode note") — same Full Note layout/actions as
-            WriteNotePage. Mounted after the other drawers so it stacks above Messages/Settings. ── */}
         <DrawerMount isVisible={!!importPreview}>
           <ImportedNoteDrawer
             preview={importPreview}
@@ -982,7 +955,6 @@ case 'mapOverlay':
   )
 }
 
-/** Bridges MessagesContext notification state to the MessageNotificationToast UI. */
 function MessageToastBridge({ onTap }: { onTap: (n: MessageNotification) => void }) {
   const ctx = useMessagesContext()
   if (!ctx) return null
@@ -996,7 +968,6 @@ function MessageToastBridge({ onTap }: { onTap: (n: MessageNotification) => void
   )
 }
 
-/** Renders foreground push notification toasts (dev alerts, etc.). */
 function PushToastBridge() {
   const { foregroundPush, dismissForegroundPush } = usePushNotifications()
   return (
@@ -1040,10 +1011,9 @@ function App() {
       <LockGate>
         <AppContent />
       </LockGate>
-      {/* Outside LockGate: the account this browser belongs to has to be settled */}
       <ForeignLinkSwitchScreen />
-      {/* Outside LockGate  */}
       <UpdateNotification />
+      {import.meta.env.DEV && new URLSearchParams(location.search).has('pdbg') && <PointerDiagOverlay />}
 
     </ThemeProvider>
   )

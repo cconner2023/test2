@@ -1,9 +1,3 @@
-/**
- * Hook for lazy-loading DA Form 3161 (Turn-In) PDF generation. Like useDA2062Export,
- * pdf-lib + the generator are only imported when the user actually exports. Generates
- * the filled 3161 and surfaces it for in-app preview (PdfPreview) rather than
- * auto-downloading; the user saves from there.
- */
 import { useCallback } from 'react'
 import type { DA3161Params } from '../Utilities/DA3161Export'
 import { usePdfExport } from './usePdfExport'

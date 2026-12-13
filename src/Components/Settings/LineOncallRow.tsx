@@ -69,7 +69,7 @@ export function LineOncallRow({
     roster: {
       title: label,
       render: () => (
-        <div className="px-3 py-2">
+        <div className="py-2">
           {error && <p className="text-[10pt] text-themeredred px-1 pb-2">{error}</p>}
 
           {roster == null && !error && (

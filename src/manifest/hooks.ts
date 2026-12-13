@@ -1,18 +1,11 @@
-/**
- * Hook Manifest — Every custom hook, what it consumes, and its purpose.
- *
- * Grouped by domain for quick scanning.
- */
 
 export const hooks = {
-  // ─── Auth & Session ────────────────────────────────────────────
   useAuth:                { path: 'Hooks/useAuth.ts',                stores: ['useAuthStore'], services: [], purpose: 'Thin auth store wrapper with shallow equality' },
   useInactivityTimer:     { path: 'Hooks/useInactivityTimer.ts',     stores: [], services: ['pinService'], purpose: 'Fire timeout after inactivity period' },
   usePinLockoutTimer:     { path: 'Hooks/usePinLockoutTimer.ts',     stores: [], services: ['pinService'], purpose: 'PIN lockout countdown timer (1s tick)' },
   useUserProfile:         { path: 'Hooks/useUserProfile.ts',         stores: ['useAuthStore'], services: ['supabase'], purpose: 'Profile get/set with fire-and-forget Supabase sync' },
   useProfileAvatar:       { path: 'Hooks/useProfileAvatar.ts',       stores: [], services: ['supabase'], purpose: 'Avatar selection, upload, cross-device sync' },
 
-  // ─── Navigation & UI ──────────────────────────────────────────
   useNavigation:          { path: 'Hooks/useNavigation.ts',          stores: ['useNavigationStore'], services: [], purpose: 'Navigation store wrapper with back/menu helpers' },
   useNavItems:            { path: 'Hooks/useNavItems.ts',            stores: ['useNavPreferencesStore'], services: [], purpose: 'Menu customization (visibility, starring, reorder)' },
   useMenuSlide:           { path: 'Hooks/useMenuSlide.ts',           stores: ['useNavigationStore'], services: [], purpose: 'CSS-transition menu slide with drag/swipe' },
@@ -22,7 +15,6 @@ export const hooks = {
   useSearch:              { path: 'Hooks/useSearch.ts',              stores: [], services: [], purpose: 'Debounced search across categories, symptoms, meds, training' },
   useColumnSwipe:         { path: 'Hooks/useColumnSwipe.ts',         stores: [], services: [], purpose: 'Column A swipe-back + menu/messages edge delegation' },
 
-  // ─── Gestures ──────────────────────────────────────────────────
   useCanvasGesture:       { path: 'Hooks/useCanvasGesture.ts',       stores: [], services: [], purpose: 'Pan/zoom for property canvas with spring animations' },
   useLongPress:           { path: 'Hooks/useLongPress.ts',           stores: [], services: [], purpose: 'Touch long-press detector (500ms, 10px threshold)' },
   useLongPressDrag:       { path: 'Hooks/useLongPressDrag.ts',       stores: [], services: [], purpose: 'Long-press → drag for calendar events' },
@@ -30,7 +22,6 @@ export const hooks = {
   useSwipeNavigation:     { path: 'Hooks/useSwipeNavigation.ts',     stores: [], services: [], purpose: 'Cross-column swipe-right back + right-edge messages drag' },
   usePageSwipe:           { path: 'Hooks/usePageSwipe.ts',           stores: [], services: [], purpose: 'Horizontal page-swipe for mobile wizard/carousel' },
 
-  // ─── Signal Protocol Messaging ─────────────────────────────────
   useMessages:            { path: 'Hooks/useMessages.ts',            stores: ['useMessagingStore', 'useAuthStore'], services: ['signal/signalService', 'signal/session', 'signal/groupService', 'signal/keyManager'], purpose: 'Send/delete orchestration, device fan-out, group ops' },
   useSignalMessages:      { path: 'Hooks/useSignalMessages.ts',      stores: ['useMessagingStore'], services: ['signal/signalService', 'signal/session', 'signal/clinicSession', 'signal/backupService'], purpose: 'Realtime Signal subscription, offline catch-up, decryption' },
   useMessageNotifications: { path: 'Hooks/useMessageNotifications.ts', stores: [], services: ['soundService'], purpose: 'Single-slot notification for incoming messages' },
@@ -38,26 +29,20 @@ export const hooks = {
   usePeerAvailability:    { path: 'Hooks/usePeerAvailability.ts',    stores: [], services: ['supabase'], purpose: 'Check peer messageable status (devices + keys)' },
   usePushNotifications:   { path: 'Hooks/usePushNotifications.ts',   stores: ['usePushStore'], services: ['pushNotificationService'], purpose: 'FCM push subscription + foreground toast' },
 
-  // ─── Calendar ──────────────────────────────────────────────────
   useCalendarSync:        { path: 'Hooks/useCalendarSync.ts',        stores: ['useCalendarStore'], services: ['calendarEventStore', 'calendarRouting'], purpose: 'Hydrate calendar events from IDB with tombstone cleanup' },
   useCalendarVault:       { path: 'Hooks/useCalendarVault.ts',       stores: ['useAuthStore', 'useMessagingStore'], services: ['clinicFanOut'], purpose: 'Send/delete calendar events via Signal fan-out; module-level offline drain' },
 
-  // ─── Training ──────────────────────────────────────────────────
   useTrainingCompletions: { path: 'Hooks/useTrainingCompletions.ts', stores: ['useTrainingStore'], services: ['trainingService', 'offlineDb', 'syncService'], purpose: 'Training CRUD, offline-first IDB, Supabase sync' },
 
-  // ─── Clinic ────────────────────────────────────────────────────
   useClinicMedics:        { path: 'Hooks/useClinicMedics.ts',        stores: ['useAuthStore'], services: ['supabase', 'clinicUsersCache'], purpose: 'Fetch medics from same + associated clinics' },
   useClinicGroupedMedics: { path: 'Hooks/useClinicGroupedMedics.ts', stores: ['useAuthStore'], services: [], purpose: 'Group medics into own-clinic and nearby buckets' },
   useClinicInvites:       { path: 'Hooks/useClinicInvites.ts',       stores: [], services: ['clinicAssociationService', 'clinicInviteCache'], purpose: 'Clinic invites with auto-generation and expiry' },
   useClinicNameResolver:  { path: 'Hooks/useClinicNameResolver.ts',  stores: [], services: ['supabase'], purpose: 'Resolve clinic name from ID with module-level cache' },
 
-  // ─── Calls ─────────────────────────────────────────────────────
   useCall:                { path: 'Hooks/useCall.ts',                stores: ['useCallStore', 'useAuthStore'], services: ['webrtc/webrtcService', 'webrtc/callSignalBus'], purpose: 'WebRTC call orchestration (audio & video). Signaling rides the Signal transport (useMessagesContext.sendCallSignal + onCallSignal); session = call auth gate.' },
 
-  // ─── LoRa ──────────────────────────────────────────────────────
   useLoRaStatus:          { path: 'Hooks/useLoRaStatus.ts',          stores: [], services: ['signal/signalService', 'lora/types'], purpose: 'Reactive LoRa mesh connection state and stats polling' },
 
-  // ─── Notes & Export ────────────────────────────────────────────
   useAlgorithm:           { path: 'Hooks/useAlgorithm.ts',           stores: [], services: [], purpose: 'Medical decision tree state machine (card, selections, undo)' },
   useNoteCapture:         { path: 'Hooks/useNoteCapture.ts',         stores: [], services: ['Utilities/NoteFormatter'], purpose: 'Generate structured notes from algorithm state' },
   useNoteEditor:          { path: 'Hooks/useNoteEditor.ts',          stores: ['useAuthStore'], services: [], purpose: 'Note editing: pages, swipe, export' },
@@ -69,11 +54,9 @@ export const hooks = {
   useDD689Export:         { path: 'Hooks/useDD689Export.ts',         stores: [], services: ['Utilities/DD689Export'], purpose: 'DD Form 689 PDF generation' },
   useSF600Export:         { path: 'Hooks/useSF600Export.ts',         stores: [], services: ['Utilities/SF600Export'], purpose: 'SF600 PDF generation' },
 
-  // ─── Templates ─────────────────────────────────────────────────
   useTemplateSession:     { path: 'Hooks/useTemplateSession.ts',     stores: [], services: [], purpose: 'Template session state (step/choice progression, branching)' },
   useTextExpander:        { path: 'Hooks/useTextExpander.ts',        stores: [], services: [], purpose: 'Fuzzy abbreviation matching for text expansion' },
 
-  // ─── PWA / Platform ────────────────────────────────────────────
   useServiceWorker:       { path: 'Hooks/useServiceWorker.ts',       stores: [], services: [], purpose: 'SW registration, periodic updates, skip-waiting' },
   useInstallCapability:   { path: 'Hooks/useInstallPrompt.ts',       stores: [], services: [], purpose: 'PWA install affordance (canInstall/install/isIOS) — surfaced by ProvisionalDeviceModal' },
   usePageVisibility:      { path: 'Hooks/usePageVisibility.ts',      stores: [], services: [], purpose: 'Track page visibility via document.visibilityState' },
@@ -82,10 +65,8 @@ export const hooks = {
   useMediaPickers:        { path: 'Hooks/useMediaPickers.tsx',       stores: [], services: ['lib/signal/attachmentService'], purpose: 'Shared photo/file pickers, crop review, file paste, media upload' },
   useVoiceRecorder:       { path: 'Hooks/useVoiceRecorder.ts',       stores: [], services: ['Utilities/voiceUtils'], purpose: 'Audio recording with amplitude tracking (max 120s)' },
 
-  // ─── Realtime / Subscriptions ──────────────────────────────────
   useSupabaseSubscription: { path: 'Hooks/useSupabaseSubscription.ts', stores: [], services: ['supabase'], purpose: 'Shared Realtime channel lifecycle with visibility pause' },
 
-  // ─── Misc ──────────────────────────────────────────────────────
 } as const;
 
 export type HookId = keyof typeof hooks;

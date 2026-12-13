@@ -24,7 +24,6 @@ function extractCurrentWord(text: string, cursor: number): string {
     return text.slice(start, cursor);
 }
 
-/** True when the user has typed ≥80% of the abbreviation (case-insensitive, prefix match). */
 function isFuzzyMatch(typed: string, abbr: string): boolean {
     const lc = typed.toLowerCase();
     const abbrLc = abbr.toLowerCase();
@@ -42,7 +41,6 @@ export function useTextExpander<T extends TextExpander>({ text, cursorPosition, 
         [text, cursorPosition],
     );
 
-    // Reset selection when the typed word changes
     if (currentWord !== prevWordRef.current) {
         prevWordRef.current = currentWord;
         if (selectedIndex !== 0) setSelectedIndex(0);
@@ -54,7 +52,6 @@ export function useTextExpander<T extends TextExpander>({ text, cursorPosition, 
         return expanders.filter((e) => isFuzzyMatch(currentWord, e.abbr));
     }, [currentWord, expanders]);
 
-    // Reset dismissed word when the user types something genuinely different
     if (currentWord && dismissedWordRef.current && currentWord.toLowerCase() !== dismissedWordRef.current.toLowerCase()) {
         dismissedWordRef.current = '';
     }

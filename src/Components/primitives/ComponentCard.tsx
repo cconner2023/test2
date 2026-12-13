@@ -8,6 +8,7 @@ import { useNavigationStore } from '@/stores/useNavigationStore'
 import { SHELL_HOST_ID, useShellStore } from '@/stores/useShellStore'
 import type { ShellSearchScope } from '@/Hooks/search/searchScope'
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport'
+import { beginPointerDrag } from '@/Utilities/GestureUtils'
 
 const PARTIAL_TOP = 'calc(var(--sat, 0px) + var(--nav-h,4rem) + 4px)'
 export const SHELL_ROW_H = 58
@@ -28,9 +29,6 @@ export interface ShellCardApi {
   claimBar: (id: string) => () => void
   pullHandlers: {
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void
-    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void
-    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => void
-    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => void
   }
 }
 
@@ -160,41 +158,45 @@ export function ComponentCard({
     }
   }, [])
 
-  const pullRef = useRef<{ y0: number; pull: number; pointerId: number } | null>(null)
+  const pullRef = useRef<{ y0: number; pull: number } | null>(null)
+  const pullLive = useRef({ move: (_y: number) => {}, end: () => {} })
+  pullLive.current = {
+    move: (y: number) => {
+      const p = pullRef.current
+      if (!p) return
+      const pull = Math.max(0, y - p.y0)
+      p.pull = pull
+      if (pull < 4 && drag === null) return
+      setDrag(pull)
+    },
+    end: () => {
+      const p = pullRef.current
+      if (!p) return
+      pullRef.current = null
+      if (drag === null) return
+      if (p.pull > DISMISS_PULL) {
+        setDrag(p.pull)
+        requestAnimationFrame(() => {
+          setDrag(null)
+          requestClose('down')
+        })
+        return
+      }
+      setDrag(null)
+    },
+  }
 
   const onPointerDown = useCallback((e: ReactPointerEvent<HTMLElement>) => {
     if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return
     if ((e.target as Element).closest('button, a, input, textarea, select, [role="button"]')) return
-    pullRef.current = { y0: e.clientY, pull: 0, pointerId: e.pointerId }
-    try { e.currentTarget.setPointerCapture(e.pointerId) } catch {  }
+    pullRef.current = { y0: e.clientY, pull: 0 }
+    beginPointerDrag(e, {
+      onMove: (_x, y) => pullLive.current.move(y),
+      onEnd: () => pullLive.current.end(),
+    })
   }, [])
 
-  const onPointerMove = useCallback((e: ReactPointerEvent<HTMLElement>) => {
-    const p = pullRef.current
-    if (!p || e.pointerId !== p.pointerId) return
-    const pull = Math.max(0, e.clientY - p.y0)
-    p.pull = pull
-    if (pull < 4 && drag === null) return
-    setDrag(pull)
-  }, [drag])
-
-  const release = useCallback((e: ReactPointerEvent<HTMLElement>) => {
-    const p = pullRef.current
-    if (!p || e.pointerId !== p.pointerId) return
-    pullRef.current = null
-    if (drag === null) return
-    if (p.pull > DISMISS_PULL) {
-      setDrag(p.pull)
-      requestAnimationFrame(() => {
-        setDrag(null)
-        requestClose('down')
-      })
-      return
-    }
-    setDrag(null)
-  }, [drag, requestClose])
-
-  const pullHandlers = { onPointerDown, onPointerMove, onPointerUp: release, onPointerCancel: release }
+  const pullHandlers = { onPointerDown }
 
   const kb = useKeyboardViewport(mounted && !!host)
 

@@ -1,9 +1,3 @@
-/**
- * useLoRaStatus — reactive hook for LoRa mesh connection state and stats.
- *
- * Subscribes to adapter state changes and polls mesh health stats
- * while connected. Wraps connectLoRa/disconnectLoRa for easy UI binding.
- */
 
 import { useState, useEffect, useCallback } from 'react'
 import type { MeshAdapterState } from '../lib/lora/types'
@@ -31,7 +25,6 @@ export function useLoRaStatus(): LoRaStatus {
   const [witnessCount, setWitnessCount] = useState(0)
   const [routeCount, setRouteCount] = useState(0)
 
-  // Subscribe to adapter state changes
   useEffect(() => {
     if (!LORA_MESH_ENABLED) return
 
@@ -42,7 +35,6 @@ export function useLoRaStatus(): LoRaStatus {
     return unsub
   }, [])
 
-  // Poll mesh stats every 10s while connected
   useEffect(() => {
     if (!LORA_MESH_ENABLED || state !== 'connected') {
       setWitnessCount(0)

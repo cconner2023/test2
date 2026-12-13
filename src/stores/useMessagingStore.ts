@@ -1,14 +1,3 @@
-/**
- * useMessagingStore — Zustand store for all messaging state.
- *
- * Replaces the useState + Context pattern in useMessages.ts.
- * Provides granular selectors so consumers only re-render on the
- * slice of state they actually need.
- *
- * State is hydrated from IndexedDB via hydrateFromIdb().
- * Tombstones are loaded at hydration time and respected on every
- * addMessage call — this is the primary guard against resurrection.
- */
 
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
@@ -35,14 +24,6 @@ import { serverNowIso } from '../lib/serverClock'
 
 const logger = createLogger('MessagingStore')
 
-/**
- * Recompute the unread count for a single conversation from the messages that
- * remain in state. Mirrors the counting predicate in addMessage (incoming,
- * unread, non-system-group, not a request-accepted control row). Used by the
- * message-delete paths so deleting an unread message — or the last message in a
- * conversation — reconciles unreadCounts instead of leaving an orphaned tally
- * that the nav badge (useTotalUnread) keeps summing with no row left to open.
- */
 function recomputeUnread(
   conversationKey: string,
   msgs: DecryptedSignalMessage[],
@@ -58,20 +39,11 @@ function recomputeUnread(
   return count
 }
 
-/**
- * How far a conversation delete reaches, modelled on Signal's linked-device
- * delete: everything created at or before `through` (the newest message the
- * deleting device held, not the wall clock), plus the deleting device's newest
- * few messages by originId. A device applying a synced delete late must not
- * touch messages that arrived after it, and a wall-clock cutoff also dropped
- * replies whenever the deleting device's clock ran ahead of the server's.
- */
 export interface ConversationDeleteBound {
   through: string
   origins: string[]
 }
 
-/** Signal sends a handful of the newest message identifiers; same here. */
 const DELETE_BOUND_RECENT = 5
 
 function inDeleteBound(m: DecryptedSignalMessage, throughMs: number, origins: Set<string>): boolean {
@@ -79,150 +51,79 @@ function inDeleteBound(m: DecryptedSignalMessage, throughMs: number, origins: Se
   return !(Date.parse(m.createdAt) > throughMs)
 }
 
-// ── State shape ────────────────────────────────────────────────────────────
 
 interface MessagingState {
-  /** All conversations keyed by peerId or groupId, messages sorted oldest-first. */
   conversations: Record<string, DecryptedSignalMessage[]>
-  /** Unread count per peer/group. */
   unreadCounts: Record<string, number>
-  /** Group metadata keyed by groupId. */
   groups: Record<string, GroupInfo>
-  /** Per-conversation sending flags (replaces the single global boolean). */
   sendingMap: Record<string, boolean>
-  /** Tombstones: conversationKey → deletedAt ISO string.
-   *  Messages with createdAt < deletedAt are suppressed. */
   deletedConversations: Record<string, string>
-  /** Per-origin tombstones: originId → deletedAt ISO string. The canonical,
-   *  createdAt-independent delete identity. Mirrors messageStore's
-   *  originTombstones so addMessage can suppress a deleted message synchronously
-   *  (symmetric with saveMessage's IDB guard) — otherwise a vault/realtime echo
-   *  renders in the live store while IDB refuses it ("shows but not saved"). */
   deletedOrigins: Record<string, string>
-  /** Local device ID — loaded async from keyManager. */
   localDeviceId: string | null
-  /** Clinic device ID — set after clinic device init. */
   clinicDeviceId: string | null
-  /** Local user ID — set during hydration for correct incoming/outgoing checks. */
   localUserId: string | null
-  /** Group IDs that are system-managed (e.g. clinic vault) — excluded from unread totals. */
   systemGroupIds: Set<string>
-  /** True once the initial IDB hydration is complete. */
   hydrated: boolean
-  /** Conversation keys pinned by the user — persisted to localStorage. */
   pinnedConversationKeys: string[]
-  /** Profile cache for every user we've messaged — cluster-agnostic, persisted to IDB.
-   *  Populated by email-lookup success and by inbound-envelope-from-unknown-sender.
-   *  Read by every name-resolution consumer alongside useClinicMedics. */
   peerProfiles: Record<string, ClinicMedic>
 }
 
-// ── Actions ────────────────────────────────────────────────────────────────
 
 interface MessagingActions {
-  /**
-   * Add a message to state with tombstone guard.
-   * - If a tombstone exists and msg.createdAt < deletedAt → skip.
-   * - If a tombstone exists and msg.createdAt >= deletedAt → clear tombstone (genuinely new).
-   */
   addMessage: (msg: DecryptedSignalMessage) => void
 
-  /** Update message ID and status after server confirms (optimistic → confirmed). */
   updateMessageStatus: (conversationKey: string, localId: string, serverId: string) => void
 
-  /** Update an optimistic message's content field (e.g. after upload completes). */
   updateMessageContent: (conversationKey: string, localId: string, content: DecryptedSignalMessage['content']) => void
 
-  /** Remove an optimistic message (on send failure). */
   removeOptimisticMessage: (conversationKey: string, localId: string) => void
 
-  /** Mark messages from a peer as read (local state only — IDB/network handled by hook). */
   markAsRead: (conversationKey: string, messageIds: string[], readAt: string) => void
 
-  /** Apply a remote read-sync: update readAt on specific messages and clear unread. */
   applyReadSync: (peerId: string, messageIds: string[], readAt: string) => void
 
-  /** Fold a delivery receipt onto outgoing messages. Matches by originId
-   *  (shared across the group fan-out) or id, unions the delivering member into
-   *  each message's deliveredTo delta cache, and sets status 'delivered'.
-   *  Returns the in-state message ids affected so the caller can persist. */
   applyDeliveryReceipt: (params: { messageIds?: string[]; originIds?: string[]; deliveredBy?: string }) => string[]
 
-  /** Remove messages from state by their IDs. */
   deleteMessages: (conversationKey: string, messageIds: string[]) => void
 
-  /**
-   * Fold an emoji reaction onto a target message's `reactions` map. The target
-   * is matched by originId (preferred, shared across fan-out copies) or id.
-   * No-op if the target isn't in state. Reactions never become bubbles — this
-   * is the only ingress that mutates them.
-   */
   applyReaction: (conversationKey: string, targetId: string, emoji: string, reactorId: string, remove: boolean) => void
 
-  /** Remove messages from all conversations by originId. */
   removeMessagesByOriginIds: (originIds: string[]) => void
 
-  /**
-   * Delete a conversation's history up to a bound (see ConversationDeleteBound).
-   * Local delete: the bound is computed from what this device holds and
-   * returned so the caller can sync it to own devices. Synced delete: pass the
-   * other device's bound; messages newer than it survive.
-   * preserveAcceptance keeps a local request-accepted marker so the request
-   * handshake is not re-run with a peer already accepted (1:1 only).
-   */
   deleteConversation: (
     conversationKey: string,
     opts?: { bound?: ConversationDeleteBound; preserveAcceptance?: boolean },
   ) => Promise<ConversationDeleteBound>
 
-  /** Bulk-set conversations (for hydration). Does NOT overwrite with empty. */
   setConversations: (conversations: Record<string, DecryptedSignalMessage[]>) => void
 
-  /** Set per-conversation sending flag. */
   setSending: (conversationKey: string, isSending: boolean) => void
 
-  /** Set the full groups map. */
   setGroups: (groups: Record<string, GroupInfo>) => void
 
-  /** Add or update a single group. */
   addGroup: (group: GroupInfo) => void
 
-  /** Remove a group and its conversation from state. */
   removeGroup: (groupId: string) => void
 
-  /** Set unread count for a single conversation. */
   setUnreadCount: (conversationKey: string, count: number) => void
 
-  /** Set the local device ID. */
   setLocalDeviceId: (id: string) => void
 
-  /** Set the clinic device ID. */
   setClinicDeviceId: (id: string | null) => void
 
-  /** Set system group IDs (e.g. clinic vault group) — excluded from unread totals. */
   setSystemGroupIds: (ids: Set<string>) => void
 
-  /**
-   * Load conversations and tombstones from IndexedDB.
-   * Respects tombstones: filters out messages created before deletedAt.
-   * Also attempts to load the local device ID if not yet set.
-   */
   hydrateFromIdb: (userId: string) => Promise<void>
 
-  /** Toggle pin state for a conversation key — persists to localStorage. */
   togglePinConversation: (key: string) => void
-  /** Upsert a single peer profile and persist to IDB. Cluster-agnostic. */
   setPeerProfile: (profile: ClinicMedic) => void
-  /** Full reset — called on sign-out. */
   clearAll: () => void
 }
 
 export type MessagingStore = MessagingState & MessagingActions
 
-// ── Store ──────────────────────────────────────────────────────────────────
 
 export const useMessagingStore = create<MessagingStore>()((set, get) => ({
-  // ── Initial state ──
   conversations: {},
   unreadCounts: {},
   groups: {},
@@ -240,22 +141,10 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       return raw ? (JSON.parse(raw) as string[]) : []
     } catch { return [] }
   })(),
-  // Synthetic 'System' profile is always present so any messageType='system'
-  // (or any senderId === SYSTEM_USER_ID) resolves to "System" in name/avatar
-  // lookups without requiring a profiles row (the sentinel has none — see
-  // migration 20260522b_system_identity.sql).
   peerProfiles: { [SYSTEM_USER_ID]: SYSTEM_PEER_PROFILE },
 
-  // ── Actions ──
 
   addMessage: (msg) => {
-    // Control-plane transport types are never user-visible conversation
-    // content. Normal receive paths already drop them (useSignalMessages
-    // decryptRow returns null for 'sender-key-distribution'; 'sender-key-message'
-    // is transformed to 'message' before reaching here). This is a store-boundary
-    // backstop so no path — a stale cached bundle, an offline-queue replay, a
-    // future drain branch — can ever render the raw sender-key-distribution JSON
-    // (chainKey/signingPublicKey) as a chat bubble.
     if (
       msg.messageType === 'sender-key-distribution' ||
       msg.messageType === 'sender-key-message' ||
@@ -268,24 +157,13 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
 
     const conversationKey = msg.groupId ?? (userId && msg.senderId === userId ? msg.recipientId : msg.senderId)
 
-    // Origin tombstone guard — symmetric with messageStore.saveMessage's IDB
-    // guard. A message whose originId was deleted (individual OR conversation
-    // delete) must never re-enter the live store, even via a vault drain /
-    // realtime echo whose createdAt >= the conversation tombstone. Origin IDs
-    // are unique UUIDs, so this only ever suppresses the exact deleted message.
-    // Checked BEFORE the conversation-tombstone clear logic so a resurrected
-    // origin can't clear the conversation tombstone. Without this, the message
-    // renders in the conversation while saveMessage refuses it to IDB — the
-    // "shows in the conversation but not in the actual messages" ghost.
     if (msg.originId && deletedOrigins[msg.originId]) return
 
     const tombstoneAt = deletedConversations[conversationKey]
     if (tombstoneAt) {
       if (msg.createdAt < tombstoneAt) {
-        // Pre-deletion message — suppress
         return
       }
-      // Post-deletion message — genuinely new, clear tombstone
       set(s => {
         const next = { ...s.deletedConversations }
         delete next[conversationKey]
@@ -296,13 +174,10 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
 
     const existing = conversations[conversationKey] ?? []
 
-    // Deduplicate by ID
     if (existing.some(m => m.id === msg.id)) return
 
-    // Deduplicate by originId
     if (msg.originId && existing.some(m => m.originId === msg.originId)) return
 
-    // Deduplicate request-accepted by sender (fan-out creates one per device)
     if (msg.messageType === 'request-accepted') {
       if (existing.some(m => m.messageType === 'request-accepted' && m.senderId === msg.senderId)) {
         return
@@ -385,8 +260,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       const msgs = s.conversations[peerId]
       if (!msgs) return s
       const updated = msgs.map(m => idSet.has(m.id) ? { ...m, readAt } : m)
-      // Recompute rather than clear — messages newer than the other device's
-      // read stay unread here.
       const unreadCounts = { ...s.unreadCounts }
       const unread = recomputeUnread(peerId, updated, s.localUserId, s.systemGroupIds)
       if (unread > 0) unreadCounts[peerId] = unread
@@ -412,7 +285,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
           if (!match) return m
           affected.push(m.id)
           convChanged = true
-          // Union the delivering member into the persisted delta cache.
           const deliveredTo = m.deliveredTo ?? []
           const nextDelivered = deliveredBy && !deliveredTo.includes(deliveredBy)
             ? [...deliveredTo, deliveredBy]
@@ -435,10 +307,7 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       const existing = s.conversations[conversationKey]
       if (!existing) return s
       const filtered = existing.filter(m => !idSet.has(m.id))
-      if (filtered.length === existing.length) return s // nothing removed
-      // Reconcile unreadCounts: deleting an unread message must decrement the
-      // tally, and emptying the conversation must drop the key entirely —
-      // otherwise the nav badge stays stuck on a conversation with no row.
+      if (filtered.length === existing.length) return s
       const unreadCounts = { ...s.unreadCounts }
       if (filtered.length === 0) {
         const next = { ...s.conversations }
@@ -484,19 +353,12 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       for (const [key, msgs] of Object.entries(s.conversations)) {
         const filtered = msgs.filter(m => !(m.originId && originSet.has(m.originId)))
         if (filtered.length !== msgs.length) {
-          // This conversation lost at least one message — reconcile its unread
-          // tally so a deleted-unread / emptied conversation can't strand the
-          // nav badge on a conversation with no row left to open.
           const unread = recomputeUnread(key, filtered, s.localUserId, s.systemGroupIds)
           if (filtered.length === 0 || unread === 0) delete unreadCounts[key]
           else unreadCounts[key] = unread
         }
         if (filtered.length > 0) next[key] = filtered
       }
-      // Always mirror the origin tombstones into state (symmetric with the IDB
-      // originTombstone written by the delete path) so a subsequent vault /
-      // realtime echo of the same message is suppressed by addMessage — even if
-      // the message wasn't currently in live state.
       const deletedOrigins = { ...s.deletedOrigins }
       for (const o of originIds) if (!deletedOrigins[o]) deletedOrigins[o] = deletedAt
       return { conversations: next, unreadCounts, deletedOrigins }
@@ -504,9 +366,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
   },
 
   deleteConversation: async (conversationKey, opts) => {
-    // deletedAt is the wall clock: it stamps origin tombstones and the
-    // tombstone's recordedAt (30-day expiry). The suppression cutoff is the
-    // bound's `through`, which can be older.
     const deletedAt = serverNowIso()
     const { groups, localUserId } = get()
     const wasGroup = !!groups[conversationKey]
@@ -514,10 +373,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
 
     let bound: ConversationDeleteBound
     if (opts?.bound) {
-      // Synced delete. A listed origin may sit here under a later createdAt than
-      // on the deleting device (own sends arrive by sync stamped with the
-      // sending device's clock), so widen `through` to cover it; otherwise every
-      // message after that point on this device would survive the delete.
       const origins = new Set(opts.bound.origins)
       let throughMs = Date.parse(opts.bound.through)
       for (const m of live) {
@@ -531,8 +386,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       const sorted = [...live].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
       const newest = sorted.length > 0 ? Date.parse(sorted[sorted.length - 1].createdAt) : NaN
       bound = {
-        // Nothing loaded (e.g. deleting a request that was never opened): fall
-        // back to the wall clock, the old behaviour.
         through: Number.isFinite(newest) ? new Date(newest).toISOString() : deletedAt,
         origins: sorted
           .slice(-DELETE_BOUND_RECENT)
@@ -545,10 +398,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
     const removed = live.filter(m => inDeleteBound(m, throughMs, boundOrigins))
     const kept = live.filter(m => !inDeleteBound(m, throughMs, boundOrigins))
 
-    // The marker carries acceptance across the delete. createdAt === through so
-    // it passes every tombstone guard (all are strict `<`) without counting as a
-    // post-deletion message, which would clear the tombstone in addMessage.
-    // Every list, preview, search and bubble path already hides request-accepted.
     const marker: DecryptedSignalMessage | null =
       opts?.preserveAcceptance && !wasGroup && localUserId
         && !kept.some(m => m.messageType === 'request-accepted')
@@ -563,18 +412,12 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
           }
         : null
     const remaining = marker ? [marker, ...kept] : kept
-    // Signal keeps the contact when a chat is deleted. Drop the cached profile
-    // only when nothing at all is left for this peer.
     const dropProfile = !wasGroup && remaining.length === 0
 
-    // Origins currently in live state — tombstone them immediately so a
-    // same-session vault/realtime echo can't resurrect the conversation before
-    // the async IDB purge folds in the complete set below.
     const stateOrigins = removed
       .map(m => m.originId)
       .filter((o): o is string => !!o)
 
-    // Write tombstone to state and IDB immediately (offline-safe)
     set(s => {
       const next = { ...s.conversations }
       if (remaining.length > 0) next[conversationKey] = remaining
@@ -600,16 +443,12 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
     })
 
     await saveTombstone(conversationKey, bound.through, deletedAt)
-    // deleteConversationFromDb writes a per-origin tombstone for every message
-    // it purges (the durable delete identity) and returns those origins.
     const purgedOrigins = await deleteConversationFromDb(conversationKey, deletedAt, bound)
-    // After the purge, or the purge would take the marker with it.
     if (marker && localUserId) {
       await saveMessage(marker, localUserId).catch(e =>
         logger.warn('Failed to persist acceptance marker:', e),
       )
     }
-    // Fold in any origins that were in IDB but not live state (partial load).
     if (purgedOrigins.length > 0) {
       set(s => {
         const deletedOrigins = { ...s.deletedOrigins }
@@ -680,20 +519,7 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       const peerProfiles: Record<string, ClinicMedic> = {}
       for (const p of peerProfileList) peerProfiles[p.id] = p
 
-      // Filter out conversations that have active tombstones
       const filtered: Record<string, DecryptedSignalMessage[]> = {}
-      // Control-plane transport types a pre-guard build may have persisted to
-      // IDB. addMessage guards the live receive path, but hydration loads
-      // straight from IDB and bypasses it — without this, stale
-      // sender-key-distribution / sender-key-message rows render as raw-JSON
-      // chat bubbles after logout/refresh even though the wire is clean.
-      // Reaction content (messageType 'message', content.type 'reaction',
-      // plaintext '[reaction]') is the same class of leak: the live receive
-      // path folds reactions onto the target row out-of-band and returns
-      // BEFORE addMessage/saveMessage, so they are never persisted today —
-      // but a pre-fold build saved them as bubbles, and the real reaction
-      // state already rides the target row. Drop the standalone '[reaction]'
-      // cruft on hydrate. Collect all ids to purge from IDB so they don't accumulate.
       const staleControlPlaneIds: string[] = []
       const dropControlPlane = (msgs: DecryptedSignalMessage[]) =>
         msgs.filter(m => {
@@ -708,16 +534,11 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
           return true
         })
       for (const [key, msgs] of Object.entries(convos)) {
-        // Drop control-plane cruft AND any message whose originId is tombstoned
-        // (defensive: a pre-fix build, or saveMessage racing the tombstone, may
-        // have persisted a since-deleted message — the origin tombstone is the
-        // durable delete identity and outranks the coarse conversation gate).
         const visible = dropControlPlane(msgs).filter(
           m => !(m.originId && originTombstones[m.originId]),
         )
         const tombstoneAt = tombstones[key]
         if (tombstoneAt) {
-          // Keep only messages genuinely newer than the tombstone
           const newer = visible.filter(m => m.createdAt >= tombstoneAt)
           if (newer.length > 0) filtered[key] = newer
         } else {
@@ -728,7 +549,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
         deleteMessagesFromDb(staleControlPlaneIds).catch(() => {})
       }
 
-      // Load localDeviceId if not yet set
       const current = get()
       let deviceId = current.localDeviceId
       if (!deviceId) {
@@ -736,7 +556,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
       }
 
       set(s => {
-        // Merge: IDB data + any messages already in state (from concurrent catch-up)
         const merged = { ...filtered }
         for (const [key, msgs] of Object.entries(s.conversations)) {
           if (!merged[key]) {
@@ -757,9 +576,6 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
           )
         }
 
-        // Derive unread from the merged, tombstone-filtered set — a raw IDB
-        // count includes tombstoned rows (ghost badge with nothing to open) and
-        // drops increments from a concurrent catch-up.
         const counts: Record<string, number> = {}
         for (const [key, msgs] of Object.entries(merged)) {
           const unread = recomputeUnread(key, msgs, userId, s.systemGroupIds)
@@ -821,21 +637,15 @@ export const useMessagingStore = create<MessagingStore>()((set, get) => ({
   },
 }))
 
-// ── Selectors (exported as hooks) ─────────────────────────────────────────
 
-/** Single conversation array for a given key. Stable reference when unchanged. */
 export function useConversation(key: string): DecryptedSignalMessage[] {
   return useMessagingStore(s => s.conversations[key] ?? [])
 }
 
-/** Unread count for a single conversation. */
 export function useUnreadCount(key: string): number {
   return useMessagingStore(s => s.unreadCounts[key] ?? 0)
 }
 
-/** Sum of all unread counts across non-system conversations.
- *  Used for nav badge — only re-renders when total changes.
- *  Automatically excludes systemGroupIds stored in the store. */
 export function useTotalUnread(): number {
   return useMessagingStore(s => {
     let total = 0
@@ -846,15 +656,12 @@ export function useTotalUnread(): number {
   })
 }
 
-/** Per-conversation sending flag. */
 export function useIsSending(key: string): boolean {
   return useMessagingStore(s => s.sendingMap[key] ?? false)
 }
 
-/** Full groups map. Uses useShallow to prevent re-renders on reference churn. */
 export function useGroups(): Record<string, GroupInfo> {
   return useMessagingStore(useShallow(s => s.groups))
 }
 
-/** Delete specific messages from IDB (exposed for hook use). */
 export { deleteMessagesFromDb }

@@ -35,16 +35,6 @@ const GENDER_OPTIONS: { value: 'M' | 'F'; label: string }[] = [
 
 export type PatientIdForm = 'sf600' | 'dd689'
 
-/**
- * Patient identification draft for an SF600 or DD689. SF600: the bottom-left
- * "PATIENT'S IDENTIFICATION" box on page 1. DD689: blocks 3–5 (name, DoD ID,
- * grade) plus an optional profile for the medical officer's remarks and the
- * medic's drawn signature (block 13). Ephemeral: the draft lives only while
- * `active`; `submit` hands it straight to the exporter and it is never
- * persisted (no PHI at rest, none on the wire).
- *
- * Returns the form body for useNoteExportFlow's patient screen.
- */
 export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600') {
   const [draft, setDraft] = useState<PatientIdentification>({ ...EMPTY })
   const [profile, setProfile] = useState('')
@@ -53,7 +43,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
   const [stamp, setStamp] = useState<SF600Stamp>(() => nowStamp())
   const isDD689 = form === 'dd689'
 
-  // Fresh draft each time the form opens.
   useEffect(() => {
     if (active) {
       setDraft({ ...EMPTY })
@@ -74,7 +63,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
   const body = (
     <>
       <div>
-        {/* Name — Last / First */}
         <div className="flex items-stretch border-b border-primary/6">
           <div className="flex-1 min-w-0">
             <TextInput value={draft.lastName} onChange={(v) => upd({ lastName: v })} placeholder="Last name" />
@@ -84,7 +72,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
           </div>
         </div>
 
-        {/* Middle initial */}
         <TextInput
           value={draft.middleInitial}
           onChange={(v) => upd({ middleInitial: v.slice(0, 1).toUpperCase() })}
@@ -92,7 +79,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
           maxLength={1}
         />
 
-        {/* DODID */}
         <TextInput
           value={draft.dodid}
           onChange={(v) => upd({ dodid: v.replace(/\D/g, '').slice(0, 10) })}
@@ -101,7 +87,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
           maxLength={10}
         />
 
-        {/* Gender — SF600 only (no DD689 block) */}
         {!isDD689 && <div className="px-4 py-3 border-b border-primary/6">
           <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Gender</span>
           <ChipBar className="mt-1.5">
@@ -118,7 +103,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
           </ChipBar>
         </div>}
 
-        {/* Date of birth — SF600 only */}
         {!isDD689 && (
           <DatePickerInput
             value={draft.dob}
@@ -128,7 +112,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
           />
         )}
 
-        {/* Rank / Grade */}
         <PickerInput
           value={draft.rankGrade}
           onChange={(v) => upd({ rankGrade: v })}
@@ -137,7 +120,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
           searchable
         />
 
-        {/* Note date / time — SF600 DATE column rows 1–2 */}
         {!isDD689 && (
           <>
             <DatePickerInput
@@ -155,7 +137,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
 
         {isDD689 && (
           <>
-            {/* Profile — lands beside the data matrix in block 12 */}
             <TextArea
               value={profile}
               onChange={setProfile}
@@ -163,7 +144,6 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
               rows={3}
             />
 
-            {/* Medic signature — block 13 */}
             {signatureImage ? (
               <div className="flex items-center gap-3 px-4 py-2 border-b border-primary/6 last:border-b-0">
                 <img src={signatureImage} alt="Medic signature" className="h-10 flex-1 min-w-0 object-contain object-left" />

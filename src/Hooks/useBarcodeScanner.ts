@@ -1,4 +1,3 @@
-// hooks/useBarcodeScanner.ts
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { BrowserMultiFormatReader, DecodeHintType, ResultMetadataType, type BarcodeFormat } from '@zxing/library';
 import '../Utilities/zxingLatin1';
@@ -11,18 +10,12 @@ interface ScannerState {
 }
 
 interface BarcodeScannerOptions {
-    /**
-     * Sees every decoded frame first. Return true to consume it and keep the
-     * camera running (multi-symbol series); false falls through to the normal
-     * stop-and-report-result path.
-     */
     onFrame?: (text: string, bytes: Uint8Array | null) => boolean;
     formats?: BarcodeFormat[];
     resolution?: { width: number; height: number };
     tryHarder?: boolean;
 }
 
-/** Manages camera access and continuous barcode scanning using ZXing, with auto-cleanup on unmount. */
 export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
     const onFrameRef = useRef(options?.onFrame);
     onFrameRef.current = options?.onFrame;
@@ -44,7 +37,6 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
     const readerRef = useRef<BrowserMultiFormatReader | null>(null);
     const scanningRef = useRef(false);
 
-    // Cleanup camera stream
     const stopCamera = useCallback(() => {
         scanningRef.current = false;
         if (streamRef.current) {
@@ -60,7 +52,6 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
         }
     }, []);
 
-    // Start camera and scanning
     const startScanning = useCallback(async (video: HTMLVideoElement) => {
         if (scanningRef.current) return;
 
@@ -69,7 +60,6 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
         scanningRef.current = true;
 
         try {
-            // Request camera access - prefer back camera on mobile
             const size = resolutionRef.current ?? { width: 1280, height: 720 };
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: {
@@ -83,14 +73,12 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
             video.srcObject = stream;
             await video.play();
 
-            // Use multi-format reader for barcode support including Data Matrix
             const hints = new Map<DecodeHintType, any>();
             if (formatsRef.current?.length) hints.set(DecodeHintType.POSSIBLE_FORMATS, formatsRef.current);
             if (tryHarderRef.current) hints.set(DecodeHintType.TRY_HARDER, true);
             const reader = new BrowserMultiFormatReader(hints);
             readerRef.current = reader;
 
-            // Continuous decode from our managed stream (not decodeFromVideoDevice which creates its own)
             reader.decodeFromStream(
                 stream,
                 video,
@@ -98,8 +86,6 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
                     if (!scanningRef.current) return;
 
                     if (result) {
-                        // Decoded binary payload (BYTE_SEGMENTS) — getRawBytes() is the
-                        // symbol's codewords, not the data, so it never decrypts.
                         const segments = result.getResultMetadata()?.get(ResultMetadataType.BYTE_SEGMENTS) as Uint8Array[] | undefined;
                         let resultBytes: Uint8Array | null = null;
                         if (segments?.length) {
@@ -116,7 +102,6 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
                         }));
                         stopCamera();
                     }
-                    // Ignore decode errors during continuous scanning (expected when no barcode in view)
                 }
             ).catch(err => {
                 if (scanningRef.current) {
@@ -146,18 +131,15 @@ export const useBarcodeScanner = (options?: BarcodeScannerOptions) => {
         }
     }, [stopCamera]);
 
-    // Stop scanning
     const stopScanning = useCallback(() => {
         stopCamera();
         setState(prev => ({ ...prev, isScanning: false }));
     }, [stopCamera]);
 
-    // Clear result
     const clearResult = useCallback(() => {
         setState(prev => ({ ...prev, result: null, resultBytes: null, error: null }));
     }, []);
 
-    // Cleanup on unmount
     useEffect(() => {
         return () => {
             stopCamera();

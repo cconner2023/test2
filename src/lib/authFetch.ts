@@ -1,23 +1,3 @@
-/**
- * fetch wrapper handed to createClient (global.fetch). Two auth-hardening jobs:
- *
- * 1. Clock-skew immunity. GoTrue returns `expires_at` stamped in SERVER time;
- *    auth-js compares it to the DEVICE clock to decide when to refresh. A device
- *    clock that is behind (seen on networks that block NTP) never refreshes in
- *    time and every request 401s. Stripping `expires_at` from token responses
- *    makes auth-js derive it from `expires_in` against the local clock, so the
- *    refresh schedule is relative and skew-free.
- *
- * 2. No false revocation. auth-js deletes the stored session on any non-5xx
- *    refresh failure, including a captive-portal / content-filter page that
- *    isn't GoTrue at all. A refresh failure without a GoTrue error body is
- *    re-thrown as a network error, which auth-js treats as retryable and keeps
- *    the refresh token. Genuine GoTrue rejections (error_code present) pass through.
- *
- * Plus a self-heal: a data request that 401s with an expired JWT (stale session
- * from before the fix, or skew in the other direction) forces one refresh and
- * replays the request with the new token.
- */
 
 import { noteServerDate } from './serverClock'
 
@@ -27,7 +7,6 @@ const EXPIRED_JWT = /jwt expired|PGRST303|token is expired/i
 let refresher: (() => Promise<string | null>) | null = null
 let refreshInFlight: Promise<string | null> | null = null
 
-/** Registered by supabase.ts once the client exists (avoids a circular import). */
 export function setAuthRefresher(fn: () => Promise<string | null>): void {
   refresher = fn
 }

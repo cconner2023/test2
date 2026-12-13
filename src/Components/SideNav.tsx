@@ -26,7 +26,6 @@ import { clearServiceWorkerCaches } from '../lib/cacheService'
 import type { SavedNote } from '../lib/savedNotesDb'
 
 const BETA_ACTIONS = new Set(['lora'])
-/** Pinned to the foot of the desktop rail and exempt from reorder / hide. */
 const SYSTEM_ACTIONS = new Set(['userGuide', 'settings'])
 const MOBILE_MAIN_ORDER = ['provider', 'adtmc', 'tc3']
 const MOBILE_MAIN_ACTIONS = new Set(MOBILE_MAIN_ORDER.filter(a => a !== 'adtmc'))
@@ -44,8 +43,6 @@ const getOnline = () => navigator.onLine
 interface SideNavProps {
   onClose: () => void
   onMenuItemClick: (action: string) => void
-  /** Desktop md+: render as the NavRail, icon-only when collapsed and widening
-   *  in place when expanded, instead of the off-canvas panel. */
   rail?: { collapsed: boolean; onExpand: () => void; onCollapse: () => void }
 }
 
@@ -65,8 +62,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
     starred, toggleStar, toggleHide, moveItem,
   } = useNavItems()
 
-  // Collapsed-rail hover hint, a PaneCard pinned at a viewport point: the rail's scroller would clip an in-flow one.
-  // A note's hint carries its actions, so the pointer can travel onto it (safe triangle).
   const [railTip, setRailTip] = useState<{ text: string; hotkey: string[] | null; detail?: string; note?: SavedNote; x: number; y: number } | null>(null)
   const railTipRef = useRef<HTMLDivElement>(null)
   const closeRailTip = useCallback(() => setRailTip(null), [])
@@ -77,7 +72,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
   const [lifted, setLifted] = useState<({ action: string; label: string } & LiftSnapshot) | null>(null)
   const pressRef = useRef<LiftPressState | null>(null)
 
-  // My Notes — device-local, scoped to the signed-in user (guest = null).
   const authUserId = useAuthStore(s => s.user?.id ?? null)
   const savedNotes = useSavedNotesStore(s => s.notes)
   const loadSavedNotes = useSavedNotesStore(s => s.load)
@@ -102,8 +96,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
     liftPressHandlers((snap) => setLifted({ action, label, ...snap }), pressRef), [])
 
   const handleProfileClick = () => {
-    // Guests have no profile — this card is a logout affordance, matching the
-    // settings drawer's guest profile card. Exit guest mode → LoginScreen.
     if (!isAuthenticated) {
       useAuthStore.setState({ isGuest: false })
       onClose()
@@ -112,7 +104,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
     handleItemClick('settings-profile')
   }
 
-  // Rail: drawer-backed actions light up while open; clicking the open one closes it.
   const openFlags = useNavigationStore(useShallow(st =>
     Object.fromEntries(Object.entries(NAV_OPEN_STATE).map(([a, [flag]]) => [a, !!st[flag]]))))
 
@@ -193,7 +184,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
     const { collapsed, onExpand, onCollapse } = rail
     const railItems = visibleItems.filter(i => !DESKTOP_HIDDEN_ACTIONS.has(i.action))
     const systemItems = railItems.filter(i => SYSTEM_ACTIONS.has(i.action))
-    // Labels fade in after the width starts moving, out before it shrinks.
     const reveal = `transition-opacity duration-200 ${collapsed ? 'opacity-0 pointer-events-none' : 'opacity-100 delay-100'}`
 
     const handleRailClick = (action: string) => {
@@ -211,7 +201,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
     )
 
     const showTip = (e: MouseEvent<HTMLElement>, text: string, hotkey: string[] | null, detail?: string, note?: SavedNote) => {
-      // Mid-aim at an open note card: crossing a neighbour row mustn't steal it.
       if (tipAim.active() && tipAim.holds({ x: e.clientX, y: e.clientY })) return
       tipAim.cancel()
       const r = (e.currentTarget.closest('nav') ?? e.currentTarget).getBoundingClientRect()
@@ -253,7 +242,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
 
     return (
       <div className="h-full w-full flex flex-col">
-        {/* Same height as the NavTop row so the avatar lines up with the header. */}
         <div className="flex items-center h-13.75 shrink-0">
         <button
           onClick={collapsed ? onExpand : handleProfileClick}
@@ -298,7 +286,6 @@ export function SideNav({ onClose, onMenuItemClick, rail }: SideNavProps) {
         <div className={`mx-3 border-t border-tertiary/10 transition-[width] duration-300 ${collapsed ? 'w-8' : 'w-[calc(100%-1.5rem)]'}`} />
 
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-2 space-y-1">
-          {/* Roles split from the tool modules; starred items can sit out of group order, so the split follows adjacency. */}
           {railItems.filter(i => !SYSTEM_ACTIONS.has(i.action)).flatMap((item, i, arr) =>
             i > 0 && (arr[i - 1].group === 'roles') !== (item.group === 'roles')
               ? [railDivider(`div-${item.action}`), railRow(item)]

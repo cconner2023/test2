@@ -1,21 +1,14 @@
-/**
- * Pan/zoom gesture hook for the property canvas.
- * Uses @react-spring/web for spring-animated transforms and
- * @use-gesture/react for unified drag + pinch + wheel input.
- */
 import { useRef, useCallback } from 'react'
 import { useSpring } from '@react-spring/web'
 import { useGesture } from '@use-gesture/react'
 import { SPRING_CONFIGS, clamp, isInteractiveTarget } from '../Utilities/GestureUtils'
 
-/** Target for programmatic zoom animations */
 export interface ZoomTarget {
   x: number
   y: number
   scale: number
 }
 
-/** Current camera state */
 export interface CameraState {
   x: number
   y: number
@@ -27,14 +20,11 @@ const MAX_SCALE = 50
 const WHEEL_ZOOM_FACTOR = 0.002
 
 interface UseCanvasGestureOptions {
-  /** Called when the camera changes (for LOD recalculation) */
   onCameraChange?: (camera: CameraState) => void
-  /** Container element ref for coordinate calculations */
   containerRef: React.RefObject<HTMLDivElement | null>
 }
 
 export function useCanvasGesture({ onCameraChange, containerRef }: UseCanvasGestureOptions) {
-  // Store current camera in a ref for synchronous reads
   const cameraRef = useRef<CameraState>({ x: 0, y: 0, scale: 1 })
   const animatingRef = useRef(false)
 
@@ -49,10 +39,8 @@ export function useCanvasGesture({ onCameraChange, containerRef }: UseCanvasGest
     },
   }))
 
-  /** Synchronous camera read */
   const getCamera = useCallback((): CameraState => cameraRef.current, [])
 
-  /** Animate to a specific zoom target */
   const zoomToRect = useCallback((target: ZoomTarget) => {
     animatingRef.current = true
     api.start({
@@ -64,7 +52,6 @@ export function useCanvasGesture({ onCameraChange, containerRef }: UseCanvasGest
     })
   }, [api])
 
-  /** Chain zoom-out → zoom-in for shared-parent navigation */
   const animateSequence = useCallback(async (targets: ZoomTarget[]) => {
     animatingRef.current = true
     for (const target of targets) {
@@ -81,17 +68,14 @@ export function useCanvasGesture({ onCameraChange, containerRef }: UseCanvasGest
     animatingRef.current = false
   }, [api])
 
-  /** Reset camera to origin */
   const resetCamera = useCallback(() => {
     api.start({ x: 0, y: 0, scale: 1, config: SPRING_CONFIGS.canvas })
   }, [api])
 
-  // Gesture binding
   const bind = useGesture(
     {
       onDrag: ({ offset: [ox, oy], event, first, memo }) => {
         if (animatingRef.current) return memo
-        // Skip if interacting with buttons/inputs
         if (first && isInteractiveTarget(event.target as HTMLElement)) {
           return 'skip'
         }
@@ -111,7 +95,6 @@ export function useCanvasGesture({ onCameraChange, containerRef }: UseCanvasGest
         const cx = ox - rect.left
         const cy = oy - rect.top
 
-        // Zoom toward the pinch center
         const cam = cameraRef.current
         const newScale = clamp(scale, MIN_SCALE, MAX_SCALE)
         const scaleRatio = newScale / cam.scale

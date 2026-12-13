@@ -1,10 +1,3 @@
-/**
- * Generic PDF export hook factory.
- *
- * Generates PDF bytes and surfaces them for preview instead of
- * auto-downloading. Callers render a PdfPreview with the
- * returned preview data, letting the user inspect before saving.
- */
 import { useState, useCallback } from 'react'
 import { createLogger } from '../Utilities/Logger'
 import { downloadPdfBytes } from '../Utilities/downloadUtils'
@@ -19,8 +12,6 @@ export interface PdfPreviewData {
 }
 
 export interface UsePdfExportOptions {
-  /** Milliseconds to hold the done/error status before resetting to idle.
-   *  Pass 0 or undefined to disable the auto-reset. */
   resetAfterMs?: number
 }
 
@@ -33,12 +24,6 @@ export interface UsePdfExportResult<P> {
   clearPreview: () => void
 }
 
-/**
- * Generic PDF export hook.
- *
- * @param generatorFn  Async function that generates PDF bytes + filename.
- * @param options      Optional configuration (e.g. auto-reset timing).
- */
 export function usePdfExport<P>(
   generatorFn: (params: P) => Promise<PdfPreviewData>,
   options?: UsePdfExportOptions,
@@ -65,8 +50,6 @@ export function usePdfExport<P>(
     }
   }, [generatorFn, options?.resetAfterMs])
 
-  // Synchronous on purpose — an awaited import here burned the click's transient
-  // activation, so iOS Safari silently dropped the download.
   const downloadPreview = useCallback(() => {
     if (!preview) return
     downloadPdfBytes(preview.bytes, preview.filename)

@@ -6,32 +6,18 @@ import {
     selectIsMobileColumnB,
 } from '../stores/useNavigationStore'
 
-// Re-export types that consumers import from this module
 export type { WriteNoteData } from '../stores/useNavigationStore'
 
-/**
- * Thin wrapper around the Zustand navigation store.
- * Uses useShallow for a single subscription with shallow equality,
- * so consumers only re-render when a selected field actually changes.
- *
- * Local helper functions (shouldShowBackButton, shouldShowMenuButton,
- * getDynamicTitle) remain here because they depend on external args
- * or are trivial.
- */
 export function useNavigation() {
-    // ── Initialise media query listener (once per mount) ─────
     useEffect(() => useNavigationStore.getState().init(), [])
 
-    // ── Single shallow subscription to all needed store slices ──
     const store = useNavigationStore(useShallow((s) => ({
-        // Navigation State
         viewState: s.viewState,
         selectedCategory: s.selectedCategory,
         selectedSymptom: s.selectedSymptom,
         selectedGuideline: s.selectedGuideline,
         isMobile: s.isMobile,
 
-        // UI State
         isMenuOpen: s.isMenuOpen,
         showSettings: s.showSettings,
         isSearchExpanded: s.isSearchExpanded,
@@ -58,14 +44,13 @@ export function useNavigation() {
         showMapOverlayDrawer: s.showMapOverlayDrawer,
         mapOverlayDrawerOverlayId: s.mapOverlayDrawerOverlayId,
         mapOverlayDrawerFeatureId: s.mapOverlayDrawerFeatureId,
+        mapOverlayDrawerSeq: s.mapOverlayDrawerSeq,
         showCalendarDrawer: s.showCalendarDrawer,
 
-        // Derived selectors
         showQuestionCard: selectShowQuestionCard(s),
         columnAPanel: s.columnAPanel,
         isMobileColumnB: selectIsMobileColumnB(s),
 
-        // Actions (stable references from Zustand)
         handleNavigation: s.handleNavigation,
         handleBackClick: s.handleBackClick,
         toggleMenu: s.toggleMenu,
@@ -100,7 +85,6 @@ export function useNavigation() {
         resetToMain: s.resetToMain,
     })))
 
-    // ── Local helper functions ────────────────────────────────
 
     const getDynamicTitle = (): string => {
         if (store.viewState === 'questions' && store.selectedSymptom) {
@@ -126,7 +110,6 @@ export function useNavigation() {
         ...store,
         dynamicTitle: getDynamicTitle(),
 
-        // Back button logic (needs external state)
         shouldShowBackButton,
         shouldShowMenuButton,
     }

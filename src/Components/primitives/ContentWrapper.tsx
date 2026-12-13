@@ -4,15 +4,10 @@ interface ContentWrapperProps {
     children: ReactNode;
     slideDirection?: 'left' | 'right' | '';
     swipeHandlers?: { onTouchStart: TouchEventHandler; onTouchMove: TouchEventHandler; onTouchEnd: TouchEventHandler };
-    /** When true, wraps children in a scroll container (for scrollDisabled drawers with single-pane content) */
     scrollable?: boolean;
-    /** When this value changes, the scroll container resets to the top. Only
-     *  meaningful with `scrollable` (mirrors BaseDrawer's scrollResetKey for
-     *  multi-view content that reuses one ContentWrapper scroller). */
     scrollResetKey?: string | number;
 }
 
-// Content wrapper with slide animation, optional swipe-back, and optional scroll container
 export const ContentWrapper = ({
     children,
     slideDirection = '',

@@ -8,8 +8,11 @@ import { writeFileSync, mkdirSync } from 'fs'
 import { createHash } from 'crypto'
 import { resolve } from 'path'
 import { hudSplashMarkup } from './src/lib/hudGeometry'
+import { splashThemeCss, assertSplashFallback } from './src/lib/splashTheme'
+import { iosSplashLinks } from './scripts/iosSplashDevices.mjs'
 
 let geocodeProxyOrigin = ''
+let resolvedBase = '/'
 
 function originOf(value: unknown): string {
   if (typeof value !== 'string' || !value) return ''
@@ -74,12 +77,20 @@ export default defineConfig({
       name: 'html-version',
       configResolved(config) {
         geocodeProxyOrigin = originOf(config.env.VITE_GEOCODE_PROXY)
+        resolvedBase = config.base || '/'
       },
       transformIndexHtml(html, ctx) {
         let result = html.replace(/%APP_VERSION%/, APP_VERSION)
         // Bake the HUD splash from the shared geometry module (runs in dev +
         // build) so the pre-React splash never drifts from HudLoader.tsx.
         result = result.replace('<!--HUD_SPLASH-->', hudSplashMarkup())
+        if (result.includes('<!--SPLASH_THEME-->')) {
+          assertSplashFallback(result)
+          result = result.replace('<!--SPLASH_THEME-->', splashThemeCss())
+        }
+        if (result.includes('<!--IOS_SPLASH-->')) {
+          result = result.replace('<!--IOS_SPLASH-->', iosSplashLinks(resolvedBase))
+        }
         // Inject CSP only in production builds (inline scripts break CSP in dev)
         if (ctx.bundle) {
           // Branch by filename so the public intake bundle gets a narrower
@@ -124,7 +135,7 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       registerType: 'prompt',
-      includeAssets: ['icon-144.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'browserconfig.xml', 'splash/*.png'],
+      includeAssets: ['icon-144.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'browserconfig.xml'],
       manifest: {
         id: '/test2/',
         // Manifest name is stable app IDENTITY — NOT a version channel. Embedding

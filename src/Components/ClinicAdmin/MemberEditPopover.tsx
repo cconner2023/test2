@@ -2,17 +2,19 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { clusterLabel } from '../../Utilities/clusterLabel'
 import { rankForComponent } from '../../Utilities/rank'
 import { type SupervisorAssignableRole } from '../../Utilities/roles'
-import { Building2, Check, Pencil, Trash2, Camera, Send, ArrowRightLeft, KeyRound, AlertCircle, Home } from 'lucide-react'
+import { Building2, Check, Pencil, Trash2, Camera, Send, ArrowRightLeft, KeyRound, AlertCircle } from 'lucide-react'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import type { StackNav } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
-import { PickerInput } from '@/Components/primitives/FormInputs'
+import { PickerInput, TextInput } from '@/Components/primitives/FormInputs'
+import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
 import { Skeleton } from '@/Components/primitives/Skeleton'
 import { ResetPasswordForm } from '../Admin/ResetPasswordForm'
 import {
@@ -40,41 +42,22 @@ import { useAuthStore } from '../../stores/useAuthStore'
 
 type Role = SupervisorAssignableRole
 
+const ROLE_LABELS: Record<string, string> = { supervisor: 'Supervisor', provider: 'Provider' }
+
+export type MemberEditAction = 'edit' | 'loans' | 'transfer' | 'reset'
+
 interface MemberEditPopoverProps {
   isOpen: boolean
   surface?: 'overlay' | 'pane'
   memberId: string | null
   clinicId: string | null
-  /** Used if the live profile fetch fails — typically built from the roster row */
   fallbackProfile?: MemberProfileData
-  /**
-   * Loan state from the viewer's perspective. Determines remove semantics and
-   * whether loan/transfer actions are shown. Omit (or 'home') for non-loan-aware
-   * callers (e.g. admin views) — they get the plain remove path.
-   */
   loanState?: 'loaned-in' | 'loaned-out' | 'home'
-  /**
-   * The soldier's current active loans. Pre-populates the unified Loans
-   * overlay's selection state and the cap-of-4 counter. Fetched in-component
-   * when omitted.
-   */
   loans?: { clinicId: string; clinicName: string }[]
-  /**
-   * Optional list of clinics the caller is already associated with. When
-   * provided, the loan/transfer overlay shows them as tappable quick-picks
-   * above the code input so the supervisor doesn't have to copy a code.
-   */
   associatedClinics?: { clinicId: string; clinicName: string; uics: string[]; location: string | null }[]
-  /**
-   * Hide the cluster-membership actions (Loans · Transfer · Remove), leaving
-   * profile edit + password/email reset. Used for the SUBORDINATE-cluster edit
-   * surface, where membership moves belong to the home-clinic supervisor and
-   * removal is handled by the roster's own swipe (subtree-safe RPC). The profile
-   * + password + email RPCs are echelon-subtree authorized; loans/transfer aren't.
-   */
   hideClusterActions?: boolean
+  initialAction?: MemberEditAction
   onClose: () => void
-  /** Called after rank/roles save succeeds OR after delete/loan/transfer succeeds */
   onChanged: () => void
 }
 
@@ -88,11 +71,10 @@ export function MemberEditPopover({
   loans,
   associatedClinics,
   hideClusterActions = false,
+  initialAction,
   onClose,
   onChanged,
 }: MemberEditPopoverProps) {
-  // If the caller doesn't pass `loans`, fetch them when the popover opens so
-  // the recall sub-overlay and cap-of-4 logic always reflect server state.
   const [fetchedLoans, setFetchedLoans] = useState<{ clinicId: string; clinicName: string }[]>([])
   useEffect(() => {
     if (loans || !isOpen || !memberId) return
@@ -123,13 +105,8 @@ export function MemberEditPopover({
   const [error, setError] = useState<string | null>(null)
   const [ranksByComponent, setRanksByComponent] = useState<Record<string, readonly string[]> | null>(null)
   const [componentOptions, setComponentOptions] = useState<string[]>([])
-  // Live stack nav — sub-screens (loans / transfer / reset) drill off the detail
-  // root; handlers that navigate outside a render closure use this.
   const navRef = useRef<StackNav | null>(null)
 
-  // Sub-cluster (platoon/squad) section. '' = HQ / Unassigned. Sub-clusters are
-  // PRIMARY-clinic-scoped, so the picker only applies when editing a member whose
-  // home clinic is the supervisor's own primary clinic. See v2/supervisor.
   const { subClusters } = useSubClusters()
   const primaryClinicId = useAuthStore((s) => s.clinicId)
   const [sectionId, setSectionId] = useState('')
@@ -145,7 +122,6 @@ export function MemberEditPopover({
     return () => { cancelled = true }
   }, [isOpen, memberId])
 
-  // Lazy-load rank + component tables on first open
   useEffect(() => {
     if (isOpen && !ranksByComponent) {
       import('../../Data/User').then((mod) => {
@@ -155,7 +131,6 @@ export function MemberEditPopover({
     }
   }, [isOpen, ranksByComponent])
 
-  // Fetch profile when popover opens
   useEffect(() => {
     if (!isOpen || !memberId) return
     setLoading(true)
@@ -173,9 +148,6 @@ export function MemberEditPopover({
             uic: result.uic,
             roles: result.roles,
             email: result.email ?? fallbackProfile?.email ?? null,
-            // Backstop with the cached medic row — the RPC only returns home
-            // fields if the home-clinic migration is applied, and even when it
-            // is, loaned-in supervisors hit the RPC's clinic-mismatch path.
             homeClinicId: result.homeClinicId ?? fallbackProfile?.homeClinicId ?? null,
             homeClinicName: result.homeClinicName ?? fallbackProfile?.homeClinicName ?? null,
           }
@@ -201,8 +173,6 @@ export function MemberEditPopover({
     })
   }, [isOpen, memberId, fallbackProfile])
 
-  // Only offer the section picker when the member's home clinic IS the
-  // supervisor's primary clinic (setMemberSubCluster is primary-clinic-scoped).
   const memberHomeClinic = profile?.homeClinicId ?? (loanState === 'loaned-in' ? null : clinicId)
   const sectionApplicable = !!primaryClinicId && memberHomeClinic === primaryClinicId && subClusters.length > 0
 
@@ -210,7 +180,6 @@ export function MemberEditPopover({
     setEditMode(false)
     setSaving(false)
     setError(null)
-    // Reset the sub-screen flags so a reopen starts on the detail root.
     setLoansMode(false)
     setMoveMode(null)
     onClose()
@@ -235,8 +204,6 @@ export function MemberEditPopover({
       return
     }
 
-    // Email first — it touches auth.users (not profiles), so a failure here
-    // shouldn't leave rank/roles half-applied without surfacing.
     if (emailChanged) {
       const r = await supervisorUpdateUserEmail(memberId, trimmedEmail)
       if (!r.success) {
@@ -283,8 +250,6 @@ export function MemberEditPopover({
     if (!memberId) return
     setSaving(true)
     setError(null)
-    // Loaned-in: the danger action ends the loan FROM this clinic explicitly,
-    // rather than relying on server context resolution.
     const r = loanState === 'loaned-in' && clinicId
       ? await endLoanFromClinic(memberId, clinicId)
       : await removeSoldierFromClinic(memberId)
@@ -299,21 +264,13 @@ export function MemberEditPopover({
     handleClose()
   }, [memberId, clinicId, loanState, onChanged, handleClose])
 
-  // ─── Loans (unified multi-select) ─────────────────────────────────────
-  // Single overlay replaces the prior Loan + Recall paths. Rows = union of
-  // associated clinics and the soldier's current loans, plus an "Add by code"
-  // row for ad-hoc loans. Save commits the diff one-by-one with per-row
-  // progress (partial success OK). Cap-of-4 evaluated on the post-save state.
   const [loansMode, setLoansMode] = useState(false)
   const [selectedLoanIds, setSelectedLoanIds] = useState<Set<string>>(new Set())
   const [rowState, setRowState] = useState<Map<string, 'idle' | 'busy' | 'done' | 'error'>>(new Map())
   const [rowError, setRowError] = useState<Map<string, string>>(new Map())
   const [loansApplying, setLoansApplying] = useState(false)
   const [pendingCode, setPendingCode] = useState('')
-  // Promote-to-home: target clinic id pending confirmation; only the home-clinic
-  // supervisor (loanState === 'home') ever sees the inline action.
 
-  // Reset the multi-select state every time the overlay opens.
   useEffect(() => {
     if (!loansMode) return
     setSelectedLoanIds(new Set(activeLoans.map((l) => l.clinicId)))
@@ -332,12 +289,6 @@ export function MemberEditPopover({
     })
   }, [loansApplying])
 
-  // The row list = associated ∪ current loans, deduplicated by clinicId.
-  // Each row carries the clinic name and a flag indicating whether the row
-  // is toggleable by *this* supervisor (loaned-in supervisors can only flip
-  // their own clinic; everything else is read-only for them). The soldier's
-  // home clinic never appears in this list — it renders as a separate static
-  // row at the top of the overlay.
   const homeClinicId = profile?.homeClinicId ?? null
   const homeClinicName = profile?.homeClinicName ?? null
   const loanRows = (() => {
@@ -380,20 +331,16 @@ export function MemberEditPopover({
       if (err) setRowError((prev) => new Map(prev).set(cId, err))
     }
 
-    // Removals first — frees cap headroom in case additions would have tipped over.
     for (const cId of removals) {
       markRow(cId, 'busy')
       const r = await endLoanFromClinic(memberId, cId)
       markRow(cId, r.success ? 'done' : 'error', r.success ? undefined : r.error)
     }
-    // Additions: associated clinics get the direct-id RPC (no code dance).
     for (const cId of additions) {
       markRow(cId, 'busy')
       const r = await loanSoldierToAssociatedClinic(memberId, cId)
       markRow(cId, r.success ? 'done' : 'error', r.success ? undefined : r.error)
     }
-    // Ad-hoc code add — clinicId unknown until the server resolves it; track
-    // under the synthetic '__pending__' row id.
     if (pendingCode) {
       markRow('__pending__', 'busy')
       const r = await loanSoldierToClinic(memberId, pendingCode)
@@ -403,7 +350,6 @@ export function MemberEditPopover({
 
     invalidate('users', 'clinics')
     onChanged()
-    // Refresh the in-component loan cache so the overlay reflects committed state.
     const { data } = await supabase
       .from('profile_clinic_loans')
       .select('clinic_id, clinic:clinics(name)')
@@ -417,7 +363,6 @@ export function MemberEditPopover({
     setLoansApplying(false)
   }, [memberId, loansApplying, overCap, activeLoans, selectedLoanIds, pendingCode, onChanged])
 
-  // ─── Reset Password ──────────────────────────────────────────────────
   const resetPw = useResetPasswordFlow(supervisorResetUserPassword)
   const [resetError, setResetError] = useState<string | null>(null)
 
@@ -438,11 +383,23 @@ export function MemberEditPopover({
     navRef.current?.pop()
   }, [resetPw, closeReset])
 
-  // ─── Loan / Transfer ─────────────────────────────────────────────────
   const [moveMode, setMoveMode] = useState<'loan' | 'transfer' | null>(null)
   const [moveCode, setMoveCode] = useState('')
   const [moveSaving, setMoveSaving] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
+
+  const appliedActionRef = useRef<MemberEditAction | null>(null)
+  useEffect(() => {
+    if (!isOpen) { appliedActionRef.current = null; return }
+    if (!initialAction || appliedActionRef.current === initialAction) return
+    appliedActionRef.current = initialAction
+    if (initialAction === 'edit') { setEditMode(true); return }
+    if (initialAction === 'loans') { setLoansMode(true); navRef.current?.push('loans'); return }
+    if (initialAction === 'transfer') { setMoveMode('transfer'); navRef.current?.push('transfer'); return }
+    resetPw.reset()
+    setResetError(null)
+    navRef.current?.push('reset')
+  }, [isOpen, initialAction, resetPw])
   const [scanning, setScanning] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const {
@@ -600,34 +557,30 @@ export function MemberEditPopover({
                 { label: 'Credential', value: profile.credential || '—' },
                 { label: 'UIC', value: profile.uic || '—' },
               ].map((row) => (
-                <div key={row.label} className="flex items-center justify-between border-b border-primary/6 px-4 py-3">
-                  <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{row.label}</span>
+                <div key={row.label} className="flex items-center justify-between border-b border-primary/6 py-3">
+                  <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">{row.label}</span>
                   <span className="text-sm text-primary truncate ml-3">{row.value}</span>
                 </div>
               ))}
 
-              {/* Email — login credential; editable in edit mode */}
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Email</span>
+              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
                 {editMode ? (
-                  <input
+                  <TextInput
+                    bare
                     type="email"
                     value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
+                    onChange={setEditEmail}
                     placeholder="Email"
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    className="flex-1 min-w-0 bg-transparent text-right text-sm text-primary placeholder:text-tertiary focus:outline-none ml-3"
+                    inputClassName="flex-1 min-w-0 bg-transparent text-right text-sm text-primary placeholder:text-tertiary focus:outline-none ml-3"
                   />
                 ) : (
                   <span className="text-sm text-primary truncate ml-3">{profile.email || '—'}</span>
                 )}
               </div>
 
-              {/* Component — editable in edit mode (rank depends on it) */}
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Component</span>
+              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Component</span>
                 {editMode ? (
                   <div className="flex-1 min-w-0 max-w-[200px]">
                     <PickerInput
@@ -645,9 +598,8 @@ export function MemberEditPopover({
                 )}
               </div>
 
-              {/* Rank — editable in edit mode (depends on the selected component) */}
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Rank</span>
+              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Rank</span>
                 {editMode ? (
                   component && ranksByComponent ? (
                     <div className="flex-1 min-w-0 max-w-[200px]">
@@ -666,29 +618,26 @@ export function MemberEditPopover({
                 )}
               </div>
 
-              {/* Roles — editable in edit mode */}
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Roles</span>
+              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Roles</span>
                 {editMode ? (
                   <div className="flex items-center gap-3">
                     {(['supervisor', 'provider'] as const).map((role) => {
                       const has = roles.includes(role)
                       return (
-                        <label key={role} className="flex items-center gap-1.5 cursor-pointer">
-                          <span className="text-[10pt] text-primary capitalize">{role}</span>
-                          <div
-                            onClick={() => {
-                              setRoles(has ? roles.filter((r) => r !== role) : [...roles, role])
-                            }}
-                            className={`relative w-9 h-5 shrink-0 rounded-full transition-colors duration-200 ${
-                              has ? 'bg-themeblue3' : 'bg-tertiary/20'
-                            }`}
-                          >
-                            <div className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                              has ? 'translate-x-4' : 'translate-x-0'
-                            }`} />
-                          </div>
-                        </label>
+                        <button
+                          key={role}
+                          type="button"
+                          role="switch"
+                          aria-checked={has}
+                          onClick={() => setRoles(
+                            has ? roles.filter((r) => r !== role) : [...roles, role],
+                          )}
+                          className="flex items-center gap-1.5 active:scale-95 transition-transform"
+                        >
+                          <span className="text-[10pt] text-primary">{ROLE_LABELS[role]}</span>
+                          <ToggleSwitch checked={has} />
+                        </button>
                       )
                     })}
                   </div>
@@ -699,10 +648,9 @@ export function MemberEditPopover({
                 )}
               </div>
 
-              {/* Section (platoon/squad) — own-clinic members only; '' = HQ */}
               {sectionApplicable && (
-                <div className="flex items-center justify-between gap-3 border-t border-primary/6 px-4 py-3">
-                  <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Section</span>
+                <div className="flex items-center justify-between gap-3 border-t border-primary/6 py-3">
+                  <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Section</span>
                   {editMode ? (
                     <div className="flex-1 min-w-0 max-w-[200px]">
                       <PickerInput
@@ -721,7 +669,7 @@ export function MemberEditPopover({
               )}
 
               {error && (
-                <div className="px-4 py-2">
+                <div className="py-2">
                   <ErrorPill>{error}</ErrorPill>
                 </div>
               )}
@@ -734,7 +682,7 @@ export function MemberEditPopover({
           <div>
             {associatedClinics && associatedClinics.length > 0 && (
               <div className="border-b border-primary/6">
-                <p className="px-4 pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Associated</p>
+                <p className="pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Associated</p>
                 <div className="px-2 pb-2 space-y-1">
                   {associatedClinics.map((c) => {
                     const busy = pickingClinicId === c.clinicId
@@ -768,25 +716,23 @@ export function MemberEditPopover({
                 </div>
               </div>
             )}
-            <div className="flex items-center border-b border-primary/6 px-4 py-3">
-              <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">Code</span>
-              <input
-                type="text"
+            <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+              <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Code</span>
+              <TextInput
+                bare
                 value={moveCode}
-                onChange={(e) =>
-                  setMoveCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))
-                }
+                onChange={(val) => setMoveCode(val.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && moveCode.length > 0) submitMove(moveCode)
                 }}
                 placeholder="Enter cluster code"
                 maxLength={8}
-                className="flex-1 bg-transparent font-mono tracking-[0.15em] text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0"
+                inputClassName="flex-1 bg-transparent font-mono tracking-[0.15em] text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0"
               />
             </div>
 
             {scanning && (
-              <div className="px-4 py-3">
+              <div className="py-3">
                 <div className="relative w-full aspect-4/3 rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
                   <video
                     ref={videoRef}
@@ -804,10 +750,10 @@ export function MemberEditPopover({
             )}
 
             {(moveError || scanError) && (
-              <p className="px-4 py-2 text-[10pt] text-themeredred">{moveError ?? scanError}</p>
+              <p className="py-2 text-[10pt] text-themeredred">{moveError ?? scanError}</p>
             )}
 
-            <p className="px-4 py-2 text-[9pt] text-tertiary border-t border-primary/6">
+            <p className="py-2 text-[9pt] text-tertiary border-t border-primary/6">
               Enter or scan the destination cluster’s code. The soldier’s home cluster changes and every active loan ends.
             </p>
           </div>
@@ -815,15 +761,12 @@ export function MemberEditPopover({
 
   const loansBody = (
           <div>
-            <p className="px-4 pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">
+            <p className="pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">
               {`Loans (${postSaveCount}/4)`}
             </p>
             {homeClinicId && homeClinicName && (
               <div className="px-2 pb-1">
                 <div className="w-full flex items-center gap-3 py-2 px-2 rounded-lg bg-themeblue3/5">
-                  <div className="w-8 h-8 rounded-full flex items-center justify-center bg-themeblue3/15 shrink-0">
-                    <Home size={14} className="text-themeblue3" />
-                  </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-primary truncate">{clusterLabel(homeClinicId, homeClinicName)}</p>
                   </div>
@@ -832,7 +775,7 @@ export function MemberEditPopover({
               </div>
             )}
             {loanRows.length === 0 ? (
-              <p className="px-4 py-3 text-[10pt] text-tertiary">No clusters available. Use the code field below to loan to an unrelated cluster.</p>
+              <p className="py-3 text-[10pt] text-tertiary">No clusters available. Use the code field below to loan to an unrelated cluster.</p>
             ) : (
               <div className="px-2 pb-2 space-y-1">
                 {loanRows.map((c) => {
@@ -840,9 +783,6 @@ export function MemberEditPopover({
                   const toggleable = canToggleRow(c.clinicId)
                   const state = rowState.get(c.clinicId) ?? 'idle'
                   const err = rowError.get(c.clinicId)
-                  // Row is a div (not a button) so an inline
-                  // ActionButton isn't nested in a button — mobile would
-                  // swallow the inner tap otherwise.
                   const handleRowActivate = () => {
                     if (!toggleable) return
                     toggleLoanSelection(c.clinicId)
@@ -888,28 +828,26 @@ export function MemberEditPopover({
 
             {!isLoanedInView && (
               <div className="border-t border-primary/6">
-                <p className="px-4 pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Add by code</p>
-                <div className="flex items-center border-b border-primary/6 px-4 py-3">
-                  <input
-                    type="text"
+                <p className="pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Add by code</p>
+                <div className="flex items-center border-b border-primary/6 py-3">
+                  <TextInput
+                    bare
                     value={pendingCode}
-                    onChange={(e) =>
-                      setPendingCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))
-                    }
+                    onChange={(val) => setPendingCode(val.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))}
                     placeholder="Cluster code"
                     maxLength={8}
                     disabled={loansApplying}
-                    className="flex-1 bg-transparent font-mono tracking-[0.15em] text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0 disabled:opacity-40"
+                    inputClassName="flex-1 bg-transparent font-mono tracking-[0.15em] text-primary placeholder:font-sans placeholder:tracking-normal placeholder:text-tertiary focus:outline-none text-sm min-w-0 disabled:opacity-40"
                   />
                   {rowState.get('__pending__') === 'busy' && <Skeleton className="w-14 h-2.5 rounded-full ml-2 shrink-0" />}
                 </div>
                 {rowError.get('__pending__') && (
-                  <p className="px-4 py-2 text-[10pt] text-themeredred">{rowError.get('__pending__')}</p>
+                  <p className="py-2 text-[10pt] text-themeredred">{rowError.get('__pending__')}</p>
                 )}
               </div>
             )}
 
-            <p className="px-4 py-2 text-[9pt] text-tertiary border-t border-primary/6">
+            <p className="py-2 text-[9pt] text-tertiary border-t border-primary/6">
               {isLoanedInView
                 ? 'You can only end the loan from your own cluster. The home-cluster supervisor manages other loans.'
                 : 'Toggle a row to add or end a loan. Save applies changes one at a time; failed rows show their error.'}
@@ -919,21 +857,12 @@ export function MemberEditPopover({
 
   const resetBody = memberId ? (
           <div>
-            <ResetPasswordForm
-              value={resetPw.value}
-              onChange={resetPw.setValue}
-              onSubmit={() => resetPw.requestConfirm(memberId)}
-              onCancel={closeReset}
-              processing={resetPw.processing}
-            />
+            <ResetPasswordForm value={resetPw.value} onChange={resetPw.setValue} />
             {resetError && (
-              <div className="px-4 py-2">
+              <div className="py-2">
                 <ErrorPill>{resetError}</ErrorPill>
               </div>
             )}
-            <p className="px-4 py-2 text-[9pt] text-tertiary border-t border-primary/6">
-              The new password takes effect immediately. The user is not notified.
-            </p>
           </div>
   ) : null
 
@@ -1004,6 +933,9 @@ export function MemberEditPopover({
       title: 'Reset password',
       maxWidth: 380,
       onBack: (nav: StackNav) => { closeReset(); nav.pop() },
+      headerActions: memberId && !resetPw.processing && resetPw.valid ? (
+        <PillButton icon={Check} label="Reset password" accent="success" onClick={() => resetPw.requestConfirm(memberId)} />
+      ) : undefined,
       render: () => (
         <>
           {resetBody}

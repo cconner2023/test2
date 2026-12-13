@@ -1,16 +1,3 @@
-/**
- * Ciphertext cache for attachment objects (R2 and legacy Supabase), keyed by object key.
- *
- * Holds the stored ciphertext, never plaintext, so a cache hit still needs the AES key
- * from the message or record. It exists to skip the attachment-sign round trip and the
- * R2 Class B read on re-render; there is deliberately no service-worker route for R2
- * because presigned URLs change on every signature and would never hit.
- *
- *
- * Own database rather than a store in offlineDb so the cache can be dropped without a
- * schema bump on the main store. Sizes live in a separate meta store so LRU eviction can
- * walk entries without loading their bytes.
- */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { dbName } from './idbEnv'
@@ -70,7 +57,6 @@ export async function putCachedCiphertext(cacheKey: string, bytes: Uint8Array): 
     await tx.done
     await evict(d)
   } catch {
-    // Cache is best-effort; quota errors on iOS must not fail the download.
   }
 }
 
@@ -83,7 +69,7 @@ export async function deleteCachedCiphertext(objectKeys: string[]): Promise<void
       await tx.objectStore('meta').delete(k)
     }
     await tx.done
-  } catch { /* best-effort */ }
+  } catch { }
 }
 
 export async function clearAttachmentCache(): Promise<void> {
@@ -93,7 +79,7 @@ export async function clearAttachmentCache(): Promise<void> {
     await tx.objectStore('blobs').clear()
     await tx.objectStore('meta').clear()
     await tx.done
-  } catch { /* best-effort */ }
+  } catch { }
 }
 
 async function evict(d: IDBPDatabase<CacheDB>): Promise<void> {

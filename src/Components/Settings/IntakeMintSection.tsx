@@ -1,11 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Check, Inbox, Dices, Plus } from 'lucide-react'
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import {
+  Check, Inbox, Dices, Plus, CalendarPlus, Headset, MessageSquare, Send,
+} from 'lucide-react'
 import { useAuth } from '../../Hooks/useAuth'
 import { useSubClusters } from '../../Hooks/useSubClusters'
-import { FooterPill } from '@/Components/primitives/FooterPill'
 import { EmptyState } from '@/Components/primitives/EmptyState'
-import { ActionButton } from '@/Components/primitives/ActionButton'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackScreen } from '@/Components/stackNav'
@@ -18,8 +17,16 @@ import {
   type IntakeLine,
   type IntakeLineScope,
 } from '../../lib/eventIntakeService'
+import {
+  setLineOncallEnabled,
+  setLineMessageEnabled,
+  setLineIntakeEnabled,
+  setLineOutboundEnabled,
+} from '../../lib/oncallService'
 import { getWarmLines, setWarmLines } from '../../lib/messagingSettingsWarm'
 import { PageSectionHeader } from '@/Components/primitives/Section'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
+import { SettingsToggleRow } from './SettingsToggleRow'
 import { IntakeLineCard } from './IntakeLineCard'
 import { IntakeLineScopeEditor } from './IntakeLineScopeEditor'
 
@@ -27,6 +34,15 @@ interface IntakeMintSectionProps {
   clinicId: string
   onLinesChanged?: () => void
 }
+
+interface MintChannels {
+  intake: boolean
+  oncall: boolean
+  message: boolean
+  outbound: boolean
+}
+
+const DEFAULT_CHANNELS: MintChannels = { intake: true, oncall: false, message: false, outbound: false }
 
 export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectionProps) {
   const { isSupervisorRole } = useAuth()
@@ -37,11 +53,13 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
   const [busy, setBusy] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [channelError, setChannelError] = useState<string | null>(null)
 
   const [mintOpen, setMintOpen] = useState(false)
   const [mintName, setMintName] = useState('')
   const [mintPass1, setMintPass1] = useState('')
   const [mintPass2, setMintPass2] = useState('')
+  const [mintChannels, setMintChannels] = useState<MintChannels>(DEFAULT_CHANNELS)
   const mintScope = useRef<IntakeLineScope>({ scopeMode: 'sub_clusters', subClusters: [], members: [] })
 
   const refresh = useCallback(async (silent = false) => {
@@ -74,12 +92,24 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
 
   const openMint = useCallback((name: string) => {
     setFormError(null)
+    setChannelError(null)
     setMintName(name)
     setMintPass1('')
     setMintPass2('')
+    setMintChannels(DEFAULT_CHANNELS)
     mintScope.current = { scopeMode: 'sub_clusters', subClusters: [], members: [] }
     setMintOpen(true)
   }, [])
+
+  const applyChannels = useCallback(async (lineId: string) => {
+    const jobs: Promise<{ ok: boolean }>[] = []
+    if (!mintChannels.intake) jobs.push(setLineIntakeEnabled(lineId, false))
+    if (mintChannels.oncall) jobs.push(setLineOncallEnabled(lineId, true))
+    if (mintChannels.message) jobs.push(setLineMessageEnabled(lineId, true))
+    if (mintChannels.outbound) jobs.push(setLineOutboundEnabled(lineId, true))
+    const results = await Promise.all(jobs)
+    return results.every((r) => r.ok)
+  }, [mintChannels])
 
   const closeMint = useCallback(() => { if (!busy) { setMintOpen(false); setFormError(null) } }, [busy])
 
@@ -101,41 +131,40 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
         scope: mintScope.current,
       })
       if (!res.ok) { setFormError(res.error); return }
+      const applied = await applyChannels(res.data.id)
       setFormError(null)
+      setChannelError(applied ? null : 'The line exists. One channel or more did not save. Set them in Edit.')
       setMintOpen(false)
       await refresh()
     } finally {
       setBusy(false)
     }
-  }, [mintName, mintPass1, mintPass2, clinicId, refresh])
+  }, [mintName, mintPass1, mintPass2, clinicId, refresh, applyChannels])
 
   const mintScreens: Record<string, StackScreen> = {
     mint: {
       title: 'Mint a line',
-      footer: (
-        <FooterPill>
-          <ActionButton icon={Dices} label="Random" onClick={fillMint} />
-        </FooterPill>
-      ),
       headerActions: mintName.trim().length > 0 && !busy ? (
         <PillButton icon={Check} label="Mint" accent="success" onClick={onMintConfirm} />
       ) : undefined,
       render: () => (
-        <div className="pb-2">
-          <div className="px-3 pt-2">
-            <PageSectionHeader>Name</PageSectionHeader>
-            <TextInput
-              value={mintName}
-              onChange={setMintName}
-              placeholder="SD phone"
-              ariaLabel="Line name"
-            />
-          </div>
+        <div>
+          <PageSectionHeader>Name</PageSectionHeader>
+          <TextInput
+            value={mintName}
+            onChange={setMintName}
+            placeholder="SD phone"
+            ariaLabel="Line name"
+          />
 
-          <div className="px-3 pt-4">
-            <PageSectionHeader>Passphrase</PageSectionHeader>
+          <div className="mt-4">
+            <PageSectionHeader
+              action={<PillButton icon={Dices} label="Random" compact onClick={fillMint} />}
+            >
+              Passphrase
+            </PageSectionHeader>
           </div>
-          <div className="px-3 space-y-2">
+          <div className="space-y-2">
             <TextInput
               value={mintPass1}
               onChange={setMintPass1}
@@ -152,15 +181,73 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
             />
           </div>
 
-          <div className="px-3 pt-4">
+          <div className="mt-4">
+            <PageSectionHeader>Channels</PageSectionHeader>
+          </div>
+          <div className="rounded-xl bg-themewhite2 overflow-hidden">
+            <SettingsToggleRow
+              icon={CalendarPlus}
+              label="Event requests"
+              subtitle={mintChannels.intake
+                ? 'Outside parties can request event coverage'
+                : 'Outside parties cannot submit event requests'}
+              checked={mintChannels.intake}
+              onChange={() => setMintChannels((c) => ({ ...c, intake: !c.intake }))}
+              activeColor="text-themeblue3"
+              activeBg="bg-themeblue3/15"
+            />
+
+            <SettingsToggleRow
+              icon={Headset}
+              label="Calls"
+              subtitle={mintChannels.oncall
+                ? 'Outside callers can ring whoever is on duty'
+                : 'Outside callers cannot request a live call'}
+              checked={mintChannels.oncall}
+              onChange={() => setMintChannels((c) => ({ ...c, oncall: !c.oncall }))}
+              divided
+              activeColor="text-themeblue3"
+              activeBg="bg-themeblue3/15"
+            />
+
+            <SettingsToggleRow
+              icon={MessageSquare}
+              label="Text messaging"
+              subtitle={mintChannels.message
+                ? 'Outside senders can drop a sealed one-way note to this line'
+                : 'Outside senders cannot message this line'}
+              checked={mintChannels.message}
+              onChange={() => setMintChannels((c) => ({ ...c, message: !c.message }))}
+              divided
+              activeColor="text-themeblue3"
+              activeBg="bg-themeblue3/15"
+            />
+
+            <SettingsToggleRow
+              icon={Send}
+              label="Outbound contact"
+              subtitle={mintChannels.outbound
+                ? 'Members can email a secure 1:1 invite to an outside recipient'
+                : 'Members cannot start outbound outside contact'}
+              checked={mintChannels.outbound}
+              onChange={() => setMintChannels((c) => ({ ...c, outbound: !c.outbound }))}
+              divided
+              activeColor="text-themeblue3"
+              activeBg="bg-themeblue3/15"
+            />
+          </div>
+
+          <div className="mt-4">
             <PageSectionHeader>Routing</PageSectionHeader>
           </div>
-          <IntakeLineScopeEditor
-            initial={mintScope.current}
-            subClusters={subClusters}
-            onChange={(next) => { mintScope.current = next }}
-          />
-          {formError && <p className="text-[10pt] text-themeredred px-4 pb-2">{formError}</p>}
+          <div className="-mx-3">
+            <IntakeLineScopeEditor
+              initial={mintScope.current}
+              subClusters={subClusters}
+              onChange={(next) => { mintScope.current = next }}
+            />
+          </div>
+          {formError && <p className="text-[10pt] text-themeredred pt-2">{formError}</p>}
         </div>
       ),
     },
@@ -171,7 +258,16 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
 
   return (
     <section>
-      <PageSectionHeader>Outside contact</PageSectionHeader>
+      <PageSectionHeader
+        action={lines.length > 0 ? (
+          <SectionMenu
+            label="Outside contact actions"
+            items={[{ key: 'add', label: 'Add line', icon: Plus, onAction: () => openMint('') }]}
+          />
+        ) : undefined}
+      >
+        Outside contact
+      </PageSectionHeader>
 
       {lines.length === 0 && (
         <>
@@ -190,7 +286,7 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
       )}
 
       {lines.length > 0 && (
-        <div className="relative">
+        <div>
           <div className="space-y-3">
             {lines.map((line) => (
               <IntakeLineCard
@@ -203,14 +299,15 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
               />
             ))}
           </div>
-          <ActionPill shadow="sm" placement="overlay">
-            <ActionButton icon={Plus} label="Add line" onClick={() => openMint('')} />
-          </ActionPill>
         </div>
       )}
 
       {loadError && lines.length > 0 && (
         <p className="text-[10pt] text-themeredred mt-2">{loadError}</p>
+      )}
+
+      {channelError && (
+        <p className="text-[10pt] text-themeredred mt-2">{channelError}</p>
       )}
 
       <PaneStack

@@ -14,6 +14,9 @@ import {
   Info,
   Unlink,
   UserMinus,
+  Send,
+  ArrowRightLeft,
+  KeyRound,
 } from 'lucide-react'
 import bwipjs from 'bwip-js'
 import { useAuth } from '../../Hooks/useAuth'
@@ -50,9 +53,10 @@ import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { RowMoreButton } from '@/Components/primitives/ListItemRow'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { ClinicIdentityEditPopover } from '../ClinicAdmin/ClinicIdentityEditPopover'
 import { MemberEditPopover } from '../ClinicAdmin/MemberEditPopover'
+import type { MemberEditAction } from '../ClinicAdmin/MemberEditPopover'
 import { AddMemberPopover } from '../ClinicAdmin/AddMemberPopover'
 import { PageSectionHeader, SectionCard } from '@/Components/primitives/Section'
 import { SettingsPage, SettingsColumn, SettingsSpan, TileGrid } from './SettingsPage'
@@ -227,7 +231,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
   const [assocCode, setAssocCode] = useState<string | null>(null)
   const [assocCodeLoading, setAssocCodeLoading] = useState(false)
 
-  const [memberPopover, setMemberPopover] = useState<{ memberId: string } | null>(null)
+  const [memberPopover, setMemberPopover] = useState<{ memberId: string; action?: MemberEditAction } | null>(null)
   const [memberMenu, setMemberMenu] = useState<{ rect: DOMRect; member: ClinicMedic } | null>(null)
   const [assocMenu, setAssocMenu] = useState<{ rect: DOMRect; clinic: NearbyClinic } | null>(null)
 
@@ -428,9 +432,9 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
   }, [removeMemberTarget, clinicId, refreshMedics])
 
 
-  const openMemberPopover = useCallback((memberId: string) => {
+  const openMemberPopover = useCallback((memberId: string, action?: MemberEditAction) => {
     onAddingMemberChange(false)
-    setMemberPopover({ memberId })
+    setMemberPopover({ memberId, action })
   }, [onAddingMemberChange])
 
   const memberFallback = useMemo(() => {
@@ -582,7 +586,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
     qr: {
       title: 'Invite QR',
       render: () => (
-        <div className="px-3 pt-2 pb-4 flex flex-col items-center gap-3">
+        <div className="pt-2 pb-4 flex flex-col items-center gap-3">
           <div className="bg-white rounded-xl p-2">
             <canvas ref={qrCanvasRef} className="w-48 h-48 rounded" />
           </div>
@@ -624,15 +628,15 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
       ) : undefined,
       render: () => assocInfo ? (
         <div>
-          <div className="flex items-center justify-between border-b border-primary/6 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-primary/6 py-3">
             <FieldLabel className="w-20">UICs</FieldLabel>
             <span className="text-sm text-primary truncate ml-3">{assocInfo.uics.join(', ') || '—'}</span>
           </div>
-          <div className="flex items-center justify-between border-b border-primary/6 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-primary/6 py-3">
             <FieldLabel className="w-20">Location</FieldLabel>
             <span className="text-sm text-primary truncate ml-3">{assocInfo.location || '—'}</span>
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center justify-between gap-3 py-3">
             <FieldLabel className="w-20">Code</FieldLabel>
             {assocCodeLoading ? (
               <Skeleton className="h-3 w-24 rounded-full" />
@@ -681,7 +685,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
       ) : undefined,
       render: () => (
         <div>
-          <div className="flex items-center border-b border-primary/6 px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-primary/6 py-3">
             <FieldLabel className="w-20">Code</FieldLabel>
             <input
               type="text"
@@ -707,7 +711,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
           />
 
           {scanning && (
-            <div className="px-4 py-3">
+            <div className="py-3">
               <div className="relative w-full aspect-4/3 rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
                 <video
                   ref={videoRef}
@@ -725,7 +729,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
           )}
 
           {(joinFeedback?.type === 'error' || scanError) && (
-            <div className="px-4 py-2">
+            <div className="py-2">
               <ErrorPill>{joinFeedback?.message || scanError}</ErrorPill>
             </div>
           )}
@@ -792,7 +796,15 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
         )}
 
         <section className="order-5">
-          <PageSectionHeader trailing={showColocatedBanner ? <span className="w-1.5 h-1.5 rounded-full bg-themered" /> : undefined}>
+          <PageSectionHeader
+            trailing={showColocatedBanner ? <span className="w-1.5 h-1.5 rounded-full bg-themered" /> : undefined}
+            action={(
+              <SectionMenu
+                label="Associated cluster actions"
+                items={[{ key: 'associate', label: 'Associate a cluster', icon: Plus, onAction: openAssocAddPopover }]}
+              />
+            )}
+          >
             Associated
           </PageSectionHeader>
           {showColocatedBanner && (
@@ -822,7 +834,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
               </>}
             />
           )}
-          <div className="relative"><div className="rounded-xl bg-themewhite2 overflow-hidden">
+          <div><div className="rounded-xl bg-themewhite2 overflow-hidden">
             <div className="p-2">
               {nearbyClinicMap.length === 0 ? (
                 <p className="text-[10pt] text-tertiary py-4 text-center">No associated clusters</p>
@@ -856,9 +868,6 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
               )}
             </div>
             </div>
-            <ActionPill shadow="sm" placement="overlay">
-              <ActionButton icon={Plus} label="Associate a cluster" onClick={openAssocAddPopover} />
-            </ActionPill>
           </div>
         </section>
         </SettingsColumn>
@@ -953,7 +962,15 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
         layout="list"
         align="right"
         items={memberMenu ? [
-          { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openMemberPopover(memberMenu.member.id) },
+          { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openMemberPopover(memberMenu.member.id, 'edit') },
+          { key: 'loans', label: 'Loans', icon: Send, onAction: () => openMemberPopover(memberMenu.member.id, 'loans') },
+          ...(memberMenu.member.isLoanedIn ? [] : [{
+            key: 'transfer',
+            label: 'Transfer',
+            icon: ArrowRightLeft,
+            onAction: () => openMemberPopover(memberMenu.member.id, 'transfer'),
+          } as ContextMenuItem]),
+          { key: 'reset', label: 'Reset password', icon: KeyRound, onAction: () => openMemberPopover(memberMenu.member.id, 'reset') },
           ...(memberMenu.member.id === user?.id ? [] : [{
             key: 'remove',
             label: memberMenu.member.isLoanedIn ? 'End loan' : 'Remove from cluster',
@@ -993,6 +1010,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
         surface="pane"
         isOpen={!!memberPopover}
         memberId={memberPopover?.memberId ?? null}
+        initialAction={memberPopover?.action}
         clinicId={clinicId}
         fallbackProfile={memberFallback}
         associatedClinics={nearbyClinicMap}

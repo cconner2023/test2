@@ -1,17 +1,3 @@
-/**
- * SessionReauthScreen — shown when localSession exists but Supabase session is dead.
- *
- * Orchestrates credential verification in priority order:
- *   1. Biometric (if enrolled) → verifyBiometric() + device-restore for JWT
- *   2. PIN (if enabled)        → pin-login edge function → verifyOtp
- *   3. Password (always)       → signInWithPassword
- *
- * All paths produce a live Supabase session. On success, onAuthStateChange fires,
- * user is set in the store, and LockGate unmounts this screen automatically.
- *
- * "Use password instead" escape is always available from bio/PIN paths.
- * "Forgot password?" is available in PIN and password paths.
- */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
@@ -36,10 +22,10 @@ import { AuthBackdrop, AuthHeader } from './AuthChrome'
 import { LoadingSpinner } from '@/Components/primitives/LoadingSpinner'
 
 type Phase =
-  | 'restoring'   // silent restore in progress
-  | 'bio'         // biometric prompt
-  | 'pin'         // PIN keypad
-  | 'password'    // password form
+  | 'restoring'
+  | 'bio'
+  | 'pin'
+  | 'password'
 
 interface SessionReauthScreenProps {
   email: string
@@ -53,7 +39,6 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
   const biometricAttempted = useRef(false)
   const { lockout, setLockout, error: pinError, setError: setPinError } = usePinLockoutTimer()
 
-  // ── Phase resolution after silent restore fails ──────────────────────────
   const resolvePhase = useCallback(async () => {
     if (isBiometricEnrolled()) {
       const available = await isBiometricAvailable()
@@ -66,37 +51,29 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
     setPhase(isPinEnabled() ? 'pin' : 'password')
   }, [])
 
-  // Silent restore runs inside SessionReauthScreen so the overlay can show a
-  // spinner while T1/T2 run, then transition to the right credential UI.
   useEffect(() => {
     if (!localSession) {
       resolvePhase()
       return
     }
-    // T1: Supabase refreshSession — the store already tried this on SIGNED_OUT,
-    // but try again in case the token recovered (race with IDB write).
-    // T2: device-restore — store already tried, but try once more here since
-    // some time has passed and the network may have recovered.
     let cancelled = false
     ;(async () => {
       try {
         const { data } = await supabase.auth.refreshSession()
-        if (!cancelled && data.session) return // onAuthStateChange fires → overlay closes
-      } catch { /* ignore */ }
+        if (!cancelled && data.session) return
+      } catch { }
 
       try {
         const ok = await tryDeviceRestore(localSession)
-        if (!cancelled && ok) return // onAuthStateChange fires → overlay closes
-      } catch { /* ignore */ }
+        if (!cancelled && ok) return
+      } catch { }
 
       if (!cancelled) resolvePhase()
     })()
     return () => { cancelled = true }
-  // resolvePhase is stable (useCallback, no deps)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // ── Biometric ─────────────────────────────────────────────────────────────
   useEffect(() => {
     if (phase !== 'bio' || !bioReady || biometricAttempted.current) return
     biometricAttempted.current = true
@@ -112,12 +89,10 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
         setBioError('Biometric verification failed. Try again or use password.')
         return
       }
-      // Biometric confirms user presence — use device-restore to get a JWT
       if (localSession) {
         const ok = await tryDeviceRestore(localSession)
-        if (ok) return // onAuthStateChange fires → overlay closes
+        if (ok) return
       }
-      // Device window expired — biometric alone can't issue a JWT; need password
       setBioError(null)
       setPhase('password')
     } catch {
@@ -126,11 +101,9 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
     }
   }, [localSession])
 
-  // ── PIN ───────────────────────────────────────────────────────────────────
   const handlePin = useCallback(async (pin: string) => {
     setPinError('')
 
-    // First verify locally to avoid burning a server call on a wrong PIN
     const localValid = await verifyPin(pin)
     if (!localValid) {
       const state = recordFailedAttempt()
@@ -139,7 +112,6 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
       return
     }
 
-    // PIN correct — call pin-login to exchange for a Supabase magic-link token
     try {
       const { data, error } = await supabase.functions.invoke('pin-login', {
         body: { email, pin },
@@ -157,7 +129,6 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
         setPinError('Session restore failed. Please use your password.')
         return
       }
-      // Success — onAuthStateChange fires, user set, overlay closes
       resetLockout()
       setSessionUnlocked()
     } catch {
@@ -171,7 +142,6 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
     ? `Too many attempts. Try again in ${lockout.remainingSeconds}s`
     : undefined
 
-  // ── Render ────────────────────────────────────────────────────────────────
 
   if (phase === 'restoring') {
     return (
@@ -189,14 +159,11 @@ export function SessionReauthScreen({ email }: SessionReauthScreenProps) {
         email={email}
         reason="session-expired"
         onUnlock={() => {
-          // onAuthStateChange fires on successful signInWithPassword and sets user —
-          // LockGate will unmount this overlay automatically. No-op needed here.
         }}
       />
     )
   }
 
-  // ── Bio or PIN shell ──────────────────────────────────────────────────────
   return (
     <div className="fixed inset-0 z-30 bg-themewhite dark:bg-themewhite3 overflow-y-auto select-none"
          style={{ paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }}>

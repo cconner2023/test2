@@ -2,7 +2,6 @@ import type { AlgorithmType, dispositionType } from "../Types/AlgorithmTypes";
 import { medList } from "./MedData";
 import { GAD7, PHQ2, MACE2 } from "./SpecTesting";
 
-// disposition types. text updated if required.
 export const Disposition: dispositionType[] = [
     {
         type: "CAT I",
@@ -580,7 +579,7 @@ export const Algorithm: AlgorithmType[] = [
                     {
                         text: "Yes",
                         disposition: [
-                            Disposition[0] // CAT I: Provider Now
+                            Disposition[0]
                         ],
                         decisionMaking: [
                             {
@@ -762,7 +761,6 @@ export const Algorithm: AlgorithmType[] = [
                     }
                 ]
             },
-            // Q1 - First choice question
             {
                 text: "Do any of the following apply?",
                 type: "choice",
@@ -822,7 +820,7 @@ export const Algorithm: AlgorithmType[] = [
                     {
                         text: "No",
                         disposition: [],
-                        next: 6, // Go to Q5
+                        next: 6,
                         selectAll: false,
                     }
                 ]
@@ -1626,7 +1624,6 @@ export const Algorithm: AlgorithmType[] = [
             }
         ]
     },
-    // Search Tag B-5
     {
         id: "B-5",
         options: [
@@ -1740,7 +1737,6 @@ export const Algorithm: AlgorithmType[] = [
             }
         ]
     },
-    // Search Tag B-6
     {
         id: "B-6",
         options: [
@@ -4178,7 +4174,6 @@ export const Algorithm: AlgorithmType[] = [
                                 text: 'Request an order for a urinalysis and gonorrhea/chlamydia urine screen. If urethral discharge is present, 2+ WBC on urinalysis, leukocyte esterase positive on urinalysis, or recent known STI exposure, treat for potential gonorrhea/chlamydia infection with ceftriaxone and azithromycin. Instruct the Soldier to abstain from intercourse for one week after treatment due to contagious risk and counsel on safe sex practices and risks of high risk sexual behavior. Notify the supervising privileged provider so that he or she can track. Refer to community health. Return to clinic if symptoms are not improving within 48 hours, development of new symptoms, or worsening symptoms.',
                                 assocMcp: {
                                     type: 'mcp',
-                                    // updated empiric treatment guideline if unknown GC/CT - ceftriaxone 500mg IM x 1 in clinic + doxycycline 100mg PO BID x 7 days.
                                     text: '*NOTE: updated empiric treatment for GC/CT involves ceftriaxone with doxycycline in place of azithromycin* Counsel on avoidance of sexual contact till diagnosis has been confirmed/ruled-out, safe sex practices, and risks of high risk sexual behavior. STD Screen. Provide treatment with ceftriaxone and arithromycin if positive or symptomatic. Notify provider. Refer to community health. RTC if worsening symptoms, new symptoms arise, or not improving within 2 days ',
                                     ancillaryFind: [
                                         {
@@ -4311,7 +4306,6 @@ export const Algorithm: AlgorithmType[] = [
                                 text: 'For Urethral Discharge See Protocol E-3. Check a first morning void urinalysis and gonorrhea/chlamydia urine screen. If indicated, treat for potential gonorrhea/chlamydia infection with ceftriaxone and azithromycin. Instruct the Soldier to abstain from sex due to the contagious risk. Notify the supervising privileged provider. Refer to community health. RTC if symptoms have not improved in 1 week, symptoms worsen, or new symptoms develop.',
                                 assocMcp: {
                                     type: 'mcp',
-                                    // updated empiric treatment guideline if unknown GC/CT - ceftriaxone 500mg IM x 1 in clinic + doxycycline 100mg PO BID x 7 days.
                                     text: '*NOTE: updated empiric treatment for GC/CT involves ceftriaxone with doxycycline in place of azithromycin* Counsel on avoidance of sexual contact till diagnosis has been confirmed/ruled-out, safe sex practices, and risks of high risk sexual behavior. STD Screen. Provide treatment with ceftriaxone and arithromycin if positive or symptomatic. Notify provider. Refer to community health. RTC if worsening symptoms, new symptoms arise, or not improving within 2 days ',
                                     ancillaryFind: [
                                         {
@@ -5998,7 +5992,6 @@ export const Algorithm: AlgorithmType[] = [
                                 type: 'dmp',
                                 ddx: ['pregnancy'],
                                 text: 'Refer Soldiers with a positive pregnancy test to the AEM. The Soldier will need to receive initial pregnancy counseling that includes medications and foods to avoid, importance of a daily prenatal vitamin, avoidance of alcohol, pregnancy profile, and referral to obstetrics-gynecology clinic. These services are also sometimes provided by the clinic nurse depending on local protocol.',
-                                // required by DHA for initial pregnancy. I have to double check my favorite orders in Genesis to make sure I get all of them.
                                 ancillaryFind: [
                                     { type: 'protocol', modifier: 'initial pregnancy counseling' },
                                     { type: 'refer', modifier: 'OB/GYN' },

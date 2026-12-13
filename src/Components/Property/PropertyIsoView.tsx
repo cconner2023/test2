@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import type { ReactNode, RefObject, PointerEvent as ReactPointerEvent } from 'react'
 import { Package, Truck } from 'lucide-react'
 import { traceContourPolygons } from '../../lib/tagIndex'
+import { beginPointerDrag } from '../../Utilities/GestureUtils'
 import type { LocalPropertyItem, LocalPropertyLocation, LocationTag } from '../../Types/PropertyTypes'
 
 export const WORLD_ASPECT = 0.46
@@ -10,7 +11,7 @@ const MAX_YAW = (38 * Math.PI) / 180
 const MAX_PITCH = (57 * Math.PI) / 180
 const SIN_MAX_PITCH = Math.sin(MAX_PITCH)
 const INTRO_ZOOM = 0.6
-const PALETTE_TOKENS = ['zone-accent', 'primary', 'tertiary', 'themeredred', 'themeyellow', 'themewhite', 'themewhite2', 'themewhite3'] as const
+const PALETTE_TOKENS = ['zone-accent', 'primary', 'tertiary', 'themeredred', 'themeyellow', 'themegreen', 'themewhite', 'themewhite2', 'themewhite3'] as const
 type PaletteToken = (typeof PALETTE_TOKENS)[number]
 type Palette = Record<PaletteToken, [number, number, number]>
 const FALLBACK_PALETTE: Palette = {
@@ -19,6 +20,7 @@ const FALLBACK_PALETTE: Palette = {
   tertiary: [103, 111, 120],
   themeredred: [170, 65, 65],
   themeyellow: [255, 194, 34],
+  themegreen: [96, 146, 92],
   themewhite: [255, 251, 251],
   themewhite2: [240, 242, 245],
   themewhite3: [255, 251, 251],
@@ -86,6 +88,7 @@ interface PropertyIsoViewProps {
   locations: LocalPropertyLocation[]
   items: LocalPropertyItem[]
   issues: Map<string, string>
+  okIds?: Set<string>
   mineIds?: Set<string>
   rootLocationId: string | null
   selectedZoneId: string | null
@@ -123,6 +126,7 @@ interface Stem {
   label: string
   vehicle: boolean
   hot: boolean
+  ok: boolean
   mine: boolean
   dim: boolean
 }
@@ -154,7 +158,7 @@ function fmtCount(n: number): string {
 
 export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(function PropertyIsoView(props, ref) {
   const {
-    tags, locations, items, issues, mineIds, rootLocationId, selectedZoneId, focusedItemId, explodeContainerId,
+    tags, locations, items, issues, okIds, mineIds, rootLocationId, selectedZoneId, focusedItemId, explodeContainerId,
     activeFloorId, photoMap, traceOn, traceAnchorRef, onZoneTap, onItemTap, onSelectFloor, onBackgroundTap, onScaleChange, visibleBeforeFrame,
     flat = false, editing = false, editCanvasId = null,
   } = props
@@ -610,11 +614,16 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }
   }
 
+  const drive = useRef<{
+    move: (x: number, y: number, ev: PointerEvent) => void
+    end: (x: number, y: number, id: number, cancelled: boolean) => void
+  }>({ move: () => {}, end: () => {} })
+
   const handlePointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
-    svgRef.current?.setPointerCapture(e.pointerId)
+    const id = e.pointerId
     const p = local(e)
-    pointersRef.current.set(e.pointerId, p)
+    pointersRef.current.set(id, p)
     if (pointersRef.current.size === 1) {
       gestureRef.current = { sx: p.x, sy: p.y, moved: false, pinched: false, lastDist: 0, lastMid: p }
     } else if (pointersRef.current.size === 2 && gestureRef.current) {
@@ -624,14 +633,19 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       gestureRef.current.lastMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
       cancelCamera()
     }
+    beginPointerDrag(e, {
+      onMove: (x, y, ev) => drive.current.move(x, y, ev),
+      onEnd: (x, y) => drive.current.end(x, y, id, false),
+      onCancel: (x, y) => drive.current.end(x, y, id, true),
+    })
   }
 
-  const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+  const driveMove = (x: number, y: number, ev: PointerEvent) => {
     const g = gestureRef.current
-    if (!g || !pointersRef.current.has(e.pointerId)) return
-    const prev = pointersRef.current.get(e.pointerId)!
-    const p = local(e)
-    pointersRef.current.set(e.pointerId, p)
+    if (!g || !pointersRef.current.has(ev.pointerId)) return
+    const prev = pointersRef.current.get(ev.pointerId)!
+    const p = local({ clientX: x, clientY: y })
+    pointersRef.current.set(ev.pointerId, p)
     if (pointersRef.current.size >= 2) {
       const [a, b] = [...pointersRef.current.values()]
       const dist = Math.hypot(a.x - b.x, a.y - b.y)
@@ -652,10 +666,9 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     if (g.moved && !g.pinched) panBy(p.x - prev.x, p.y - prev.y)
   }
 
-  const handlePointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+  const driveEnd = (x: number, y: number, id: number, cancelled: boolean) => {
     const g = gestureRef.current
-    pointersRef.current.delete(e.pointerId)
-    try { svgRef.current?.releasePointerCapture(e.pointerId) } catch { void 0 }
+    pointersRef.current.delete(id)
     if (pointersRef.current.size > 0) {
       if (g && pointersRef.current.size === 1) {
         const [only] = [...pointersRef.current.values()]
@@ -667,8 +680,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     gestureRef.current = null
     if (!g) return
     if (g.moved || g.pinched) { reportScale(); return }
-    if (e.type === 'pointercancel') return
-    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-iso-item],[data-iso-floor],[data-iso-zone]') as HTMLElement | SVGElement | null
+    if (cancelled) return
+    const hit = document.elementFromPoint(x, y)?.closest('[data-iso-item],[data-iso-floor],[data-iso-zone]') as HTMLElement | SVGElement | null
     const ds = hit?.dataset
     if (ds?.isoItem) {
       const it = itemById.get(ds.isoItem)
@@ -681,6 +694,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       onBackgroundTap()
     }
   }
+
+  drive.current = { move: driveMove, end: driveEnd }
 
   useEffect(() => {
     const el = svgRef.current
@@ -704,6 +719,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha)).toFixed(3)})`
   }
   const HOT = col('themeredred')
+  const OK = col('themegreen')
   const INK = col('primary', 0.92)
   const INK_DIM = col('tertiary', 0.6)
   const SEL = col('themeyellow')
@@ -1014,7 +1030,8 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         px: Math.min(28 + (Math.min(st.qty, 60) / 60) * 34, stemCapPx),
         label: st.qty > 0 ? fmtCount(st.qty) : '',
         vehicle,
-        hot: st.hot,
+        hot: st.hot || issues.has(tg.target_id),
+        ok: !!okIds?.has(tg.target_id),
         mine: st.mine,
         dim: false,
       })
@@ -1035,6 +1052,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         label: '',
         vehicle: false,
         hot: issues.has(it.id),
+        ok: false,
         mine: !!mineIds?.has(it.id),
         dim: !!focusedItemId && focusedItemId !== it.id,
       })
@@ -1051,7 +1069,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     const h = st.px * lift * grow
     const x1 = x0
     const y1 = y0 - h
-    const color = st.hot ? HOT : st.mine ? (st.dim ? MINE_DIM : MINE) : st.dim ? INK_DIM : INK
+    const color = st.hot ? HOT : st.ok ? OK : st.mine ? (st.dim ? MINE_DIM : MINE) : st.dim ? INK_DIM : INK
     const box = st.kind === 'zone' ? 22 : 19
     const gy = y1 - box / 2 - 2
     if (st.hot) traceSources.push({ x: x0, y: y0 })
@@ -1222,11 +1240,13 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
     background.push(
       <g key="world" transform={planeMatrix(0, false)} pointerEvents="none">
         <path d={dots} fill="none" stroke={col('zone-accent', 0.18)} strokeWidth={1.6} strokeLinecap="square" vectorEffect="non-scaling-stroke" />
-        {bg.rings}
+        {editing ? null : bg.rings}
       </g>,
     )
-    const [nx, ny] = P(bg.ccx, bg.ccy - bg.R * 1.28, 0)
-    background.push(<text key="n" x={nx} y={ny} fill={col('zone-accent', 0.6)} fontSize={10} fontWeight={700} textAnchor="middle" fontFamily={MONO}>N</text>)
+    if (!editing) {
+      const [nx, ny] = P(bg.ccx, bg.ccy - bg.R * 1.28, 0)
+      background.push(<text key="n" x={nx} y={ny} fill={col('zone-accent', 0.6)} fontSize={10} fontWeight={700} textAnchor="middle" fontFamily={MONO}>N</text>)
+    }
   }
 
   return (
@@ -1241,9 +1261,6 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
         style={{ touchAction: 'none', opacity: ready ? 1 : 0 }}
         viewBox={`0 0 ${Math.max(1, W)} ${Math.max(1, H)}`}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
       >
         <defs>{defs}</defs>
         {background}

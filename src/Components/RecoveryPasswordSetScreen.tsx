@@ -9,22 +9,6 @@ import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay'
 import { AuthBackdrop, AuthHeader, AUTH_CARD } from './AuthChrome'
 
-/**
- * Password reset for a recovery link opened on a LOCKED browser belonging to the
- * same account. Renders above the lock overlays and grants no app access — the
- * lock stays up and the user unlocks with the new password afterwards.
- *
- * Deliberately not PasswordResetOverlay: that one runs behind the lock, inside the
- * app, and re-wraps the vault under the new password. Doing that here would let
- * mailbox access plus physical possession of a locked device read the message
- * history it currently cannot, so this path keeps the existing wipe-on-next-login
- * behaviour instead. See the task list entry for the decision.
- *
- * The three local writes after updateUser are what make the reset usable at all:
- * without them the offline verifier still holds the OLD password (storePasswordHash
- * has only two callers in the codebase) and a permanent PIN lock has no clearing
- * path other than a password this screen just replaced.
- */
 export function RecoveryPasswordSetScreen({ email }: { email: string }) {
   const setPasswordRecovery = useAuthStore(s => s.setPasswordRecovery)
   const [password, setPassword] = useState('')
@@ -47,8 +31,6 @@ export function RecoveryPasswordSetScreen({ email }: { email: string }) {
       return
     }
 
-    // Offline verification and the PIN escape both read local state, so the new
-    // password has to land there or the user cannot get past their own lock.
     await storePasswordHash(password).catch(() => {})
     clearPinPermanentLock()
     resetLockout()

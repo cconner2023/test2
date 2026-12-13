@@ -138,7 +138,7 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
       title: 'Scan a CAC',
       footer: scanFooter,
       render: () => (
-        <div className="px-4 py-3 space-y-2">
+        <div className="py-3 space-y-2">
           {(error || photoHint) && <p className="text-[10pt] text-secondary">{error || photoHint}</p>}
           <div
             className="relative w-full rounded-lg overflow-hidden bg-black"
@@ -188,7 +188,7 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
       title: 'Choose a camera',
       onBack: surface,
       render: () => (
-        <div className="px-2 py-1">
+        <div className="py-1">
           {cameras.map(cam => (
             <ListItemRow
               key={cam.deviceId}

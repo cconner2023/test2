@@ -124,7 +124,7 @@ export function NoteBlocksCSVImportDrawer({ visible, onClose, kind, cardHost }: 
   )
 
   const body = (
-    <div className="px-4 py-4">
+    <div className="py-4">
       {step === 'pick' && (
         <div className="flex flex-col gap-4">
           {!canImport(kind) ? (

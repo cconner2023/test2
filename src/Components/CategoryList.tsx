@@ -1,4 +1,3 @@
-// Components/CategoryList.tsx - Updated
 import type { catDataTypes, subCatDataTypes, SearchResultType } from '../Types/CatTypes'
 import { catData } from '../Data/CatData'
 import { useAppAnimate } from '../Utilities/AnimationConfig'
@@ -6,15 +5,12 @@ import { useNavigationStore } from '../stores/useNavigationStore'
 import { SectionHeader, SectionCard } from '@/Components/primitives/Section'
 import { useFeatureGate } from '../lib/featureGate'
 
-// Shared shape for guideline-like items (DDX, medcom, stp, gen all have text + optional id)
 export interface GuidelineItemData {
     text?: string
     id?: number
     icon?: string
 }
 
-// Extracted: Symptom header + guideline sections (shared between desktop and mobile)
-// UI modeled after QuestionCard — card-based layout with dot connectors
 export function SymptomGuidelines({
     symptom,
     category,
@@ -34,11 +30,9 @@ export function SymptomGuidelines({
 }) {
     const kbEnabled = useFeatureGate('knowledgeBase')
 
-    // General info rendered in the header card
     const genItems = symptom.gen as GuidelineItemData[] | undefined
     const genText = genItems?.filter(item => item.text)
 
-    // Collect non-gen sections
     const sections: { key: string; label: string; type: 'gen' | 'medcom' | 'stp' | 'DDX'; items: GuidelineItemData[] }[] = []
 
     const ddxItems = symptom.DDX as GuidelineItemData[] | undefined
@@ -58,7 +52,6 @@ export function SymptomGuidelines({
 
     return (
         <div className="space-y-5">
-            {/* Symptom Header Card */}
             <div className="text-primary">
                 <div className="hidden md:block text-[14pt] font-semibold leading-tight mb-1">
                     {symptom.text}
@@ -73,7 +66,6 @@ export function SymptomGuidelines({
                 )}
             </div>
 
-            {/* General Information section */}
             {genText && genText.length > 0 && (
                 <div>
                     <div className="mb-2">
@@ -93,7 +85,6 @@ export function SymptomGuidelines({
                 </div>
             )}
 
-            {/* Guideline Section Cards */}
             {sections.map((section) => {
                 const isTraining = section.type === 'medcom' || section.type === 'stp'
                 const isDDX = section.type === 'DDX'
@@ -124,7 +115,6 @@ export function SymptomGuidelines({
     )
 }
 
-/** Reusable row component for both categories and symptoms — eliminates duplicated markup */
 function NavigationRow({
     icon,
     text,
@@ -168,20 +158,16 @@ export function CategoryList({
     const selectedSymptom = useNavigationStore((s) => s.selectedSymptom)
     const [parentRef] = useAppAnimate('fast')
 
-    // Helper to convert category to SearchResultType
     const categoryToResult = (category: catDataTypes): SearchResultType => ({
         type: 'category',
         id: category.id,
-        icon: category.icon,
         text: category.text,
         data: { categoryRef: category }
     })
 
-    // Helper to convert symptom to SearchResultType
     const symptomToResult = (symptom: subCatDataTypes, category: catDataTypes): SearchResultType => ({
         type: 'CC',
         id: symptom.id,
-        icon: symptom.icon,
         text: symptom.text,
         data: {
             categoryId: category.id,
@@ -191,7 +177,6 @@ export function CategoryList({
         }
     })
 
-    // Helper to convert guideline to SearchResultType
     const guidelineToResult = (
         type: 'gen' | 'medcom' | 'stp' | 'DDX',
         item: GuidelineItemData,
@@ -201,7 +186,6 @@ export function CategoryList({
     ): SearchResultType => ({
         type: type === 'DDX' ? 'DDX' : 'training',
         id: item.id || index,
-        icon: item.icon || (type === 'DDX' ? 'DDX' : '\u{1F4DD}'),
         text: item.text ?? '',
         data: {
             categoryId: category.id,
@@ -270,8 +254,6 @@ export function CategoryList({
         }
     }
 
-    // Desktop mode: Full navigation flow in a single column (master-detail Column 1)
-    // Shows categories → subcategories → symptom info all stacked vertically
     if (desktopMode) {
         return (
             <div ref={parentRef} className="h-full w-full">
@@ -282,7 +264,6 @@ export function CategoryList({
                 ) : (
                     <div key="desktop-nav" className="flex flex-col h-full w-full">
                         <div className="flex-1 overflow-y-auto pb-4">
-                            {/* State 1: No category selected - show all categories */}
                             {!selectedCategory && catData.map((category) => (
                                 category && (
                                     <NavigationRow
@@ -295,7 +276,6 @@ export function CategoryList({
                                 )
                             ))}
 
-                            {/* State 2: Category selected, no symptom - show its symptoms */}
                             {selectedCategory && !selectedSymptom && (
                                 <>
                                     {selectedCategory.contents?.map((symptom) => (
@@ -312,7 +292,6 @@ export function CategoryList({
                                 </>
                             )}
 
-                            {/* State 3: Symptom selected - show symptom header and guidelines */}
                             {selectedSymptom && selectedCategory && (
                                 <SymptomGuidelines
                                     symptom={selectedSymptom}
@@ -328,6 +307,5 @@ export function CategoryList({
         )
     }
 
-    // Fallback — should not be reached in normal usage (mobile uses mobilePanel, desktop uses desktopMode)
     return null
 }

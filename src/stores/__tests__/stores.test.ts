@@ -1,19 +1,9 @@
-// @vitest-environment jsdom
-/**
- * Unit tests for Zustand stores: usePropertyStore and useNavigationStore.
- *
- * These stores manage UI state for property management and app navigation.
- * Tests use getState()/setState() directly — no React rendering needed.
- */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { LocalPropertyItem } from '../../Types/PropertyTypes'
 import type { SearchResultType } from '../../Types/CatTypes'
 
-// ── Mocks ─────────────────────────────────────────────────────────────────
 
-// Polyfill matchMedia before any store module evaluates (jsdom lacks it).
-// vi.hoisted runs before vi.mock and before imports.
 vi.hoisted(() => {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
@@ -30,17 +20,15 @@ vi.hoisted(() => {
   })
 })
 
-// vi.mock factory is hoisted — cannot reference outer variables.
-// Define mock data inline, then re-export matching references below.
 vi.mock('../../Data/CatData', () => ({
   catData: [{
     id: 1,
-    icon: '🏥',
+    icon: 'trauma',
     text: 'Trauma',
     isParent: false,
     contents: [{
       id: 10,
-      icon: '🩹',
+      icon: 'A-1',
       text: 'Wound Care',
       gen: [],
       medcom: [],
@@ -49,10 +37,9 @@ vi.mock('../../Data/CatData', () => ({
   }],
 }))
 
-/** Matching mock objects for use in test assertions. */
 const mockSymptom = {
   id: 10,
-  icon: '🩹',
+  icon: 'A-1',
   text: 'Wound Care',
   gen: [],
   medcom: [],
@@ -61,13 +48,12 @@ const mockSymptom = {
 
 const mockCategory = {
   id: 1,
-  icon: '🏥',
+  icon: 'trauma',
   text: 'Trauma',
   isParent: false,
   contents: [mockSymptom],
 }
 
-// Import stores after mocks are in place
 import { usePropertyStore } from '../usePropertyStore'
 import { useNavigationStore } from '../useNavigationStore'
 import {
@@ -75,11 +61,7 @@ import {
   selectIsMobileColumnB,
 } from '../useNavigationStore'
 
-// ═════════════════════════════════════════════════════════════════════════
-// Helpers
-// ═════════════════════════════════════════════════════════════════════════
 
-/** Minimal PropertyItem stub for testing. */
 const mockItem = (overrides?: Partial<LocalPropertyItem>): LocalPropertyItem =>
   ({
     id: 'item-1',
@@ -93,16 +75,12 @@ const mockItem = (overrides?: Partial<LocalPropertyItem>): LocalPropertyItem =>
 
 const mockItemB = mockItem({ id: 'item-b', name: 'Item B' })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 1. usePropertyStore
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('usePropertyStore', () => {
   const { getState, setState } = usePropertyStore
 
 
   beforeEach(() => {
-    // Reset to initial state between tests
     setState({
       editingItem: null,
       selectedZoneId: null,
@@ -111,7 +89,6 @@ describe('usePropertyStore', () => {
     })
   })
 
-  // ── Initial state ───────────────────────────────────────────────────
 
   it('has correct initial state', () => {
     const s = getState()
@@ -121,7 +98,6 @@ describe('usePropertyStore', () => {
     expect(s.defaultLocationId).toBeNull()
   })
 
-  // ── setEditingItem ──────────────────────────────────────────────────
 
   it('setEditingItem sets editingItem', () => {
     getState().setEditingItem(mockItemB)
@@ -134,7 +110,6 @@ describe('usePropertyStore', () => {
     expect(getState().editingItem).toBeNull()
   })
 
-  // ── selectZone ──────────────────────────────────────────────────────
 
   it('selectZone sets selectedZoneId', () => {
     getState().selectZone('zone-1')
@@ -147,7 +122,6 @@ describe('usePropertyStore', () => {
     expect(getState().selectedZoneId).toBeNull()
   })
 
-  // ── navigateToPath ──────────────────────────────────────────────────
 
   it('navigateToPath sets selectedZoneId to last entry', () => {
     getState().navigateToPath(['zone-x', 'zone-y', 'zone-z'])
@@ -163,7 +137,6 @@ describe('usePropertyStore', () => {
     expect(s.selectedZoneId).toBeNull()
   })
 
-  // ── Simple setters ──────────────────────────────────────────────────
 
   it('setRootLocationId sets rootLocationId', () => {
     getState().setRootLocationId('root-1')
@@ -189,9 +162,6 @@ describe('usePropertyStore', () => {
 
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 2. useNavigationStore
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('useNavigationStore', () => {
   const { getState, setState } = useNavigationStore
@@ -223,7 +193,6 @@ describe('useNavigationStore', () => {
     vi.useRealTimers()
   })
 
-  // ── Initial state ───────────────────────────────────────────────────
 
   it('has correct initial state', () => {
     const s = getState()
@@ -240,14 +209,12 @@ describe('useNavigationStore', () => {
     expect(s.writeNoteData).toBeNull()
   })
 
-  // ── handleNavigation ────────────────────────────────────────────────
 
   describe('handleNavigation', () => {
     it('navigates to category — sets viewState to subcategory', () => {
       const result: SearchResultType = {
         type: 'category',
         id: 1,
-        icon: '🏥',
         text: 'Trauma',
         data: { categoryRef: mockCategory as any },
       }
@@ -265,7 +232,6 @@ describe('useNavigationStore', () => {
       const result: SearchResultType = {
         type: 'CC',
         id: 10,
-        icon: '🩹',
         text: 'Wound Care',
         data: {
           categoryRef: mockCategory as any,
@@ -287,7 +253,6 @@ describe('useNavigationStore', () => {
       const result: SearchResultType = {
         type: 'CC',
         id: 10,
-        icon: '🩹',
         text: 'Wound Care',
         data: { categoryId: 1 },
       }
@@ -304,7 +269,6 @@ describe('useNavigationStore', () => {
       const result: SearchResultType = {
         type: 'DDX',
         id: 99,
-        icon: '🔬',
         text: 'Differential',
         data: {
           categoryRef: mockCategory as any,
@@ -331,7 +295,6 @@ describe('useNavigationStore', () => {
       const result: SearchResultType = {
         type: 'medication',
         id: 1,
-        icon: '💊',
         text: 'Aspirin',
         data: { medicationData: mockMed },
       }
@@ -349,7 +312,6 @@ describe('useNavigationStore', () => {
       const result: SearchResultType = {
         type: 'training',
         id: 1,
-        icon: '📚',
         text: 'Training Task',
       }
 
@@ -361,7 +323,6 @@ describe('useNavigationStore', () => {
     })
 
     it('CC navigation closes all open drawers', () => {
-      // Open several drawers first
       setState({
         showSettings: true,
         showMessagesDrawer: true,
@@ -372,7 +333,6 @@ describe('useNavigationStore', () => {
       const result: SearchResultType = {
         type: 'CC',
         id: 10,
-        icon: '🩹',
         text: 'Wound Care',
         data: {
           categoryRef: mockCategory as any,
@@ -390,7 +350,6 @@ describe('useNavigationStore', () => {
     })
   })
 
-  // ── handleBackClick ─────────────────────────────────────────────────
 
   describe('handleBackClick', () => {
     it('from guideline — clears guideline, keeps symptom and category', () => {
@@ -455,7 +414,6 @@ describe('useNavigationStore', () => {
     })
   })
 
-  // ── CLOSE_ALL_DRAWERS pattern ───────────────────────────────────────
 
   describe('CLOSE_ALL_DRAWERS pattern', () => {
     it('opening settings closes all other drawers', () => {
@@ -504,7 +462,6 @@ describe('useNavigationStore', () => {
       getState().setShowSettings(true)
 
       const s = getState()
-      // Preserved fields should survive
       expect(s.viewState).toBe('questions')
       expect(s.selectedCategory).toBe(mockCategory)
       expect(s.selectedSymptom).toBe(mockSymptom)
@@ -518,7 +475,6 @@ describe('useNavigationStore', () => {
         showMessagesDrawer: true,
       })
 
-      // Closing settings (show=false) should NOT close messages
       getState().setShowSettings(false)
 
       const s = getState()
@@ -527,7 +483,6 @@ describe('useNavigationStore', () => {
     })
   })
 
-  // ── toggleMenu ──────────────────────────────────────────────────────
 
   describe('toggleMenu', () => {
     it('toggles isMenuOpen from false to true', () => {
@@ -542,7 +497,6 @@ describe('useNavigationStore', () => {
     })
   })
 
-  // ── closeMenu ───────────────────────────────────────────────────────
 
   it('closeMenu sets isMenuOpen to false', () => {
     setState({ isMenuOpen: true })
@@ -550,7 +504,6 @@ describe('useNavigationStore', () => {
     expect(getState().isMenuOpen).toBe(false)
   })
 
-  // ── Search expansion ────────────────────────────────────────────────
 
   describe('search expansion', () => {
     it('setSearchExpanded sets isSearchExpanded directly', () => {
@@ -582,13 +535,11 @@ describe('useNavigationStore', () => {
     it('expandSearchOnMobile does nothing if already expanded', () => {
       setState({ isMobile: true, isSearchExpanded: true })
 
-      // Should not throw or change state
       getState().expandSearchOnMobile()
       expect(getState().isSearchExpanded).toBe(true)
     })
   })
 
-  // ── Drawer-specific setters ─────────────────────────────────────────
 
   describe('drawer setters', () => {
     it('setShowPropertyDrawer opens property drawer', () => {
@@ -646,14 +597,13 @@ describe('useNavigationStore', () => {
     })
   })
 
-  // ── WriteNote ───────────────────────────────────────────────────────
 
   describe('writeNote', () => {
     const mockWriteNoteData = {
       disposition: 'evac' as any,
       algorithmOptions: [],
       cardStates: [],
-      selectedSymptom: { icon: '🩹', text: 'Wound' },
+      selectedSymptom: { icon: 'A-1', text: 'Wound' },
     }
 
     it('openWriteNote sets isWriteNoteVisible and writeNoteData', () => {
@@ -669,7 +619,6 @@ describe('useNavigationStore', () => {
       getState().closeWriteNote()
 
       expect(getState().isWriteNoteVisible).toBe(false)
-      // writeNoteData still present (cleared after 350ms timeout)
       expect(getState().writeNoteData).toEqual(mockWriteNoteData)
     })
 
@@ -677,7 +626,6 @@ describe('useNavigationStore', () => {
       getState().openWriteNote(mockWriteNoteData)
       getState().closeWriteNote()
 
-      // Advance past the 350ms animation buffer
       vi.advanceTimersByTime(350)
 
       expect(getState().writeNoteData).toBeNull()
@@ -687,20 +635,16 @@ describe('useNavigationStore', () => {
       getState().openWriteNote(mockWriteNoteData)
       getState().closeWriteNote()
 
-      // Re-open before the 350ms timeout fires
       const newData = { ...mockWriteNoteData, disposition: 'rtu' as any }
       getState().openWriteNote(newData)
 
-      // Advance past the timeout
       vi.advanceTimersByTime(350)
 
-      // Should NOT have been cleared because isWriteNoteVisible is now true
       expect(getState().isWriteNoteVisible).toBe(true)
       expect(getState().writeNoteData).toEqual(newData)
     })
   })
 
-  // ── resetToMain ─────────────────────────────────────────────────────
 
   it('resetToMain restores navigation to main view', () => {
     setState({
@@ -723,7 +667,6 @@ describe('useNavigationStore', () => {
     expect(s.writeNoteData).toBeNull()
   })
 
-  // ── Selectors ───────────────────────────────────────────────────────
 
   describe('selectors', () => {
     it('selectShowQuestionCard returns true when symptom selected and viewState is questions', () => {

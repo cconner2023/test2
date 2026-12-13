@@ -26,16 +26,9 @@ export function fromSupabase<T>(response: {
   return ok(response.data)
 }
 
-// ─── Shared error helpers ────────────────────────────────────
 
 export { getErrorMessage }
 
-/**
- * Generic wrapper for Supabase RPC / query calls.
- *
- * Eliminates the repeated try-catch → if (error) → return err() boilerplate.
- * Pass a `fallback` (e.g. `[]`) for operations that may return null data.
- */
 export async function callRpc<T = void>(
   operation: () => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>,
   label: string,
@@ -56,9 +49,7 @@ export async function callRpc<T = void>(
   }
 }
 
-// ─── Service-layer result helpers ────────────────────────────
 
-/** Standardised result type for service mutation operations. */
 export type ServiceResult<T extends object = Record<never, never>> =
   | ({ success: true } & T)
   | { success: false; error: string }

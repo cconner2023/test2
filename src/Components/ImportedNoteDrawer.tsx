@@ -5,7 +5,9 @@ import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { AddFab } from '@/Components/primitives/AddFab'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { NoteOutputSections, noteExportOptions } from './NoteOutputSections'
+import { NoteOutputSections, NoteSection, noteExportOptions } from './NoteOutputSections'
+import { TC3BodyDiagramSvg } from './TC3/TC3BodyDiagramSvg'
+import { MedevacCard } from './Medevac/MedevacCard'
 import { useEditInProvider } from '../Hooks/useEditInProvider'
 import { useSavedNotesStore } from '../stores/useSavedNotesStore'
 import { SAVED_NOTES_CAP } from '../lib/savedNotesDb'
@@ -33,12 +35,10 @@ interface ImportedNoteDrawerProps {
 }
 
 export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }: ImportedNoteDrawerProps) {
-  // Hold the last preview so content stays put through the close animation.
   const [shown, setShown] = useState<ImportPreview | null>(preview)
   useEffect(() => { if (preview) setShown(preview) }, [preview])
 
   const { profile } = useUserProfile()
-  // SF600 / DD689 facility line — cluster nickname, falling back to unit name.
   const formClinicName = useClusterLabel(useAuthStore(s => s.clinicId), profile.clinicName)
   const { shareNote } = useNoteShare()
   const { exportDD689, exportStatus, dd689Preview, downloadDD689, clearDD689Preview, buildRedactedDD689 } = useDD689Export()
@@ -48,8 +48,6 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
   const encoded = shown?.encodedText ?? ''
   const colors = getColorClasses((shown?.dispositionType ?? '') as any)
 
-  // The note is signed by its original author — never the importer. Only a
-  // single-author note has one name to put in the SF600 signature block.
   const authorSig = shown?.authorLabel?.startsWith('Signed: ') && !shown.authorLabel.includes(' / ')
     ? shown.authorLabel.slice('Signed: '.length)
     : undefined
@@ -83,12 +81,9 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
     })
   }
 
-  const medevacReq = shown?.isMedevac ? shown.medevacReq : undefined
+  const medevacReq = shown?.medevacReq
+  const tc3Card = shown?.isTC3 ? shown.tc3Card : undefined
 
-  // ── Save to My Notes ──────────────────────────────────────────────────────
-  // Medic + provider notes only — My Notes reopens through WriteNote or the
-  // provider drawer, which have no TC3 / 9-line path. A medic note a provider
-  // amended reopens as a provider note.
   const authUserId = useAuthStore(s => s.user?.id)
   const savedNotes = useSavedNotesStore(s => s.notes)
   const saveNote = useSavedNotesStore(s => s.save)
@@ -133,7 +128,6 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
     buildRedactedDD689,
   })
 
-  // Fresh surface per import: drop any half-finished export step.
   useEffect(() => {
     if (!preview) return
     exportFlow.reset()
@@ -163,7 +157,6 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, saveKind, savedNotes, note, encoded, isMobile, handleSave, exportFlow.start, editInProvider, onClose])
 
-  // ── Screens ───────────────────────────────────────────────────────────────
   const screen = exportFlow.screen ?? 'note'
   const back = exportFlow.back
 
@@ -203,12 +196,26 @@ export function ImportedNoteDrawer({ preview, onClose, onOpenMedevac, isMobile }
             {shown.authorLabel && <span>{shown.authorLabel.replace(/^Signed: /, '')}</span>}
           </section>
 
+          {tc3Card && tc3Card.markers.length > 0 && (
+            <NoteSection title="Injury Diagram">
+              <div className="rounded-2xl bg-themewhite2 p-3">
+                <TC3BodyDiagramSvg markers={tc3Card.markers} readOnly compact numbered />
+              </div>
+            </NoteSection>
+          )}
+
           <NoteOutputSections
             previewNote={note}
             onCopyNote={() => copyWithHtml(note)}
             onCopyEncoded={() => copyWithHtml(encoded)}
             barcode={<BarcodeDisplay encodedText={encoded} layout={encoded.length > 300 ? 'col' : 'row'} />}
           />
+
+          {tc3Card && medevacReq && (
+            <NoteSection title="9-Line MEDEVAC">
+              <MedevacCard data={medevacReq} />
+            </NoteSection>
+          )}
         </div>
       )}
       {shown && screen === 'note' && (

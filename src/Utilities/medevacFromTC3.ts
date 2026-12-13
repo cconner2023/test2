@@ -1,8 +1,3 @@
-// Utilities/medevacFromTC3.ts
-// Derives a peacetime 9-line MEDEVAC projection from one or more TC3 cards.
-// Pure — TC3Card is the source of truth; recompute on change.
-// Non-derivable fields (L1 pickup, L2 radio, L7 marking) are left empty
-// for the medic / RTO to fill at request time.
 
 import type { TC3Card, AVPU, InjuryType } from '../Types/TC3Types'
 import {
@@ -25,7 +20,6 @@ const INJURY_LABEL: Record<InjuryType, string> = {
   other: 'Other',
 }
 
-/** Modern doctrine: every Urgent is treated as Urgent Surgical (B). A is unused. */
 export function priorityToPrecedence(priority: TC3Card['evacuation']['priority']): MedevacPrecedence | null {
   switch (priority) {
     case 'Urgent':      return 'B'
@@ -108,7 +102,6 @@ function buildL6Wounds(groups: Map<InjuryType, { region: string; description: st
   return wounds
 }
 
-/** Derive a 9-line projection from a single TC3 card. Always peacetime mode. */
 export function deriveMedevacFromTC3(card: TC3Card): MedevacRequest {
   const s = summarizeCard(card)
 
@@ -129,12 +122,10 @@ export function deriveMedevacFromTC3(card: TC3Card): MedevacRequest {
   })
 }
 
-/** Merge medic-entered overrides on top of a derived projection. Override wins for any defined field. */
 export function mergeMedevacOverrides(derived: MedevacRequest, overrides: Partial<MedevacRequest>): MedevacRequest {
   return { ...derived, ...overrides }
 }
 
-/** Derive a 9-line projection aggregated across multiple TC3 cards (mass-cas). */
 export function deriveMedevacFromTC3Cards(cards: TC3Card[]): MedevacRequest {
   if (cards.length === 0) return emptyMedevacRequest({ mode: 'peacetime' })
   if (cards.length === 1) return deriveMedevacFromTC3(cards[0])

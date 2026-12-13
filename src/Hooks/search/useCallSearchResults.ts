@@ -1,3 +1,4 @@
+import { Phone } from 'lucide-react';
 import { useMemo } from 'react'
 import { useAuth } from '../useAuth'
 import { useClinicMedics } from '../useClinicMedics'
@@ -45,7 +46,7 @@ export function useCallSearchResults(query: string): SearchResultType[] {
       out.push({
         type: 'call',
         id: `call:${entry.callId}`,
-        icon: '📞',
+        icon: Phone,
         text: peerName,
         data: {
           peerId: entry.peerId,

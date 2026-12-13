@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Plus, X, RotateCcw } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { FooterPill } from '@/Components/primitives/FooterPill';
 import { TextInput } from '@/Components/primitives/FormInputs';
@@ -114,14 +114,12 @@ function DdxEditor({ edit, inputRef }: { edit: DdxEdit; inputRef?: React.Ref<HTM
 
 export function ddxPaneScreen(edit: DdxEdit, headerActions: ReactNode): StackScreen {
     const field: { el: HTMLInputElement | null } = { el: null };
-    const hasPicks = edit.selected.length > 0 || edit.custom.length > 0;
     return {
         title: 'Differential Diagnosis',
         headerActions,
         footer: (
             <FooterPill side="left">
                 <ActionButton icon={Plus} label="Add differential" onClick={() => field.el?.focus()} />
-                {hasPicks && <ActionButton icon={RotateCcw} label="Reset" onClick={() => edit.onChange({ selected: [], custom: [] })} />}
             </FooterPill>
         ),
         render: () => <DdxEditor edit={edit} inputRef={(el) => { field.el = el }} />,

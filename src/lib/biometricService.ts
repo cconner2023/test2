@@ -1,6 +1,3 @@
-// Biometric Unlock Service — WebAuthn-based Face ID / Touch ID
-// provides biometric as an alternative to 4-digit PIN
-// Uses platform authenticator (secure enclave) for local-only verification
 
 import { bytesToBase64, base64ToBytes, bytesToBase64url, base64urlToBytes } from './base64Utils'
 
@@ -13,7 +10,6 @@ interface StoredCredential {
   createdAt: number
 }
 
-// --- Feature detection ---
 
 export async function isBiometricAvailable(): Promise<boolean> {
   try {
@@ -32,7 +28,6 @@ export function isBiometricEnrolled(): boolean {
   }
 }
 
-// --- Registration ---
 
 export async function enrollBiometric(): Promise<boolean> {
   try {
@@ -45,8 +40,8 @@ export async function enrollBiometric(): Promise<boolean> {
         rp: { name: 'ADTMC' },
         user: { id: userId, name: 'local-user', displayName: 'ADTMC User' },
         pubKeyCredParams: [
-          { alg: -7, type: 'public-key' },   // ES256 (preferred on Apple)
-          { alg: -257, type: 'public-key' },  // RS256 (fallback)
+          { alg: -7, type: 'public-key' },
+          { alg: -257, type: 'public-key' },
         ],
         authenticatorSelection: {
           authenticatorAttachment: 'platform',
@@ -77,11 +72,8 @@ export async function enrollBiometric(): Promise<boolean> {
   }
 }
 
-// --- Authentication ---
 
-/** WebAuthn ECDSA signatures are DER; WebCrypto verifies raw r||s (P1363). */
 function derToRawEcdsa(der: Uint8Array): Uint8Array {
-  // SEQUENCE { INTEGER r, INTEGER s }, each possibly 0x00-padded or shorter than 32.
   let i = 2
   if (der[1] & 0x80) i += der[1] & 0x7f
   const readInt = (): Uint8Array => {
@@ -138,19 +130,14 @@ export async function verifyBiometric(): Promise<boolean> {
 
     const response = assertion.response as AuthenticatorAssertionResponse
     const authData = new Uint8Array(response.authenticatorData)
-    // UV (User Verified) flag
     if ((authData[32] & 0x04) === 0) return false
 
-    // The assertion must answer THIS challenge from THIS origin and be signed by the
-    // enrolled key; checking only the UV bit accepts any replayed or injected response.
     const clientDataBytes = new Uint8Array(response.clientDataJSON)
     const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes)) as { type?: string; challenge?: string; origin?: string }
     if (clientData.type !== 'webauthn.get') return false
     if (clientData.challenge !== bytesToBase64url(challenge)) return false
     if (clientData.origin !== window.location.origin) return false
 
-    // Enrolments from browsers without getPublicKey() stored no key; they keep the
-    // UV + challenge checks above rather than being locked out.
     if (!stored.publicKeySpki) return true
     const clientHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes))
     const signed = new Uint8Array(authData.length + clientHash.length)
@@ -162,12 +149,11 @@ export async function verifyBiometric(): Promise<boolean> {
   }
 }
 
-// --- Removal ---
 
 export function removeBiometric(): void {
   try {
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem(BIOMETRIC_ENABLED_KEY)
-  } catch { /* fail silently */ }
+  } catch { }
 }
 

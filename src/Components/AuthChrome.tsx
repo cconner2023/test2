@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { LoginArt } from './LoginArt'
+import { useIsWide } from '@/Hooks/useIsMobile'
 
 export const AUTH_CARD = 'rounded-2xl bg-themewhite2/70 backdrop-blur-md border border-primary/6 overflow-hidden'
 
@@ -28,9 +29,9 @@ export function BrandMark({ className = '' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <g transform="translate(20,20)">
-        <rect x="-3" y="-11" width="6" height="22" rx="1.5" className="fill-themeblue3" />
-        <rect x="-3" y="-11" width="6" height="22" rx="1.5" className="fill-themeblue3" transform="rotate(60)" />
-        <rect x="-3" y="-11" width="6" height="22" rx="1.5" className="fill-themeblue3" transform="rotate(120)" />
+        <rect x="-3" y="-11" width="6" height="22" rx="1.5" className="fill-themeblue3 dark:fill-themeblue1" />
+        <rect x="-3" y="-11" width="6" height="22" rx="1.5" className="fill-themeblue3 dark:fill-themeblue1" transform="rotate(60)" />
+        <rect x="-3" y="-11" width="6" height="22" rx="1.5" className="fill-themeblue3 dark:fill-themeblue1" transform="rotate(120)" />
       </g>
     </svg>
   )
@@ -61,6 +62,7 @@ export function AuthShell({ title, subtitle, smallMark = false, onBack, children
   onBack?: () => void
   children: ReactNode
 }) {
+  const isWide = useIsWide()
   const desktopSubtitle = subtitle === TAGLINE ? null : subtitle
   return (
     <div className="fixed inset-0 z-30 bg-themewhite dark:bg-themewhite3 overflow-x-hidden overflow-y-auto flex flex-col lg:flex-row lg:overflow-hidden lg:pt-[var(--sat)]"
@@ -73,12 +75,12 @@ export function AuthShell({ title, subtitle, smallMark = false, onBack, children
         </p>
       </header>
 
-      <aside className="relative overflow-hidden hidden lg:flex lg:w-[45%] shrink-0 flex-col justify-end px-12 py-10 bg-themewhite2 dark:bg-themewhite border-r border-primary/6">
-        <LoginArt className="absolute inset-0 w-full h-full pointer-events-none" fog />
+      <aside className="relative overflow-hidden hidden lg:flex lg:w-[45%] shrink-0 flex-col justify-end px-12 py-10 bg-linear-to-r from-themewhite2 from-45% to-themewhite dark:from-themewhite dark:to-themewhite3">
+        {isWide && <LoginArt className="absolute inset-0 w-full h-full pointer-events-none" fog />}
         <Disclaimer className="relative max-w-sm text-[9pt] text-tertiary" />
       </aside>
 
-      <AuthBackdrop className="lg:hidden" />
+      {!isWide && <AuthBackdrop className="lg:hidden" />}
 
       {onBack && (
         <button

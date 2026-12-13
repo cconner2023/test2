@@ -1,10 +1,3 @@
-/**
- * Authentication service wrapping Supabase Auth.
- *
- * Provides:
- * - User registration with profile creation
- * - Login
- */
 import { supabase } from './supabase'
 import type { User, Session, AuthError } from '@supabase/supabase-js'
 import { useAuthStore } from '../stores/useAuthStore'
@@ -18,7 +11,6 @@ import { rememberSignInEmail } from './loginPrefill'
 
 const logger = createLogger('AuthService')
 
-// --- Offline password verification (mirrors PIN hash pattern) ---
 
 const PW_KEYS = {
   hash: 'adtmc_pw_verify_hash',
@@ -45,7 +37,6 @@ export async function storePasswordHash(password: string): Promise<void> {
     _pwSalt = salt
     _pwHydrated = true
   } catch {
-    // Storage full or unavailable
   }
 }
 
@@ -67,7 +58,6 @@ export async function clearPasswordVerification(): Promise<void> {
     _pwSalt = null
     _pwHydrated = false
   } catch {
-    // fail silently
   }
 }
 
@@ -77,9 +67,6 @@ export interface AuthResult {
   error: AuthError | null
 }
 
-/**
- * Log in with email and password.
- */
 export async function signIn(
   email: string,
   password: string
@@ -89,19 +76,10 @@ export async function signIn(
     password,
   })
 
-  // Post-login setup: cache secrets and warm the message vault.
   if (!error && data.user) {
-    // Prefill the address on the next visit — LoginScreen reads it back and the
-    // user only types a password. Cleared by the "Not you?" affordance there.
     rememberSignInEmail(email)
-    // Store password hash for offline lock-screen verification
     storePasswordHash(password).catch(() => {})
-    // Derive non-extractable backup CryptoKey from password (password is NOT cached)
     deriveAndStoreBackupKey(password, data.user.id).catch(() => {})
-    // Ensure vault exists (migration for pre-vault users), then cache wrapping key.
-    // Sequential: deriveAndCacheVaultKey needs the vault row to exist before fetching salt.
-    // Retry once on failure — vault is critical for messageability.
-    // The promise is registered so the vault inbox can await it instead of racing.
     const vaultKeyP = ensureVaultExists(data.user.id, password)
       .then(() => deriveAndCacheVaultKey(password, data.user.id))
       .catch(() =>
@@ -111,10 +89,6 @@ export async function signIn(
       )
     setVaultKeyReady(vaultKeyP)
 
-    // System identity no longer needs a password-derived wrapping key at
-    // sign-in: it's wrapped with a SHARED dev key fetched lazily during
-    // ensureSystemIdentity (is_dev-gated `get_system_shared`). See
-    // systemIdentity.ts bootstrapInternal.
   }
 
   return {
@@ -124,17 +98,11 @@ export async function signIn(
   }
 }
 
-/**
- * Delete the current user's own account.
- * Calls the delete_own_account RPC which purges all user data
- * (notes, training, sync queue, account requests, profile, auth).
- */
 export async function deleteOwnAccount(): Promise<ServiceResult> {
   try {
     const user = useAuthStore.getState().user
     if (!user) return fail('Not authenticated')
 
-    // RPC may not yet exist in generated types — cast to bypass until migration runs
     const { error } = await (supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>)('delete_own_account')
     if (error) return fail(error.message)
     return succeed()
@@ -144,31 +112,18 @@ export async function deleteOwnAccount(): Promise<ServiceResult> {
   }
 }
 
-/**
- * Self-service cluster departure (PCS out-processing). The signed-in user removes
- * THEMSELVES from their home cluster via leave_own_cluster (SECURITY DEFINER; nulls
- * their own clinic_id + uic, and RAISES if they're the sole supervisor so a cluster
- * can't be orphaned). Lands them in the zero-cluster "between assignments" state —
- * their gaining unit's supervisor pulls them into the next cluster (no self-join).
- *
- * refreshProfile's clean-break eviction is guarded on a NON-NULL home clinic (a null
- * read is ambiguous with a failed fetch), so it deliberately won't fire on a
- * leave-to-zero. We therefore evict the left cluster's local data explicitly here,
- * using the clinic id the RPC echoes back, before refreshing the profile to null.
- */
 export async function leaveOwnCluster(): Promise<ServiceResult> {
   try {
     const user = useAuthStore.getState().user
     if (!user) return fail('Not authenticated')
 
-    // RPC not yet in generated types — cast to bypass until types regenerate.
     const { data, error } = await (supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: { message: string } | null }>)('leave_own_cluster')
     if (error) return fail(error.message)
 
     const leftClinicId = (data as { left_clinic_id?: string } | null)?.left_clinic_id
     if (leftClinicId) {
       const { evictClinicData } = await import('./clinicEviction')
-      await evictClinicData(leftClinicId).catch(() => { /* best-effort teardown */ })
+      await evictClinicData(leftClinicId).catch(() => { })
     }
     await useAuthStore.getState().refreshProfile()
     return succeed()
@@ -178,24 +133,10 @@ export async function leaveOwnCluster(): Promise<ServiceResult> {
   }
 }
 
-/** Loose client-side email shape check — the RPC re-validates authoritatively. */
 function isEmailShape(email: string): boolean {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
 }
 
-/**
- * Change the signed-in user's own login email. Direct self-service — the server
- * (update_own_email) only authenticates the caller (any authenticated user may
- * change their own). Email lives in auth.users + identities (not profiles), so
- * the RPC updates both and preserves the confirmed state. There is no email
- * verification (no BAA → the app can't send mail), so the UI gates this behind
- * a confirm dialog that echoes the typed address.
- *
- * After the change, the local session JWT still carries the OLD email claim, so
- * we refresh the session — the onAuthStateChange listener repopulates
- * useAuthStore.user with the new email. The refresh failing doesn't undo the
- * change; the new email surfaces on the next token refresh regardless.
- */
 export async function updateOwnEmail(email: string): Promise<ServiceResult> {
   try {
     const user = useAuthStore.getState().user
@@ -207,7 +148,6 @@ export async function updateOwnEmail(email: string): Promise<ServiceResult> {
     const { error } = await supabase.rpc('update_own_email', { p_new_email: trimmed })
     if (error) return fail(error.message)
 
-    // Pull a fresh JWT so the new email claim propagates into the store.
     await supabase.auth.refreshSession().catch(() => {})
     return succeed()
   } catch (e) {

@@ -21,16 +21,11 @@ interface AdminDirectoryProps {
   onSelectUser: (user: AdminUser) => void
   onEditClinic: (clinic: AdminClinic) => void
   onEditUser: (user: AdminUser) => void
-  /** Dev-only system conversation. Absent ⇒ the row menu omits Message. */
   onChatUser?: (user: AdminUser) => void
-  /** Empty-state action — a fresh org's only useful move is its first cluster. */
   onCreateClinic: () => void
-  /** A non-empty query REPLACES the tree with flat results. */
   searchQuery: string
   activeClinicId?: string | null
   activeUserId?: string | null
-  /** Desktop rail mode: clusters only, with a member count. People live in the
-   *  main-pane table, so user leaves, sub-units and Unassigned drop out here. */
   clustersOnly?: boolean
 }
 
@@ -38,16 +33,10 @@ const fullName = (u: AdminUser) => [u.first_name, u.last_name].filter(Boolean).j
 const sortKey = (u: AdminUser) => `${u.last_name ?? ''} ${u.first_name ?? ''}`.trim()
 const byName = (a: AdminUser, b: AdminUser) => sortKey(a).localeCompare(sortKey(b))
 
-/** A user matches on name, email, rank, UIC, or cluster name. `q` is pre-lowercased. */
 const userMatches = (u: AdminUser, q: string) =>
   [`${u.first_name ?? ''} ${u.last_name ?? ''}`, u.email, u.rank, u.uic, u.clinic_name]
     .some(f => (f ?? '').toLowerCase().includes(q))
 
-// The org IS the tree: root cluster ⊃ child clusters ⊃ user leaves. Location is
-// a sub-line on the cluster (shown on roots, and on children only when it differs
-// from the parent's), not a parent node — an org can sit elsewhere than its parent.
-// `subUnits` is a render-only grouping (platoon/squad) between a cluster and its
-// users; `users` then holds only the HQ / ungrouped remainder.
 type SubUnitNode = { id: string; name: string; users: AdminUser[] }
 type ClusterNode = {
   clinic: AdminClinic
@@ -59,11 +48,6 @@ type ClusterNode = {
 
 type RowMenu = { kind: 'clinic' | 'user'; id: string; rect: DOMRect }
 
-/**
- * The Directory — the admin drawer's org tree. Tap a node to open its detail;
- * the row ellipsis opens View / Edit / Delete (+ the shared user actions for a
- * user). Search flattens the tree into matching clusters + users.
- */
 export function AdminDirectory({
   onSelectClinic,
   onSelectUser,
@@ -90,7 +74,6 @@ export function AdminDirectory({
   const [deleteProcessing, setDeleteProcessing] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
-  // Same action set as the user detail's corner menu — parity by construction.
   const currentUserId = useAuthStore(s => s.user?.id ?? null)
   const { buildItems: buildUserItems, overlays: userActionOverlays } = useUserActions({
     currentUserId,
@@ -130,7 +113,6 @@ export function AdminDirectory({
     const result = kind === 'clinic' ? await deleteClinic(id) : await deleteUser(id)
     setDeleteProcessing(false)
     setConfirmDelete(null)
-    // No success toast — the row disappearing is the feedback.
     if (!result.success) { setDeleteError(result.error || `Failed to delete ${label}`); return }
     if (kind === 'clinic') invalidate('clinics', 'users')
     else invalidate('users', 'clinics', 'requests')
@@ -150,8 +132,6 @@ export function AdminDirectory({
       const loc = ownLocId ? locationsById.get(ownLocId) : undefined
       const members = (usersByClinic.get(clinic.id) ?? []).sort(byName)
       const units = subsByClinic.get(clinic.id) ?? []
-      // Every sub-unit renders (even empty) so the structure is visible; members
-      // with no — or a deleted — sub_cluster_id stay as HQ leaves on the cluster.
       const known = new Set(units.map(u => u.id))
       return {
         clinic,
@@ -166,8 +146,6 @@ export function AdminDirectory({
 
   const unassignedUsers = useMemo(() => users.filter(u => !u.clinic_id).sort(byName), [users])
 
-  // Search is discrete items, not a filtered tree — "find a person fast"
-  // shouldn't mean reading a force-expanded hierarchy.
   const q = searchQuery.trim().toLowerCase()
   const results = useMemo(() => {
     if (!q) return null
@@ -180,7 +158,6 @@ export function AdminDirectory({
     }
   }, [q, clinics, users, locationsById, clustersOnly])
 
-  // ── Rows ────────────────────────────────────────────────────────────────
   const userRow = (user: AdminUser, depth: number) => (
     <TreeRow
       key={user.id}
@@ -275,8 +252,6 @@ export function AdminDirectory({
     })
   }
 
-  // `loading` only suppresses the empty state until the first fetch lands —
-  // every save refetches, so a load treatment would flash on each mutation.
   if (!loading && clinics.length === 0 && users.length === 0) {
     return (
       <div className="px-4 py-4">

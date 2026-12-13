@@ -24,7 +24,6 @@ export interface NoteExportFlowArgs {
 
 export type NoteExportFlow = ReturnType<typeof useNoteExportFlow>
 
-/** Patient ID → PDF drill-down shared by every note surface. */
 export function useNoteExportFlow(a: NoteExportFlowArgs) {
   const [gate, setGate] = useState<PatientIdForm | null>(null)
   const [redacting, setRedacting] = useState(false)
@@ -101,7 +100,6 @@ export function useNoteExportFlow(a: NoteExportFlowArgs) {
   }
 }
 
-/** Standalone host for the flow: PaneCard on desktop, fit Sheet on mobile. */
 export function NoteExportPane({ flow, desktopZIndex }: { flow: NoteExportFlow; desktopZIndex?: number }) {
   return (
     <>

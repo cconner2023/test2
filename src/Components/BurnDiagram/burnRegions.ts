@@ -1,7 +1,6 @@
 import type { BurnRegion } from './burnDiagramTypes'
 
 export const BURN_REGIONS: BurnRegion[] = [
-    // Front view (8 regions)
     { id: 'head-front',   label: 'Head & Neck (front)', view: 'front', adultPct: 4.5,  pedPct: 9 },
     { id: 'chest',        label: 'Chest',               view: 'front', adultPct: 9,    pedPct: 9 },
     { id: 'abdomen',      label: 'Abdomen',             view: 'front', adultPct: 9,    pedPct: 9 },
@@ -12,7 +11,6 @@ export const BURN_REGIONS: BurnRegion[] = [
     { id: 'genitalia',    label: 'Genitalia',           view: 'front', adultPct: 1,    pedPct: 1 },
     { id: 'l-leg-front',  label: 'L Leg (front)',       view: 'front', adultPct: 9,    pedPct: 6.75 },
     { id: 'r-leg-front',  label: 'R Leg (front)',       view: 'front', adultPct: 9,    pedPct: 6.75 },
-    // Back view (9 regions)
     { id: 'head-back',    label: 'Head & Neck (back)',  view: 'back',  adultPct: 4.5,  pedPct: 9 },
     { id: 'upper-back',   label: 'Upper Back',          view: 'back',  adultPct: 9,    pedPct: 9 },
     { id: 'lower-back',   label: 'Lower Back',          view: 'back',  adultPct: 9,    pedPct: 9 },
@@ -30,7 +28,6 @@ export const REGIONS_MAP: Record<string, BurnRegion> = Object.fromEntries(
     BURN_REGIONS.map(r => [r.id, r])
 )
 
-/** Format percentage with vulgar fractions for clean display */
 export function formatPct(n: number): string {
     const whole = Math.floor(n)
     const frac = n - whole

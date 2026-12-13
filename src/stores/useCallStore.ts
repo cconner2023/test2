@@ -1,9 +1,3 @@
-/**
- * Zustand store for voice call state.
- *
- * Manages call lifecycle (idle → ringing → connecting → connected → ended → idle).
- * Components subscribe to individual slices for minimal re-renders.
- */
 
 import { create } from 'zustand'
 import type { CallStatus, CallDirection, CallMode, CallPeer } from '../lib/webrtc/types'
@@ -40,8 +34,6 @@ const initialState: CallState = {
   isVideoOff: false,
 }
 
-/** End reasons for an outgoing call that never connected — the caller may leave
- *  a voicemail. The overlay stays open (auto-reset suppressed) in these cases. */
 const VOICEMAIL_REASONS = new Set(['No answer', 'Call declined', 'Failed to connect', 'Connection failed'])
 
 export const useCallStore = create<CallState & CallActions>()((set, get) => ({
@@ -62,12 +54,9 @@ export const useCallStore = create<CallState & CallActions>()((set, get) => ({
   endCall: (reason) => {
     const st = get()
     set({ status: 'ended', endReason: reason })
-    // Keep the overlay open so the caller can leave a voicemail when an
-    // outgoing call never connected. Otherwise auto-reset to idle after 2s.
     const canVoicemail = st.direction === 'outgoing' && st.connectedAt === null && VOICEMAIL_REASONS.has(reason)
     if (canVoicemail) return
     setTimeout(() => {
-      // Only reset if still in 'ended' state (avoid race with a new call)
       set((state) => (state.status === 'ended' ? initialState : state))
     }, 2000)
   },
@@ -85,15 +74,11 @@ export const useCallStore = create<CallState & CallActions>()((set, get) => ({
   },
 }))
 
-/** True when a call is actively ringing, connecting, or connected. */
 export const selectIsInCall = (state: CallState) =>
   state.status === 'ringing' || state.status === 'connecting' || state.status === 'connected'
 
-/** True when the call UI overlay should be shown. */
 export const selectShowCallUI = (state: CallState) => state.status !== 'idle'
 
-/** True when the ended call is an outgoing, never-connected attempt the caller
- *  can leave a voicemail for. */
 export const selectCanLeaveVoicemail = (state: CallState) =>
   state.status === 'ended' &&
   state.direction === 'outgoing' &&

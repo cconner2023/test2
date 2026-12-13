@@ -1,8 +1,3 @@
-/**
- * Hook for lazy-loading property label-sheet PDF generation.
- * pdf-lib + the generator are only imported when the user actually exports.
- * Mirrors useDA2062Export: returns a usePdfExport result surface.
- */
 import { useCallback } from 'react'
 import type { LabelSheetParams } from '../Utilities/PropertyLabelExport'
 import { usePdfExport } from './usePdfExport'

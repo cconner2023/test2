@@ -1,3 +1,4 @@
+import { EmptyState } from '../primitives/EmptyState'
 import { TrainingView } from '../Settings/Supervisor/TrainingView'
 import { AlgorithmsView } from '../Settings/Supervisor/AlgorithmsView'
 import { CoverageTasksView, type CoverageSelection } from '../Settings/Supervisor/CoverageTasksView'
@@ -9,6 +10,7 @@ import type { SupervisorActions } from './useSupervisorActions'
 
 export interface TrainingStopListProps {
   stop: SupervisorStop
+  subject: TreeSelection
   scope: SupervisorScope
   onSelectCategory: (areaName: string) => void
   onSelectAlgoCategory: (category: string) => void
@@ -16,17 +18,33 @@ export interface TrainingStopListProps {
 
 export function TrainingStopList({
   stop,
+  subject,
   scope,
   onSelectCategory,
   onSelectAlgoCategory,
 }: TrainingStopListProps) {
   if (stop === 'trn') {
     if (scope.isChildScope) {
+      if (scope.childTrainingGap === 'soldier-missing') {
+        return (
+          <EmptyState
+            variant="gate"
+            className="py-12"
+            title="No soldier data"
+            subtitle={`The cluster sent training detail. It holds no data for ${scope.subjectLabel}.`}
+          />
+        )
+      }
       if (!scope.childTraining) {
         return (
-          <p className="text-sm text-tertiary text-center py-12">
-            {scope.subjectLabel} has not published training detail yet.
-          </p>
+          <EmptyState
+            variant="gate"
+            className="py-12"
+            title="No training detail"
+            subtitle={subject.type === 'child-soldier'
+              ? 'The cluster has not published training detail yet.'
+              : `${scope.subjectLabel} has not published training detail yet.`}
+          />
         )
       }
       return (
@@ -42,10 +60,23 @@ export function TrainingStopList({
   }
 
   if (scope.isChildScope) {
+    if (subject.type === 'child-soldier') {
+      return (
+        <EmptyState
+          variant="gate"
+          className="py-12"
+          title="No algorithm data"
+          subtitle={`The cluster sends no algorithm reads for ${scope.subjectLabel}.`}
+        />
+      )
+    }
     return (
-      <p className="text-sm text-tertiary text-center py-12">
-        {scope.subjectLabel} publishes training readiness only.
-      </p>
+      <EmptyState
+        variant="gate"
+        className="py-12"
+        title="Readiness only"
+        subtitle={`${scope.subjectLabel} publishes training readiness only.`}
+      />
     )
   }
 

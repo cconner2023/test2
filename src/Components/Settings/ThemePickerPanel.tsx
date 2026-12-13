@@ -145,7 +145,7 @@ export function ThemePickerPanel() {
                             {isSelected ? (
                                 <SelectedCheck />
                             ) : (
-                                <div className="w-5 h-5 shrink-0" />
+                                <div className="w-3.5 h-3.5 shrink-0" />
                             )}
                         </div>
                     </div>

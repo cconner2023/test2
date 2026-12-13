@@ -1,20 +1,14 @@
-/**
- * Region hit-zone rectangles positioned over the burn diagram SVG.
- * All values are percentages (0–100) of SVG viewBox dimensions (1040×909).
- * Posterior (back) body on left, anterior (front) body on right.
- */
 
 export interface RegionRect {
     id: string
-    x: number  // % from left
-    y: number  // % from top
-    w: number  // % width
-    h: number  // % height
+    x: number
+    y: number
+    w: number
+    h: number
     shape?: 'oval'
-    angle?: number  // degrees rotation around center
+    angle?: number
 }
 
-// ── Posterior (left body, centered ~x=237) ──────────────────────────────────
 
 export const POSTERIOR_RECTS: RegionRect[] = [
     { id: 'head-back', x: 18, y: 1.5, w: 9, h: 13, shape: 'oval' },
@@ -30,12 +24,9 @@ export const POSTERIOR_RECTS: RegionRect[] = [
     { id: 'r-leg-back', x: 24, y: 54, w: 7, h: 41 },
 ]
 
-// ── Anterior (right body, centered ~x=790) ─────────────────────────────────
-// Derived from posterior rects shifted ~53.5% right, with front-specific overrides.
 
 const ANT_OFFSET = 53.5
 
-/** Map posterior id → anterior id */
 const ID_MAP: Record<string, string> = {
     'head-back': 'head-front',
     'upper-back': 'chest',
@@ -48,7 +39,6 @@ const ID_MAP: Record<string, string> = {
     'r-leg-back': 'r-leg-front',
 }
 
-/** Posterior-only regions excluded from anterior derivation */
 const POSTERIOR_ONLY = new Set(['l-buttock', 'r-buttock'])
 
 export const ANTERIOR_RECTS: RegionRect[] = [

@@ -1,11 +1,3 @@
-/**
- * Messaging system tests — covers request status, device ID propagation,
- * acceptRequest idempotency, content serialization, and realtime device
- * filtering logic.
- *
- * Pure-function tests run directly. Hook behavior is tested by exercising
- * the same logic paths that useMessages calls.
- */
 
 import { describe, it, expect } from 'vitest'
 import { getRequestStatus } from '../../../Hooks/useMessages'
@@ -14,7 +6,6 @@ import type { SignalMessageRow } from '../transportTypes'
 import { serializeContent, parseMessageContent } from '../messageContent'
 import type { MessageContent } from '../messageContent'
 
-// ── Helpers ──────────────────────────────────────────────────────────────
 
 function makeMsg(overrides: Partial<DecryptedSignalMessage> = {}): DecryptedSignalMessage {
   return {
@@ -46,9 +37,6 @@ function makeRow(overrides: Partial<SignalMessageRow> = {}): SignalMessageRow {
   }
 }
 
-// ═════════════════════════════════════════════════════════════════════════
-// 1. getRequestStatus — pure function
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('getRequestStatus', () => {
   const userId = 'alice'
@@ -88,7 +76,6 @@ describe('getRequestStatus', () => {
   })
 
   it('request-accepted takes priority over request (regardless of order)', () => {
-    // request-accepted appears before request in the array
     const msgs = [
       makeMsg({ senderId: userId, messageType: 'request-accepted' }),
       makeMsg({ senderId: 'bob', messageType: 'request' }),
@@ -97,7 +84,6 @@ describe('getRequestStatus', () => {
   })
 
   it('returns "accepted" even if request-accepted was sent by peer', () => {
-    // Bob accepted Alice's request — Alice sees "accepted"
     const msgs = [
       makeMsg({ senderId: userId, messageType: 'request' }),
       makeMsg({ senderId: 'bob', messageType: 'request-accepted' }),
@@ -119,7 +105,6 @@ describe('getRequestStatus', () => {
   })
 
   it('returns "accepted" when we sent a request and peer replied with a regular message', () => {
-    // Implicit acceptance: request-accepted was lost but peer sent a message
     const msgs = [
       makeMsg({ senderId: userId, messageType: 'request' }),
       makeMsg({ senderId: 'bob', messageType: 'message' }),
@@ -136,7 +121,6 @@ describe('getRequestStatus', () => {
   })
 
   it('implicit acceptance does not apply when peer sent the request', () => {
-    // We replied with a message but peer sent the request — status is "received"
     const msgs = [
       makeMsg({ senderId: 'bob', messageType: 'request' }),
       makeMsg({ senderId: userId, messageType: 'message' }),
@@ -145,7 +129,6 @@ describe('getRequestStatus', () => {
   })
 
   it('handles multiple request-accepted without error', () => {
-    // Duplicate request-accepted scenario (the bug we fixed)
     const msgs = [
       makeMsg({ senderId: 'bob', messageType: 'request' }),
       makeMsg({ senderId: userId, messageType: 'request-accepted', id: 'acc-1' }),
@@ -155,9 +138,6 @@ describe('getRequestStatus', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 2. Content serialization round-trips
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('messageContent serialization', () => {
   it('text round-trips through serialize → parse', () => {
@@ -230,7 +210,6 @@ describe('messageContent serialization', () => {
   it('serializeContent produces compact JSON (short keys)', () => {
     const serialized = serializeContent({ type: 'text', text: 'hi' })
     const wire = JSON.parse(serialized)
-    // Should use short keys, not full property names
     expect(wire.t).toBe('t')
     expect(wire.d).toBe('hi')
     expect(wire.type).toBeUndefined()
@@ -245,18 +224,11 @@ describe('messageContent serialization', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 3. Device ID filtering logic (realtime handler simulation)
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('device ID filtering', () => {
-  /**
-   * Simulates the realtime device filter from useSignalMessages.ts:165-171.
-   * Returns true if the message should be processed by this device.
-   */
   function shouldProcessMessage(myDeviceId: string | null, row: SignalMessageRow): boolean {
     if (myDeviceId && row.recipient_device_id && row.recipient_device_id !== myDeviceId) {
-      return false // skip — not for this device
+      return false
     }
     return true
   }
@@ -287,16 +259,8 @@ describe('device ID filtering', () => {
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 4. acceptRequest idempotency verification
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('acceptRequest idempotency logic', () => {
-  /**
-   * Tests the guard logic used in the fixed acceptRequest.
-   * The actual hook uses conversationsRef + acceptingRef,
-   * but the logic is the same pure check.
-   */
   it('should block accept when status is already "accepted"', () => {
     const msgs = [
       makeMsg({ senderId: 'bob', messageType: 'request' }),
@@ -304,8 +268,6 @@ describe('acceptRequest idempotency logic', () => {
     ]
     const status = getRequestStatus(msgs, 'alice')
     expect(status).toBe('accepted')
-    // In the hook: if (status === 'accepted') return
-    // So no duplicate send happens
   })
 
   it('should allow accept when status is "received"', () => {
@@ -314,39 +276,26 @@ describe('acceptRequest idempotency logic', () => {
     ]
     const status = getRequestStatus(msgs, 'alice')
     expect(status).toBe('received')
-    // This should proceed to send request-accepted
   })
 
   it('concurrent accept guard prevents double-send', () => {
-    // Simulates the acceptingRef guard
     const accepting = new Set<string>()
     const peerId = 'bob'
 
-    // First call acquires the lock
     expect(accepting.has(peerId)).toBe(false)
     accepting.add(peerId)
 
-    // Second call is blocked
     expect(accepting.has(peerId)).toBe(true)
 
-    // After first call completes
     accepting.delete(peerId)
     expect(accepting.has(peerId)).toBe(false)
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 5. Send path device ID propagation
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('device ID propagation in send paths', () => {
-  /**
-   * Validates the logic that sendSignalMessage receives the correct
-   * recipientDeviceId based on the code path taken.
-   */
 
   it('fan-out path always provides recipientDeviceId from peerDevices', () => {
-    // Simulates encryptForAllDevices output
     const peerDevices = [
       { deviceId: 'dev-1', deviceLabel: 'iPhone', lastActiveAt: '' },
       { deviceId: 'dev-2', deviceLabel: 'Mac', lastActiveAt: '' },
@@ -358,7 +307,6 @@ describe('device ID propagation in send paths', () => {
       messageType: 'message' as const,
     }))
 
-    // Every entry has a recipientDeviceId
     for (const input of fanOutInputs) {
       expect(input.recipientDeviceId).toBeTruthy()
       expect(input.recipientDeviceId).not.toBe('unknown')
@@ -366,12 +314,10 @@ describe('device ID propagation in send paths', () => {
   })
 
   it('legacy path extracts deviceId from bundle', () => {
-    // Simulates the bundle → peerDeviceId extraction
     const bundleDeviceId = 'real-device-uuid'
     const peerDeviceId = bundleDeviceId || 'unknown'
 
     expect(peerDeviceId).toBe('real-device-uuid')
-    // This peerDeviceId is now passed to sendSignalMessage (fixed)
   })
 
   it('legacy path falls back to "unknown" when bundle has no deviceId', () => {
@@ -382,23 +328,17 @@ describe('device ID propagation in send paths', () => {
   })
 
   it('NULL recipient_device_id passes through receiver filter for legacy sessions', () => {
-    // When encryptMessage uses 'unknown' session, sendSignalMessage
-    // is called without recipientDeviceId → stored as NULL
     const recipientDeviceId: string | undefined = undefined
     const storedValue = recipientDeviceId ?? null
 
     expect(storedValue).toBeNull()
 
-    // Receiver filter: null passes through
     const myDeviceId = 'any-real-device-id'
     const shouldProcess = !(myDeviceId && storedValue && storedValue !== myDeviceId)
     expect(shouldProcess).toBe(true)
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 6. Request gate — sendMessage flow control
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('request gate (sendMessage flow control)', () => {
   const userId = 'alice'
@@ -407,20 +347,17 @@ describe('request gate (sendMessage flow control)', () => {
     const msgs = [makeMsg({ senderId: userId, messageType: 'request' })]
     const status = getRequestStatus(msgs, userId)
     expect(status).toBe('sent')
-    // sendMessage returns false when status === 'sent'
   })
 
   it('allows sending when status is "none" (sends as request)', () => {
     const status = getRequestStatus([], userId)
     expect(status).toBe('none')
-    // sendMessage sends as 'request' type
   })
 
   it('allows sending when status is "received" (peer sent request to us)', () => {
     const msgs = [makeMsg({ senderId: 'bob', recipientId: userId, messageType: 'request' })]
     const status = getRequestStatus(msgs, userId)
     expect(status).toBe('received')
-    // sendMessage sends as regular encrypted message
   })
 
   it('allows sending when status is "accepted"', () => {
@@ -430,13 +367,9 @@ describe('request gate (sendMessage flow control)', () => {
     ]
     const status = getRequestStatus(msgs, userId)
     expect(status).toBe('accepted')
-    // sendMessage sends as regular encrypted message
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 7. addMessage dedup (logic verification)
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('addMessage deduplication logic', () => {
   it('prevents adding message with duplicate ID', () => {
@@ -447,7 +380,6 @@ describe('addMessage deduplication logic', () => {
 
     const newMsg = makeMsg({ id: 'msg-1', plaintext: 'different text' })
 
-    // Simulates the dedup check in addMessage
     const isDuplicate = existing.some(m => m.id === newMsg.id)
     expect(isDuplicate).toBe(true)
   })
@@ -465,20 +397,14 @@ describe('addMessage deduplication logic', () => {
   })
 
   it('fan-out to N devices creates N distinct message IDs', () => {
-    // When acceptRequest fans out to 3 devices, each gets its own ID
     const deviceCount = 3
     const ids = Array.from({ length: deviceCount }, () => crypto.randomUUID())
     const uniqueIds = new Set(ids)
 
     expect(uniqueIds.size).toBe(deviceCount)
-    // Only the first ID is used for the local addMessage call
-    // Receiver dedup works because each device only receives its targeted message
   })
 })
 
-// ═════════════════════════════════════════════════════════════════════════
-// 8. End-to-end message flow simulation
-// ═════════════════════════════════════════════════════════════════════════
 
 describe('end-to-end flow simulation', () => {
   it('full request → accept → message lifecycle', () => {
@@ -486,7 +412,6 @@ describe('end-to-end flow simulation', () => {
     const bob = 'bob'
     const conversations: Record<string, DecryptedSignalMessage[]> = {}
 
-    // Step 1: Alice sends request to Bob
     const requestMsg = makeMsg({
       senderId: alice,
       recipientId: bob,
@@ -495,23 +420,18 @@ describe('end-to-end flow simulation', () => {
     })
     conversations[bob] = [requestMsg]
 
-    // Alice's view: status is 'sent'
     expect(getRequestStatus(conversations[bob], alice)).toBe('sent')
-    // Alice cannot send more messages
     expect(getRequestStatus(conversations[bob], alice)).toBe('sent')
 
-    // Step 2: Bob receives Alice's request
     const bobConversations: Record<string, DecryptedSignalMessage[]> = {}
     const receivedRequest = makeMsg({
       ...requestMsg,
-      id: requestMsg.id, // same message
+      id: requestMsg.id,
     })
     bobConversations[alice] = [receivedRequest]
 
-    // Bob's view: status is 'received'
     expect(getRequestStatus(bobConversations[alice], bob)).toBe('received')
 
-    // Step 3: Bob accepts
     const acceptMsg = makeMsg({
       senderId: bob,
       recipientId: alice,
@@ -520,10 +440,8 @@ describe('end-to-end flow simulation', () => {
     })
     bobConversations[alice].push(acceptMsg)
 
-    // Bob's view: now 'accepted'
     expect(getRequestStatus(bobConversations[alice], bob)).toBe('accepted')
 
-    // Step 4: Alice receives the request-accepted
     conversations[bob].push(makeMsg({
       senderId: bob,
       recipientId: alice,
@@ -531,10 +449,8 @@ describe('end-to-end flow simulation', () => {
       plaintext: '',
     }))
 
-    // Alice's view: now 'accepted'
     expect(getRequestStatus(conversations[bob], alice)).toBe('accepted')
 
-    // Step 5: Alice sends a regular message
     const regularMsg = makeMsg({
       senderId: alice,
       recipientId: bob,
@@ -543,7 +459,6 @@ describe('end-to-end flow simulation', () => {
     })
     conversations[bob].push(regularMsg)
 
-    // Status remains 'accepted'
     expect(getRequestStatus(conversations[bob], alice)).toBe('accepted')
   })
 
@@ -551,7 +466,6 @@ describe('end-to-end flow simulation', () => {
     const senderDeviceId = 'alice-phone'
     const recipientDevices = ['bob-phone', 'bob-laptop', 'bob-tablet']
 
-    // Simulate fan-out batch insert
     const rows: SignalMessageRow[] = recipientDevices.map(deviceId =>
       makeRow({
         sender_id: 'alice',
@@ -562,11 +476,9 @@ describe('end-to-end flow simulation', () => {
       })
     )
 
-    // Each row has a unique ID
     const ids = rows.map(r => r.id)
     expect(new Set(ids).size).toBe(3)
 
-    // Bob's phone should only process its message
     const bobPhoneId = 'bob-phone'
     const messagesForPhone = rows.filter(row => {
       if (bobPhoneId && row.recipient_device_id && row.recipient_device_id !== bobPhoneId) {
@@ -579,13 +491,11 @@ describe('end-to-end flow simulation', () => {
   })
 
   it('request-accepted with NULL device ID reaches all devices', () => {
-    // Legacy accept (no devices registered) sends with NULL recipient_device_id
     const row = makeRow({
       message_type: 'request-accepted',
       recipient_device_id: null,
     })
 
-    // All of Alice's devices should process it
     const aliceDevices = ['alice-phone', 'alice-laptop']
     for (const deviceId of aliceDevices) {
       const shouldProcess = !(deviceId && row.recipient_device_id && row.recipient_device_id !== deviceId)
@@ -594,12 +504,11 @@ describe('end-to-end flow simulation', () => {
   })
 
   it('catch-up query includes NULL device ID messages', () => {
-    // Simulates the OR filter: recipient_device_id = myId OR recipient_device_id IS NULL
     const myDeviceId = 'my-device'
     const allMessages = [
-      makeRow({ recipient_device_id: myDeviceId }),      // targeted at me
-      makeRow({ recipient_device_id: null }),              // legacy (NULL)
-      makeRow({ recipient_device_id: 'other-device' }),    // targeted at other
+      makeRow({ recipient_device_id: myDeviceId }),
+      makeRow({ recipient_device_id: null }),
+      makeRow({ recipient_device_id: 'other-device' }),
     ]
 
     const catchUpFilter = (row: SignalMessageRow) =>

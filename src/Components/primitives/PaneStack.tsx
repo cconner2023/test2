@@ -16,20 +16,19 @@ interface PaneStackProps {
   initial: { key: string; params?: unknown }
   screens: Record<string, StackScreen>
   navRef?: React.MutableRefObject<StackNav | null>
-  /** Skeleton over the body (first fetch). */
   loading?: boolean
-  /** A commit is in flight: the surface collapses to the HUD loader (mobile Sheet
-   *  puck / desktop overlay) and drops its header actions. */
   busy?: boolean
-  /** Mobile Sheet max height (dvh %). Default 70. */
   maxHeight?: number
-  /** Mobile Sheet z-index. Default 1250 (above a BaseDrawer page). */
   zIndex?: number
-  /** Desktop PaneCard z-index. Default is PaneSlot's own Z.SHEET tier, which a
-   *  host pane on a higher tier would cover. */
   desktopZIndex?: number
-  /** Desktop PaneCard width. */
   width?: number
+}
+
+const PANE_BODY_PAD = 'px-3 py-3 overflow-x-hidden'
+const SHEET_BODY_PAD = 'px-4 py-3 overflow-x-hidden'
+
+export function StackBodyPad({ surface = 'pane', children }: { surface?: 'pane' | 'sheet'; children: ReactNode }) {
+  return <div className={surface === 'sheet' ? SHEET_BODY_PAD : PANE_BODY_PAD}>{children}</div>
 }
 
 export function paneFooter(stack: StackController) {
@@ -75,7 +74,7 @@ function PaneStackPublisher({ host, onClose, stack, loading, busy, body }: {
     footer: busy ? undefined : paneFooter(stack),
     loading: busy,
     onClose,
-    body: body ?? stackBody(stack, loading),
+    body: <StackBodyPad>{body ?? stackBody(stack, loading)}</StackBodyPad>,
   })
   return null
 }
@@ -105,12 +104,11 @@ export function StackPane({ stack, isOpen, onClose, loading, width, zIndex, chil
       width={width}
       zIndex={zIndex}
     >
-      {children}
+      <StackBodyPad>{children}</StackBodyPad>
     </PaneCard>
   )
 }
 
-/** Mobile shell for a stack controller; hosts that own their useStack render this. */
 export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 1250, busy, children }: {
   stack: StackController
   isOpen: boolean
@@ -120,7 +118,6 @@ export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 12
   busy?: boolean
   children: ReactNode
 }) {
-  // A screen's own onBack (e.g. a form stage at the root) also earns the chevron.
   const drilled = !!stack.onBack
   return (
     <Sheet
@@ -129,7 +126,6 @@ export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 12
       maxHeight={maxHeight}
       zIndex={zIndex}
       loading={busy}
-      // A drag mid-drill shouldn't dismiss an in-flight form; Back owns reversal.
       draggable={!drilled}
       title={stack.title}
       leftContent={drilled ? (
@@ -149,7 +145,7 @@ export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 12
       actions={busy ? undefined : stack.headerActions}
       footer={stack.footer ? <div className="flex items-center">{stack.footer}</div> : undefined}
     >
-      {children}
+      <StackBodyPad surface="sheet">{children}</StackBodyPad>
     </Sheet>
   )
 }
@@ -190,7 +186,7 @@ export function PaneStack({
       zIndex={desktopZIndex}
       loading={busy}
     >
-      {stackBody(stack, loading)}
+      <StackBodyPad>{stackBody(stack, loading)}</StackBodyPad>
     </PaneCard>
   )
 }

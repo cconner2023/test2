@@ -5,7 +5,6 @@ import { createLogger } from '../Utilities/Logger'
 
 const logger = createLogger('ClinicInvites')
 
-/** Find the freshest non-expired pending invite. */
 function findActiveInvite(invites: ClinicInvite[]): ClinicInvite | null {
   const now = Date.now()
   return invites
@@ -47,11 +46,9 @@ export function useClinicInvites() {
     return () => { cancelled = true }
   }, [refresh])
 
-  // ── Active invite: ever-present, auto-generated ──────────────────────
 
   const activeInvite = useMemo(() => findActiveInvite(invites), [invites])
 
-  // Auto-generate if no active invite exists (after initial load)
   useEffect(() => {
     if (loading || activeInvite) return
     let cancelled = false
@@ -62,11 +59,10 @@ export function useClinicInvites() {
     return () => { cancelled = true }
   }, [loading, activeInvite, refresh])
 
-  // Auto-regenerate when active invite expires
   useEffect(() => {
     if (!activeInvite) return
     const remaining = new Date(activeInvite.expires_at).getTime() - Date.now()
-    if (remaining <= 0) return // already expired, the above effect will handle it
+    if (remaining <= 0) return
     const timer = setTimeout(() => {
       generateInvite(24).then(result => {
         if (result.success) refresh()

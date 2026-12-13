@@ -1,11 +1,3 @@
-/**
- * FeatureVotePrompt — non-blocking login-time toast.
- *
- * Appears after auth + profile ready when there's an open voting cycle and
- * the user hasn't voted yet. Dismissable per-cycle via sessionStorage.
- *
- * Tapping "Vote now" opens Settings directly to the Feature Votes panel.
- */
 
 import { useEffect, useState } from 'react'
 import { MessageCircleQuestion } from 'lucide-react'
@@ -34,7 +26,6 @@ export function FeatureVotePrompt({ onOpenPanel }: Props) {
     hydrate(userId)
   }, [userId, sessionReady, isGuest, hydrate])
 
-  // Delay so it doesn't pop in during the login animation
   useEffect(() => {
     if (!shouldShow) { setVisible(false); return }
     const t = setTimeout(() => setVisible(true), 1200)

@@ -13,7 +13,6 @@ function fileIconFor(mime: string): LucideIcon {
   return FileIcon
 }
 
-// Shared-media index — a derived read over the message list, never a store. Newest first.
 export function useSharedMedia(messages: DecryptedSignalMessage[]): DecryptedSignalMessage[] {
   return useMemo(() => {
     const items: DecryptedSignalMessage[] = []

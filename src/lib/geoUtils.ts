@@ -1,7 +1,3 @@
-/**
- * Haversine great-circle distance between two lat/lng points.
- * Returns distance in metres.
- */
 export function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6_371_000
   const toRad = (d: number) => (d * Math.PI) / 180

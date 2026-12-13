@@ -1,8 +1,3 @@
-/**
- * Hook for lazy-loading DD Form 1750 (Packing List) PDF generation.
- * Double-lazy: the hook is cheap; pdf-lib + the exporter load only on trigger.
- * Mirrors useDA2062Export.
- */
 import { useCallback } from 'react'
 import type { DD1750Params } from '../Utilities/DD1750Export'
 import { usePdfExport } from './usePdfExport'

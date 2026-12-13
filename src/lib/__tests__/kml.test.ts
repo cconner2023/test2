@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { parseKML, serializeKML } from '../kml'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
@@ -113,7 +112,6 @@ describe('KML round-trip', () => {
         </Document>
       </kml>`
     const { features } = parseKML(xml, 'ov-1')
-    // KML 'ff112233' = alpha ff, blue 11, green 22, red 33 → #332211
     expect(features[0].style.color).toBe('#332211')
   })
 })

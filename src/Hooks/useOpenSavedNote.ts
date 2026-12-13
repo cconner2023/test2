@@ -9,14 +9,6 @@ import { logError } from '../Utilities/ErrorHandler'
 import type { SavedNote } from '../lib/savedNotesDb'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
-/**
- * Reopen a My Notes entry in WriteNotePage — 'view' lands on Full Note, 'edit'
- * on Write Note. Decrypts on-device,
- * rebuilds the algorithm card states, and seeds HPI/PE/DDx/Plan so the medic
- * can step back to Write Note, edit, and re-save over the same entry.
- * Provider entries re-import into the Provider drawer instead.
- * Failure is shown to the user; the stored entry is never touched.
- */
 export function useOpenSavedNote() {
   const openWriteNote = useNavigationStore(s => s.openWriteNote)
   const openProviderNote = useNavigationStore(s => s.openProviderNote)
@@ -66,12 +58,6 @@ export function useOpenSavedNote() {
   }, [openWriteNote, openProviderNote, openExportForCard])
 }
 
-/**
- * View / Edit / Delete for a My Notes row — shared by the side nav, the rail's
- * hover card and the Mission Overview widget. Provider entries only re-import
- * into the editing view, so they get Edit alone. `onOpened` runs after a
- * successful open (close the nav).
- */
 export function useSavedNoteActions() {
   const openSavedNote = useOpenSavedNote()
   const removeSavedNote = useSavedNotesStore(s => s.remove)

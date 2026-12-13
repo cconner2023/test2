@@ -1,9 +1,3 @@
-/**
- * Tests for Signal Protocol core crypto — KDF, Double Ratchet, Sealed Sender.
- *
- * Uses REAL Web Crypto API (no crypto mocking) for true integration-level
- * confidence in the cryptographic pipeline. Only Logger and keyStore are mocked.
- */
 
 import { describe, it, expect, vi } from 'vitest'
 import { uint8ToBase64, base64ToUint8 } from '../../base64Utils'
@@ -14,7 +8,6 @@ import { x3dhInitiate, x3dhRespond } from '../x3dh'
 import { importDhPublicKey } from '../keyManager'
 import type { StoredLocalIdentity, PublicKeyBundle, RatchetKeyPair } from '../types'
 
-// ── Mocks (non-crypto only) ──
 
 vi.mock('../../../Utilities/Logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
@@ -32,7 +25,6 @@ vi.mock('../keyStore', () => ({
   putPeerIdentity: vi.fn(async () => {}),
 }))
 
-// ── Key generation helpers ──
 
 async function generateDhKeyPair(): Promise<RatchetKeyPair> {
   const pair = await crypto.subtle.generateKey(
@@ -62,7 +54,6 @@ async function generateSigningKeyPair() {
   }
 }
 
-/** Build a full StoredLocalIdentity with real key material. */
 async function buildIdentity(deviceId = 'dev-1'): Promise<StoredLocalIdentity> {
   const signing = await generateSigningKeyPair()
   const dh = await generateDhKeyPair()
@@ -79,7 +70,6 @@ async function buildIdentity(deviceId = 'dev-1'): Promise<StoredLocalIdentity> {
   }
 }
 
-/** Build a signed pre-key pair, signed by the identity signing key. */
 async function buildSignedPreKey(
   identity: StoredLocalIdentity,
 ): Promise<{ pair: RatchetKeyPair; signature: string }> {
@@ -93,7 +83,6 @@ async function buildSignedPreKey(
   return { pair, signature: uint8ToBase64(new Uint8Array(sigBuf)) }
 }
 
-/** Build a PublicKeyBundle for X3DH. */
 async function buildBundle(
   identity: StoredLocalIdentity,
   userId: string,
@@ -120,16 +109,13 @@ async function buildBundle(
   }
 }
 
-/** Run full X3DH handshake and initialize ratchet states for Alice and Bob. */
 async function setupSession() {
   const alice = await buildIdentity('alice-dev')
   const bob = await buildIdentity('bob-dev')
   const { bundle: bobBundle, spkPair: bobSpk, otpkPair: bobOtpk } = await buildBundle(bob, 'bob-uuid')
 
-  // Alice initiates X3DH
   const initResult = await x3dhInitiate(alice, bobBundle)
 
-  // Bob responds
   const bobOtpkKeyPair = bobOtpk
     ? { publicKey: bobOtpk.publicKey, privateKey: bobOtpk.privateKey }
     : null
@@ -141,11 +127,9 @@ async function setupSession() {
     initResult.ephemeralPublicKeyBase64,
   )
 
-  // Verify shared secrets match
   expect(uint8ToBase64(initResult.sharedSecret)).toBe(uint8ToBase64(respResult.sharedSecret))
   expect(uint8ToBase64(initResult.associatedData)).toBe(uint8ToBase64(respResult.associatedData))
 
-  // Initialize ratchet
   const peerSpk = await importDhPublicKey(bobBundle.signedPreKey.publicKey)
   const aliceState = await initSender(initResult.sharedSecret, peerSpk, bobBundle.signedPreKey.publicKey)
   const bobState = await initReceiver(respResult.sharedSecret, bobSpk)
@@ -154,9 +138,6 @@ async function setupSession() {
   return { alice, bob, aliceState, bobState, ad }
 }
 
-// ═══════════════════════════════════════════════════════════════════════
-// KDF Tests
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('kdfX3dh', () => {
   it('produces 32-byte output from 96 bytes (3 DH ops)', async () => {
@@ -185,7 +166,6 @@ describe('kdfRootKey', () => {
     const rootKey = uint8ToBase64(crypto.getRandomValues(new Uint8Array(32)))
     const dhOutput = crypto.getRandomValues(new Uint8Array(32)).buffer as ArrayBuffer
     const { rootKey: newRk, chainKey } = await kdfRootKey(rootKey, dhOutput)
-    // Both should be base64-encoded 32-byte values
     expect(base64ToUint8(newRk).length).toBe(32)
     expect(base64ToUint8(chainKey).length).toBe(32)
   })
@@ -210,9 +190,6 @@ describe('kdfChainKey', () => {
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// Double Ratchet Tests
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('Ratchet initialization', () => {
   it('initSender produces valid state with sendingChainKey', async () => {
@@ -268,21 +245,18 @@ describe('Ratchet encrypt-decrypt', () => {
   it('supports bidirectional messaging with DH ratchet steps', async () => {
     let { aliceState, bobState, ad } = await setupSession()
 
-    // Alice → Bob
     const { state: a1, message: m1 } = await ratchetEncrypt(aliceState, new TextEncoder().encode('A→B'), ad)
     aliceState = a1
     const { state: b1, plaintext: p1 } = await ratchetDecrypt(bobState, m1, ad)
     bobState = b1
     expect(new TextDecoder().decode(p1)).toBe('A→B')
 
-    // Bob → Alice (triggers DH ratchet step)
     const { state: b2, message: m2 } = await ratchetEncrypt(bobState, new TextEncoder().encode('B→A'), ad)
     bobState = b2
     const { state: a2, plaintext: p2 } = await ratchetDecrypt(aliceState, m2, ad)
     aliceState = a2
     expect(new TextDecoder().decode(p2)).toBe('B→A')
 
-    // Alice → Bob again (another DH ratchet step)
     const { state: a3, message: m3 } = await ratchetEncrypt(aliceState, new TextEncoder().encode('A→B again'), ad)
     aliceState = a3
     const { state: b3, plaintext: p3 } = await ratchetDecrypt(bobState, m3, ad)
@@ -299,9 +273,6 @@ describe('Ratchet encrypt-decrypt', () => {
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// Sealed Sender Tests
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('Sealed Sender', () => {
   it('seal-unseal round-trip recovers inner payload', async () => {
@@ -345,7 +316,6 @@ describe('Sealed Sender', () => {
       recipient.dhPublicKeyBase64,
     )
 
-    // Trying to unseal with wrong key should fail (AES-GCM auth failure)
     await expect(
       unseal(envelope, 'wrong-uuid', wrong.dhPrivateKey, wrong.dhPublicKeyBase64),
     ).rejects.toThrow()
@@ -375,18 +345,13 @@ describe('Sealed Sender', () => {
     expect(result.cert.senderIdentityDhKey).toBe(sender.dhPublicKeyBase64)
     expect(result.cert.recipientIdentityDhKey).toBe(recipient.dhPublicKeyBase64)
     expect(result.cert.signature).toBeTruthy()
-    // Verify cert hasn't expired
     expect(new Date(result.cert.expires).getTime()).toBeGreaterThan(Date.now())
   })
 })
 
-// ═══════════════════════════════════════════════════════════════════════
-// X3DH Integration
-// ═══════════════════════════════════════════════════════════════════════
 
 describe('X3DH key agreement', () => {
   it('initiator and responder derive the same shared secret', async () => {
-    // setupSession already verifies this, but let's be explicit
     const alice = await buildIdentity('alice-dev')
     const bob = await buildIdentity('bob-dev')
     const { bundle, spkPair, otpkPair } = await buildBundle(bob, 'bob-uuid')
@@ -407,7 +372,7 @@ describe('X3DH key agreement', () => {
   it('works without one-time pre-key', async () => {
     const alice = await buildIdentity('alice-dev')
     const bob = await buildIdentity('bob-dev')
-    const { bundle, spkPair } = await buildBundle(bob, 'bob-uuid', false /* no otpk */)
+    const { bundle, spkPair } = await buildBundle(bob, 'bob-uuid', false)
 
     const initResult = await x3dhInitiate(alice, bundle)
     expect(initResult.oneTimePreKeyId).toBeNull()

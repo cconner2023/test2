@@ -3,42 +3,21 @@ import * as pdfjsLib from 'pdfjs-dist'
 import { HudLoader } from '@/Components/primitives/HudLoader'
 import { PdfPreviewFallback } from './PdfPreviewFallback'
 
-// Resolve pdf.js's worker via a URL relative to the bundled mjs — same idiom as
-// the geopdf import worker. The worker loads from our own origin, so it satisfies
-// the CSP `worker-src 'self' blob:`; nothing here uses <object>/<embed>, so the
-// build-time `object-src 'none'` (which broke the old native PDF preview on every
-// platform) is irrelevant. This renders pages to <canvas>, which works everywhere
-// including iOS Safari (our capability floor).
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
 
 interface PdfCanvasViewProps {
-  /** Raw PDF bytes. Copied before decode (pdf.js detaches the buffer), so the
-   *  caller's `bytes` stay intact for the Save/Download path. */
   bytes: Uint8Array
-  /** Extra classes for the scroll wrapper (e.g. a background fill for body-mode). */
   className?: string
   scroll?: boolean
 }
 
-/**
- * PdfCanvasView — renders a generated PDF to a scrollable column of page canvases
- * using the already-bundled pdfjs-dist. Replaces the native `<object data=…pdf>`
- * embed, which the build CSP (`object-src 'none'`) blocked on every deployed
- * surface AND which iOS Safari won't inline-render regardless. Owns its own
- * loading (HUD) and error (PdfPreviewFallback) states. Rendered through
- * primitives/PdfPreview (PdfPreviewBody), which passes scroll={false} so the
- * host surface's scroller owns the wheel.
- */
 export function PdfCanvasView({ bytes, className = '', scroll = true }: PdfCanvasViewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  // Width we last rendered pages at — a ResizeObserver bumps it on meaningful
-  // changes (orientation flip / pane resize) so pages re-raster crisp.
   const [renderWidth, setRenderWidth] = useState(0)
 
-  // Track the container width; only commit changes ≥ 4px to avoid render churn.
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
@@ -63,7 +42,6 @@ export function PdfCanvasView({ bytes, className = '', scroll = true }: PdfCanva
     const run = async () => {
       setStatus('loading')
       try {
-        // slice() — getDocument detaches the ArrayBuffer; the caller reuses `bytes`.
         doc = await pdfjsLib.getDocument({ data: bytes.slice(), enableXfa: false }).promise
         if (cancelled) return
         pagesEl.replaceChildren()
@@ -97,7 +75,7 @@ export function PdfCanvasView({ bytes, className = '', scroll = true }: PdfCanva
 
     return () => {
       cancelled = true
-      try { renderTask?.cancel?.() } catch { /* already settled */ }
+      try { renderTask?.cancel?.() } catch { }
       doc?.destroy?.()
     }
   }, [bytes, renderWidth])

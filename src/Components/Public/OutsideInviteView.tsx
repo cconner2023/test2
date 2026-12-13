@@ -177,7 +177,7 @@ export function OutsideInviteView({ supabase, token, fragment }: OutsideInviteVi
   }
 
   return (
-    <Shell title={phase === 'active' ? 'Secure message' : 'Enter code'}>
+    <Shell title={phase === 'active' ? 'Encrypted message' : 'Enter code'}>
       <LoadingOverlay visible={phase === 'opening'} className="rounded-2xl" />
 
       <StackBody screenKey={phase === 'active' ? 'active' : 'prompt'} dir={1}>
@@ -247,7 +247,7 @@ export function OutsideInviteView({ supabase, token, fragment }: OutsideInviteVi
           <>
             <div className={AUTH_CARD}>
               <p className="px-4 pt-3 pb-2 text-[10pt] text-secondary leading-relaxed border-b border-primary/6">
-                You’ve received a secure message. Enter the code from your email to open it.
+                You’ve received an encrypted message. Enter the code from your email to open it.
               </p>
               <label className="block border-b border-primary/6">
                 <input

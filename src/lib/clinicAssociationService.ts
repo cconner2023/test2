@@ -1,12 +1,3 @@
-/**
- * Clinic Association Service
- *
- * Handles clinic-to-clinic invite workflows: generating invite codes,
- * redeeming them, approving/rejecting pending invites, and emergency
- * association for urgent cross-clinic coordination.
- *
- * All operations go through Supabase RPCs — no direct table access.
- */
 
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
@@ -34,7 +25,6 @@ function rpcError(error: unknown): string {
   return 'Unknown error'
 }
 
-/** Generate a new clinic invite code with a configurable expiration window. */
 export async function generateInvite(
   expiresHours = 24
 ): Promise<ServiceResult<{ code: string; expiresAt: string; inviteId: string }>> {
@@ -63,7 +53,6 @@ export async function generateInvite(
   }
 }
 
-/** Redeem an invite code to initiate a clinic association. */
 export async function redeemInvite(
   code: string
 ): Promise<ServiceResult<{ inviteId: string; clinicName: string }>> {
@@ -91,11 +80,6 @@ export async function redeemInvite(
   }
 }
 
-/**
- * Fetch the freshest pending invite code for a clinic the caller is already
- * associated with. Returns null if no active code exists; fails if the
- * association gate rejects.
- */
 export async function getAssociatedClinicCode(
   clinicId: string,
 ): Promise<ServiceResult<{ code: string | null }>> {
@@ -117,7 +101,6 @@ export async function getAssociatedClinicCode(
   }
 }
 
-/** Fetch all clinic invites (sent and received) for the current clinic. */
 export async function getInvites(): Promise<ServiceResult<{ invites: ClinicInvite[] }>> {
   try {
     const { data, error } = await supabase.rpc('get_clinic_invites')

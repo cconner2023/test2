@@ -1,35 +1,4 @@
-/**
- * TCCC training modules — self-contained Tactical Combat Casualty Care teaching units
- * (the "why" + the how-to steps + the module's check-on-learning). PROMOTED out of
- * ICTLContent.ts (was `IctlSkillSheet`): a TCCC module is now a first-class, independently
- * browsable/gradable artifact, NOT an appendage of one ICTL task.
- *
- * CONTAINMENT MODEL (TCCC ⊂ ICTL): an ICTL task references a TCCC module (or one of its
- * sections) via `tcccModuleRef`. Grading a TCCC module is a PARTIAL component of the ICTL's
- * grade; grading the full ICTL rolls up the complete TCCC component plus the ICTL's own
- * additional steps. A module may cover MORE than any one task needs (Module 17 = general +
- * open-abdominal + impaled-object + amputation; task 081-000-0127 references only two), so
- * steps live in named `sections` and a ref addresses one with `<key>#<section>`.
- *
- * ⚠️ PROVENANCE / FIDELITY. Two classes of source feed this file, and they are NOT interchangeable:
- *
- *   1. CMC SKILL INSTRUCTIONS (strong). "COMBAT MEDIC/CORPSMAN TACTICAL COMBAT CASUALTY CARE /
- *      SKILL INSTRUCTIONS" documents. Each is a stack of independently-headed skill sheets, and
- *      each sheet publishes its own TASK/CONDITION/STANDARD/EQUIPMENT block plus numbered
- *      PERFORMANCE MEASURES with NOTE/CAUTION/WARNING lines. This maps onto TcccSection with no
- *      interpretation, so `derived` stays unset.
- *   2. DIDACTIC / SLIDE DECKS (weak). Speaker notes and slide checklists, where the steps must be
- *      synthesized out of teaching prose. These set `derived: true`.
- *
- * Every module carries `source` naming the exact document. Derived content must NEVER migrate up
- * into an ICTL task packet's verbatim-from-MEDCoE fields.
- *
- * Note the CMC skill instruction control number `#TCCC-CMC-09-01` is IDENTICAL across modules 08,
- * 10 and 12 — it identifies the instruction series, not the module. Disambiguate a source by its
- * module number and date, never by that number alone.
- */
 
-/** One step of a TCCC module section. Shape-compatible with PerformanceStepItem. */
 export interface TcccStep {
   number: string
   text: string
@@ -39,84 +8,40 @@ export interface TcccStep {
   caution?: string
 }
 
-/**
- * One branch of a TCCC module — the unit an ICTL performance step references.
- *
- * GRAIN: one section per SKILL SHEET, not per topic grouping. The skill instruction PDFs are
- * published as a stack of independently-headed sheets ("CHEST SEAL INSTRUCTION", "NEEDLE
- * DECOMPRESSION OF THE CHEST (NDC) INSTRUCTION", ...), and packet 081-000-0125 enumerates those
- * same sheets as its leaf substeps 2a(1)–2b(6). The sheet is what a grader grades, so the sheet
- * is what a ref addresses.
- *
- * The four header fields below are the sheet's own TASK/CONDITION/STANDARD/EQUIPMENT block. They
- * are the grading contract — STANDARD in particular carries the time limit ("Perform NDC in 3
- * minutes or less") that the step list cannot express. Optional because a `derived: true` module
- * transcribed from didactic prose has no such block.
- */
 export interface TcccSection {
-  /** Stable key used in a `<module>#<section>` ref, e.g. "open-abdominal". */
   key: string
-  /** Display title, e.g. "Open Abdominal Wound". */
   title: string
-  /** The sheet's TASK line — the action being evaluated. */
   task?: string
-  /** The sheet's CONDITION line — the scenario the sheet is graded under. */
   condition?: string
-  /** The sheet's STANDARD line — the pass bar, including any time limit. */
   standard?: string
-  /** The sheet's EQUIPMENT line — what the sheet assumes is on hand. */
   equipment?: string
-  /** Sheet-level NOTEs printed above step 01, which scope the whole sheet rather than one step. */
   notes?: string[]
   steps: TcccStep[]
 }
 
-/**
- * Module teaching content — the "why" behind the steps. Lives on the MODULE (shared by every
- * ICTL task that references it), which is what keeps ICTL task packets verbatim.
- */
 export interface TcccDidactic {
-  /** Why this wound pattern kills — e.g. the four open-abdominal complications. */
   complications?: string[]
-  /** Judgment calls and emphases the step list can't carry. */
   keyPoints?: string[]
-  /** The module's check-on-learning questions. */
   checkOnLearning?: { q: string; a: string }[]
 }
 
-/** A self-contained TCCC training module. */
 export interface TcccModule {
-  /** Stable key used by IctlPerformanceStep.tcccModuleRef / IctlTaskData.tcccModuleRef. */
   key: string
-  /** Display name, e.g. "JTS Wound Management Skill Sheet". */
   name: string
-  /** TCCC module or source label, e.g. "TCCC Module 17: Wound Management". */
   module?: string
-  /** True until the module's source is transcribed into `sections`. */
   pending: boolean
-  /** Branch-scoped steps drawn from the source (empty while pending). */
   sections: TcccSection[]
-  /** The exact document the steps came from — see the PROVENANCE note above. */
   source?: string
-  /** True when steps were synthesized from didactic prose, not an assessment checklist. */
   derived?: boolean
-  /** Module teaching content shared by every task referencing this module. */
   didactic?: TcccDidactic
 }
 
-/**
- * The TCCC training modules. Authored once from each module's source; a `pending` entry is
- * still awaiting that source, so any ICTL step referencing it shows the rolled-up measure only.
- */
 export const tcccModules: TcccModule[] = [
   {
     key: 'jts-wound-management',
     name: 'JTS Wound Management Skill Sheet',
     module: 'TCCC Module 17: Wound Management',
     pending: false,
-    // Transcribed from the CMC didactic module, NOT from a JTS assessment checklist — the
-    // narrative is the speaker-note script and the numbered steps are lifted from the slide
-    // MANAGEMENT STEPS graphics. See the PROVENANCE note at the top of this file.
     source: 'TCCC Combat Medic/Corpsman Speaker Notes #TCCC-CMC-17-02, 30 MAY 26 — Module 17: Wound Management',
     derived: true,
     sections: [
@@ -298,8 +223,6 @@ export const tcccModules: TcccModule[] = [
     },
   },
   {
-    // Referenced by 081-000-1025 (Administer Blood Products) steps 2–4. Source skill sheet not
-    // yet transcribed — pending, so referencing steps show the rolled-up measure + "coming soon".
     key: 'tccc-hemorrhagic-shock-resuscitation',
     name: 'JTS Hemorrhagic Shock Fluid Resuscitation Skill Sheet',
     module: 'TCCC Module 11: Hemorrhagic Shock Fluid Resuscitation in TFC',
@@ -307,8 +230,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Referenced by 081-000-1025 (Administer Blood Products) step 7. Source skill sheet not yet
-    // transcribed — pending.
     key: 'tccc-documentation',
     name: 'JTS Documentation Skill Sheet',
     module: 'TCCC Module 23: Documentation',
@@ -316,14 +237,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Referenced by 081-000-0120 (Perform a Simple (Finger) Thoracostomy) step 2 and by
-    // 081-000-0037 (Treat a Patient With Chest Injury) substeps 2a/2b.
-    //
-    // ⚠️ 'finger-thoracostomy' IS STILL UNSOURCED. The 23 JAN 21 skill instructions carry exactly
-    // two sheets — Chest Seal and NDC — so 0120's `#finger-thoracostomy` ref resolves the module
-    // but no section. That is deliberate, not an oversight: the module is no longer `pending`, so
-    // IctlPanel's per-sheet fallback is what covers the ref. Do NOT invent the sheet from the NDC
-    // steps; a thoracostomy is a different procedure with its own graded standard.
     key: 'tccc-respiration-assessment-management',
     name: 'JTS Respiration Assessment and Management Skill Sheet',
     module: 'TCCC Module 8: Respiration Assessment and Management in TFC',
@@ -451,8 +364,6 @@ export const tcccModules: TcccModule[] = [
     ],
   },
   {
-    // Referenced by 081-000-0108 (Treat an Expectant Patient) step 6a — bilateral needle
-    // decompression after death. Source skill sheet not yet transcribed — pending.
     key: 'tccc-cpr-tfc',
     name: 'JTS Cardiopulmonary Resuscitation in TFC Skill Sheet',
     module: 'TCCC Module 22: Cardiopulmonary Resuscitation in TFC',
@@ -460,15 +371,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Referenced by 081-000-0125 (Treat Massive Hemorrhage) at its TEN LEAF substeps, 2a(1)–2b(6).
-    // Per the sheet-grain rule on TcccSection: 'extremity' and 'junctional' are the packet's topic
-    // headings (2a and 2b), NOT skill sheets, so they are not section keys — each leaf below them
-    // is a separately-headed sheet and gets its own. Keys fixed forward:
-    //   extremity  — 'windlass-tourniquet', 'ratchet-tourniquet', 'improvised-limb-tourniquet',
-    //                'wound-packing-pressure-bandage'
-    //   junctional — 'injectable-hemostatic-sponges', 'neck-junctional', 'axillary-junctional',
-    //                'inguinal-pdd', 'inguinal-combat-clamp', 'junctional-tourniquet'
-    // Source sheets not yet transcribed — every ref degrades to the module-level render until then.
     key: 'tccc-massive-hemorrhage-control',
     name: 'JTS Massive Hemorrhage Control Skill Sheets',
     module: 'TCCC Module 06: Massive Hemorrhage Control in TFC',
@@ -476,14 +378,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Referenced by 081-000-0238 (Place an Intraosseous Device) substeps 2a–2d. The four IO skill
-    // sheets sit under Module 10 per the JTS TCCC-CMC minimum required skills list (TAB B of the
-    // JTS memo), which is why an IO task hangs off the shock module. The four keys fixed forward
-    // — 'sternal', 'humerus', 'proximal-tibia', 'distal-tibia' — all landed on real sheets.
-    //
-    // The module carries three MORE sheets than 0238 needs (saline lock, TXA, IV/IO fluids). That
-    // is the containment model working as designed, not surplus to prune: 'iv-io-fluids' in
-    // particular is cross-referenced by step 2 of all four IO sheets.
     key: 'tccc-shock-recognition-management',
     name: 'JTS Shock Recognition and Management Skill Sheets',
     module: 'TCCC Module 10: Shock Recognition & Management',
@@ -824,11 +718,6 @@ export const tcccModules: TcccModule[] = [
     ],
   },
   {
-    // Referenced by 081-000-0122 (Perform Surgical Cricothyroidotomy) substeps 3a–3c, which are the
-    // module's three cricothyroidotomy skill sheets. Section keys fixed here: 'bougie-aided',
-    // 'open-surgical', 'cric-key'. The packet's step 3c reads only "Cricothyroidotomy" with no
-    // qualifier — TAB C of the JTS memo resolves it as the Cric-Key sheet, which is why the third
-    // key is not a literal transcription of the step text. Not yet transcribed — pending.
     key: 'tccc-airway-management-tfc',
     name: 'JTS Airway Management in TFC Skill Sheets',
     module: 'TCCC Module 07: Airway Management in TFC',
@@ -836,8 +725,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Referenced by 081-000-0231 (Treat a Patient Suspected of Shock) step 4 with a BARE ref —
-    // the module is one sheet, so "the whole module" and "the sheet" are the same thing here.
     key: 'tccc-hypothermia-prevention-treatment',
     name: 'JTS Hypothermia Prevention and Treatment Skill Sheets',
     module: 'TCCC Module 12: Hypothermia Prevention & Treatment',
@@ -891,17 +778,6 @@ export const tcccModules: TcccModule[] = [
     ],
   },
   {
-    // NOT referenced by any ICTL packet — nothing in ICTLContent.ts mentions an eye shield or
-    // visual acuity, so this module is browsable on its own and rolls up into no task's grade.
-    // That is the containment model tolerating a module with zero refs, not a missing wiring job:
-    // do NOT invent a tcccModuleRef to justify it. The nearest ICTL neighbours are 081-68W-0240
-    // (EENT complaint), which has no packet yet, and jts-wound-management#general step 2, which
-    // says only "shield any unshielded eye injury" without naming a sheet.
-    //
-    // Source is the TIER 2 Combat Lifesaver deck, not a CMC skill instruction — the weak fidelity
-    // class. There is no TASK/CONDITION/STANDARD/EQUIPMENT block to transcribe because a slide
-    // deck does not publish one; the section header fields are deliberately left empty rather than
-    // reconstructed from the learning objectives.
     key: 'tccc-eye-injuries',
     name: 'JTS Eye Injuries Skill Sheets',
     module: 'TCCC Module 14: Eye Injuries',
@@ -910,7 +786,6 @@ export const tcccModules: TcccModule[] = [
     derived: true,
     sections: [
       {
-        // The deck's SKILL STATION slide names exactly two skills; these are the first.
         key: 'rapid-visual-acuity',
         title: 'Rapid Field Visual Acuity Testing',
         notes: [
@@ -994,11 +869,6 @@ export const tcccModules: TcccModule[] = [
     },
   },
   {
-    // Referenced by 081-000-0044 (Treat a Patient With Burn Injuries) at TASK level only — Module
-    // 18 is that packet's primary reference and its Standards defer wholesale ("IAW TCCC CMC
-    // Module 18 Burns"), but no individual step names a separate skill sheet, so there is nothing
-    // to address with a section ref. TAB C maps the ICT to "Burn Treatment" + "Fluid Resuscitation
-    // for Burns"; those are the section keys to use when the sheet is transcribed.
     key: 'tccc-burns',
     name: 'JTS Burns Skill Sheets',
     module: 'TCCC Module 18: Burns',
@@ -1006,12 +876,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Referenced by 081-000-0049 (Perform Tactical Combat Casualty Care) at task level. Module 05
-    // is THE culminating sheet: 0049's Evaluation Guidance says the evaluator "needs to utilize
-    // current JTS TCCC culminating Module 05: Tactical Trauma Assessment skill sheet to evaluate
-    // the Perform Tactical Combat Casualty Care task", it is the packet's only primary reference,
-    // and TAB C records the ICT's single skill met as "Tactical Trauma Assessment". Every other
-    // module 0049 names (03, 04, 06-24) is a reference row, not the component it rolls up.
     key: 'tccc-tactical-trauma-assessment',
     name: 'JTS Tactical Trauma Assessment Skill Sheet',
     module: 'TCCC Module 05: Tactical Trauma Assessment',
@@ -1019,16 +883,6 @@ export const tcccModules: TcccModule[] = [
     sections: [],
   },
   {
-    // Transcribed from the Skill Instructions PDF, ten independently-headed sheets. NOT referenced
-    // by any ICTL packet's tcccModuleRef — Module 20 is named only in 0049's reference table and
-    // in its step 2 note ("Module 20: Casualty Monitoring will be assessed throughout the entire
-    // task"). It is authored here because it is the doctrinal home of two STP tasks that otherwise
-    // screen as extraneous-but-graded: 081-000-1001 Assess Patient Vital Signs (AVPU + the five
-    // pulse sheets + respiratory rate) and 081-68W-2036 Perform End Tidal Carbon Dioxide
-    // Monitoring (the etco2-colorimetric sheet). Author-once/reference-many: the sheets stand
-    // whether or not a packet points at them yet.
-    // ⚠️ Doc id #TCCC-CMC-09-01 is NOT module-specific — the Module 12 hypothermia instructions
-    // carry the same id with a different date. Do not use the id to identify a module.
     key: 'tccc-casualty-monitoring',
     name: 'JTS Casualty Monitoring Skill Instructions',
     module: 'TCCC Module 20: Casualty Monitoring',
@@ -1346,12 +1200,6 @@ export function getTcccModule(key: string): TcccModule | undefined {
   return tcccModules.find(m => m.key === key)
 }
 
-/**
- * Resolve a `tcccModuleRef` to its module and, when the ref is section-scoped
- * (`<key>#<section>`), the addressed section. A bare `<key>` resolves the whole module with
- * no section. Returns undefined for an unknown module; an unknown section still resolves the
- * module so the caller can degrade to the module-level render.
- */
 export function resolveTcccModuleRef(
   ref: string,
 ): { module: TcccModule; section?: TcccSection } | undefined {

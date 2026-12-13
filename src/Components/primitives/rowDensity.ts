@@ -1,30 +1,11 @@
 import { useIsMobile } from '../../Hooks/useIsMobile'
 
-/**
- * The two row densities every card row in the app is drawn at, in one place.
- *
- * WHY THIS EXISTS: the densities were introduced inside SettingsRow (2026-07-30)
- * because phone-authored rows read as "cartoony" once Settings gained a desktop
- * three-pane layout. Every card row that was NOT a SettingsRow — readiness bars,
- * competency categories, timeline events — kept its phone padding
- * and phone type size, so a single scroll column now mixed a tightened row group
- * with a loose one. Reading the density off a shared hook is what keeps the two
- * groups from drifting again.
- *
- * Mobile is the surface these were drawn for and is unchanged. Desktop drops the
- * ornament that only reads as a touch affordance and takes the 10pt floor.
- */
 export interface RowDensity {
     isMobile: boolean
-    /** The one primary string in a row. Pair with `font-medium`. */
     label: string
-    /** Standard row padding. */
     pad: string
-    /** One level of nesting under the row above. */
     indentPad: string
-    /** Press feedback — a finger gets one, a cursor does not. */
     press: string
-    /** Leading glyph. */
     iconSize: number
     trailingInset: string
 }
@@ -53,10 +34,6 @@ export function useRowDensity(): RowDensity {
     return useIsMobile() ? MOBILE : DESKTOP
 }
 
-/** Secondary line under a label, and trailing meta (date, count, status word).
- *  Fixed at the 9pt dense floor on both densities — already the smallest thing
- *  in the row, so there is nothing to tighten. */
 export const ROW_META = 'text-[9pt] text-tertiary'
 
-/** Body copy in an otherwise empty card. */
 export const CARD_EMPTY = 'text-[10pt] text-tertiary'

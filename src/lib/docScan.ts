@@ -1,25 +1,9 @@
-/**
- * docScan — pure (React-free) document-scan primitives for the in-browser
- * "Adobe Scan"-style capture flow (see Components/Property/DocScanner.tsx).
- *
- * Everything here runs on a 2D canvas so it works inside a pure PWA on iOS
- * Safari — NO native scanner, NO OpenCV/WASM (keeps the offline payload tiny).
- * The pipeline is: decode a captured photo → auto-detect the page quad (manual
- * fallback in the UI) → perspective de-skew via a triangle-mesh warp → enhance
- * (auto / colour / B&W document / greyscale) → assemble the pages into one
- * multi-page PDF, handed back as a File to the existing encrypted-attachment
- * upload pipeline unchanged.
- *
- * No PHI concerns here — these are equipment worksheets (5988E / dispatch forms).
- */
 
-/** A point in normalised image space (0..1 across width/height). */
 export interface Pt {
   x: number
   y: number
 }
 
-/** Page corners, always ordered top-left, top-right, bottom-right, bottom-left. */
 export type Quad = [Pt, Pt, Pt, Pt]
 
 export type ScanFilter = 'auto' | 'color' | 'bw' | 'gray'
@@ -30,12 +14,6 @@ export interface RasterImage {
   height: number
 }
 
-/**
- * Decode a captured/picked image File into a canvas, downscaling the long edge
- * to `maxDim` so a 12-MP phone photo doesn't blow out memory or the eventual
- * PDF size. Uses createImageBitmap when available (fast, off-main-thread decode
- * on modern iOS) and falls back to an <img> + object URL.
- */
 export async function fileToCanvas(file: Blob, maxDim = 2400): Promise<RasterImage> {
   let srcW: number
   let srcH: number
@@ -59,7 +37,6 @@ export async function fileToCanvas(file: Blob, maxDim = 2400): Promise<RasterIma
       srcH = img.naturalHeight
       draw = (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h)
     } finally {
-      // Revoke after the draw call below has run synchronously.
       setTimeout(() => URL.revokeObjectURL(url), 0)
     }
   }
@@ -75,7 +52,6 @@ export async function fileToCanvas(file: Blob, maxDim = 2400): Promise<RasterIma
   return { canvas, width: w, height: h }
 }
 
-/** The default near-full-frame quad (a small inset) used when detection is weak. */
 export function defaultQuad(inset = 0.06): Quad {
   return [
     { x: inset, y: inset },
@@ -85,16 +61,6 @@ export function defaultQuad(inset = 0.06): Quad {
   ]
 }
 
-/**
- * Heuristic page-edge auto-detect — NO heavy CV. Downscales to a working width,
- * builds a Sobel gradient-magnitude map, and reads the projection profiles
- * (summed gradient per column / per row): a sheet against a contrasting surface
- * produces strong gradient ridges at its four borders. We scan inward from each
- * edge to the first ridge that clears a noise-floor threshold. It returns an
- * axis-aligned quad (rotation/skew is corrected by the user dragging corners —
- * the "manual fallback") and falls back to `defaultQuad` when the signal is too
- * weak to trust.
- */
 export function detectDocumentQuad(img: RasterImage): Quad {
   const W = 320
   const H = Math.max(1, Math.round((img.height / img.width) * W))
@@ -105,13 +71,11 @@ export function detectDocumentQuad(img: RasterImage): Quad {
   sctx.drawImage(img.canvas, 0, 0, W, H)
   const { data } = sctx.getImageData(0, 0, W, H)
 
-  // Greyscale (luma).
   const gray = new Float32Array(W * H)
   for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
     gray[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]
   }
 
-  // Sobel magnitude → projection profiles.
   const col = new Float32Array(W)
   const row = new Float32Array(H)
   const at = (x: number, y: number) => gray[y * W + x]
@@ -136,8 +100,6 @@ export function detectDocumentQuad(img: RasterImage): Quad {
     if (max <= 0) return null
     const mean = sum / n
     const thresh = mean + 0.45 * (max - mean)
-    // Search inward from each side, but only in the outer 45% so we lock onto
-    // the page border, not interior content (printed text ridges).
     const limit = Math.floor(n * 0.45)
     let lo = -1
     let hi = -1
@@ -163,9 +125,7 @@ export function detectDocumentQuad(img: RasterImage): Quad {
   ]
 }
 
-// ── Geometry ────────────────────────────────────────────────────────────────
 
-/** Solve a 3×3 linear system (Cramer's rule). Returns null if singular. */
 function solve3(m: number[][], b: number[]): number[] | null {
   const det =
     m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
@@ -180,7 +140,6 @@ function solve3(m: number[][], b: number[]): number[] | null {
   return [d3(col(0, b)) / det, d3(col(1, b)) / det, d3(col(2, b)) / det]
 }
 
-/** Solve a general N×N linear system via Gaussian elimination with partial pivot. */
 function solveLinear(A: number[][], b: number[]): number[] | null {
   const n = b.length
   const M = A.map((r, i) => [...r, b[i]])
@@ -198,7 +157,6 @@ function solveLinear(A: number[][], b: number[]): number[] | null {
   return M.map((r, i) => r[n] / r[i])
 }
 
-/** 3×3 homography (length-9, h[8]=1) mapping the `from` quad onto the `to` quad. */
 function homography(from: Pt[], to: Pt[]): number[] | null {
   const A: number[][] = []
   const b: number[] = []
@@ -217,14 +175,12 @@ function applyH(h: number[], x: number, y: number): Pt {
   return { x: (h[0] * x + h[1] * y + h[2]) / d, y: (h[3] * x + h[4] * y + h[5]) / d }
 }
 
-/** Draw the source image through the affine that maps src-triangle → dst-triangle. */
 function drawTriangle(
   ctx: CanvasRenderingContext2D,
   img: CanvasImageSource,
   s: [Pt, Pt, Pt],
   d: [Pt, Pt, Pt],
 ) {
-  // Affine a,b,c / d,e,f with dx = a*sx + b*sy + c, dy = d*sx + e*sy + f.
   const mat = [
     [s[0].x, s[0].y, 1],
     [s[1].x, s[1].y, 1],
@@ -235,8 +191,6 @@ function drawTriangle(
   if (!ax || !ay) return
 
   ctx.save()
-  // Inflate the clip triangle slightly toward... away from its centroid so
-  // adjacent mesh cells overlap by a hair and don't leave hairline seams.
   const cxc = (d[0].x + d[1].x + d[2].x) / 3
   const cyc = (d[0].y + d[1].y + d[2].y) / 3
   const grow = 0.6
@@ -253,20 +207,11 @@ function drawTriangle(
   ctx.lineTo(g2.x, g2.y)
   ctx.closePath()
   ctx.clip()
-  // setTransform(m11=a, m12=d, m21=b, m22=e, dx=c, dy=f).
   ctx.setTransform(ax[0], ay[0], ax[1], ay[1], ax[2], ay[2])
   ctx.drawImage(img, 0, 0)
   ctx.restore()
 }
 
-/**
- * Perspective de-skew: warp the (possibly skewed) source `quad` onto a flat
- * `outW`×`outH` rectangle. Canvas 2D has no native perspective transform, so we
- * tessellate the destination rectangle into an N×N grid, map each grid vertex
- * back to source space through the page homography, and texture each cell with
- * two affine triangles — a standard piecewise-affine approximation of the warp
- * that's smooth at this grid density and runs fine on iOS Safari.
- */
 export function warpQuad(src: RasterImage, quad: Quad, outW: number, outH: number): HTMLCanvasElement {
   const out = document.createElement('canvas')
   out.width = outW
@@ -283,14 +228,11 @@ export function warpQuad(src: RasterImage, quad: Quad, outW: number, outH: numbe
   ]
   const h = homography(dstRect, srcPx)
   if (!h || h.some((v) => !Number.isFinite(v))) {
-    // Degenerate quad (or a non-finite solve) — fall back to a straight stretch
-    // rather than warping with NaN, which the canvas treats as an identity draw.
     ctx.drawImage(src.canvas, 0, 0, outW, outH)
     return out
   }
 
   const N = 22
-  // Precompute source coords for every grid vertex.
   const grid: Pt[][] = []
   for (let gy = 0; gy <= N; gy++) {
     const rowPts: Pt[] = []
@@ -320,7 +262,6 @@ export function warpQuad(src: RasterImage, quad: Quad, outW: number, outH: numbe
   return out
 }
 
-/** Pick a sensible output size for a warped page from the quad's edge lengths. */
 export function outputSizeForQuad(src: RasterImage, quad: Quad, maxLong = 1800): { w: number; h: number } {
   const px = quad.map((p) => ({ x: p.x * src.width, y: p.y * src.height }))
   const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -331,9 +272,7 @@ export function outputSizeForQuad(src: RasterImage, quad: Quad, maxLong = 1800):
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) }
 }
 
-// ── Enhance filters ───────────────────────────────────────────────────────────
 
-/** Apply an enhance filter to a canvas in place (operates on its full pixels). */
 export function applyFilter(canvas: HTMLCanvasElement, filter: ScanFilter): void {
   if (filter === 'auto') return autoEnhance(canvas)
   if (filter === 'color') return colorBoost(canvas)
@@ -355,7 +294,6 @@ function colorBoost(canvas: HTMLCanvasElement): void {
   ctx.putImageData(id, 0, 0)
 }
 
-/** Per-channel auto contrast stretch (percentile clip) — the default "auto" look. */
 function autoEnhance(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   const id = ctx.getImageData(0, 0, canvas.width, canvas.height)
@@ -393,12 +331,6 @@ function grayscale(canvas: HTMLCanvasElement): void {
   ctx.putImageData(id, 0, 0)
 }
 
-/**
- * Adaptive (local-mean) threshold — the signature "B&W document" scan look.
- * Computes a box mean per pixel via an integral image and thresholds each pixel
- * against its neighbourhood mean minus a small bias, so uneven lighting and
- * shadows don't black out half the page the way a global threshold would.
- */
 function adaptiveThreshold(canvas: HTMLCanvasElement): void {
   const w = canvas.width
   const h = canvas.height
@@ -410,7 +342,6 @@ function adaptiveThreshold(canvas: HTMLCanvasElement): void {
   for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
     gray[i] = d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114
   }
-  // Integral image (w+1 × h+1) for O(1) box sums.
   const iw = w + 1
   const integral = new Float64Array(iw * (h + 1))
   for (let y = 0; y < h; y++) {
@@ -421,7 +352,7 @@ function adaptiveThreshold(canvas: HTMLCanvasElement): void {
     }
   }
   const rad = Math.max(8, Math.round(Math.min(w, h) / 16))
-  const bias = 8 // pixels darker than (localMean - bias) become ink.
+  const bias = 8
   for (let y = 0; y < h; y++) {
     const y0 = Math.max(0, y - rad)
     const y1 = Math.min(h - 1, y + rad)
@@ -447,7 +378,6 @@ function clamp(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v
 }
 
-// ── PDF assembly ──────────────────────────────────────────────────────────────
 
 function dataUrlToBytes(dataUrl: string): Uint8Array {
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
@@ -457,19 +387,11 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
   return bytes
 }
 
-/** Build a filename-safe title (PDF basename), with a fallback. */
 export function scanFileName(title: string): string {
   const safe = title.trim().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-').slice(0, 60)
   return `${safe || 'scan'}.pdf`
 }
 
-/**
- * Normalise an attachment File to a PDF for storage/export. A file that is
- * already a PDF passes through untouched; an image is decoded and wrapped into a
- * single-page PDF (same embed pipeline as a scan) so every stored PMCS / dispatch
- * document is a PDF and always exports/opens as one — an image blob otherwise
- * won't open in a new tab reliably. Anything non-image, non-PDF is returned as-is.
- */
 export async function ensurePdfFile(file: File, title?: string): Promise<File> {
   if (file.type === 'application/pdf') return file
   if (!file.type.startsWith('image/')) return file
@@ -479,11 +401,6 @@ export async function ensurePdfFile(file: File, title?: string): Promise<File> {
   return assembleScanPdf([jpeg], base)
 }
 
-/**
- * Assemble the rendered pages (JPEG data URLs) into one multi-page PDF, returned
- * as a File ready for the encrypted-attachment pipeline. Each PDF page is sized
- * to its image's pixel dimensions (1px = 1pt) so nothing is distorted.
- */
 export async function assembleScanPdf(pageJpegDataUrls: string[], title: string): Promise<File> {
   const { PDFDocument } = await import('pdf-lib')
   const pdf = await PDFDocument.create()
@@ -494,7 +411,6 @@ export async function assembleScanPdf(pageJpegDataUrls: string[], title: string)
     page.drawImage(jpg, { x: 0, y: 0, width: jpg.width, height: jpg.height })
   }
   const out = await pdf.save()
-  // Copy into a fresh ArrayBuffer-backed view so the Blob/File types are happy.
   const buf = new Uint8Array(out.length)
   buf.set(out)
   return new File([buf], scanFileName(title), { type: 'application/pdf' })

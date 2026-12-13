@@ -5,15 +5,10 @@ export interface AudioAid {
 }
 
 export interface ImageAid {
-    /** Short heading, e.g. "Strep pharyngitis" */
     label: string
-    /** Filename hosted under public/trainingAids/ (same dir as audio aids) */
     file: string
-    /** Healthy baseline vs pathologic finding */
     state: 'normal' | 'abnormal'
-    /** Teaching caption describing what to look for */
     caption?: string
-    /** Source/license credit — required for CC-BY bundled images */
     attribution?: string
 }
 
@@ -26,7 +21,6 @@ export interface TaskTrainingData {
     caution?: string
     performanceSteps: PerformanceStep[]
     audioAids?: AudioAid[]
-    /** Dev-gated visual reference: healthy vs abnormal exam findings */
     imageAids?: ImageAid[]
     gradedSteps?: string[]
 }
@@ -227,7 +221,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "13", text: "Record the blood pressure reading, the arm used, and the patient's position." },
         ]
     },
-    // Fluid Management: Administer Fluids Through an Infusion
     {
         taskNumber: "081-68W-0314",
         title: "Administer Fluids Through an Infusion",
@@ -268,7 +261,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "10", text: "Request medical evacuation." },
         ]
     },
-    // Fluid Management: Manage an Intraosseous Infusion
     {
         taskNumber: "081-68W-0238",
         title: "Manage an Intraosseous Infusion",
@@ -326,7 +318,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "12e", text: "Patient education provided.", isSubStep: true },
         ]
     },
-    // Fluid Management: Operate a Fluid Warmer
     {
         taskNumber: "081-68W-2000",
         title: "Operate a Fluid Warmer",
@@ -378,7 +369,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "9", text: "Document treatment on appropriate form." },
         ]
     },
-    // Airway Management: Perform Patient Suctioning
     {
         taskNumber: "081-000-0061",
         title: "Perform Patient Suctioning",
@@ -460,7 +450,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "11", text: "Record the procedure on the SF 600 or EMR." },
         ]
     },
-    // Airway Management: Place an Intermediate Airway Device
     {
         taskNumber: "081-68W-0230",
         title: "Place an Intermediate Airway Device",
@@ -493,7 +482,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "22", text: "Document information onto DD Form 1380, SF 600, or EMR." },
         ]
     },
-    // Airway Management: Operate a Simplified Automated Ventilator
     {
         taskNumber: "081-68W-2001",
         title: "Operate a Simplified Automated Ventilator",
@@ -514,7 +502,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "10", text: "Monitor the patient and alarms." },
         ]
     },
-    // Airway Management: Perform a Surgical Cricothyroidotomy
     {
         taskNumber: "081-000-0122(b)",
         title: "Perform a Surgical Cricothyroidotomy",
@@ -549,7 +536,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "16", text: "Document treatment on a DD Form 1380 (Tactical Combat Casualty Care (TCCC) Card (Instructions)) or the electronic medical record." },
         ]
     },
-    // Medical Management: Perform an Otolaryngology Exam
     {
         taskNumber: "081-68W-0254",
         title: "Perform an Otolaryngology Exam",
@@ -641,7 +627,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "8", text: "Document findings on the SF 600." },
         ]
     },
-    // Medical Management: Treat Common Ear Disorders
     {
         taskNumber: "081-68W-0241",
         title: "Treat Common Ear Disorders",
@@ -682,7 +667,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Document treatment noting patient's response to treatment on appropriate form." },
         ]
     },
-    // Medical Management: Treat Common Throat Disorders
     {
         taskNumber: "081-68W-0243",
         title: "Treat Common Throat Disorders",
@@ -762,7 +746,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { label: "Aphthous ulcer", state: 'abnormal', file: "oral_aphthous_ulcer.jpg", caption: "Shallow ulcer with a grey-white base and erythematous halo.", attribution: "ProjectManhattan, CC BY-SA 3.0, via Wikimedia Commons" },
         ],
     },
-    // Medical Management: Treat Sinus Disorder
     {
         taskNumber: "081-68W-0242",
         title: "Treat Sinus Disorder",
@@ -799,7 +782,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Document treatment on appropriate form." },
         ]
     },
-    // Airway Management: Perform End Tidal Carbon Dioxide Monitoring
     {
         taskNumber: "081-68W-2036",
         title: "Perform End Tidal Carbon Dioxide Monitoring",
@@ -823,7 +805,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Document the procedure." },
         ]
     },
-    // Fluid Management: Administer Whole Blood
     {
         taskNumber: "081-000-0128",
         title: "Administer Whole Blood",
@@ -903,7 +884,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "16", text: "Document on the DD Form 1380 (Tactical Combat Casualty Care (TCCC) Card (Instructions) (Instructions)), SF 600 (Chronological Record of Medical Care), or electronic medical record." },
         ]
     },
-    // Airway Management: Apply an Impedance Threshold Device
     {
         taskNumber: "081-68W-0313",
         title: "Apply an Impedance Threshold Device",
@@ -928,14 +908,7 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "2f", text: "If available, administer oxygen. Connect the oxygen tubing to the port and deliver up to 15 lpm.", isSubStep: true },
         ]
     },
-    // Airway Management: Maintain a Nasogastric Tube
     {
-        // The Apr 2026 ICTL reassigns the bare 081-000-0125 to "Treat Massive
-        // Hemorrhage", so this Nasogastric-Tube content lives under the suffixed
-        // number instead of being phased out -- the two are different tasks that
-        // happen to share a number. Historical completions still resolve: events
-        // predating the rename carry the bare id and are aliased at the fold.
-        // See Data/trainingItemAlias.
         taskNumber: "081-000-0125(b)",
         title: "Maintain a Nasogastric Tube",
         caution: "All body fluids should be considered potentially infectious so always observe body substance isolation precautions by wearing gloves and eye protection as a minimal standard of protection.",
@@ -1015,7 +988,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "28e", text: "Annotate time of removal.", isSubStep: true },
         ]
     },
-    // Force Health Protection: Decontaminate a Casualty
     {
         taskNumber: "081-000-0059",
         title: "Decontaminate a Casualty",
@@ -1182,7 +1154,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "17", text: "Decontaminate yourself by rinsing butyl rubber gloves and apron with a 5% chlorine solution." },
         ]
     },
-    // Force Health Protection: Brief Mission Commander on Casualty Response Plan
     {
         taskNumber: "081-68W-3016",
         title: "Brief Mission Commander on Casualty Response Plan",
@@ -1248,7 +1219,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "5", text: "Brief commander." },
         ]
     },
-    // Force Health Protection: Employ Telemedicine
     {
         taskNumber: "081-68W-0167(b)",
         title: "Employ Telemedicine",
@@ -1269,7 +1239,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "5", text: "Document the encounter with a SF 600 (Chronological Record of Medical Care), DD Form 1380 (Tactical Combat Casualty Care (TCCC) Card (Instructions) (Instructions)), or electronic medical record." },
         ]
     },
-    // Trauma Management: Perform Needle Decompression of the Chest
     {
         taskNumber: "081-68W-0075",
         title: "Perform Needle Decompression of the Chest",
@@ -1292,7 +1261,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "12", text: "Document all findings and treatments on the DD Form 1380 (Tactical Combat Casualty Care (TCCC) Card (Instructions) (Instructions))." },
         ]
     },
-    // Trauma Management: Treat a Casualty with an Inguinal Wound
     {
         taskNumber: "081-68W-0081",
         title: "Treat a Casualty with an Inguinal Wound",
@@ -1319,7 +1287,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "14", text: "Tape PDD and tourniquet in place prior to transport." },
         ]
     },
-    // Medical Management: Treat Common Respiratory Disorders
     {
         taskNumber: "081-68W-0245(b)",
         title: "Treat a Patient With Cardiorespiratory Complaint",
@@ -1406,7 +1373,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "6h", text: "Seek the advice and assistance of a higher medical authority whenever possible.", isSubStep: true },
         ]
     },
-    // Medical Management: Treat Common Musculoskeletal Disorders
     {
         taskNumber: "081-000-0103",
         title: "Treat Common Musculoskeletal Disorders",
@@ -1552,7 +1518,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "13", text: "Record all treatment in the patient's medical record." },
         ]
     },
-    // Trauma Management: Apply a Cervical Collar
     {
         taskNumber: "081-000-0083",
         title: "Apply a Cervical Collar",
@@ -1585,7 +1550,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "9", text: "Document care on a DD Form 1380, SF 600, or EMR." },
         ]
     },
-    // Trauma Management: Manage a Suspected Spinal Injury
     {
         taskNumber: "081-000-0112",
         title: "Manage a Suspected Spinal Injury",
@@ -1671,7 +1635,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "9", text: "Evacuate the casualty." },
         ]
     },
-    // Medical Management: Perform a Shoulder Examination
     {
         taskNumber: "081-68W-0269",
         title: "Perform a Shoulder Examination",
@@ -1737,7 +1700,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "8", text: "Present exam findings of patient to a medical provider with a differential diagnosis and proposed treatment plan. (Consider medications, physical therapy, profiling, and further diagnostic tests as indicated.)" },
         ]
     },
-    // Medical Management: Perform an Elbow Examination
     {
         taskNumber: "081-68W-0270",
         title: "Perform an Elbow Examination",
@@ -1803,7 +1765,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "9", text: "Present exam findings of patient to a medical provider with a differential diagnosis and proposed treatment plan. (Should consider medications, physical therapy, profiling, and further diagnostic tests as indicated.)" },
         ]
     },
-    // Medical Management: Perform a Wrist Examination
     {
         taskNumber: "081-68W-0273",
         title: "Perform a Wrist Examination",
@@ -1855,7 +1816,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Present patient to a medical provider with a differential diagnosis and proposed treatment plan. (Should consider medications, physical therapy, profiling, and further diagnostic tests as indicated.)" },
         ]
     },
-    // Medical Management: Perform a Hip Examination
     {
         taskNumber: "081-68W-0274",
         title: "Perform a Hip Examination",
@@ -1905,7 +1865,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Present patient to a medical provider with a differential diagnosis and proposed treatment plan. (Should consider medications, physical therapy, profiling, and further diagnostic tests as indicated.)" },
         ]
     },
-    // Trauma Management: Apply a Rigid Splint
     {
         taskNumber: "081-68W-0263",
         title: "Apply a Rigid Splint",
@@ -1993,7 +1952,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "9", text: "Evacuate the casualty." },
         ]
     },
-    // Trauma Management: Apply an Elastic Bandage
     {
         taskNumber: "081-000-0110",
         title: "Apply an Elastic Bandage",
@@ -2036,7 +1994,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "8", text: "Annotate treatment provided on the DD Form 1380, SF 600, or EMR." },
         ]
     },
-    // Trauma Management: Treat a Pelvic Injury
     {
         taskNumber: "081-000-0111",
         title: "Treat a Pelvic Injury",
@@ -2114,7 +2071,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7b", text: "Load litter on evacuation platform.", isSubStep: true },
         ]
     },
-    // Medical Management: Perform a Knee Examination
     {
         taskNumber: "081-68W-0268",
         title: "Perform a Knee Examination",
@@ -2183,7 +2139,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "8", text: "Present patient to a medical provider with a differential diagnosis and proposed treatment plan. Should consider medications, physical therapy, profiling, and further diagnostic tests as indicated." },
         ]
     },
-    // Medical Management: Perform an Ankle Examination
     {
         taskNumber: "081-68W-0272",
         title: "Perform an Ankle Examination",
@@ -2229,7 +2184,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Present patient to a medical provider with a differential diagnosis and proposed treatment plan. (Should consider medications, physical therapy, profiling, and further diagnostic tests as indicated.)" },
         ]
     },
-    // Medical Management: Treat Abdominal Disorders
     {
         taskNumber: "081-68W-0239(b)",
         title: "Treat a Patient With Gastrointestinal Complaint",
@@ -2349,7 +2303,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "11", text: "Document patient's response and tolerance to exam procedure(s) and treatments provided on SF 600." },
         ]
     },
-    // Medical Management: Treat a Radiation Casualty
     {
         taskNumber: "081-000-0118(b)",
         title: "Treat a Casualty With Chemical Biological Radiation Nuclear Exposure",
@@ -2386,7 +2339,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "10", text: "Transport the casualty." },
         ]
     },
-    // Medical Management: Obtain Specimen Collection
     {
         taskNumber: "081-000-1008",
         title: "Obtain Specimen Collection",
@@ -2540,7 +2492,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "17", text: "Report unexpected outcomes to the privileged provider." },
         ]
     },
-    // Force Health Protection: Obtain an Electrocardiogram
     {
         taskNumber: "081-000-0131",
         title: "Obtain an Electrocardiogram",
@@ -2618,7 +2569,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "12c", text: "Clean and store the machine.", isSubStep: true },
         ]
     },
-    // Trauma Management: Treat Eye Injuries
     {
         taskNumber: "081-68W-0040",
         title: "Treat Eye Injuries",
@@ -2664,7 +2614,6 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
             { number: "7", text: "Evacuate the casualty, as required." },
         ]
     },
-    // Medication Management: Administer Medication
     {
         taskNumber: "081-000-1006",
         title: "Administer Medication",

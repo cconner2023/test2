@@ -1,32 +1,3 @@
-/**
- * IndexedDB persistence for decrypted Signal Protocol messages.
- *
- * Separate database from signal key store (adtmc-signal-store) and other
- * app databases to isolate message lifecycle and allow independent versioning.
- *
- * Database: adtmc-message-store
- * Stores:
- *   messages              - Decrypted messages keyed by message id
- *     Indexes:
- *       by-peer       - peerId (for loading a conversation)
- *       by-peer-time  - [peerId, createdAt] compound (sorted retrieval)
- *   conversationTombstones - { conversationKey, deletedAt } — coarse deletion guard
- *   originTombstones       - { originId, deletedAt }       — fine per-message guard
- *
- * Delete-propagation invariant:
- *   originId is the canonical identity for delete propagation. All protocol
- *   deletes flow through deleteMessagesByOriginId, which atomically writes an
- *   originTombstone AND removes the row. saveMessage checks BOTH tombstone
- *   stores, so any later resurrection vector (realtime echo, vault drain,
- *   backup restore on a new device) drops the row silently. Both tombstone
- *   stores ride in the encrypted backup, so device rebirths inherit the
- *   deletion log along with history.
- *
- * Follows the same patterns as keyStore.ts:
- * - Singleton IDB instance
- * - Graceful error handling (try/catch, logger.warn, return defaults)
- * - idb library
- */
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../../Utilities/Logger'
@@ -38,18 +9,15 @@ import { serverNowIso } from '../serverClock'
 
 const logger = createLogger('MessageStore')
 
-// ---- Stored shape ----
 
 export interface StoredMessage extends DecryptedSignalMessage {
-  /** The other user in the conversation (computed on save). */
   peerId: string
 }
 
-// ---- Database Schema ----
 
 interface MessageDB extends DBSchema {
   messages: {
-    key: string // message id
+    key: string
     value: StoredMessage
     indexes: {
       'by-peer': string
@@ -57,28 +25,22 @@ interface MessageDB extends DBSchema {
     }
   }
   conversationTombstones: {
-    key: string // conversationKey
+    key: string
     value: {
       conversationKey: string
-      // The suppression cutoff, not necessarily the wall-clock moment of the
-      // delete: a conversation delete is bounded at the newest message the
-      // deleting device had seen (Signal's model), so this can be much older.
-      deletedAt: string // ISO 8601
-      // Wall-clock time the tombstone was written; drives the 30-day expiry.
-      // Absent on rows written before the bound existed (deletedAt was then
-      // the wall clock, so expiry falls back to it).
+      deletedAt: string
       recordedAt?: string
     }
   }
   originTombstones: {
-    key: string // originId
+    key: string
     value: {
       originId: string
-      deletedAt: string // ISO 8601
+      deletedAt: string
     }
   }
   peerProfiles: {
-    key: string // userId
+    key: string
     value: ClinicMedic
   }
 }
@@ -121,56 +83,43 @@ const { getDb, destroy: destroyMessageDb } = createIdbSingleton<MessageDB>(
   },
 )
 
-// ---- At-rest encryption helpers ----
 
-/** Encrypt sensitive fields before writing to IndexedDB. */
 async function encryptMessage(msg: StoredMessage): Promise<StoredMessage> {
   const encrypted = { ...msg }
   if (encrypted.plaintext) {
     encrypted.plaintext = await encryptString(encrypted.plaintext)
   }
   if (encrypted.content) {
-    // Store encrypted content as a string (type-punned via cast)
     ;(encrypted as Record<string, unknown>).content =
       await encryptString(JSON.stringify(encrypted.content))
   }
   return encrypted
 }
 
-/** Decrypt sensitive fields after reading from IndexedDB.
- *  Handles legacy plaintext messages transparently. */
 async function decryptMessage(msg: StoredMessage): Promise<StoredMessage> {
   const decrypted = { ...msg }
   if (decrypted.plaintext) {
     decrypted.plaintext = await decryptString(decrypted.plaintext)
   }
   if (decrypted.content) {
-    // content may be an encrypted string stored as the plaintext field, or a plain object
     const raw = decrypted.content as unknown
     if (typeof raw === 'string') {
       try {
         decrypted.content = JSON.parse(await decryptString(raw))
-      } catch { /* leave as-is */ }
+      } catch { }
     }
   }
   return decrypted
 }
 
-// ---- Save callback (used by backupService to schedule backups) ----
 
 let _onMessageSaved: ((localUserId: string) => void) | null = null
 
-/** Register a callback invoked after every message save (e.g. to schedule backup).
- *  Pass null to detach (e.g. on sign-out). */
 export function setOnMessageSaved(cb: ((localUserId: string) => void) | null): void {
   _onMessageSaved = cb
 }
 
-// ---- Tombstone CRUD ----
 
-/** Persist a conversation tombstone (conversationKey → cutoff). recordedAt
- *  defaults to now, which is also right for a backup restore: the restored
- *  tombstone then lives a full 30 days on this device. */
 export async function saveTombstone(
   conversationKey: string,
   deletedAt: string,
@@ -184,7 +133,6 @@ export async function saveTombstone(
   }
 }
 
-/** Get the deletedAt timestamp for a conversation, or null if no tombstone. */
 export async function getTombstone(conversationKey: string): Promise<string | null> {
   try {
     const db = await getDb()
@@ -196,7 +144,6 @@ export async function getTombstone(conversationKey: string): Promise<string | nu
   }
 }
 
-/** Load all tombstones as a map of conversationKey → deletedAt. */
 export async function getAllTombstones(): Promise<Record<string, string>> {
   try {
     const db = await getDb()
@@ -212,7 +159,6 @@ export async function getAllTombstones(): Promise<Record<string, string>> {
   }
 }
 
-/** Remove a tombstone (called when a genuinely new post-deletion message clears it). */
 export async function deleteTombstone(conversationKey: string): Promise<void> {
   try {
     const db = await getDb()
@@ -222,7 +168,6 @@ export async function deleteTombstone(conversationKey: string): Promise<void> {
   }
 }
 
-/** Delete tombstones older than 30 days (both conversation + origin stores). */
 export async function cleanExpiredTombstones(): Promise<void> {
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
   try {
@@ -253,9 +198,7 @@ export async function cleanExpiredTombstones(): Promise<void> {
   }
 }
 
-// ---- Origin tombstone CRUD (per-message delete identity) ----
 
-/** Persist origin tombstones for one or more deleted messages. */
 export async function saveOriginTombstones(originIds: string[], deletedAt: string): Promise<void> {
   if (originIds.length === 0) return
   try {
@@ -268,7 +211,6 @@ export async function saveOriginTombstones(originIds: string[], deletedAt: strin
   }
 }
 
-/** Look up an origin tombstone, or null if the originId has not been deleted. */
 export async function getOriginTombstone(originId: string): Promise<string | null> {
   try {
     const db = await getDb()
@@ -280,7 +222,6 @@ export async function getOriginTombstone(originId: string): Promise<string | nul
   }
 }
 
-/** Load all origin tombstones as a map of originId → deletedAt. */
 export async function getAllOriginTombstones(): Promise<Record<string, string>> {
   try {
     const db = await getDb()
@@ -296,13 +237,7 @@ export async function getAllOriginTombstones(): Promise<Record<string, string>> 
   }
 }
 
-// ---- Save ----
 
-/** Persist a single decrypted message to IndexedDB.
- *  Checks tombstone store first — skips messages created before the tombstone.
- *  Always preserves a locally-set readAt when the incoming copy has none —
- *  prevents a stale server row (markRead not yet acked) or backup from
- *  resurfacing already-read messages. */
 export async function saveMessage(
   msg: DecryptedSignalMessage,
   localUserId: string,
@@ -311,14 +246,10 @@ export async function saveMessage(
   try {
     const peerId = msg.groupId ?? (msg.senderId === localUserId ? msg.recipientId : msg.senderId)
 
-    // Tombstone guards — see invariant block at file head.
-    // (1) Conversation tombstone: skip messages that predate a conversation deletion.
     const tombstone = await getTombstone(peerId)
     if (tombstone && msg.createdAt < tombstone) {
       return
     }
-    // (2) Origin tombstone: skip any message whose originId has been deleted.
-    // Catches realtime echoes, vault drains, and backup restores on new devices.
     if (msg.originId) {
       const originTombstone = await getOriginTombstone(msg.originId)
       if (originTombstone) {
@@ -344,7 +275,6 @@ export async function saveMessage(
   }
 }
 
-/** Whether a message with this id is already persisted locally. */
 export async function hasMessage(messageId: string): Promise<boolean> {
   try {
     const db = await getDb()
@@ -354,9 +284,7 @@ export async function hasMessage(messageId: string): Promise<boolean> {
   }
 }
 
-// ---- Load ----
 
-/** Load all messages for a peer, sorted oldest-first. */
 export async function loadConversation(peerId: string): Promise<DecryptedSignalMessage[]> {
   try {
     const db = await getDb()
@@ -371,7 +299,6 @@ export async function loadConversation(peerId: string): Promise<DecryptedSignalM
   }
 }
 
-/** Load all messages grouped by peerId. */
 export async function loadAllConversations(): Promise<Record<string, DecryptedSignalMessage[]>> {
   try {
     const db = await getDb()
@@ -385,9 +312,6 @@ export async function loadAllConversations(): Promise<Record<string, DecryptedSi
       grouped[peer].push(msg)
     }
 
-    // Sort each conversation oldest-first and deduplicate by originId.
-    // Backup restore can introduce rows from another device that share the
-    // same originId as this device's own row, producing visual duplicates.
     for (const peer of Object.keys(grouped)) {
       grouped[peer].sort(
         (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
@@ -409,7 +333,6 @@ export async function loadAllConversations(): Promise<Record<string, DecryptedSi
   }
 }
 
-/** Compute unread counts from stored messages. */
 export async function loadUnreadCounts(
   localUserId: string,
 ): Promise<Record<string, number>> {
@@ -435,12 +358,7 @@ export async function loadUnreadCounts(
   }
 }
 
-// ---- Update ----
 
-/** Persist a delivery-receipt delta: union `deliveredBy` into each message's
- *  deliveredTo cache and mark it 'delivered'. Keyed by message id (O(1) per id,
- *  no scan / no server round-trip) — a pure local delta cache so group delivery
- *  status survives reload without re-fetching. */
 export async function markDelivered(
   messageIds: string[],
   deliveredBy: string,
@@ -467,7 +385,6 @@ export async function markDelivered(
   }
 }
 
-/** Update readAt on stored messages. */
 export async function updateReadAt(
   messageIds: string[],
   readAt: string,
@@ -492,7 +409,6 @@ export async function updateReadAt(
   }
 }
 
-/** Update the delivery status of stored messages. */
 export async function updateMessageStatus(
   messageIds: string[],
   status: 'sending' | 'sent' | 'delivered',
@@ -515,7 +431,6 @@ export async function updateMessageStatus(
   }
 }
 
-/** Update the plaintext of a stored message (local-only edit). */
 export async function updateMessageText(
   messageId: string,
   newText: string,
@@ -532,7 +447,6 @@ export async function updateMessageText(
   }
 }
 
-/** Delete messages from IndexedDB by ID (local-only). */
 export async function deleteMessages(messageIds: string[]): Promise<void> {
   try {
     const db = await getDb()
@@ -544,10 +458,6 @@ export async function deleteMessages(messageIds: string[]): Promise<void> {
   }
 }
 
-/** Delete messages by originId AND record an origin tombstone in one atomic
- *  transaction (cross-device/peer delete sync). The tombstone is what makes
- *  the delete survive backup restores and vault drains on new devices — see
- *  the invariant block at the top of this file. */
 export async function deleteMessagesByOriginId(
   originIds: string[],
   deletedAt: string = serverNowIso(),
@@ -558,12 +468,10 @@ export async function deleteMessagesByOriginId(
     const tx = db.transaction(['messages', 'originTombstones'], 'readwrite')
     const originSet = new Set(originIds)
 
-    // Tombstone first (writes are idempotent — re-deletes just refresh deletedAt).
     await Promise.all(
       originIds.map(originId => tx.objectStore('originTombstones').put({ originId, deletedAt })),
     )
 
-    // Then sweep matching rows from `messages`.
     const messagesStore = tx.objectStore('messages')
     let cursor = await messagesStore.openCursor()
     while (cursor) {
@@ -579,25 +487,6 @@ export async function deleteMessagesByOriginId(
   }
 }
 
-/** Delete all messages for a conversation (by peerId / groupId) AND record a
- *  per-origin tombstone for each in the same transaction. The origin tombstone
- *  is the canonical delete identity — it is what makes a conversation delete
- *  survive backup restores, vault drains, and realtime echoes (see the
- *  invariant block at the top of this file). The coarse conversation tombstone
- *  alone is NOT durable: addMessage's clear-on-newer logic drops it the moment
- *  any message with createdAt >= deletedAt arrives, so a conversation-delete
- *  that only wrote the conversation tombstone would resurrect. Mirrors
- *  deleteMessagesByOriginId. Returns the origins tombstoned so the store can
- *  mirror them into in-memory state for same-session suppression.
- *
- *  `bound` limits the purge to what the deleting device had seen, as Signal's
- *  linked-device delete does: rows created at or before `through`, plus rows
- *  whose originId is in `origins` (the deleting device's newest messages, which
- *  this device may hold under a later local createdAt, e.g. own sends that
- *  arrived by sync stamped with the sending device's clock). Anything newer
- *  survives. Without the bound, a delete synced from another device and
- *  applied late wiped a reply that arrived after the delete, and tombstoned its
- *  origin so it could never come back. Omit `bound` only for a full purge. */
 export async function deleteConversation(
   conversationKey: string,
   deletedAt: string = serverNowIso(),
@@ -635,12 +524,6 @@ export async function deleteConversation(
   }
 }
 
-// ---- Peer profiles CRUD ----
-// Persistent cache of every user we've talked to — cluster-agnostic.
-// Populated by (1) email-lookup success, (2) inbound envelope from an unknown
-// sender (one-shot resolve via fetch_profiles_by_ids). Replaces the older
-// `extraMedics` ephemeral state + `useOrphanedProfiles` per-render fetch.
-// Result: cluster vs email-lookup peers are indistinguishable for name resolution.
 
 export async function savePeerProfile(profile: ClinicMedic): Promise<void> {
   try {
@@ -679,12 +562,7 @@ export async function deletePeerProfile(peerId: string): Promise<void> {
   }
 }
 
-// ---- Cleanup ----
 
-/** Wipe all stored messages. Called on sign-out (linked-device path).
- *  Also clears peerProfiles + both tombstone stores so a subsequent sign-in
- *  on the same browser doesn't hydrate prior-account artifacts. Primary
- *  logout uses destroyMessageStore which drops the whole DB. */
 export async function clearMessageStore(): Promise<void> {
   try {
     const db = await getDb()
@@ -700,10 +578,6 @@ export async function clearMessageStore(): Promise<void> {
   }
 }
 
-/**
- * Aggressively destroy the entire message store database.
- * Closes the connection, deletes the DB, and resets module state.
- */
 export async function destroyMessageStore(): Promise<void> {
   _onMessageSaved = null
   logger.info('Destroyed message store database')

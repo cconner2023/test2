@@ -1,4 +1,3 @@
-// Hooks/useServiceWorker.ts
 import { useState, useEffect, useCallback } from 'react'
 import {
   subscribe,
@@ -8,11 +7,6 @@ import {
   dismissUpdate as swDismissUpdate,
 } from '../lib/swService'
 
-/**
- * React interface over swService. swService owns the SW lifecycle and fires
- * registerSW once at app startup (initSW in main.tsx), so update detection
- * works regardless of auth state.
- */
 export function useServiceWorker() {
   const [swState, setSwState] = useState(getState)
 

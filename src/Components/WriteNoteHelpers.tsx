@@ -9,9 +9,6 @@ import { TemplateOverlay } from './TemplateOverlay';
 import { AddFab } from '@/Components/primitives/AddFab'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
-// ---------------------------------------------------------------------------
-// Utility: apply text + cursor to a textarea, batching with rAF cursor sync.
-// ---------------------------------------------------------------------------
 
 export function applyToTextarea(
     ref: RefObject<HTMLTextAreaElement | null>,
@@ -33,10 +30,6 @@ export function applyToTextarea(
     });
 }
 
-// ---------------------------------------------------------------------------
-// Factory: create the HPI textarea onKeyDown handler.
-// Handles template session navigation and text expander acceptance.
-// ---------------------------------------------------------------------------
 
 interface HPIKeyDownDeps {
     inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -66,7 +59,6 @@ export function createHPIKeyDownHandler(deps: HPIKeyDownDeps) {
         const apply = (text: string, cursor: number, focus = false) =>
             applyToTextarea(deps.inputRef, deps.setNote, deps.setCursorPosition, text, cursor, focus);
 
-        // --- Template session keyboard handlers ---
         if (deps.templateSession.isActive && deps.templateSession.activeNode) {
             const { activeNode } = deps.templateSession;
 
@@ -110,7 +102,6 @@ export function createHPIKeyDownHandler(deps: HPIKeyDownDeps) {
             return;
         }
 
-        // --- Text expander keyboard handlers ---
         if (e.key === 'Escape' && deps.hasExpanderSuggestion) {
             e.preventDefault();
             deps.dismissExpander();
@@ -177,15 +168,12 @@ export const ToggleOption: React.FC<{
     </div>
 );
 
-// Status helper — maps share status strings to icon states.
 export function shareStatusToIconStatus(status: string): 'idle' | 'busy' | 'done' {
     if (status === 'shared' || status === 'copied') return 'done';
     if (status === 'generating' || status === 'sharing') return 'busy';
     return 'idle';
 }
 
-// ProgressDots — Step indicator dots for multi-page wizards.
-// Used by WriteNotePage (via BaseDrawer's progressDots slot).
 
 export const ProgressDots = ({
     pages,
@@ -211,8 +199,6 @@ export const ProgressDots = ({
     </div>
 );
 
-// NoteHPIEditor — HPI textarea with text expander, template overlay.
-// Shared note-wizard UI component.
 
 export const NoteHPIEditor = ({
     inputRef, note, setNote, setCursorPosition,

@@ -1,16 +1,8 @@
-// swService.ts — Service worker lifecycle manager.
-// Calls registerSW exactly once at initSW(), regardless of auth state.
-//
-// Prompt-always: every new build waits (sw.ts) and surfaces the "Update
-// available" card. Nothing reloads the page except the user's tap — workbox
-// reloads on `controlling` after the waiting worker skips waiting (the claim in
-// sw.ts fires it). No silent applies, no automatic reloads.
 import { registerSW } from 'virtual:pwa-register'
 import { createLogger } from '../Utilities/Logger'
 
 const logger = createLogger('PWA')
 const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000
-/** Floor between resume-triggered update checks (visibilitychange can flap). */
 const RESUME_CHECK_MIN_GAP_MS = 30 * 1000
 const UPDATE_DISMISS_TIMEOUT_MS = 60 * 60 * 1000
 const BOOT_UPDATE_WINDOW_MS = 2000
@@ -25,9 +17,7 @@ function settleBootUpdate(): void {
 
 export interface SWState {
   updateAvailable: boolean
-  /** Version published in version.json for the waiting update, when known. */
   newVersion: string | null
-  /** The update card was dismissed ("Later") within the last hour. */
   dismissed: boolean
   offlineReady: boolean
   isUpdating: boolean
@@ -45,15 +35,13 @@ let _state: SWState = {
   registration: undefined,
 }
 
-// Dismissal lives here, not in the card, so it expires in-session too — a
-// backgrounded iOS PWA can stay alive for days without remounting anything.
 let dismissTimer: ReturnType<typeof setTimeout> | undefined
 
 function scheduleDismissExpiry(ms: number): void {
   if (dismissTimer) clearTimeout(dismissTimer)
   dismissTimer = setTimeout(() => {
     dismissTimer = undefined
-    try { localStorage.removeItem('updateDismissed') } catch { /* storage unavailable */ }
+    try { localStorage.removeItem('updateDismissed') } catch { }
     patch({ dismissed: false })
   }, ms)
 }
@@ -69,11 +57,11 @@ function scheduleDismissExpiry(ms: number): void {
     } else {
       localStorage.removeItem('updateDismissed')
     }
-  } catch { /* storage unavailable — treat as not dismissed */ }
+  } catch { }
 })()
 
 export function dismissUpdate(): void {
-  try { localStorage.setItem('updateDismissed', Date.now().toString()) } catch { /* storage unavailable */ }
+  try { localStorage.setItem('updateDismissed', Date.now().toString()) } catch { }
   patch({ dismissed: true })
   scheduleDismissExpiry(UPDATE_DISMISS_TIMEOUT_MS)
 }
@@ -98,8 +86,8 @@ export function getState(): SWState {
 export async function skipWaiting(): Promise<void> {
   if (!_updateFn) return
   patch({ isUpdating: true })
-  try { localStorage.removeItem('updateDismissed') } catch { /* storage unavailable */ }
-  try { localStorage.setItem('postUpdateNav', 'release-notes') } catch { /* storage unavailable */ }
+  try { localStorage.removeItem('updateDismissed') } catch { }
+  try { localStorage.setItem('postUpdateNav', 'release-notes') } catch { }
   await _updateFn(true)
 }
 
@@ -119,7 +107,6 @@ export function initSW(): void {
     immediate: true,
     async onNeedRefresh() {
       logger.info('New content available')
-      // Label only — the card shows whenever a new worker is waiting.
       try {
         const res = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`)
         if (res.ok) {
@@ -150,10 +137,6 @@ export function initSW(): void {
           logger.debug('Checking for updates...')
           r.update().catch(() => {})
         }, UPDATE_CHECK_INTERVAL_MS)
-        // iOS freezes timers for a backgrounded PWA and resuming it is not a
-        // navigation, so the interval alone can leave a device on a stale build
-        // indefinitely — never fetching the new sw.js. Check on every return to
-        // the foreground.
         let lastResumeCheck = 0
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState !== 'visible') return

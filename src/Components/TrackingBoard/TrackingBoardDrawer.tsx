@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Settings, Plus, MoreHorizontal, X, Check, ScanLine } from 'lucide-react'
+import { Plus, MoreHorizontal, X, Check, ScanLine, IdCard } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { ComponentCard } from '@/Components/primitives/ComponentCard'
 import { PaneSurface, PaneCard } from '@/Components/primitives/PaneCard'
@@ -28,7 +28,7 @@ import { useTrackingWrite } from '../../Hooks/useTrackingWrite'
 import { useMapOverlayWrite } from '../../Hooks/useMapOverlayWrite'
 import {
     TrackingBoardList, TrackingGrid, TrackingBoardSettings,
-    TrackingCategoryBar, TrackingCardList, filterByCategory, buildTrackingMenuItems,
+    TrackingCategoryBar, TrackingCardList, filterByCategory,
     filterEntries, type TrackingEntry, type TrackingCategory,
     TrackingEditForm, TrackingCheckInFields, TrackingSheetForm, CommentComposer,
     TrackingCheckInQueue, draftHasContent, discardDraftAttachments,
@@ -36,6 +36,7 @@ import {
 } from './TrackingBoardPanel'
 import {
     boardEntries, moveData, transitData, draftData, newTrackingData, originUic, placeLabel,
+    buildTrackingMenuItems,
     type TrackingTarget,
 } from './trackingModel'
 import { SearchResults } from '../SearchResults'
@@ -117,7 +118,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         () => searchHits.map(e => ({
             type: 'tracking-entry' as const,
             id: `trk:${e.id}`,
-            icon: '🗂️',
+            icon: IdCard,
             text: e.brnLabel,
             data: { trackingEntryId: e.id, subtitle: placeLabel(net, e) },
         })),
@@ -327,7 +328,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                         />
                     ) : undefined,
                     render: () => (
-                        <div className="px-4 pt-1 pb-6">
+                        <div className="pt-1 pb-6">
                             <TrackingCheckInQueue drafts={checkInQueue} onEdit={editQueued} onRemove={removeQueued} />
                             {checkInDraft && <TrackingCheckInFields key={checkInSeq} draft={checkInDraft} onChange={setCheckInDraft} />}
                             <BrnCacScanner
@@ -352,7 +353,8 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                 <EmptyState
                     variant="surface"
                     icon={<PlayingCardsFan className="w-6 h-6" />}
-                    title={narrowed ? 'No BRNs here' : 'No tracking board items exist yet. Tap to add one'}
+                    title={narrowed ? 'No matches' : 'No tracking board items'}
+                    subtitle={narrowed ? undefined : 'Tap to check someone in'}
                     onTap={narrowed ? undefined : openCheckIn}
                     className={narrowed ? '' : 'pointer-events-auto'}
                 />
@@ -413,7 +415,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                 onClose={handleClose}
                 title="Tracking Board"
                 searchScope="tracking"
-                actions={<PillButton icon={Settings} onClick={openSettings} label="Settings" />}
+                actions={<PillButton icon={MoreHorizontal} iconSize={18} onClick={openSettings} label="Settings" />}
             >
             <div className="flex-1 min-h-0 relative isolate bg-themewhite" {...swipeBack}>
                 <div className="h-full isolate">
@@ -473,7 +475,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                 rightContent: (
                     <HeaderPill>
                         <PillButton icon={Plus} onClick={openCheckIn} label="Check in" />
-                        <HeaderMenuPill items={[{ key: 'settings', label: 'Tracking board settings', icon: Settings, onAction: openSettings }]} />
+                        <HeaderMenuPill items={[{ key: 'settings', label: 'Tracking board settings', onAction: openSettings }]} />
                         <PillButton icon={X} onClick={handleClose} label="Close" />
                     </HeaderPill>
                 ),

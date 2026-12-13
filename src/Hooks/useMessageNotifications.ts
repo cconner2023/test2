@@ -1,9 +1,3 @@
-/**
- * useMessageNotifications — Single-slot notification state for incoming messages.
- *
- * New messages replace the previous notification (like iOS).
- * Plays receive sound on notify. Auto-dismisses after NOTIFICATION_TOAST_DURATION.
- */
 
 import { useState, useCallback, useRef } from 'react'
 import { playReceiveSound } from '../lib/soundService'
@@ -31,7 +25,6 @@ export function useMessageNotifications() {
   }, [])
 
   const notify = useCallback((n: MessageNotification) => {
-    // Clear previous timer
     if (timerRef.current) clearTimeout(timerRef.current)
 
     setNotification(n)

@@ -6,36 +6,18 @@ import { waypointIconSvg } from './WaypointIcon'
 import { computeOverlayBbox } from '../../lib/mapTileService'
 import { useMapOverlaysStore } from '../../stores/useMapOverlaysStore'
 
-/**
- * Static, dependency-light thumbnail of a map overlay's features. Unlike
- * MissionMapCard (a live Leaflet instance + GPS watcher), this renders ONE
- * memoized SVG: routes/areas as polylines/polygons, waypoints as injected
- * WaypointIcon glyphs, projected into a fixed viewport via Web Mercator.
- *
- * Cheap enough to drop into list rows and message bubbles. No tiles, no
- * network — fully offline. Resolve features by `overlayId` from the overlays
- * cache, or pass `features` directly. Everything (incl. glyphs) lives inside
- * the SVG, so the thumbnail scales cleanly: pass `fill` to stretch to the
- * parent width while keeping the width:height aspect ratio.
- *
- * NO-PHI INVARIANT: renders only geometry/labels/glyphs already on the
- * OverlayFeature.
- */
 interface OverlaySnapshotProps {
   features?: OverlayFeature[]
   overlayId?: string
-  /** Intrinsic viewport — also the aspect ratio when `fill` is set. */
   width?: number
   height?: number
-  /** Stretch to the parent's width (keeping the width:height aspect). */
   fill?: boolean
-  /** Waypoint glyph size in px, in viewport coordinates (default 16). */
   glyphSize?: number
   className?: string
   onClick?: () => void
 }
 
-const WORLD = 1e-9 // floor so a single-point overlay still gets a span
+const WORLD = 1e-9
 
 function mercatorY(lat: number): number {
   const clamped = Math.max(-85, Math.min(85, lat))
@@ -53,15 +35,11 @@ export function OverlaySnapshot({
   className,
   onClick,
 }: OverlaySnapshotProps) {
-  // Resolve features from the cache when only an id is supplied. Selector keeps
-  // the subscription scoped to the one overlay we care about.
   const resolved = useMapOverlaysStore(s =>
     features ? undefined : (overlayId ? s.overlays.find(o => o.id === overlayId)?.features : undefined),
   )
   const feats = features ?? resolved ?? []
 
-  // Content version — recompute the projection only when geometry actually
-  // changes, not on every parent render / scroll.
   const version = useMemo(
     () => feats.map(f => `${f.id}:${f.updated_at}:${f.geometry.length}`).join('|'),
     [feats],
@@ -72,7 +50,6 @@ export function OverlaySnapshot({
     if (!bbox) return null
     const [minLng, minLat, maxLng, maxLat] = bbox
 
-    // Project to Web Mercator (x = lng, y = mercatorY) so shapes match the map.
     const xMin = minLng
     const xMax = maxLng
     const yMin = mercatorY(minLat)
@@ -80,10 +57,9 @@ export function OverlaySnapshot({
     const xRange = Math.max(WORLD, xMax - xMin)
     const yRange = Math.max(WORLD, yMax - yMin)
 
-    const pad = glyphSize // keep glyphs off the edge
+    const pad = glyphSize
     const usableW = Math.max(1, width - pad * 2)
     const usableH = Math.max(1, height - pad * 2)
-    // Uniform scale (letterbox) so geometry isn't distorted.
     const scale = Math.min(usableW / xRange, usableH / yRange)
     const drawnW = xRange * scale
     const drawnH = yRange * scale
@@ -92,7 +68,6 @@ export function OverlaySnapshot({
 
     const project = (lat: number, lng: number): [number, number] => {
       const px = offX + (lng - xMin) * scale
-      // SVG y grows downward; mercator y grows up → flip.
       const py = offY + (yMax - mercatorY(lat)) * scale
       return [px, py]
     }

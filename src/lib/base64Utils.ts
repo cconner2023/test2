@@ -28,7 +28,5 @@ export function bytesToBase64url(bytes: Uint8Array): string {
     .replace(/=+$/, '')
 }
 
-// Aliases used by Utilities/textCodec and consumers throughout the app.
-// Canonical implementations are base64ToBytes / bytesToBase64 above.
 export const base64ToUint8 = base64ToBytes
 export const uint8ToBase64 = bytesToBase64

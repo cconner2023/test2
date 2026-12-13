@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { loadAuditBySubject } from '../lib/auditService'
 import type { AuditEvent } from '../lib/auditTypes'
+import { useAuthStore } from '../stores/useAuthStore'
 import { useInvalidation } from '../stores/useInvalidationStore'
 import { createLogger } from '../Utilities/Logger'
 
@@ -15,13 +16,15 @@ export function useSubjectAudit(
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [loading, setLoading] = useState(true)
   const propGen = useInvalidation('properties')
+  const supervisingClinicId = useAuthStore((s) => s.supervisingClinicId)
+  const scopeClinicId = clinicId || supervisingClinicId || ''
 
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
     setLoading(true)
     ;(async () => {
-      const loaded = await loadAuditBySubject(subjectId, clinicId ?? '').catch((err) => {
+      const loaded = await loadAuditBySubject(subjectId, scopeClinicId).catch((err) => {
         logger.warn('subject audit read failed:', err); return [] as AuditEvent[]
       })
       if (cancelled) return
@@ -36,7 +39,7 @@ export function useSubjectAudit(
       setLoading(false)
     })()
     return () => { cancelled = true }
-  }, [enabled, subjectId, clinicId, propGen, filter])
+  }, [enabled, subjectId, scopeClinicId, propGen, filter])
 
   return { events, loading }
 }

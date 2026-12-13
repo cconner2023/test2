@@ -12,16 +12,6 @@ import { invalidate } from '../stores/useInvalidationStore'
 import { updateSupervisorClinicCalendarColors } from '../lib/supervisorService'
 import { useAuth } from './useAuth'
 
-/**
- * Resolves the calendar color swatch for an event, layering:
- *   per-event override  >  clinic category default  >  built-in default ('blue').
- *
- * `resolve(category, override)` is a pure map lookup — safe to call once per
- * rendered event. The clinic defaults come from useCalendarStore via a cheap
- * selector (synced once per surface by useClinicCategoryColorsSync — no per-call
- * fetch). Also exposes the clinic-default map + setClinic so the calendar-settings
- * editor (CategoryColorSettings) can persist supervisor-set defaults.
- */
 export function useCategoryColors(targetClinicId?: string | null) {
   const { clinicId: assignedClinicId } = useAuth()
   const clinicId = targetClinicId ?? assignedClinicId
@@ -36,11 +26,10 @@ export function useCategoryColors(targetClinicId?: string | null) {
     [clinic],
   )
 
-  /** Supervisor-only: persist the clinic default map. Optimistic + invalidate('clinics'). */
   const setClinic = useCallback(
     async (next: CategoryColorMap) => {
       if (!clinicId) return
-      setClinicCategoryColors(next) // optimistic — refetch on invalidation reconciles
+      setClinicCategoryColors(next)
       const res = await updateSupervisorClinicCalendarColors(clinicId, next)
       if (res.success) invalidate('clinics')
       return res

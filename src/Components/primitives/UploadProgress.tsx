@@ -3,26 +3,17 @@ import { Check, File as FileIcon, RotateCw, X, AlertCircle, type LucideIcon } fr
 import { useOverlay } from '../../Hooks/useOverlay'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 
-/**
- * Upload progress: a ring around a file badge. 'preparing' covers encrypt + sign,
- * which report no bytes, so it sweeps instead of lying with a frozen 0%.
- */
 type UploadPhase = 'preparing' | 'uploading' | 'done' | 'error'
 
 interface UploadTask {
   name: string
   size: number
   phase: UploadPhase
-  /** 0..1 of the transfer. */
   progress: number
   etaSeconds: number | null
   error?: string
-  /** Image URL shown inside the ring in place of the file badge. Owner revokes it. */
   preview?: string
-  /** Replaces the file badge for non-file items (events, map features, templates).
-   *  Once done the ring drops away and the icon sits in a tinted disc. */
   icon?: LucideIcon
-  /** Second line once ready, in place of the byte size. */
   detail?: string
 }
 
@@ -32,15 +23,9 @@ interface UploadRunCtx {
   signal: AbortSignal
 }
 
-/**
- * Owns one upload's lifecycle. `start` resolves the runner's data, or null on
- * failure or cancel (cancel clears the task; failure leaves it showing the error).
- */
 export function useUploadTask<T>() {
   const [task, setTask] = useState<UploadTask | null>(null)
   const ctrlRef = useRef<AbortController | null>(null)
-  // ETA is measured from the first progress event, not from start: encrypt and
-  // sign time would otherwise read as a slow link.
   const firstTickRef = useRef<{ t: number; p: number } | null>(null)
 
   const cancel = useCallback(() => {
@@ -89,7 +74,6 @@ export function useUploadTask<T>() {
   return { task, start, cancel, clear: cancel }
 }
 
-// ---- Presentation ----
 
 function extOf(name: string): string {
   const dot = name.lastIndexOf('.')
@@ -121,10 +105,6 @@ function statusLine(t: UploadTask): string {
   }
 }
 
-/**
- * The ring. Progress eases along the stroke; on completion the arc turns green,
- * the badge flips to a check and one sonar ping goes out from the rim.
- */
 function UploadRing({ task, size = 96 }: { task: UploadTask; size?: number }) {
   const stroke = Math.max(3, Math.round(size / 14))
   const r = (size - stroke) / 2
@@ -188,8 +168,6 @@ function UploadRing({ task, size = 96 }: { task: UploadTask; size?: number }) {
       )}
       <div className="absolute inset-0 flex items-center justify-center">
         {task.preview && phase !== 'error' ? (
-          // The photo is its own badge; finishing still earns the check, smaller and
-          // pinned to the rim so the picture stays readable.
           phase === 'done' && (
             <span key="done" className="animate-spring-in absolute -bottom-0.5 -right-0.5 flex items-center justify-center rounded-full bg-themegreen text-white ring-2 ring-themewhite2"
               style={{ width: Math.max(16, size * 0.36), height: Math.max(16, size * 0.36) }}>
@@ -220,7 +198,6 @@ function UploadRing({ task, size = 96 }: { task: UploadTask; size?: number }) {
   )
 }
 
-/** Enter/exit wrapper: height collapses with the fade so neighbours glide, not jump. */
 function Presence({ show, children }: { show: boolean; children: ReactNode }) {
   const { mounted, open } = useOverlay(show)
   if (!mounted) return null
@@ -234,13 +211,10 @@ function Presence({ show, children }: { show: boolean; children: ReactNode }) {
 
 interface UploadViewProps {
   task: UploadTask | null
-  /** Cancels while in flight; removes once done or failed. */
   onDismiss: () => void
   onRetry?: () => void
 }
 
-/** One-line chip that rests above a composer (or heads an import review).
- *  `doneLabel` is the suffix once ready — default 'Ready to send'. */
 export function UploadChip({ task: live, onDismiss, onRetry, doneLabel = 'Ready to send' }: UploadViewProps & { doneLabel?: string }) {
   const task = useHeldWhileOpen(!!live, live)
   return (

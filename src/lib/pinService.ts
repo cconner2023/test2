@@ -17,7 +17,6 @@ let _pinHash: string | null = null
 let _pinSalt: string | null = null
 let _pinHydrated = false
 
-// In-memory lockout state backed by secureStorage (tamper-resistant)
 let _permanentLock = false
 let _failures = 0
 let _lockoutHydrated = false
@@ -29,7 +28,6 @@ async function hydratePinCache(): Promise<void> {
   _pinHydrated = true
 }
 
-/** Hydrate lockout state from secureStorage + localStorage into memory. */
 async function hydrateLockoutCache(): Promise<void> {
   if (_lockoutHydrated) return
   try {
@@ -37,8 +35,7 @@ async function hydrateLockoutCache(): Promise<void> {
     _permanentLock = lockVal === 'true'
     const failVal = await secureGet(STORAGE_KEYS.failures)
     _failures = failVal ? parseInt(failVal, 10) || 0 : 0
-  } catch { /* secure storage unavailable, assume clean state */ }
-  // Migrate legacy localStorage values to secureStorage (one-time)
+  } catch { }
   try {
     const legacyLock = localStorage.getItem(STORAGE_KEYS.permanentLock)
     if (legacyLock === 'true' && !_permanentLock) {
@@ -50,16 +47,13 @@ async function hydrateLockoutCache(): Promise<void> {
       _failures = parseInt(legacyFail, 10) || 0
       if (_failures > 0) secureSet(STORAGE_KEYS.failures, String(_failures)).catch(() => {})
     }
-    // Clean up legacy entries
     localStorage.removeItem(STORAGE_KEYS.permanentLock)
     localStorage.removeItem(STORAGE_KEYS.failures)
-  } catch { /* ignore */ }
+  } catch { }
   _lockoutHydrated = true
 }
 
-// --- App Lock ---
 
-/** True when the app should auto-lock on background/inactivity (independent of PIN existence). */
 export function isAppLockEnabled(): boolean {
   try {
     return localStorage.getItem(STORAGE_KEYS.appLockEnabled) === 'true'
@@ -76,11 +70,9 @@ export function setAppLockEnabled(enabled: boolean): void {
       localStorage.removeItem(STORAGE_KEYS.appLockEnabled)
     }
   } catch {
-    // fail silently
   }
 }
 
-// --- Inactivity timeout config ---
 
 const DEFAULT_INACTIVITY_MS = 0
 
@@ -99,11 +91,9 @@ export function setInactivityTimeoutMs(ms: number): void {
   try {
     localStorage.setItem(STORAGE_KEYS.inactivityTimeout, String(ms))
   } catch {
-    // fail silently
   }
 }
 
-// --- Hashing ---
 
 export async function hashPin(pin: string): Promise<{ hash: string; salt: string }> {
   return hashWithSalt(pin)
@@ -113,14 +103,12 @@ export async function verifyPin(pin: string): Promise<boolean> {
   await hydratePinCache()
   if (!_pinHash || !_pinSalt) return false
   const match = await verifyHash(pin, _pinHash, _pinSalt)
-  // Transparently upgrade legacy SHA-256 hashes to PBKDF2 on successful verify
   if (match && isLegacyHash(_pinHash)) {
     savePin(pin).catch(() => {})
   }
   return match
 }
 
-// --- Storage ---
 
 export async function savePin(pin: string): Promise<void> {
   try {
@@ -131,7 +119,6 @@ export async function savePin(pin: string): Promise<void> {
     _pinSalt = salt
     _pinHydrated = true
   } catch {
-    // Storage full or unavailable
   }
 }
 
@@ -149,10 +136,7 @@ export function removePin(): void {
     sessionStorage.removeItem(STORAGE_KEYS.unlocked)
     resetLockout()
     clearPinPermanentLock()
-    // App Lock is an independent behavior — removing the PIN does NOT turn it
-    // off; it simply falls back to password unlock. Leave appLockEnabled alone.
   } catch {
-    // fail silently
   }
 }
 
@@ -161,7 +145,6 @@ export function getStoredPin(): { hash: string; salt: string } | null {
   return null
 }
 
-// --- Session unlock ---
 
 export function isSessionUnlocked(): boolean {
   try {
@@ -175,7 +158,6 @@ export function setSessionUnlocked(): void {
   try {
     sessionStorage.setItem(STORAGE_KEYS.unlocked, 'true')
   } catch {
-    // fail silently
   }
 }
 
@@ -183,12 +165,9 @@ export function clearSessionUnlocked(): void {
   try {
     sessionStorage.removeItem(STORAGE_KEYS.unlocked)
   } catch {
-    // fail silently
   }
 }
 
-// --- Permanent lock (3 failed attempts across reloads) ---
-// In-memory flag backed by secureStorage — cannot be cleared via DevTools.
 
 export function isPinPermanentlyLocked(): boolean {
   return _permanentLock
@@ -201,15 +180,12 @@ export function clearPinPermanentLock(): void {
   secureRemove(STORAGE_KEYS.failures).catch(() => {})
   try {
     localStorage.removeItem(STORAGE_KEYS.lockoutUntil)
-    // Clean up any legacy entries
     localStorage.removeItem(STORAGE_KEYS.permanentLock)
     localStorage.removeItem(STORAGE_KEYS.failures)
   } catch {
-    // fail silently
   }
 }
 
-// --- Lockout ---
 
 interface LockoutState {
   isLockedOut: boolean
@@ -222,7 +198,6 @@ export function checkLockout(): LockoutState {
     if (_permanentLock) {
       return { isLockedOut: true, remainingSeconds: 0, isPermanentlyLocked: true }
     }
-    // Cooldown stored in localStorage for cross-tab visibility
     const until = localStorage.getItem(STORAGE_KEYS.lockoutUntil)
     if (!until) return { isLockedOut: false, remainingSeconds: 0 }
     const remaining = Math.ceil((parseInt(until, 10) - Date.now()) / 1000)
@@ -241,7 +216,6 @@ const LOCKOUT_TIERS = [30, 60, 120, 240, 300]
 export function recordFailedAttempt(): LockoutState {
   try {
     _failures++
-    // Persist to secureStorage (fire-and-forget, tamper-resistant)
     secureSet(STORAGE_KEYS.failures, String(_failures)).catch(() => {})
 
     if (_failures >= 3) {
@@ -253,7 +227,6 @@ export function recordFailedAttempt(): LockoutState {
     const tierIndex = Math.min(_failures - 1, LOCKOUT_TIERS.length - 1)
     const cooldown = LOCKOUT_TIERS[tierIndex]
     const until = Date.now() + cooldown * 1000
-    // Cooldown in localStorage for cross-tab enforcement
     localStorage.setItem(STORAGE_KEYS.lockoutUntil, String(until))
     return { isLockedOut: true, remainingSeconds: cooldown }
   } catch {
@@ -266,14 +239,11 @@ export function resetLockout(): void {
   secureRemove(STORAGE_KEYS.failures).catch(() => {})
   try {
     localStorage.removeItem(STORAGE_KEYS.lockoutUntil)
-    // Clean up legacy entries
     localStorage.removeItem(STORAGE_KEYS.failures)
   } catch {
-    // fail silently
   }
 }
 
-// --- Cloud sync (best-effort, fire-and-forget) ---
 
 export async function syncPinToCloud(hash: string, salt: string): Promise<void> {
   try {
@@ -282,7 +252,6 @@ export async function syncPinToCloud(hash: string, salt: string): Promise<void> 
       p_pin_salt: salt,
     })
   } catch {
-    // best-effort
   }
 }
 
@@ -290,7 +259,6 @@ export async function clearPinFromCloud(): Promise<void> {
   try {
     await supabase.rpc('clear_own_pin')
   } catch {
-    // best-effort
   }
 }
 
@@ -302,17 +270,15 @@ export async function hydrateFromCloud(hash: string, salt: string): Promise<void
     _pinSalt = salt
     _pinHydrated = true
   } catch {
-    // secure storage unavailable
   }
 }
 
 export async function initPinService(): Promise<void> {
   await hydratePinCache()
   await hydrateLockoutCache()
-  // Migration: existing users with a PIN had implicit app lock — preserve that behavior.
   try {
     if (_pinHash && _pinSalt && localStorage.getItem(STORAGE_KEYS.appLockEnabled) === null) {
       localStorage.setItem(STORAGE_KEYS.appLockEnabled, 'true')
     }
-  } catch { /* ignore */ }
+  } catch { }
 }

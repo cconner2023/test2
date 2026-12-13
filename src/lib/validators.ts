@@ -35,10 +35,6 @@ export function validateRpcResult<T>(
   return ok(data as T)
 }
 
-/**
- * Validate that each element of an RPC array result has the required fields.
- * Returns the array as T[] on success; fails fast on the first bad row.
- */
 export function validateRpcArray<T>(
   data: unknown,
   requiredFields: string[],

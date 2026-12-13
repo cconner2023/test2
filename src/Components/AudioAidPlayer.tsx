@@ -60,7 +60,6 @@ export function AudioAidPlayer({ audioAids }: { audioAids: AudioAid[] }) {
         setPlayingIndex(index)
     }, [audioAids, stop])
 
-    // Cleanup on unmount
     useEffect(() => {
         return () => {
             if (audioRef.current) {

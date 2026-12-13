@@ -3,13 +3,11 @@ import { tmsYToXyzY, xyzYToTmsY, mimeForFormat } from '../mbtilesShared'
 
 describe('TMS ↔ XYZ y-axis conversion', () => {
   it('flips top and bottom rows at zoom 0', () => {
-    // Zoom 0 has exactly one tile (0,0) — both axes agree.
     expect(tmsYToXyzY(0, 0)).toBe(0)
     expect(xyzYToTmsY(0, 0)).toBe(0)
   })
 
   it('flips correctly at zoom 1 (2x2 grid)', () => {
-    // TMS y=0 (bottom) ↔ XYZ y=1 (bottom of XYZ since y=0 is top)
     expect(tmsYToXyzY(1, 0)).toBe(1)
     expect(tmsYToXyzY(1, 1)).toBe(0)
     expect(xyzYToTmsY(1, 1)).toBe(0)
@@ -17,7 +15,7 @@ describe('TMS ↔ XYZ y-axis conversion', () => {
   })
 
   it('flips correctly at zoom 13 (large grid)', () => {
-    const max = (1 << 13) - 1  // 8191
+    const max = (1 << 13) - 1
     expect(tmsYToXyzY(13, 0)).toBe(max)
     expect(tmsYToXyzY(13, max)).toBe(0)
     expect(tmsYToXyzY(13, 4096)).toBe(max - 4096)

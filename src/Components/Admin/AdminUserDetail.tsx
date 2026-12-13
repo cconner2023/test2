@@ -1,17 +1,6 @@
-/**
- * AdminUserDetail -- detailed view for a single user in the admin panel.
- *
- * View: profile card, clusters. The header ellipsis
- * holds Edit first, then the action set shared with the Directory tree
- * (useUserActions), Delete included — Delete lives there only.
- * Edit swaps the body in place for the form (Tracking / Calendar idiom): header
- * becomes Back · Save. Create is the same form, empty, with Save in the header.
- * Owns its own edit + delete state; the drawer only hears about dirtiness,
- * header actions and completion.
- */
 
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
-import { Building2, ChevronRight, ChevronLeft, Check, RefreshCw, Trash2, Home, Plus, ArrowRightLeft, Pencil, type LucideIcon } from 'lucide-react'
+import { Building2, ChevronRight, ChevronLeft, Check, RefreshCw, Trash2, Home, Plus, ArrowRightLeft, Pencil, MoreHorizontal, type LucideIcon } from 'lucide-react'
 import { credentials, components, ranksByComponent } from '../../Data/User'
 import type { Component } from '../../Data/User'
 import { UserRow } from '../UserRow'
@@ -22,13 +11,12 @@ import { SectionHeader } from '@/Components/primitives/Section'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { Z } from '@/Components/primitives/BaseOverlay'
-import { ActionPill } from '@/Components/primitives/ActionPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
-import { formatLastActive, RoleBadge, SupervisorCreatedBadge } from './adminUtils'
+import { RoleBadge, SupervisorCreatedBadge } from './adminUtils'
 import { HudLoader } from '@/Components/primitives/HudLoader'
 import type { StepResult } from './StepResults'
 import { useUserActions } from './useUserActions'
@@ -59,34 +47,20 @@ import { supabase } from '../../lib/supabase'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { invalidate } from '../../stores/useInvalidationStore'
 
-// ─── Types ────────────────────────────────────────────────────────────
 
 interface AdminUserDetailProps {
   user: AdminUser | null
   onUserUpdated: (user: AdminUser) => void
-  /** Receives an optimistic AdminUser built from the create form so the parent
-   * can switch to view mode without a round-trip — AdminUserDetail.loadData
-   * replaces it with the canonical record on the next refresh. */
   onCreated?: (user: AdminUser) => void
   onSelectClinic?: (clinic: AdminClinic) => void
-  /** Open the edit overlay on mount (the tree's Edit action). Create mode always edits. */
   startEditing?: boolean
   onDirtyChange?: (dirty: boolean) => void
-  /** Publishes header pills to the host pane (create-mode Save). */
   onHeaderActions?: (node: ReactNode | null) => void
-  /** Fired after a confirmed delete — the host closes the detail. */
   onDeleted?: () => void
-  /** Create-mode prefill — when launched from a cluster's "Create user"
-   *  action, seeds editClinicId so the new user lands assigned to that
-   *  cluster on save (setUserClinic runs after createUser in handleSave). */
   prefillClinicId?: string | null
-  /** Dev-only — opens the full system-conversation chat panel with this user.
-   *  Wired by AdminDrawer to handleSelectSystemPeer. When provided, the
-   *  "Message user" action navigates here instead of the inline compose popover. */
   onOpenConversation?: (peerId: string) => void
 }
 
-/** Everything the edit overlay / create form mutates, as one record. */
 interface UserEditForm extends Record<string, unknown> {
   email: string
   firstName: string
@@ -99,8 +73,6 @@ interface UserEditForm extends Record<string, unknown> {
   clinicId: string
   loanClinicIds: Set<string>
   roles: string[]
-  /** Sub-cluster (platoon/squad) assignment — a user attribute edited
-   *  alongside rank/roles, mirroring the supervisor member card. */
   section: string
 }
 
@@ -119,7 +91,6 @@ const EMPTY_USER_FORM: UserEditForm = {
   section: '',
 }
 
-// ─── Component ────────────────────────────────────────────────────────
 
 export function AdminUserDetail({
   user,
@@ -137,9 +108,6 @@ export function AdminUserDetail({
   const currentUserId = currentUser?.id ?? null
   const isDevRole = useAuthStore(s => s.isDevRole)
 
-  // Refresh the SYSTEM inbox on each user-detail open so replies from this
-  // user surface in their thread immediately. AdminDrawer drains on open too;
-  // this is the per-navigation freshness pass.
   useEffect(() => {
     if (!isDevRole || !user?.id) return
     drainSystemInbox().catch(e =>
@@ -147,23 +115,17 @@ export function AdminUserDetail({
     )
   }, [isDevRole, user?.id])
 
-  // ── Data state ──────────────────────────────────────────────────────
   const [clinics, setClinics] = useState<AdminClinic[]>([])
   const [viewLoanClinicIds, setViewLoanClinicIds] = useState<string[]>([])
 
-  // ── UI state ────────────────────────────────────────────────────────
   const isCreateMode = user === null
   const [editing, setEditing] = useState(isCreateMode || startEditing)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  // Header ellipsis — Edit, then the action set shared with the Directory tree.
   const { buildItems, overlays: userActionOverlays } = useUserActions({ currentUserId, onOpenConversation })
-  // Clusters "+ Add loan" FAB anchor
-  const addLoanFabRef = useRef<HTMLDivElement>(null)
+  const addLoanFabRef = useRef<HTMLSpanElement>(null)
 
-  // Clusters section — tap-to-overlay edit surface for home/loan. Replaces
-  // the cluster pickers that used to live in the edit overlay.
   type ClusterAction =
     | { kind: 'loan-row'; rect: DOMRect; clinic: AdminClinic }
     | { kind: 'home-row'; rect: DOMRect; clinic: AdminClinic }
@@ -172,16 +134,10 @@ export function AdminUserDetail({
   const [clusterAction, setClusterAction] = useState<ClusterAction | null>(null)
   const [clusterBusy, setClusterBusy] = useState(false)
 
-  // Sub-cluster (platoon/squad) section — dev-side assignment. Options come from
-  // the user's HOME clinic; current value read from the user's profile. Render-only.
   const [sectionOpts, setSectionOpts] = useState<{ value: string; label: string }[]>([])
   const [currentSection, setCurrentSection] = useState('')
 
-  // ── Edit state ──────────────────────────────────────────────────────
-  // One form object, not a useState per field: the seed, the dirty check, and
-  // the loans baseline all come from it. See useEntityForm.
   const form = useEntityForm<UserEditForm>(EMPTY_USER_FORM)
-  // Stable across renders, so effects can depend on them without re-running.
   const {
     set: setField,
     bind: bindField,
@@ -208,19 +164,14 @@ export function AdminUserDetail({
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // Per-step save outcomes. Persisted across retries so already-successful
-  // steps are skipped — admin sees what stuck and only the failures re-run.
   const [stepResults, setStepResults] = useState<StepResult[]>([])
 
   const [createEmail, setCreateEmail] = useState('')
   const [createPassword, setCreatePassword] = useState('')
 
-  // ── Derived data ────────────────────────────────────────────────────
   const componentRanks = (editComponent ? ranksByComponent[editComponent as Component] : []) ?? []
 
-  // ── Data loading ────────────────────────────────────────────────────
 
-  /** Stable ref for onUserUpdated to avoid recreating loadData on every render. */
   const onUserUpdatedRef = useRef(onUserUpdated)
   onUserUpdatedRef.current = onUserUpdated
 
@@ -238,14 +189,12 @@ export function AdminUserDetail({
     setClinics(clinicData)
     setViewLoanClinicIds(loanData)
 
-    // Sync user prop with latest data so parent stays current
     const refreshed = userData.find((u) => u.id === user?.id)
     if (refreshed) onUserUpdatedRef.current(refreshed)
   }, [isCreateMode, user?.id])
 
   useEffect(() => { loadData() }, [loadData])
 
-  // Load the user's home-clinic sub-clusters + their current section (dev console).
   const userClinicId = user?.clinic_id ?? null
   const userIdForSection = user?.id ?? null
   useEffect(() => {
@@ -263,15 +212,10 @@ export function AdminUserDetail({
     return () => { cancelled = true }
   }, [userClinicId, userIdForSection])
 
-  // The section read lands after the overlay can open, so keep the editable
-  // value pinned to it until the dev actually picks one — otherwise a quick
-  // Save would clear the section to HQ. `isDirty` replaces the ref that used to
-  // track "has the dev touched this yet".
   useEffect(() => {
     if (editing && !isFieldDirty('section')) setField('section', currentSection)
   }, [currentSection, editing, isFieldDirty, setField])
 
-  // ── Edit in place ────────────────────────────────────────────────────
   const startEdit = useCallback(() => { if (!isCreateMode) setEditing(true) }, [isCreateMode])
   const cancelEdit = useCallback(() => {
     setStepResults([])
@@ -279,7 +223,6 @@ export function AdminUserDetail({
     setEditing(false)
   }, [])
 
-  // ── Edit mode initialization (only on false→true transition) ─────────
   const prevEditingRef = useRef(false)
   useEffect(() => {
     if (editing && !prevEditingRef.current) {
@@ -292,16 +235,11 @@ export function AdminUserDetail({
         component: user?.component || '',
         rank: user?.rank || '',
         uic: user?.uic || '',
-        // Create-mode: prefer prefillClinicId (launched from a cluster's
-        // "Create user"); existing-user edit keeps the current assignment.
         clinicId: user?.clinic_id || (user === null ? (prefillClinicId || '') : ''),
         loanClinicIds: new Set(),
         roles: user?.roles?.filter(isAssignableRole) ?? ['medic'],
         section: currentSection,
       })
-      // Current loans for the multi-select. Goes through the dev RPC so loans
-      // show even when the caller doesn't share a clinic with the target. Lands
-      // as BASELINE, not as an edit — it arrives after the overlay opened.
       if (user?.id) {
         listUserLoans(user.id).then(ids => hydrateForm({ loanClinicIds: new Set<string>(ids) }))
       }
@@ -314,12 +252,10 @@ export function AdminUserDetail({
     prevEditingRef.current = editing
   }, [editing, user, prefillClinicId, currentSection, resetForm, hydrateForm])
 
-  // ── Pending changes detection ────────────────────────────────────────
   useEffect(() => {
     onDirtyChange?.(editing && form.dirty)
   }, [editing, form.dirty, onDirtyChange])
 
-  // ── Handlers ────────────────────────────────────────────────────────
 
   const handleComponentChange = useCallback((val: string) => {
     setField('component', val)
@@ -333,7 +269,6 @@ export function AdminUserDetail({
       return
     }
 
-    // ── Create mode ──
     if (isCreateMode) {
       if (!createEmail || !editFirstName || !editLastName) {
         setError('Email, first name, and last name required.')
@@ -363,16 +298,12 @@ export function AdminUserDetail({
         return
       }
       if (result.userId) {
-        // Assign clinic if selected
         if (editClinicId) {
           await setUserClinic(result.userId, editClinicId)
         }
         const clinicName = editClinicId
           ? clinics.find(c => c.id === editClinicId)?.name ?? null
           : null
-        // Optimistic — parent switches to view mode immediately. The detail
-        // view's loadData refresh overwrites these fields with the canonical
-        // record once the next listAllUsers lands.
         const optimistic: AdminUser = {
           id: result.userId,
           email: createEmail,
@@ -414,9 +345,6 @@ export function AdminUserDetail({
     setSaving(true)
     setError(null)
 
-    // Compute diff up front so the morphed overlay can pre-list every step
-    // it intends to run as pending — admin sees the full plan before the
-    // first await resolves, not just whatever has finished so far.
     const oldSorted = [...(user.roles || [])].sort().join(',')
     const newSorted = [...chosenRoles].sort().join(',')
     const rolesChanged = oldSorted !== newSorted
@@ -449,8 +377,6 @@ export function AdminUserDetail({
       plan.push({ key: 'loans', label: 'Loans updated', ok: false, pending: true })
     }
 
-    // Carry forward already-succeeded steps from a prior partial save —
-    // retry only re-runs the failures.
     const prior = stepResults
     const next: StepResult[] = plan.map(p => {
       const priorRow = prior.find(s => s.key === p.key)
@@ -504,8 +430,6 @@ export function AdminUserDetail({
       })
     }
 
-    // DB trigger wipes loans when clinic_id changes — the loans step
-    // re-applies the editor's selection (minus the new home) in that case.
     if (clinicChanged && !alreadyOk('clinic')) {
       const r = await setUserClinic(user.id, editClinicId || null)
       upsert({
@@ -529,7 +453,6 @@ export function AdminUserDetail({
       })
     }
 
-    // Section (platoon/squad) — runs after clinic so the section's clinic matches.
     if (editSection !== currentSection && !alreadyOk('section')) {
       const r = await adminSetMemberSubCluster(user.id, editSection || null)
       if (r.success) setCurrentSection(editSection)
@@ -545,12 +468,7 @@ export function AdminUserDetail({
 
     const anyFailed = next.some(s => !s.ok)
     if (!anyFailed) {
-      // Everything landed — rebaseline so the form reads clean. Matters on the
-      // retry path too: without it a step that succeeded would still count as an
-      // unsaved change and re-run.
       commitForm()
-      // Brief HUD hold so the save reads as deliberate before the overlay
-      // dismisses, rather than blinking shut the instant the last write lands.
       await new Promise(resolve => setTimeout(resolve, 600))
       setStepResults([])
       setSaving(false)
@@ -560,15 +478,9 @@ export function AdminUserDetail({
     }
 
     setSaving(false)
-    // Partial failure — the HUD clears and the form returns with an inline error
-    // naming what didn't stick (no step checklist). Re-tapping Save retries only
-    // the failures (alreadyOk() skips the successes).
     setError(`Couldn't finish: ${next.filter(s => !s.ok).map(s => s.label).join(', ')}. Tap Save to retry.`)
   }, [user, editEmail, editFirstName, editLastName, editMiddleInitial, editCredential, editComponent, editRank, editUic, editClinicId, editLoanClinicIds, originalLoanClinicIds, editRoles, editSection, currentSection, loadData, isCreateMode, createEmail, createPassword, onCreated, stepResults, commitForm])
 
-  // ── Header actions — view: Edit · edit: Back · Save · create: Save. Save
-  //    mounts only once the form meets its minimums. Through a ref so typing
-  //    doesn't churn the published node; only the booleans below re-publish. ──
   const handleSaveRef = useRef(handleSave)
   handleSaveRef.current = handleSave
   const busy = saving || stepResults.some(s => s.pending)
@@ -622,19 +534,11 @@ export function AdminUserDetail({
     onDeleted?.()
   }
 
-  // ── Cluster mutations ──────────────────────────────────────────────────
-  // All four go through the existing dev RPCs (setUserClinic, setUserLoans)
-  // and then invalidate+reload. Changing home is a pure swap — the old home is
-  // dropped, never demoted to a loan.
   const refreshClusters = useCallback(async () => {
     invalidate('users', 'clinics')
     await loadData()
   }, [loadData])
 
-  // Pure swap: the new home (picked fresh, or a loan being promoted) replaces the
-  // old one outright — the old home is dropped, NOT demoted to a loan.
-  // setUserClinic fires a DB trigger that wipes every loan, so re-apply the
-  // user's OTHER existing loans (minus the new home) to keep them.
   const swapHome = useCallback(async (newId: string) => {
     if (!user) return
     setClusterBusy(true)
@@ -672,25 +576,38 @@ export function AdminUserDetail({
     else setError(r.error || 'Failed to add loan')
   }, [user, viewLoanClinicIds, refreshClusters])
 
-  // ── Cluster rows + picker list (shared by home, loans and both pickers) ──
-  const clusterRow = (clinic: AdminClinic | null, title: string, kind: string, onTap: (rect: DOMRect) => void) => (
-    <button
+  const clusterRow = (clinic: AdminClinic | null, title: string, kind: string, onMenu: (rect: DOMRect) => void) => (
+    <div
       key={clinic?.id ?? 'none'}
-      type="button"
-      onClick={e => onTap(e.currentTarget.getBoundingClientRect())}
-      className="flex items-center gap-3 w-full px-4 py-3.5 text-left transition-all active:scale-95 hover:bg-themeblue2/5"
+      className="flex items-center gap-3 w-full px-3 py-3.5 transition-colors hover:bg-themeblue2/5"
     >
-      <span className={`w-9 h-9 rounded-full ${clinic ? 'bg-themeblue2/10' : 'bg-themeblue2/5'} flex items-center justify-center shrink-0`}>
-        <Building2 size={18} className={clinic ? 'text-themeblue2' : 'text-tertiary'} />
-      </span>
-      <div className="flex-1 min-w-0">
-        <p className={`text-[10pt] font-medium truncate ${clinic ? 'text-primary' : 'text-tertiary'}`}>{title}</p>
-        <p className="text-[9pt] text-tertiary mt-0.5 truncate">
-          {kind}{clinic && clinic.uics.length > 0 ? ` · ${clinic.uics.join(', ')}` : ''}
-        </p>
-      </div>
-      <ChevronRight size={16} className="text-tertiary shrink-0" />
-    </button>
+      <button
+        type="button"
+        onClick={e => {
+          if (clinic && onSelectClinic) onSelectClinic(clinic)
+          else onMenu(e.currentTarget.getBoundingClientRect())
+        }}
+        className="flex items-center gap-3 flex-1 min-w-0 text-left active:opacity-70"
+      >
+        <span className={`w-9 h-9 rounded-full ${clinic ? 'bg-themeblue2/10' : 'bg-themeblue2/5'} flex items-center justify-center shrink-0`}>
+          <Building2 size={18} className={clinic ? 'text-themeblue2' : 'text-tertiary'} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className={`text-[10pt] font-medium truncate ${clinic ? 'text-primary' : 'text-tertiary'}`}>{title}</p>
+          <p className="text-[9pt] text-tertiary mt-0.5 truncate">
+            {kind}{clinic && clinic.uics.length > 0 ? ` · ${clinic.uics.join(', ')}` : ''}
+          </p>
+        </div>
+      </button>
+      <button
+        type="button"
+        aria-label={`${title} actions`}
+        onClick={e => onMenu(e.currentTarget.getBoundingClientRect())}
+        className="w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-tertiary hover:text-primary hover:bg-themeblue2/8 active:scale-95 transition-all shrink-0"
+      >
+        <MoreHorizontal size={15} />
+      </button>
+    </div>
   )
 
   const clusterPickList = (filter: string, exclude: Set<string>, onPick: (id: string) => void, Icon: LucideIcon, emptyText: string) => {
@@ -722,21 +639,17 @@ export function AdminUserDetail({
     )
   }
 
-  // ── Render ──────────────────────────────────────────────────────────
 
   return (
     <div className="pt-1">
-      {/* Error banner */}
       {error && <div className="mb-4"><ErrorDisplay message={error} /></div>}
 
       {busy ? (
-        // Saves run behind the HUD. On failure it clears and the form returns
-        // with the inline error above; on success the view returns.
         <div className="flex items-center justify-center py-16">
           <HudLoader size={120} />
         </div>
       ) : editing ? (
-        <div className="rounded-2xl bg-themewhite2 overflow-hidden">
+        <div className="-mx-3">
           {isCreateMode ? (
             <>
               <TextInput value={createEmail} onChange={setCreateEmail} placeholder="Email *" type="email" required />
@@ -766,8 +679,6 @@ export function AdminUserDetail({
           <PickerInput value={editComponent} onChange={handleComponentChange} options={components} placeholder="Component" />
           {editComponent && <PickerInput value={editRank} onChange={bindField('rank')} options={componentRanks} placeholder="Rank" />}
           <UicPinInput value={editUic} onChange={bindField('uic')} spread />
-          {/* Existing users change clusters from the Clusters section (immediate
-              writes); only a brand-new user picks a starting home here. */}
           {isCreateMode && <ClinicPickerInput value={editClinicId} onChange={bindField('clinicId')} allClinics={clinics} placeholder="Cluster" />}
           <MultiPickerInput
             value={editRoles}
@@ -776,7 +687,6 @@ export function AdminUserDetail({
             placeholder="Roles *"
             required
           />
-          {/* Section (platoon/squad) — only when the user's home clinic has sub-units. */}
           {!isCreateMode && sectionOpts.length > 0 && (
             <PickerInput
               value={editSection}
@@ -787,7 +697,7 @@ export function AdminUserDetail({
           )}
         </div>
       ) : user ? (
-        <div className="rounded-2xl bg-themewhite2 overflow-hidden">
+        <div className="-mx-3">
             <UserRow
               firstName={user.first_name}
               lastName={user.last_name}
@@ -802,14 +712,22 @@ export function AdminUserDetail({
                 </div>
               )}
               showChevron={false}
-              right={<span className="text-[9pt] text-tertiary/50 shrink-0">{formatLastActive(user.last_active_at)}</span>}
+              right={(
+                <SectionMenu
+                  compact
+                  label={`${userName} actions`}
+                  items={[
+                    { key: 'edit', label: 'Edit', icon: Pencil, onAction: startEdit },
+                    ...buildItems(user, {
+                      onDelete: onDeleted && currentUserId !== user.id ? () => setConfirmDelete(true) : undefined,
+                    }),
+                  ]}
+                />
+              )}
             />
         </div>
       ) : null}
 
-      {/* Clusters — tap a row to act on it (change home, end loan, promote loan
-          to home, open cluster); "+ Add loan" rides the card edge. These write
-          immediately, so they live in the view, not the edit form. */}
       {!editing && !busy && !isCreateMode && user && (() => {
         const homeClinic = user.clinic_id ? clinics.find(c => c.id === user.clinic_id) ?? null : null
         const loanClinics = viewLoanClinicIds
@@ -817,9 +735,25 @@ export function AdminUserDetail({
           .filter((c): c is AdminClinic => !!c)
         return (
           <section className="mt-4">
-            <SectionHeader>Clusters</SectionHeader>
-            <div className="relative">
-            <div className={`rounded-2xl bg-themewhite2 overflow-hidden divide-y divide-primary/6${clusterBusy ? ' opacity-50 pointer-events-none' : ''}`}>
+            <SectionHeader
+              action={(
+                <SectionMenu
+                  ref={addLoanFabRef}
+                  items={[{
+                    key: 'add-loan',
+                    label: 'Add loan',
+                    icon: Plus,
+                    onAction: () => {
+                      const rect = addLoanFabRef.current?.getBoundingClientRect() ?? null
+                      if (rect) setClusterAction({ kind: 'add-loan', rect })
+                    },
+                  }]}
+                />
+              )}
+            >
+              Clusters
+            </SectionHeader>
+            <div className={`-mx-3${clusterBusy ? ' opacity-50 pointer-events-none' : ''}`}>
               {clusterRow(
                 homeClinic,
                 homeClinic ? homeClinic.name : 'Assign home cluster',
@@ -828,22 +762,10 @@ export function AdminUserDetail({
               )}
               {loanClinics.map(c => clusterRow(c, c.name, 'Loan', rect => setClusterAction({ kind: 'loan-row', rect, clinic: c })))}
             </div>
-            <ActionPill ref={addLoanFabRef} shadow="sm" placement="overlay">
-              <ActionButton
-                icon={Plus}
-                label="Add loan"
-                onClick={() => {
-                  const rect = addLoanFabRef.current?.getBoundingClientRect() ?? null
-                  if (rect) setClusterAction({ kind: 'add-loan', rect })
-                }}
-              />
-            </ActionPill>
-            </div>
           </section>
         )
       })()}
 
-      {/* Home-row context menu — open the home cluster or swap it for another. */}
       {clusterAction?.kind === 'home-row' && (() => {
         const c = clusterAction.clinic
         const rect = clusterAction.rect
@@ -868,16 +790,11 @@ export function AdminUserDetail({
             anchorRect={clusterAction.rect}
             layout="list"
             items={items}
-            // Functional update — the menu fires onAction then onClose in the
-            // same handler. "Change home" sets kind='pick-home'; a plain
-            // setClusterAction(null) here would clobber it (last write wins in
-            // a React batch). Only clear if we're still on the home-row menu.
             onClose={() => setClusterAction(curr => curr?.kind === 'home-row' ? null : curr)}
           />
         )
       })()}
 
-      {/* Loan-row context menu — anchored to the row (no-clone lift). */}
       {clusterAction?.kind === 'loan-row' && (() => {
         const c = clusterAction.clinic
         const items: ContextMenuItem[] = [
@@ -914,8 +831,6 @@ export function AdminUserDetail({
         )
       })()}
 
-      {/* Home picker — tap home row → pick a new home cluster. Changing home
-          clears all loans via the DB trigger. */}
       <PaneStack
         isOpen={clusterAction?.kind === 'pick-home'}
         onClose={() => setClusterAction(null)}
@@ -936,8 +851,6 @@ export function AdminUserDetail({
         }}
       />
 
-      {/* Add-loan picker — section "+" → pick a clinic to loan to. Excludes
-          the current home and existing loans. */}
       <PaneStack
         isOpen={clusterAction?.kind === 'add-loan'}
         onClose={() => setClusterAction(null)}

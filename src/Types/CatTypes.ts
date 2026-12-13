@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import type { GatedFeature } from '../lib/featureGate'
 import { type medListTypes } from "../Data/MedData"
 
@@ -14,7 +15,7 @@ export interface subCatDataTypes {
     id: number,
     icon: string,
     text: string,
-    description?: string, // Add this if you need descriptions
+    description?: string,
     gen: subCatGen[],
     medcom: medcom[],
     stp: subjectAreaArray[] | subjectAreaArrayOptions[],
@@ -72,13 +73,11 @@ export interface MapPlaceRequest {
     label?: string;
 }
 
-// Types/CatTypes.ts - Update SearchResultType
 export type SearchResultType = {
     type: 'category' | 'CC' | 'training' | 'DDX' | 'medication' | 'screener' | 'calculator' | 'chat-contact' | 'chat-group' | 'chat-message' | 'calendar-event' | 'map-overlay' | 'map-feature' | 'property-item' | 'property-zone' | 'da2062' | 'tracking-entry' | 'admin-user' | 'admin-clinic' | 'admin-location' | 'guide-section' | 'call' | 'roster-member' | 'kb-entry' | 'map-place' | 'settings-item';
     id: number | string;
-    icon: string;
+    icon?: LucideIcon;
     text: string;
-    // Unified data fields
     data?: {
         categoryId?: number;
         symptomId?: number;
@@ -91,20 +90,17 @@ export type SearchResultType = {
         categoryRef?: catDataTypes;
         symptomRef?: subCatDataTypes;
         kbCategoryId?: string;
-        // Chat search routing
         peerId?: string;
         groupId?: string;
         peerName?: string;
         matchedText?: string;
         chatSubtitle?: string;
-        // Calendar / map routing
         eventId?: string;
         eventSubtitle?: string;
         overlayId?: string;
         overlayName?: string;
         featureId?: string;
         featureSubtitle?: string;
-        // Property routing (items / zones / DA 2062 hand receipts)
         itemId?: string;
         zoneId?: string;
         handReceiptId?: string;
@@ -123,11 +119,8 @@ export type SearchResultType = {
 
 export type MenuGroup = 'roles' | 'utility' | 'modules' | 'system'
 
-/** Who can access the feature once released */
 export type AccessLevel = 'public' | 'authenticated' | 'supervisor' | 'admin'
 
-/** Release readiness — beta features are only visible to dev-role users, unless
- *  the item names a `gate` (lib/featureGate), which then decides. */
 export type ReleaseStage = 'released' | 'beta'
 
 export interface sideMenuDataType {

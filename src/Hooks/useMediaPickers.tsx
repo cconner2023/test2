@@ -84,7 +84,6 @@ function insertPlain(target: HTMLElement, plain: string) {
   document.execCommand('insertText', false, plain)
 }
 
-/** Photo + file pickers, crop review, and file paste shared by every composer. */
 export function useMediaPickers({ enabled, onImage, onFile }: {
   enabled: boolean
   onImage: (file: File, original: boolean) => void

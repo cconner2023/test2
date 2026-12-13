@@ -34,7 +34,6 @@ export interface OverlayFeatureOption {
   id: string
   label: string
   type: 'waypoint' | 'route' | 'area'
-  /** Anchor coord (first geometry vertex) — drives reverse-geocode + UTM display on the read panel. */
   lat?: number
   lng?: number
 }
@@ -42,7 +41,6 @@ export interface OverlayFeatureOption {
 export interface OverlayOption {
   id: string
   name: string
-  /** Overlay center used when the row links to the whole overlay (no specific feature). */
   center?: [number, number]
   features?: OverlayFeatureOption[]
 }
@@ -59,17 +57,9 @@ interface EventFormProps {
   medics?: { id: string; initials: string; name: string; credential?: string; avatarId?: string | null; firstName?: string | null; lastName?: string | null }[]
   propertyItems?: PropertyItemOption[]
   overlayOptions?: OverlayOption[]
-  /** Clinics the user can write events into (assigned + surrogate when loaned). Picker hidden when length < 2 or editing. */
   clinicOptions?: ClinicOption[]
-  /**
-   * Footer Add action for the Location picker — receives the typed name and
-   * returns the new overlay's id so the picker can auto-link it.
-   */
   onCreateOverlay?: (name: string) => Promise<string | null>
-  /** Reports the live title up to the host so the drawer/sheet header can mirror it (map-overlay-style header title). Fires on mount + every change. */
   onTitleChange?: (title: string) => void
-  /** True when this event lives in the user's PRIMARY clinic, so the Sub-unit
-   *  (platoon/squad) picker applies. Sub-clusters are primary-clinic-scoped. */
   subClusterApplicable?: boolean
 }
 
@@ -123,24 +113,20 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
 
     useImperativeHandle(ref, () => ({ submit: handleSubmit }), [handleSubmit])
 
-    // Mirror the live title up to the host header (map-overlay-style title-in-header).
-    // Fires on mount with the initial title and on every keystroke thereafter.
     useEffect(() => {
       onTitleChange?.(form.title)
     }, [form.title, onTitleChange])
 
     const categoryLabel = EVENT_CATEGORIES.find(c => c.value === form.category)?.label ?? ''
 
-    // Derive date/time parts from stored datetime strings ("2026-03-22T14:30")
     const startDate = form.start_time.slice(0, 10)
-    const startTime = form.start_time.slice(11, 16) // "14:30"
+    const startTime = form.start_time.slice(11, 16)
     const endDate = form.end_time.slice(0, 10)
     const endTime = form.end_time.slice(11, 16)
 
     const handleStartDateChange = useCallback((dateStr: string) => {
       const time = form.start_time.slice(11) || '08:00'
       updateField('start_time', `${dateStr}T${time}`)
-      // If end date is before new start date, sync it
       const currentEnd = form.end_time.slice(0, 10)
       if (!currentEnd || currentEnd < dateStr) {
         const endTime = form.end_time.slice(11) || '09:00'
@@ -175,9 +161,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           />
         </div>
 
-        {/* Clinic picker — shown only on create when the user has a surrogate
-            (loan), so dual-clinic medics can choose where the event lives.
-            Edits never show this: clinic_id is immutable on existing events. */}
         {!isEditing && clinicOptions && clinicOptions.length >= 2 && (() => {
           const selected = clinicOptions.find(c => c.id === form.clinic_id) ?? clinicOptions[0]
           return (
@@ -212,8 +195,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           />
         </div>
 
-        {/* Sub-unit (platoon/squad) picker — defaults to the author's squad;
-            '' = HQ / common (visible to every sub-unit). Primary-clinic-scoped. */}
         {subClusterApplicable && subClusters.length > 0 && (
           <div>
             <PickerInput
@@ -228,7 +209,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
 
         <div className="border-b border-primary/6 last:border-b-0">
           <div className="flex items-center gap-2 px-4 py-3">
-            {/* No override yet → the clinic category default shows pre-selected. */}
             {(() => {
               const effective = form.color ?? resolveCategoryColor(form.category, null).id
               return CATEGORY_SWATCH_IDS.map(id => {
@@ -267,7 +247,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           </div>
         )}
 
-        {/* All-day toggle row */}
         <label
           className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer border-b border-primary/6"
           onClick={() => {
@@ -292,7 +271,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           </div>
         </label>
 
-        {/* Start date + time */}
         <div>
           <div className="flex items-stretch border-b border-primary/6">
             <div className="flex-1 min-w-0">
@@ -316,7 +294,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           {errors.start_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.start_time}</p>}
         </div>
 
-        {/* End date + time */}
         <div className="flex items-stretch border-b border-primary/6">
           <div className="flex-1 min-w-0">
             <DatePickerInput
@@ -374,7 +351,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           />
         )}
 
-        {/* 9-line MEDEVAC — shown when category is medevac */}
         {form.category === 'medevac' && (
           <MedevacForm
             value={form.medevac_data}
@@ -382,7 +358,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           />
         )}
 
-        {/* Bottom scroll padding */}
         <div className="h-24 shrink-0" />
       </div>
     )

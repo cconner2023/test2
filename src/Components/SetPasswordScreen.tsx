@@ -10,8 +10,6 @@ import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay'
 
 interface SetPasswordScreenProps {
-  /** 'recovery' = user clicked a password-reset link (forgot password flow)
-   *  'setup'    = new account first login — clears the needs_password_setup flag */
   mode?: 'recovery' | 'setup'
 }
 
@@ -42,17 +40,8 @@ export const SetPasswordScreen = ({ mode = 'recovery' }: SetPasswordScreenProps)
       return
     }
 
-    // Keep the offline verifier in step with the account. Only signIn and
-    // PasswordLockScreen wrote this hash, so skipping it here leaves the device
-    // accepting the previous password offline until the next online sign-in.
     await storePasswordHash(password).catch(() => { })
 
-    // Provision the personal vault. A first-login user arrives by link, not
-    // signIn(), so this is the only point the password is in scope — skipping it
-    // left new accounts unmessageable until they happened to re-enter a password.
-    // Only when NO vault row exists: an existing vault is wrapped under the OLD
-    // password, and caching a new-password key against it would trip the
-    // OperationError → vault-wipe path. Re-wrap on reset is handled elsewhere.
     if (user) {
       const uid = user.id
       const { data: existing, error: probeError } = await supabase
@@ -68,7 +57,6 @@ export const SetPasswordScreen = ({ mode = 'recovery' }: SetPasswordScreenProps)
       }
     }
 
-    // Derive non-extractable backup CryptoKey from new password
     await deriveAndStoreBackupKey(password, user?.id ?? '')
     if (user) {
       const deviceRole = useAuthStore.getState().deviceRole
@@ -77,8 +65,6 @@ export const SetPasswordScreen = ({ mode = 'recovery' }: SetPasswordScreenProps)
       }
     }
 
-    // Always clear needs_password_setup in DB — the in-memory flag may not be
-    // loaded yet (race with refreshProfile), so unconditionally clear it.
     if (user) {
       await supabase
         .from('profiles')
@@ -90,7 +76,6 @@ export const SetPasswordScreen = ({ mode = 'recovery' }: SetPasswordScreenProps)
     setNeedsPasswordSetup(false)
     setPasswordRecovery(false)
 
-    // Refresh profile so the settings panel has up-to-date data from the DB
     useAuthStore.getState().refreshProfile()
   }
 
@@ -104,7 +89,6 @@ export const SetPasswordScreen = ({ mode = 'recovery' }: SetPasswordScreenProps)
       <div className="min-h-full flex flex-col items-center justify-center py-8 px-6">
       <div className="w-full max-w-sm relative">
         <LoadingOverlay visible={submitting} className="rounded-2xl" />
-        {/* Header */}
         <div className="flex flex-col items-center mb-8">
           <div className="w-14 h-14 rounded-full bg-themeblue2/10 flex items-center justify-center mb-4">
             <KeyRound size={26} className="text-themeblue2" />

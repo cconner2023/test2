@@ -1,46 +1,61 @@
-import { useEffect, useState } from 'react'
-import { getLocalPropertyItems } from '../lib/offlineDb'
+import { useEffect, useMemo, useState } from 'react'
+import { getLocalPropertyItems, getLocalPropertyLocations } from '../lib/offlineDb'
+import { isLiveVehicle } from '../Types/PropertyTypes'
 import { computeShortages } from '../Utilities/propertyShortage'
 import { useInvalidation } from '../stores/useInvalidationStore'
 import { useVehicleDispatches } from './useVehicleDispatches'
+import { useVehicleFaults } from './useVehicleFaults'
 
 export interface PropertyReadiness {
-  /** Count of authorized lines currently short (computeShortages(...).lines.length). */
   shortLines: number
-  /** Vehicle location ids with an expiring/expired open dispatch (the red-dot set). */
   expiringVehicleIds: string[]
+  faultVehicleIds: string[]
 }
 
-/**
- * Mission-overview property readiness — a glanceable, delta-fed fold over the
- * ALREADY-WARM local projection. No store init / no server pull: shortages read
- * getLocalPropertyItems (the vault snapshot+tail keeps IDB current), dispatches
- * ride the existing clinic-wide useVehicleDispatches fold. Both refold on
- * `properties` invalidation. Empty when clinicId is null.
- *
- * These are propertyAccountability-gated signals — the widget that consumes this
- * gates on that feature; the hook itself just reports.
- */
+const NO_VEHICLES: Set<string> = new Set()
+
 export function usePropertyReadiness(clinicId: string | null): PropertyReadiness {
   const [shortLines, setShortLines] = useState(0)
+  const [vehicleIds, setVehicleIds] = useState<Set<string>>(NO_VEHICLES)
   const propGen = useInvalidation('properties')
   const dispatches = useVehicleDispatches(clinicId)
+  const faults = useVehicleFaults(clinicId)
 
   useEffect(() => {
-    if (!clinicId) { setShortLines(0); return }
+    if (!clinicId) { setShortLines(0); setVehicleIds(NO_VEHICLES); return }
     let cancelled = false
     ;(async () => {
-      const items = await getLocalPropertyItems(clinicId).catch(() => [])
+      const [items, locations] = await Promise.all([
+        getLocalPropertyItems(clinicId).catch(() => []),
+        getLocalPropertyLocations(clinicId).catch(() => []),
+      ])
       if (cancelled) return
       setShortLines(computeShortages(items).lines.length)
+      const vehicles = new Set<string>()
+      for (const loc of locations) {
+        if (isLiveVehicle(loc)) vehicles.add(loc.id)
+      }
+      setVehicleIds(vehicles.size > 0 ? vehicles : NO_VEHICLES)
     })()
     return () => { cancelled = true }
   }, [clinicId, propGen])
 
-  const expiringVehicleIds: string[] = []
-  for (const [locationId, d] of dispatches) {
-    if (d.status === 'expiring' || d.status === 'expired') expiringVehicleIds.push(locationId)
-  }
+  const expiringVehicleIds = useMemo(() => {
+    const ids: string[] = []
+    for (const [locationId, d] of dispatches) {
+      if (!vehicleIds.has(locationId)) continue
+      if (d.status === 'expiring' || d.status === 'expired') ids.push(locationId)
+    }
+    return ids
+  }, [dispatches, vehicleIds])
 
-  return { shortLines, expiringVehicleIds }
+  const faultVehicleIds = useMemo(
+    () => [...faults.keys()].filter((id) => vehicleIds.has(id)),
+    [faults, vehicleIds],
+  )
+
+  return useMemo(
+    () => ({ shortLines, expiringVehicleIds, faultVehicleIds }),
+    [shortLines, expiringVehicleIds, faultVehicleIds],
+  )
 }

@@ -32,22 +32,16 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
   const signOut = useAuthStore(s => s.signOut)
   const isPasswordRecovery = useAuthStore(s => s.isPasswordRecovery)
 
-  // Lockout state (mirrors PIN pattern: 5 failures → 30s escalating, cap 300s)
   const [, setFailures] = useState(0)
   const [lockoutUntil, setLockoutUntil] = useState(0)
   const [lockoutRemaining, setLockoutRemaining] = useState(0)
   const lockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // Biometric unlock is a pure gate-release: it proves device possession but
-  // can't derive the password (vault key) or re-auth a dead Supabase session.
-  // So it's offered ONLY for the app-lock gates that the PIN screen also gates
-  // without the password — 'locked' (tab-switch/relaunch) and 'inactivity'.
   const biometricAllowed = reason === 'locked' || reason === 'inactivity'
   const [biometricReady, setBiometricReady] = useState(false)
   const biometricAttempted = useRef(false)
 
-  // Track online status
   useEffect(() => {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
@@ -59,7 +53,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
     }
   }, [])
 
-  // Lockout countdown
   useEffect(() => {
     if (lockoutUntil <= Date.now()) {
       setLockoutRemaining(0)
@@ -80,7 +73,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
     return () => { if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current) }
   }, [lockoutUntil])
 
-  // Auto-focus input
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
@@ -93,11 +85,9 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
         onUnlock()
       }
     } catch {
-      // Cancelled or failed — fall back to the password form
     }
   }, [onUnlock])
 
-  // Check biometric availability on mount (only for the app-lock gates)
   useEffect(() => {
     if (!biometricAllowed) return
     let cancelled = false
@@ -110,7 +100,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
     return () => { cancelled = true }
   }, [biometricAllowed])
 
-  // Auto-trigger biometric once it's ready (mirrors PinLockScreen)
   useEffect(() => {
     if (!biometricReady || biometricAttempted.current) return
     biometricAttempted.current = true
@@ -139,16 +128,12 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
     setSubmitting(true)
 
     try {
-      // Online-first: try Supabase auth
       const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email, password })
 
       if (!authError) {
-        // Success — update local hash for future offline use
         storePasswordHash(password).catch(() => { })
         const uid = authData.user?.id || storeUserId
         deriveAndStoreBackupKey(password, uid).catch(() => { })
-        // Re-cache vault wrapping key (cleared on page reload). Caching it fires
-        // VAULT_UNLOCKED_EVENT, which makes the vault inbox catch up.
         if (uid) {
           const vaultKeyP = ensureVaultExists(uid, password)
             .then(() => deriveAndCacheVaultKey(password, uid))
@@ -161,18 +146,14 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
         return
       }
 
-      // Check if it's a network error (offline fallback)
       const isNetworkError = !navigator.onLine ||
         authError.message?.toLowerCase().includes('fetch') ||
         authError.message?.toLowerCase().includes('network') ||
         authError.message?.toLowerCase().includes('failed to fetch')
 
       if (isNetworkError) {
-        // Offline fallback: local hash verification
         const localValid = await verifyPasswordLocally(password)
         if (localValid) {
-          // Can't fetch/drain offline, but cache the wrapping key now so the next
-          // online drain succeeds for the vault re-auth case.
           if (reason === 'vault' && storeUserId) {
             const vaultKeyP = ensureVaultExists(storeUserId, password)
               .then(() => deriveAndCacheVaultKey(password, storeUserId))
@@ -186,12 +167,10 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
         setError('Incorrect password (verified offline)')
         recordFailure()
       } else {
-        // Online but wrong password
         setError('Incorrect password')
         recordFailure()
       }
     } catch {
-      // Unexpected error — try offline fallback
       try {
         const localValid = await verifyPasswordLocally(password)
         if (localValid) {
@@ -205,7 +184,7 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           onUnlock()
           return
         }
-      } catch { /* ignore */ }
+      } catch { }
       setError('Unable to verify. Please try again.')
       recordFailure()
     } finally {
@@ -216,23 +195,15 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
 
   const handleForgotPassword = useCallback(() => {
     if (!isOnline || isPasswordRecovery) return
-    // Don't duplicate the reset UI here — hand the email to LoginScreen and sign
-    // out so its canonical email→reset-link flow takes over.
-    try { sessionStorage.setItem(FORGOT_PREFILL_KEY, email) } catch { /* ignore */ }
+    try { sessionStorage.setItem(FORGOT_PREFILL_KEY, email) } catch { }
     signOut()
   }, [email, isOnline, isPasswordRecovery, signOut])
 
-  // Full logout escape — for a different user (or the same user re-logging in
-  // fresh). signOut() clears user + localSession; handleSignedOut then unmounts
-  // every lock overlay and LockGate falls through to the LoginScreen. Works
-  // offline too (scope:'local' clears the stored session without a round-trip).
   const handleSwitchUser = useCallback(async () => {
     setSwitchingUser(true)
     try {
       await signOut()
     } catch {
-      // signOut is best-effort internally; if it threw, drop the dialog so the
-      // user isn't stuck on a spinner.
       setSwitchingUser(false)
       setShowSwitch(false)
     }
@@ -257,15 +228,12 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           subtitle={<span className="block truncate">{email}</span>}
         />
 
-        {/* Error */}
         <ErrorDisplay message={error} centered />
 
-        {/* Lockout */}
         {isLockedOut && (
           <ErrorDisplay type="warning" centered className="mb-4" message={<>Too many attempts. Try again in {lockoutRemaining}s</>} />
         )}
 
-        {/* Password form */}
         <form onSubmit={handleSubmit}>
           <div className={AUTH_CARD}>
             <PasswordInput
@@ -296,7 +264,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           </div>
         </form>
 
-        {/* Biometric unlock — available without a PIN for app-lock gates */}
         {biometricReady && !isLockedOut && (
           <button
             type="button"
@@ -308,9 +275,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           </button>
         )}
 
-        {/* Forgot password. Hidden mid-recovery: signing out there would burn the
-            single-use link the user already spent to get here, and requesting
-            another only lands back at this same lock. */}
         {isOnline && !isPasswordRecovery && (
           <button
             onClick={handleForgotPassword}
@@ -320,9 +284,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           </button>
         )}
 
-        {/* Device link — the only lane back in that needs neither the password nor
-            a PIN, and it is otherwise unreachable here: LoginScreen hosts the QR
-            but only renders once localSession is gone. */}
         {showLink ? (
           <div className="mt-4">
             <DeviceLinkQrView />
@@ -344,8 +305,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           </button>
         )}
 
-        {/* Change user — full sign-out back to the login screen. Always available
-            (works offline) for when a different person needs to sign in here. */}
         {!showLink && (
           <button
             type="button"
@@ -356,7 +315,6 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
           </button>
         )}
 
-        {/* Tip banner — only shown for inactivity/initial lock, not session-expired/vault */}
         {reason !== 'session-expired' && reason !== 'vault' && (
           <ErrorDisplay
             type="info"

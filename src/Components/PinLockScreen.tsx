@@ -24,7 +24,6 @@ import { usePinLockoutTimer } from '../Hooks/usePinLockoutTimer'
 
 interface PinLockScreenProps {
   onUnlock: () => void
-  /** Account on this device, for the escape hatches. Absent for a local-only lock. */
   email?: string
 }
 
@@ -53,7 +52,6 @@ export const PinLockScreen = ({ onUnlock, email }: PinLockScreenProps) => {
     }
   }, [])
 
-  // Check biometric availability on mount
   useEffect(() => {
     let cancelled = false
     async function check() {
@@ -65,7 +63,6 @@ export const PinLockScreen = ({ onUnlock, email }: PinLockScreenProps) => {
     return () => { cancelled = true }
   }, [])
 
-  // Auto-trigger biometric on mount
   useEffect(() => {
     if (!biometricReady || biometricAttempted.current) return
     biometricAttempted.current = true
@@ -89,9 +86,7 @@ export const PinLockScreen = ({ onUnlock, email }: PinLockScreenProps) => {
 
   const handleForgotPassword = useCallback(() => {
     if (!isOnline || !email || isPasswordRecovery) return
-    // Same handoff PasswordLockScreen uses: stash the email and sign out so
-    // LoginScreen's reset flow takes over.
-    try { sessionStorage.setItem(FORGOT_PREFILL_KEY, email) } catch { /* ignore */ }
+    try { sessionStorage.setItem(FORGOT_PREFILL_KEY, email) } catch { }
     signOut()
   }, [email, isOnline, isPasswordRecovery, signOut])
 
@@ -114,7 +109,6 @@ export const PinLockScreen = ({ onUnlock, email }: PinLockScreenProps) => {
         onUnlock()
       }
     } catch {
-      // User cancelled or biometric failed — fall back to PIN
     }
   }, [onUnlock])
 
@@ -184,7 +178,6 @@ export const PinLockScreen = ({ onUnlock, email }: PinLockScreenProps) => {
         subtitle={email ? <span className="block truncate">{email}</span> : undefined}
       />
 
-      {/* PIN Keypad */}
       <div className="w-[270px]">
         <PinKeypad
           onSubmit={handleSubmit}
@@ -197,10 +190,6 @@ export const PinLockScreen = ({ onUnlock, email }: PinLockScreenProps) => {
           extraContent={passwordForm}
         />
 
-        {/* Escapes. Without these a user who has forgotten both the PIN and the
-            password has no exit from this screen at all — the permanent lock asks
-            for the one credential they don't have. The device link is the only
-            lane that needs neither. */}
         {showLink ? (
           <div className="mt-6">
             <DeviceLinkQrView />

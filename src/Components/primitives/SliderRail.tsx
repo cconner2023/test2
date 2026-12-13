@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useRef, useState } from 'react'
+import { beginPointerDrag } from '@/Utilities/GestureUtils'
 
 const STOP_DEFAULT = 44
 export const THUMB = 40
@@ -34,9 +35,6 @@ interface SliderRailProps {
   className?: string
   tone?: 'glass' | 'bar'
   spacing?: number
-  /** Trailing control rendered INSIDE the rail shell, past a hairline, at the far
-   *  end of the track. Visually part of the island; mechanically outside it — it
-   *  is not a stop, and it swallows the pointer so a rail drag never starts on it. */
   trail?: ReactNode
 }
 
@@ -89,9 +87,9 @@ export function SliderRail({
   const stopAt = (p: number, ws: number) =>
     clamp(ws + clamp(Math.round((p - (PAD + TW / 2)) / STOP), 0, visibleCount - 1), 0, n - 1)
 
-  const gesture = useRef<{ pointerId: number; originClient: number; originP: number; ws: number; index: number } | null>(null)
+  const gesture = useRef<{ originClient: number; originP: number; ws: number; index: number } | null>(null)
 
-  const coord = (e: React.PointerEvent) => (horizontal ? e.clientX : e.clientY)
+  const coord = (x: number, y: number) => (horizontal ? x : y)
 
   const track = (p: number, ws: number) => {
     const index = stopAt(p, ws)
@@ -108,6 +106,31 @@ export function SliderRail({
     setDragWindow(null)
   }
 
+  const live = useRef({ move: (_x: number, _y: number) => {}, end: () => {}, cancel: () => {} })
+  live.current = {
+    move: (x, y) => {
+      const g = gesture.current
+      if (!g) return
+      const p = g.originP + (coord(x, y) - g.originClient)
+      if (p < PAD && g.ws > 0) g.ws -= 1
+      else if (p > trackLen - PAD && g.ws < maxWindow) g.ws += 1
+      g.index = track(p, g.ws)
+    },
+    end: () => {
+      const g = gesture.current
+      if (!g) return
+      endGesture()
+      pointerHandled.current = true
+      const target = stops[g.index]
+      if (target && (target.momentary || target.id !== activeId)) onSelect(target.id)
+    },
+    cancel: () => {
+      if (!gesture.current) return
+      endGesture()
+      pointerHandled.current = true
+    },
+  }
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return
     pointerHandled.current = false
@@ -118,35 +141,14 @@ export function SliderRail({
       p = centerAt(Number(hit.dataset.stopIndex) - ws)
     } else {
       const rect = e.currentTarget.getBoundingClientRect()
-      p = coord(e) - (horizontal ? rect.left : rect.top)
+      p = coord(e.clientX, e.clientY) - (horizontal ? rect.left : rect.top)
     }
-    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ }
-    gesture.current = { pointerId: e.pointerId, originClient: coord(e), originP: p, ws, index: track(p, ws) }
-  }
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    const g = gesture.current
-    if (!g || e.pointerId !== g.pointerId) return
-    const p = g.originP + (coord(e) - g.originClient)
-    if (p < PAD && g.ws > 0) g.ws -= 1
-    else if (p > trackLen - PAD && g.ws < maxWindow) g.ws += 1
-    g.index = track(p, g.ws)
-  }
-
-  const onPointerUp = (e: React.PointerEvent) => {
-    const g = gesture.current
-    if (!g || e.pointerId !== g.pointerId) return
-    endGesture()
-    pointerHandled.current = true
-    const target = stops[g.index]
-    if (target && (target.momentary || target.id !== activeId)) onSelect(target.id)
-  }
-
-  const onPointerCancel = (e: React.PointerEvent) => {
-    const g = gesture.current
-    if (!g || e.pointerId !== g.pointerId) return
-    endGesture()
-    pointerHandled.current = true
+    gesture.current = { originClient: coord(e.clientX, e.clientY), originP: p, ws, index: track(p, ws) }
+    beginPointerDrag(e, {
+      onMove: (x, y) => live.current.move(x, y),
+      onEnd: () => live.current.end(),
+      onCancel: () => live.current.cancel(),
+    })
   }
 
   const trailGap = 2 * PAD
@@ -177,10 +179,6 @@ export function SliderRail({
     <div
       ref={trackRef}
       onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      onLostPointerCapture={onPointerCancel}
       role={role}
       aria-label={label}
       {...(role === 'slider'

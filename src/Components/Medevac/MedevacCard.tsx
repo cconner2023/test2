@@ -17,7 +17,6 @@ export type MedevacLine = 'l1' | 'l2' | 'l3' | 'l4' | 'l5' | 'l6' | 'l7' | 'l8' 
 
 interface MedevacCardProps {
   data: MedevacRequest
-  /** When provided, each line row becomes tappable and emits the line key + bounding rect for editor anchoring. */
   onLineClick?: (line: MedevacLine, rect: DOMRect) => void
   lockedLines?: MedevacLine[]
 }
@@ -46,7 +45,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
   const labelCx = 'text-[9pt] font-semibold text-tertiary tracking-widest uppercase shrink-0'
   const valueCx = `font-medium text-primary text-right ${isMobile ? 'text-sm' : 'text-[10pt]'}`
 
-  // "1A, 2C" precedence summary
   const l3Summary = (['A','B','C','D','E'] as const)
     .filter(p => (data.l3[p] ?? 0) > 0)
     .map(p => `${data.l3[p]}${p}`)
@@ -63,7 +61,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </div>
       )}
 
-      {/* Line 1 */}
       <div className={rowCx('l1')} {...rowProps('l1')}>
         <span className={labelCx}>L1 Pickup</span>
         <div className="text-right">
@@ -72,7 +69,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </div>
       </div>
 
-      {/* Line 2 */}
       <div className={rowCx('l2')} {...rowProps('l2')}>
         <span className={labelCx}>L2 Radio</span>
         <p className={valueCx}>
@@ -80,19 +76,16 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </p>
       </div>
 
-      {/* Line 3 */}
       <div className={rowCx('l3')} {...rowProps('l3')}>
         <span className={labelCx}>L3 Patients ({total})</span>
         <p className={valueCx}>{l3Summary}</p>
       </div>
 
-      {/* Line 4 */}
       <div className={rowCx('l4')} {...rowProps('l4')}>
         <span className={labelCx}>L4 Equipment</span>
         <p className={valueCx}>{data.l4.map(e => `${e} — ${MEDEVAC_EQUIPMENT_LABELS[e]}`).join(', ')}</p>
       </div>
 
-      {/* Line 5 */}
       <div className={rowCx('l5')} {...rowProps('l5')}>
         <span className={labelCx}>L5 Type</span>
         <p className={valueCx}>
@@ -100,7 +93,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </p>
       </div>
 
-      {/* Line 6 */}
       {data.mode === 'peacetime' ? (
         <div className={rowCx('l6')} {...rowProps('l6')}>
           <span className={labelCx}>L6 Wounds</span>
@@ -120,7 +112,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </div>
       )}
 
-      {/* Line 7 */}
       <div className={rowCx('l7')} {...rowProps('l7')}>
         <span className={labelCx}>L7 Marking</span>
         <div className="text-right">
@@ -134,7 +125,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </div>
       </div>
 
-      {/* Line 8 */}
       <div className={rowCx('l8')} {...rowProps('l8')}>
         <span className={labelCx}>L8 Nationality</span>
         <p className={`${valueCx} max-w-[55%]`}>
@@ -145,7 +135,6 @@ export function MedevacCard({ data, onLineClick, lockedLines }: MedevacCardProps
         </p>
       </div>
 
-      {/* Line 9 */}
       <div className={rowCx('l9')} {...rowProps('l9')}>
         <span className={labelCx}>{data.mode === 'peacetime' ? 'L9 Terrain' : 'L9 NBC'}</span>
         {data.mode === 'peacetime'

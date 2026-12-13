@@ -1176,7 +1176,7 @@ export const UserGuide: GuideChapter[] = [
                 blocks: [
                     { kind: 'image', src: 'property-hand-receipt.png', srcMobile: 'property-hand-receipt-mobile.png', alt: 'Authorized items hand receipt', caption: 'The primary hand receipt.', side: 'left' },
                     { kind: 'p', text: 'The property book also tracks what you are accountable for: what you are authorized, what you hold, and who has signed for it.' },
-                    { kind: 'p', text: 'Two rows carry this, both sitting just above Zones in the location list: Cluster Hand Receipt and Cluster Shortages. On a computer they are in the left rail. On a phone, tap the Locations pill first.' },
+                    { kind: 'p', text: 'One row carries this, sitting just above Zones in the location list: Cluster Hand Receipt. On a computer it is in the left rail. On a phone, tap the Locations pill first.' },
                 ],
                 subsections: [
                     {
@@ -1185,7 +1185,7 @@ export const UserGuide: GuideChapter[] = [
                         blocks: [
                             { kind: 'p', text: 'This list is your hand receipt: the LINs you are signed for, and under each one the items that make it up. You build it yourself. There is no catalog to sync.' },
                             { kind: 'steps', items: [
-                                'Tap the Cluster Hand Receipt row. The pane is titled Authorized items.',
+                                'Tap the Cluster Hand Receipt row. The pane is titled Authorized items, with All and Short tabs across the top.',
                                 'Tap Add authorized item.',
                                 'Pick the LIN. With none yet, choose "+ New LIN (top-level)" and give it a Set name and a LIN number. A LIN is a header, not a counted item.',
                                 'With a LIN picked, fill the component: Component role (Tourniquet, say), Product name (CAT), Material/NSN, and Authorized qty (BOM).',
@@ -1200,22 +1200,22 @@ export const UserGuide: GuideChapter[] = [
                     },
                     {
                         id: 'property-shortages',
-                        title: 'Shortages',
+                        title: 'Shortages (the Short tab)',
                         blocks: [
                             { kind: 'image', src: 'property-shortages.png', srcMobile: 'property-shortages-mobile.png', alt: 'Shortages report', caption: 'Shortages by LIN.', side: 'right' },
-                            { kind: 'p', text: 'Shortages is authorized minus on-hand, grouped under each LIN.' },
+                            { kind: 'p', text: 'Short is the same hand receipt narrowed to authorized minus on-hand.' },
                             { kind: 'steps', items: [
-                                'Tap the Cluster Shortages row, just below the hand receipt. The pane is titled Shortages.',
-                                'Each group header is a LIN. Each row under it is a short line, with the gap on the right.',
-                                'Tap a row to find the stock you do hold on the map.',
-                                'Tap the download button in the header for the DA 2062 shortage annex.',
+                                'Open the Cluster Hand Receipt and tap the Short tab.',
+                                'Each group header is a LIN, now carrying the total gap instead of its fill bar. Each row under it is a short line, with its own gap on the right.',
+                                'Tap a row for its detail; the On hand section there lists the stock you do hold, and each entry taps through to the map.',
+                                'Tap the annex button in the header for the DA 2062 shortage annex.',
                             ] },
                             { kind: 'list', items: [
                                 'A line is short when on-hand falls below authorized. An item with no authorized quantity is never short.',
                                 'Staging an item for turn-in counts it as zero on hand, so the shortage appears immediately.',
                                 'Biggest gap sorts first. Items with no LIN group under Custom.',
                             ] },
-                            { kind: 'note', text: '"No authorized quantities yet" means nothing is authorized. Build the hand receipt, or import a CSV with a Quantity Authorized column.' },
+                            { kind: 'note', text: '"Fully stocked" means nothing is short. With nothing authorized at all, the hand receipt is empty — build it, or import a CSV with a Quantity Authorized column.' },
                         ],
                     },
                     {

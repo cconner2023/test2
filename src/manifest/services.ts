@@ -1,12 +1,5 @@
-/**
- * Service Manifest — Every lib/ service, the tables/IDB it touches,
- * and its public API surface.
- *
- * Organized by domain: core, property, calendar, signal, lora, webrtc, crypto, util.
- */
 
 export const services = {
-  // ─── Core ──────────────────────────────────────────────────────
   authService: {
     path: 'lib/authService.ts',
     tables: { reads: ['profiles', 'clinics'], writes: ['profiles'] },
@@ -58,7 +51,6 @@ export const services = {
     exports: ['generateInvite', 'redeemInvite', 'getInvites', 'getAssociatedClinicCode'],
   },
 
-  // ─── Training ──────────────────────────────────────────────────
   trainingService: {
     path: 'lib/trainingService.ts',
     tables: { reads: ['training_completions'], writes: ['training_completions'] },
@@ -67,7 +59,6 @@ export const services = {
               'fetchTrainingCompletions', 'deleteTrainingCompletion'],
   },
 
-  // ─── Property ──────────────────────────────────────────────────
   propertyService: {
     path: 'lib/propertyService.ts',
     tables: { reads: [], writes: [] },
@@ -85,7 +76,6 @@ export const services = {
     exports: ['buildTagIndex', 'findLCA', 'traceCompositeOutline'],
   },
 
-  // ─── Calendar ──────────────────────────────────────────────────
   calendarEventStore: {
     path: 'lib/calendarEventStore.ts',
     tables: { reads: [], writes: [] },
@@ -106,7 +96,6 @@ export const services = {
     exports: ['exportCalendarToICS', 'exportCalendarToJSON'],
   },
 
-  // ─── Map ───────────────────────────────────────────────────────
   mapOverlayService: {
     path: 'lib/mapOverlayService.ts',
     tables: { reads: [], writes: [] },
@@ -129,7 +118,6 @@ export const services = {
               'clearAllPendingOverlaySends'],
   },
 
-  // ─── Offline Sync ──────────────────────────────────────────────
   offlineDb: {
     path: 'lib/offlineDb.ts',
     tables: { reads: [], writes: [] },
@@ -152,7 +140,6 @@ export const services = {
     exports: ['processSyncQueue', 'isOnline', 'resetFailedItems', 'cleanupSyncedItems', 'retryFailedItems'],
   },
 
-  // ─── Session / Activity ────────────────────────────────────────
   activityHeartbeat: {
     path: 'lib/activityHeartbeat.ts',
     tables: { reads: [], writes: ['profiles', 'user_devices'] },
@@ -190,7 +177,6 @@ export const services = {
     exports: ['isPushSupported', 'subscribeToPush', 'unsubscribeFromPush'],
   },
 
-  // ─── Crypto ────────────────────────────────────────────────────
   cryptoService: {
     path: 'lib/cryptoService.ts',
     tables: { reads: ['clinics', 'app_keys'], writes: [] },
@@ -201,7 +187,6 @@ export const services = {
               'rotateClinicKey', 'clearKeyCache'],
   },
 
-  // ─── Signal Protocol ──────────────────────────────────────────
   'signal/signalService': {
     path: 'lib/signal/signalService.ts',
     tables: { reads: ['signal_key_bundles'], writes: ['user_devices', 'signal_key_bundles'] },
@@ -293,7 +278,6 @@ export const services = {
     exports: ['fetchOwnDevicesWithRole'],
   },
 
-  // ─── LoRa Mesh ────────────────────────────────────────────────
   'lora/loraDb': {
     path: 'lib/lora/loraDb.ts',
     tables: { reads: [], writes: [] },
@@ -320,7 +304,6 @@ export const services = {
     exports: ['scanForDevices', 'connectToDevice', 'sendMessage', 'receiveMessage'],
   },
 
-  // ─── WebRTC ────────────────────────────────────────────────────
   'webrtc/callSignalBus': {
     path: 'lib/webrtc/callSignalBus.ts',
     tables: { reads: [], writes: [] },
@@ -336,7 +319,6 @@ export const services = {
               'setMute', 'setVideoEnabled'],
   },
 
-  // ─── Caching ───────────────────────────────────────────────────
   clinicInviteCache: {
     path: 'lib/clinicInviteCache.ts',
     tables: { reads: [], writes: [] },
@@ -356,7 +338,6 @@ export const services = {
     exports: ['clearServiceWorkerCaches', 'clearAllCaches'],
   },
 
-  // ─── Utilities ─────────────────────────────────────────────────
   supabase: {
     path: 'lib/supabase.ts',
     tables: { reads: ['profiles'], writes: [] },

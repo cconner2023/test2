@@ -1,7 +1,8 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import { Copy, Swords } from 'lucide-react'
 import { MedevacCard, type MedevacLine } from '../Medevac/MedevacCard'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { Section } from '@/Components/primitives/Section'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useTC3Store } from '../../stores/useTC3Store'
 import {
@@ -88,14 +89,12 @@ export const TC3NineLine = memo(function TC3NineLine({ card, scope = 'card' }: T
   }, [])
 
   const handleL3Grow = useCallback((delta: number) => {
-    // L3 grew by delta — top up MASCAL queue with blanks if total now exceeds existing cards.
     const needed = (sessionCards.length + delta) - sessionCards.length
     if (needed > 0) pushBlankCasualties(needed)
   }, [sessionCards.length, pushBlankCasualties])
 
   if (sessionCards.length === 0) return null
 
-  // Detect L3 < session size for warning
   const l3Total = (['A','B','C','D','E'] as const).reduce((s, p) => s + (projection.l3[p] ?? 0), 0)
   const undercount = l3Total > 0 && l3Total < sessionCards.length
 
@@ -113,16 +112,20 @@ export const TC3NineLine = memo(function TC3NineLine({ card, scope = 'card' }: T
   ]
 
   return (
-    <div className="relative">
-      <MedevacCard data={projection} onLineClick={handleLineClick} lockedLines={lockedLines} />
+    <>
+      <Section
+        title="9-Line MEDEVAC"
+        className=""
+        action={<SectionMenu items={cornerItems} label="9-Line actions" />}
+      >
+        <MedevacCard data={projection} onLineClick={handleLineClick} lockedLines={lockedLines} />
 
-      {undercount && (
-        <p className="mt-2 text-[9pt] text-themeyellow px-3">
-          L3 total ({l3Total}) is below the casualty count ({sessionCards.length}). Untriaged casualties aren't counted.
-        </p>
-      )}
-
-      <OverlayActionMenu items={cornerItems} shadow="sm" />
+        {undercount && (
+          <p className="mt-2 text-[9pt] text-themeyellow px-3">
+            L3 total ({l3Total}) is below the casualty count ({sessionCards.length}). Untriaged casualties aren't counted.
+          </p>
+        )}
+      </Section>
 
       <TC3NineLineEditor
         isOpen={editorLine !== null}
@@ -132,6 +135,6 @@ export const TC3NineLine = memo(function TC3NineLine({ card, scope = 'card' }: T
         onL3GrowDelta={handleL3Grow}
         onClose={handleClose}
       />
-    </div>
+    </>
   )
 })

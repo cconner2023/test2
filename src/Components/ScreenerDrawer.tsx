@@ -24,8 +24,6 @@ export function ScreenerDrawer({
     onComplete,
     onClose,
 }: ScreenerDrawerProps) {
-    // The parent closes this drawer by unmounting it, so on desktop play the
-    // slide-out first; otherwise the panel vanishes before the content returns.
     const isMobile = useIsMobile();
     const [isVisible, setIsVisible] = useState(true);
     const closeAfterSlide = useCallback((finish: () => void) => {
@@ -40,13 +38,10 @@ export function ScreenerDrawer({
     const ext = screenerConfig.conditionalExtension;
     const extendedScreener = ext?.screener;
 
-    // Determine if we're restoring an extended (PHQ-9) state
     const restoringExtended = initialCompletedId === extendedScreener?.id;
 
-    // Responses for the base screener questions
     const [baseResponses, setBaseResponses] = useState<(number | null)[]>(() => {
         if (restoringExtended && initialResponses) {
-            // Restore the carried-over portion for base questions
             return screenerConfig.questions.map((_, i) => initialResponses[i] ?? null);
         }
         if (initialResponses && initialCompletedId === screenerConfig.id) {
@@ -55,7 +50,6 @@ export function ScreenerDrawer({
         return screenerConfig.questions.map(() => null);
     });
 
-    // Responses for extended screener questions (e.g. PHQ-9 questions 3-9)
     const [extResponses, setExtResponses] = useState<(number | null)[]>(() => {
         if (restoringExtended && initialResponses && extendedScreener && ext) {
             const extQuestions = extendedScreener.questions.slice(ext.carryOverQuestions);
@@ -67,19 +61,16 @@ export function ScreenerDrawer({
         return [];
     });
 
-    // Follow-up response (GAD-7 difficulty question)
     const [followUpIdx, setFollowUpIdx] = useState<number | null>(
         initialFollowUp !== undefined ? initialFollowUp : null
     );
 
-    // Random word list selection (MACE 2)
     const [selectedListIdx] = useState(() => {
         if (!screenerConfig.wordLists?.length) return 0;
         return Math.floor(Math.random() * screenerConfig.wordLists.length);
     });
     const selectedList: ScreenerWordList | undefined = screenerConfig.wordLists?.[selectedListIdx];
 
-    // Compute base score (only scored questions)
     const baseScore = useMemo(
         () => baseResponses.reduce<number>((sum, v, i) => {
             const q = screenerConfig.questions[i];
@@ -89,21 +80,17 @@ export function ScreenerDrawer({
         [baseResponses, screenerConfig.questions],
     );
 
-    // Should we show the extended screener?
     const showExtension = ext && baseScore >= ext.threshold;
 
-    // Compute extended score (full PHQ-9 = base + extension)
     const extScore = useMemo(() => {
         if (!showExtension) return 0;
         return baseScore + extResponses.reduce<number>((sum, v) => sum + (v ?? 0), 0);
     }, [showExtension, baseScore, extResponses]);
 
-    // Determine active screener for interpretation
     const activeScreener = showExtension && extendedScreener ? extendedScreener : screenerConfig;
     const activeScore = showExtension ? extScore : baseScore;
     const maxScore = getScreenerMaxScore(activeScreener);
 
-    // Gate logic (MACE 2 concussion screening)
     const gate = screenerConfig.gate;
     const gateOpen = useMemo(() => {
         if (!gate) return true;
@@ -112,7 +99,6 @@ export function ScreenerDrawer({
         return required && anyOf;
     }, [gate, baseResponses]);
 
-    // Has the gate been evaluated? (required question answered)
     const gateEvaluated = !gate || baseResponses[gate.requiredIndex] !== null;
 
     const interpretation = useMemo(
@@ -122,7 +108,6 @@ export function ScreenerDrawer({
         [activeScreener.interpretations, activeScore],
     );
 
-    // Check if all questions are answered
     const baseComplete = baseResponses.every((v, i) => {
         const q = screenerConfig.questions[i];
         if (!q) return true;
@@ -163,7 +148,6 @@ export function ScreenerDrawer({
         if (!allComplete) return;
 
         if (showExtension && extendedScreener && ext) {
-            // Return full PHQ-9 responses (base + extension)
             const fullResponses = [
                 ...baseResponses.map(v => v ?? 0),
                 ...extResponses.map(v => v ?? 0),
@@ -188,12 +172,10 @@ export function ScreenerDrawer({
             desktopSize="half"
         >
             <div>
-                {/* Instruction */}
                 <p className="text-[10pt] text-secondary py-3 border-b border-tertiary/10">
                     {screenerConfig.instruction}
                 </p>
 
-                {/* Score summary bar — hidden during pre-gate section for gated screeners */}
                 {(!gate || gateOpen) && (
                     <div className="sticky top-0 z-10 bg-themewhite py-2 flex items-center justify-between border-b border-tertiary/10">
                         <div className="text-sm font-medium text-primary">
@@ -214,15 +196,12 @@ export function ScreenerDrawer({
                     </div>
                 )}
 
-                {/* Questions */}
                 <div className="mt-3">
                     {screenerConfig.questions.map((q, qIdx) => {
-                        // Hide gated questions when gate is closed
                         if (gate && !gateOpen && qIdx >= gate.gatedFromIndex) return null;
 
                         return (
                             <div key={qIdx}>
-                                {/* Section header */}
                                 {q.sectionHeader && (
                                     <div className="flex items-center gap-2 mt-4 mb-2 px-1">
                                         <div className="h-px flex-1 bg-tertiary/15" />
@@ -233,7 +212,6 @@ export function ScreenerDrawer({
                                     </div>
                                 )}
 
-                                {/* Info type — instructional text + optional dynamic content */}
                                 {q.type === 'info' && (
                                     <div className="px-1 py-2">
                                         <p className="text-[9pt] text-secondary leading-relaxed">
@@ -245,7 +223,6 @@ export function ScreenerDrawer({
                                     </div>
                                 )}
 
-                                {/* Check type — multi-select chips */}
                                 {q.type === 'check' && (
                                     <div className="py-2 px-1">
                                         <p className="text-[10pt] text-primary mb-1.5">{q.text}</p>
@@ -271,7 +248,6 @@ export function ScreenerDrawer({
                                     </div>
                                 )}
 
-                                {/* Scale type (default) — existing QuestionRow */}
                                 {q.type !== 'info' && q.type !== 'check' && (
                                     <QuestionRow
                                         index={qIdx + 1}
@@ -282,7 +258,6 @@ export function ScreenerDrawer({
                                     />
                                 )}
 
-                                {/* Gate banner — rendered right after the last pre-gate question */}
                                 {gate && qIdx === gate.gatedFromIndex - 1 && gateEvaluated && (
                                     <ErrorDisplay
                                         type={gateOpen ? 'success' : 'warning'}
@@ -297,7 +272,6 @@ export function ScreenerDrawer({
                     })}
                 </div>
 
-                {/* Conditional extension (PHQ-2 → PHQ-9) */}
                 {showExtension && extendedScreener && ext && (
                     <div className="mt-4 animate-cardAppearIn">
                         <div className="flex items-center gap-2 mb-2 px-1">
@@ -322,7 +296,6 @@ export function ScreenerDrawer({
                     </div>
                 )}
 
-                {/* Follow-up question (GAD-7 difficulty) */}
                 {screenerConfig.followUp && (
                     <div className="mt-4 pt-3 border-t border-tertiary/10">
                         <p className="text-[10pt] text-secondary mb-2">
@@ -347,7 +320,6 @@ export function ScreenerDrawer({
                     </div>
                 )}
 
-                {/* Complete button */}
                 <button
                     onClick={handleComplete}
                     disabled={!allComplete}
@@ -364,9 +336,6 @@ export function ScreenerDrawer({
     );
 }
 
-// ---------------------------------------------------------------------------
-// QuestionRow — single screener question with Likert buttons
-// ---------------------------------------------------------------------------
 
 export function QuestionRow({
     index,
@@ -408,9 +377,6 @@ export function QuestionRow({
     );
 }
 
-// ---------------------------------------------------------------------------
-// WordListContent — renders dynamic word list / digit string content
-// ---------------------------------------------------------------------------
 
 export function WordListContent({ type, wordList }: { type: string; wordList: ScreenerWordList }) {
     if (type === 'wordList') {

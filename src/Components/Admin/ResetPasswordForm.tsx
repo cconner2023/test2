@@ -1,60 +1,43 @@
-import { Check, X } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { PasswordInput } from '@/Components/primitives/FormInputs'
-import { ActionPill } from '@/Components/primitives/ActionPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PASSWORD_RULES } from '../../lib/constants'
 
 interface ResetPasswordFormProps {
   value: string
   onChange: (value: string) => void
-  onSubmit: () => void
-  onCancel: () => void
-  processing?: boolean
-  /** Override the minimum password length — defaults to 12 to match adminService. */
   minLength?: number
 }
 
-export function ResetPasswordForm({
-  value,
-  onChange,
-  onSubmit,
-  onCancel,
-  processing,
-  minLength = 12,
-}: ResetPasswordFormProps) {
-  const tooShort = value.length > 0 && value.length < minLength
-  const canSubmit = !processing && value.length >= minLength
-
+export function PasswordRulesList({ value }: { value: string }) {
   return (
-    <div className="bg-tertiary/5" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center">
-        <div className="flex-1 min-w-0">
-          <PasswordInput
-            value={value}
-            onChange={onChange}
-            placeholder={`New password (min ${minLength} chars)`}
-            hint={tooShort ? `Minimum ${minLength} characters.` : undefined}
-          />
-        </div>
-        <div
-          className="grid pr-2 transition-[grid-template-columns,opacity] duration-300 ease-out"
-          style={{
-            gridTemplateColumns: value.trim() ? '1fr' : '0fr',
-            opacity: value.trim() ? 1 : 0,
-          }}
-        >
-          <div className="overflow-hidden">
-            <ActionPill shadow="sm">
-              <ActionButton icon={X} label="Cancel" onClick={onCancel} />
-              <ActionButton
-                icon={Check}
-                label="Reset password"
-                variant={canSubmit ? 'success' : 'disabled'}
-                onClick={onSubmit}
-              />
-            </ActionPill>
-          </div>
-        </div>
+    <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+      {PASSWORD_RULES.map((rule) => {
+        const met = rule.test(value)
+        return (
+          <li
+            key={rule.label}
+            className={`flex items-center gap-1.5 text-[9pt] transition-colors ${met ? 'text-themegreen' : 'text-tertiary'}`}
+          >
+            <Check size={12} className={`shrink-0 transition-opacity ${met ? 'opacity-100' : 'opacity-30'}`} />
+            {rule.label}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function ResetPasswordForm({ value, onChange, minLength = 12 }: ResetPasswordFormProps) {
+  return (
+    <>
+      <PasswordInput
+        value={value}
+        onChange={onChange}
+        placeholder={`New password (min ${minLength} chars)`}
+      />
+      <div className="px-4 pt-3">
+        <PasswordRulesList value={value} />
       </div>
-    </div>
+    </>
   )
 }

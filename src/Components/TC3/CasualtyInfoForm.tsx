@@ -36,10 +36,6 @@ const EMPTY_CASUALTY = {
   dateTimeOfInjury: '', dateTimeOfTreatment: '',
 }
 
-// Card presents once ANY user-entered field is set (sex/bloodType are excluded —
-// they default to M / A+ and would otherwise force the card to always show). DTG
-// auto-populates on open, so accepting a fresh card surfaces it even before a name
-// is typed — the medic can fill the blanks later.
 function hasData(c: typeof EMPTY_CASUALTY) {
   return !!(
     c.lastName || c.firstName || c.battleRosterNo ||
@@ -115,14 +111,12 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
 
   return (
     <div>
-      {/* ── Section header ── */}
       <div className="mb-2">
         <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider">
           Casualty Information
         </p>
       </div>
 
-      {/* ── Section card ── */}
       {populated ? (
         <button
           type="button"
@@ -177,7 +171,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
         />
       )}
 
-      {/* ── Edit popover ── */}
       <TC3EditorSurface
         isOpen={popoverVisible}
         onClose={() => setPopoverVisible(false)}
@@ -218,7 +211,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
               </ChipBar>
             </div>
 
-            {/* Name */}
             <div className="flex items-stretch border-b border-primary/6">
               <div className="flex-1 min-w-0">
                 <TextInput
@@ -236,14 +228,12 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
               </div>
             </div>
 
-            {/* Battle Roster */}
             <TextInput
               value={draft.battleRosterNo}
               onChange={(v) => updateDraft({ battleRosterNo: v })}
               placeholder="Battle roster no."
             />
 
-            {/* Sex */}
             <div className="px-4 py-3 border-b border-primary/6">
               <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Sex</span>
               <ChipBar className="mt-1.5">
@@ -260,7 +250,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
               </ChipBar>
             </div>
 
-            {/* Blood Type */}
             <div className="px-4 py-3 border-b border-primary/6">
               <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Blood Type</span>
               <ChipBar className="mt-1.5">
@@ -277,7 +266,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
               </ChipBar>
             </div>
 
-            {/* Unit + Service */}
             <div className="flex items-stretch border-b border-primary/6">
               <div className="flex-1 min-w-0">
                 <TextInput
@@ -295,14 +283,12 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
               </div>
             </div>
 
-            {/* Allergies */}
             <TextInput
               value={draft.allergies}
               onChange={(v) => updateDraft({ allergies: v })}
               placeholder="Allergies (NKDA if none)"
             />
 
-            {/* DTG Injury */}
             <div className="flex items-stretch border-b border-primary/6">
               <div className="flex-1 min-w-0">
                 <DatePickerInput
@@ -326,7 +312,6 @@ export const CasualtyInfoForm = memo(function CasualtyInfoForm() {
               </div>
             </div>
 
-            {/* DTG Treatment */}
             <div className="flex items-stretch">
               <div className="flex-1 min-w-0">
                 <DatePickerInput

@@ -17,13 +17,13 @@ function readPersisted(): void {
     if (typeof parsed.offsetMs !== 'number' || !Number.isFinite(parsed.offsetMs)) return
     if (typeof parsed.at !== 'number' || Date.now() - parsed.at > PERSIST_MAX_AGE_MS) return
     offsetMs = parsed.offsetMs
-  } catch { /* storage unavailable or malformed */ }
+  } catch { }
 }
 
 function persist(): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ offsetMs, at: Date.now() }))
-  } catch { /* storage unavailable */ }
+  } catch { }
 }
 
 if (typeof localStorage !== 'undefined') readPersisted()

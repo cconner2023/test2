@@ -1,11 +1,3 @@
-/**
- * On-call ring bus — decouples the Signal decrypt path from the on-call call
- * orchestrator (mirrors callSignalBus.ts). The inbound ring rides SYSTEM-authored
- * `oncall-ring` / `oncall-ring-cancel` plaintext system messages; decryptRow /
- * drainSystemInbox emit them here and useOncall subscribes. The live ring is NOT
- * stored as a chat card — only the resolved `oncall-call` message is. Plain
- * in-memory pub/sub: imports nothing from `src/lib/signal/*`.
- */
 
 export type OncallRingEvent =
   | {
@@ -31,7 +23,6 @@ export function emitOncallRing(e: OncallRingEvent): void {
     try {
       l(e)
     } catch {
-      // a listener throwing must not break delivery to the others
     }
   }
 }

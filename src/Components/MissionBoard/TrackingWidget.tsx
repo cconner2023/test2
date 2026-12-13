@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
-import { MoreHorizontal, Plus } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { MoreHorizontal } from 'lucide-react'
 import { useTrackingBoardData } from '../../Hooks/useTrackingBoardData'
 import { useTrackingWrite } from '../../Hooks/useTrackingWrite'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -7,24 +7,22 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { useCalendarStore } from '../../stores/useCalendarStore'
 import {
   boardEntries, sinceAt, isComplete, moveData, transitData, placeLabel, destinationLabel,
+  tintFor, buildTrackingMenuItems,
   type TrackingEntry,
 } from '../TrackingBoard/trackingModel'
-import { tintFor, buildTrackingMenuItems } from '../TrackingBoard/TrackingBoardPanel'
 import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
+import { toDateKey } from '../../Utilities/dates'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { ActionPill } from '@/Components/primitives/ActionPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 
 const ROW_LIMIT = 5
+const DAY_WATCH_MS = 60_000
 
 const CLONE_W = 240
 const CLONE_H = 52
 
-/** Re-center a fixed clone box on the pressed pill and clamp to the viewport —
- *  the pills are too narrow to lift as themselves (week-view idiom). */
 function cloneAnchor(r: DOMRect): DOMRect {
   const left = Math.max(12, Math.min(r.left + r.width / 2 - CLONE_W / 2, window.innerWidth - CLONE_W - 12))
   const top = Math.max(12, Math.min(r.top, window.innerHeight - CLONE_H - 80))
@@ -38,17 +36,9 @@ function stamp(at: number, todayStart: number): string {
     : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
-/**
- * Mission overview: Tracking Board at a glance. One stack, newest activity
- * first: every open BRN plus those completed today. Tap a BRN = open it in the
- * drawer; long-press / right-click = the board's card menu (Open, Edit, Move,
- * Send, Delete). Open / Edit deep-link into the drawer; moves write in place.
- * BRNs only, never comments: same on-device data the board already shows.
- */
 export function TrackingWidget() {
   const setShowTrackingBoardDrawer = useNavigationStore(s => s.setShowTrackingBoardDrawer)
   const openTrackingEntry = useNavigationStore(s => s.openTrackingEntry)
-  const openTrackingCheckIn = useNavigationStore(s => s.openTrackingCheckIn)
   const open = () => setShowTrackingBoardDrawer(true)
   const { viewerId, originFilter, net, events } = useTrackingBoardData(true)
   const calendarHydrated = useCalendarStore(s => s.hydrated)
@@ -60,8 +50,18 @@ export function TrackingWidget() {
   const [menu, setMenu] = useState<{ entry: TrackingEntry; rect: DOMRect } | null>(null)
   const [ellipsisMenu, setEllipsisMenu] = useState<{ entry: TrackingEntry; rect: DOMRect } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<TrackingEntry | null>(null)
-  // Expiry clock, read once per mount (the home screen remounts often).
-  const [now] = useState(Date.now)
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    let dayKey = toDateKey(new Date())
+    const watch = setInterval(() => {
+      const nextKey = toDateKey(new Date())
+      if (nextKey === dayKey) return
+      dayKey = nextKey
+      setNow(Date.now())
+    }, DAY_WATCH_MS)
+    return () => clearInterval(watch)
+  }, [])
 
   const todayStart = useMemo(() => new Date(now).setHours(0, 0, 0, 0), [now])
   const rows = useMemo(() =>
@@ -73,7 +73,6 @@ export function TrackingWidget() {
   const total = rows.length
   const shown = rows.slice(0, ROW_LIMIT)
   const extra = total - shown.length
-  const action = { icon: Plus, label: 'Check in', onClick: openTrackingCheckIn }
 
   const menuItems = (e: TrackingEntry) => buildTrackingMenuItems(e, {
     onEdit: x => openTrackingEntry(x.id),
@@ -86,11 +85,11 @@ export function TrackingWidget() {
 
   if (total === 0) {
     if (!calendarHydrated) return <SkeletonRows count={2} variant="text" />
-    return <EmptyState title="No patients on the board" action={action} bordered={false} />
+    return <EmptyState title="No current items" bordered={false} />
   }
 
   return (
-    <div className="relative">
+    <div>
       <div className="divide-y divide-themeblue3/8">
         {shown.map(e => (
           <div key={e.id} className="flex items-center">
@@ -123,9 +122,6 @@ export function TrackingWidget() {
           +{extra} more
         </button>
       )}
-      <ActionPill shadow="sm" placement="overlay">
-        <ActionButton icon={action.icon} label={action.label} onClick={action.onClick} />
-      </ActionPill>
       <AnchoredMenu
         isOpen={!!menu}
         anchorRect={menu?.rect ?? null}

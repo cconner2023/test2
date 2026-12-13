@@ -1,17 +1,3 @@
-/**
- * Ingest a note-blocks bundle (text templates / order sets / plan tags) into the
- * receiver's OWN blocks, with content-level duplicate checking. Used by both the
- * chat shared-bundle menu (useSharedObjectActions) and the settings file import.
- *
- * Dedup keys: text expander by `abbr` (case-insensitive), order set by `name`
- * (case-insensitive — and ids are reminted so a copy never collides on id), tags
- * by exact string. Colliding items are SKIPPED, never overwritten — the caller
- * surfaces the counts ("Added 4, skipped 1"). NO PHI: these blocks are
- * operational text only, which is why they travel as a plain frozen value.
- *
- * Two scopes: 'personal' writes the profile (every user); 'clinic' writes the
- * receiver's HOME clinic content (supervisor-gated by the caller).
- */
 
 import { useCallback } from 'react'
 import { useAuthStore } from '../stores/useAuthStore'
@@ -60,8 +46,6 @@ function mergeOrderSets(existing: PlanOrderSet[], incoming: PlanOrderSet[]): { n
     if (!key) { skipped++; continue }
     if (seen.has(key)) { skipped++; continue }
     seen.add(key)
-    // Remint id — the incoming id is from the sender's namespace and could
-    // collide with a local set; name is the identity that matters here.
     additions.push({ ...s, id: crypto.randomUUID() })
   }
   return { next: [...existing, ...additions], added: additions.length, skipped }
@@ -94,7 +78,6 @@ function mergeOrderTags(existing: PlanOrderTags, incoming: PlanOrderTags): { nex
   return { next, added, skipped }
 }
 
-/** Merge a bundle into one cluster's content: the patch to write + counts. */
 function mergeClinicContent(c: Pick<ClinicNoteContent, 'textExpanders' | 'planOrderSets' | 'planOrderTags' | 'planInstructionTags'>, bundle: NoteBlocksBundle) {
   const exp = mergeExpanders(c.textExpanders ?? [], bundle.textExpanders ?? [])
   const sets = mergeOrderSets(c.planOrderSets ?? [], bundle.planOrderSets ?? [])
@@ -112,7 +95,6 @@ function mergeClinicContent(c: Pick<ClinicNoteContent, 'textExpanders' | 'planOr
   return { patch, result }
 }
 
-/** Ingest target: the user's own blocks, or a cluster by id. */
 export type IngestTarget = 'personal' | { clinicId: string }
 
 export function useNoteBlocksIngest() {
@@ -120,15 +102,12 @@ export function useNoteBlocksIngest() {
   const homeClinicId = useAuthStore(s => s.clinicId)
   const isSupervisorRole = useAuthStore(s => s.isSupervisorRole)
 
-  // Home-clinic cached blocks live in the auth store; the editable hook patches
-  // both Supabase and that cache on write.
   const clinicTextExpanders = useAuthStore(s => s.clinicTextExpanders)
   const clinicPlanOrderSets = useAuthStore(s => s.clinicPlanOrderSets)
   const clinicPlanOrderTags = useAuthStore(s => s.clinicPlanOrderTags)
   const clinicPlanInstructionTags = useAuthStore(s => s.clinicPlanInstructionTags)
   const { update: updateClinic } = useEditableClinicContent(homeClinicId)
 
-  /** Whether the clinic scope is even offered to this receiver. */
   const canIngestToClinic = !!homeClinicId && !!isSupervisorRole
 
   const ingest = useCallback((bundle: NoteBlocksBundle, scope: IngestScope): IngestResult => {
@@ -146,7 +125,6 @@ export function useNoteBlocksIngest() {
       return result
     }
 
-    // Personal
     const exp = mergeExpanders(profile.textExpanders ?? [], bundle.textExpanders ?? [])
     const droppedTags = PLAN_ORDER_CATEGORIES.reduce(
       (n, cat) => n + (bundle.planOrderTags?.[cat]?.length ?? 0),
@@ -168,8 +146,6 @@ export function useNoteBlocksIngest() {
     profile.textExpanders, updateProfile, syncProfileField,
   ])
 
-  /** Ingest into a cluster the supervisor is attached to (home or surrogate).
-   *  Home goes through the cached path; a surrogate is fetched, merged, written. */
   const ingestToClinic = useCallback(async (bundle: NoteBlocksBundle, clinicId: string): Promise<IngestResult | null> => {
     if (!isSupervisorRole) return null
     if (clinicId === homeClinicId) return ingest(bundle, 'clinic')
@@ -186,7 +162,6 @@ export function useNoteBlocksIngest() {
   return { ingest, ingestToClinic, canIngestToClinic }
 }
 
-/** Human one-liner for an ingest result — e.g. "Added 4 · skipped 1 duplicate". */
 export function summarizeIngest(r: IngestResult): string {
   const a = r.added.templates + r.added.orderSets + r.added.tags
   const s = r.skipped.templates + r.skipped.orderSets + r.skipped.tags

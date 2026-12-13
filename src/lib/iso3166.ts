@@ -1,22 +1,7 @@
-/**
- * ISO-3166 country + subdivision constants for the AdminLocationsTab picker.
- *
- * Scope is deliberately narrow: countries Beacon actually operates in (Army
- * Medicine footprint per the locations seed) plus NATO/EUCOM coverage that's
- * likely to be added next. Adding a new country = add a row here.
- *
- * Each country lists its ISO-3166-2 subdivisions (state/region/prefecture
- * codes WITHOUT the country prefix — same shape as the locations.subdivision
- * column). Subdivisions are optional in the picker (some locations don't have
- * a meaningful subdivision); pickers should treat empty subdivision list as
- * "no subdivision dropdown" rather than blocking.
- */
 
 export interface Iso3166Country {
-  /** ISO-3166-1 alpha-2 code. */
   code: string
   name: string
-  /** ISO-3166-2 subcodes WITHOUT country prefix, name-keyed for picker display. */
   subdivisions: Array<{ code: string; name: string }>
 }
 
@@ -251,10 +236,6 @@ export function findSubdivisionName(countryCode: string | null, subdivisionCode:
   return country.subdivisions.find(s => s.code === subdivisionCode)?.name ?? null
 }
 
-/**
- * Canonical commands seen across the existing seed. Form uses these as
- * dropdown options + an "Other (text)" escape for one-off entries.
- */
 export const COMMAND_OPTIONS = [
   'FORSCOM',
   'TRADOC',

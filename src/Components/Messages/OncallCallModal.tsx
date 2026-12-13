@@ -13,16 +13,6 @@ type State =
   | { kind: 'connecting'; callId: string; name: string }
   | { kind: 'connected'; callId: string; name: string }
 
-/**
- * Global incoming on-call ring + live-call surface for medics. Mounted once
- * (alongside CallOverlay). Subscribes to the oncall ring bus, runs the
- * first-answer CAS (accept_oncall) on Answer, and holds the P2P audio call.
- *
- * The live ring is transient — it is NEVER a stored card (the resolved
- * oncall-call card is). A dev who isn't on-call receives no ring row, so this
- * never shows for the observe-only surface; capability is enforced by the
- * server-resolved ring set + the accept_oncall RLS/CAS.
- */
 export function OncallCallModal() {
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [elapsed, setElapsed] = useState(0)
@@ -48,7 +38,7 @@ export function OncallCallModal() {
       gain.gain.value = 0
       gain.connect(ctx.destination)
       const osc = ctx.createOscillator()
-      osc.frequency.value = 587 // a gentle ring tone
+      osc.frequency.value = 587
       osc.connect(gain)
       osc.start()
       let on = false
@@ -56,7 +46,7 @@ export function OncallCallModal() {
       cycle()
       const iv = setInterval(cycle, 1000)
       ringAudioRef.current = { stop: () => { clearInterval(iv); osc.stop(); void ctx.close() } }
-    } catch { /* ring tone is cosmetic */ }
+    } catch { }
   }, [])
 
   const reset = useCallback(() => {
@@ -72,7 +62,6 @@ export function OncallCallModal() {
 
   useEffect(() => () => reset(), [reset])
 
-  // Subscribe to the ring bus.
   useEffect(() => {
     return onOncallRing((e: OncallRingEvent) => {
       if (e.kind === 'cancel') {
@@ -80,7 +69,6 @@ export function OncallCallModal() {
         if (cur.kind === 'incoming' && cur.callId === e.callId) reset()
         return
       }
-      // ring: ignore if already busy (this oncall or a medic↔medic call).
       const cur = stateRef.current
       if (cur.kind !== 'idle') return
       if (useCallStore.getState().status !== 'idle') return
@@ -118,15 +106,13 @@ export function OncallCallModal() {
       })
       const answerSdp = await peer.createAnswer(offer)
       const { won } = await acceptOncall(callId, answerSdp)
-      if (!won) { reset(); return } // another medic won the CAS
+      if (!won) { reset(); return }
     } catch {
       reset()
     }
   }, [stopRing, onConnected, reset])
 
   const decline = useCallback(() => {
-    // Local-only: declining just dismisses my ring — other on-call medics keep
-    // ringing. The call only resolves on winner-hangup / anon give-up.
     reset()
   }, [reset])
 

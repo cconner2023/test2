@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
-import { CalendarPlus, ChevronRight, ClipboardCheck, ClipboardList, Lock } from 'lucide-react'
+import { CalendarPlus, ChevronRight, ClipboardCheck, Lock } from 'lucide-react'
 import { isIctlTaskTestable } from '../../../Utilities/ictlEvaluation'
 import { ictlAdtmcAlgorithms } from '../../../Utilities/ictlAdtmc'
 import { getAlgorithmStpTasks } from '../../../Utilities/algorithmStp'
@@ -94,9 +94,9 @@ export function CoverageTasksView({
         onAction: () => onEvaluate(soldier, task.taskId, task.title),
       }] : []),
       {
-        key: 'assign',
-        label: 'Assign Task',
-        icon: ClipboardList,
+        key: 'schedule',
+        label: 'Schedule Training',
+        icon: CalendarPlus,
         onAction: () => onAssign(soldier, task.taskId, task.title),
       },
     ]
@@ -261,6 +261,7 @@ export function CoverageTasksView({
         onOpenMenu={onOpenRecordMenu}
         error={recordError}
         hideSoldier={!!preSelectedSoldier}
+        emptyLabel="No record yet."
       />
     )
   }
@@ -365,17 +366,18 @@ export function CoverageTasksView({
 
     return (
       <div>
-        {soldierStatuses.length > 0 && (
+        {!preSelectedSoldier && soldierStatuses.length > 0 && (
           <div>
             {soldierStatuses.map(({ soldier, status, exempt }) => {
               const cfg = exempt ? null : statusConfig[status]
+              const ratable = testable && !exempt
               return (
                 <button
                   key={soldier.id}
-                  onClick={e => testable && openSheet(soldier, task, e.currentTarget)}
-                  disabled={!testable}
+                  onClick={e => ratable && openSheet(soldier, task, e.currentTarget)}
+                  disabled={!ratable}
                   className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all
-                    ${testable ? 'hover:bg-themeblue2/5 active:scale-95' : 'opacity-50 cursor-not-allowed'}`}
+                    ${ratable ? 'hover:bg-themeblue2/5 active:scale-95' : 'opacity-50 cursor-not-allowed'}`}
                 >
                   <span className="text-sm text-primary min-w-0 truncate flex-1">
                     {formatMedicName(soldier)}
@@ -388,7 +390,7 @@ export function CoverageTasksView({
                   {exempt && (
                     <span className="text-[9pt] text-tertiary shrink-0">Not rated</span>
                   )}
-                  {testable && (
+                  {ratable && (
                     <ChevronRight size={16} className="text-tertiary shrink-0" />
                   )}
                 </button>
@@ -423,7 +425,7 @@ export function CoverageTasksView({
       <div>
         {showChart && <AlgorithmComponentChart components={soldierComponents} />}
 
-        {algorithmStatuses.length > 0 && (
+        {!preSelectedSoldier && algorithmStatuses.length > 0 && (
           <div>
             {algorithmStatuses.map(({ soldier, comp, exempt }) => (
               <button

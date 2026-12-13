@@ -1,7 +1,3 @@
-// Utilities/messageCalendar.ts
-// Shared builder for the "add to calendar" deep-link args derived from a chat
-// message + a detected date. Used by both the inline MessageBubble affordance
-// and the lifted context-menu item so they round-trip back to the same message.
 
 import { toLocalISOString } from '../Types/CalendarTypes'
 import type { DetectedDate } from './dateDetect'
@@ -14,7 +10,6 @@ export interface MessageConvCtx {
   messageId: string
 }
 
-/** Build the (prefill, returnTo) tuple for useNavigationStore.requestNewCalendarEvent. */
 export function calendarArgsForMessage(
   plaintext: string,
   detected: DetectedDate,

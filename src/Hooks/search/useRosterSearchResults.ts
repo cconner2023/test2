@@ -1,3 +1,4 @@
+import { Shield } from 'lucide-react';
 import { useMemo } from 'react'
 import { useAuth } from '../useAuth'
 import { useClinicMedics } from '../useClinicMedics'
@@ -41,7 +42,7 @@ export function useRosterSearchResults(query: string): SearchResultType[] {
             out.push({
                 type: 'roster-member',
                 id: `ros:${m.id}`,
-                icon: '🎖️',
+                icon: Shield,
                 text: formatMedicName(m),
                 data: { memberId: m.id, subtitle: [m.credential, m.clinicName].filter(Boolean).join(' · ') || undefined },
             })

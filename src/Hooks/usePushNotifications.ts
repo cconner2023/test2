@@ -4,7 +4,6 @@ import { usePushStore, initPushRouting } from '../stores/usePushStore'
 
 export type { ForegroundPush } from '../stores/usePushStore'
 
-/** Manages push notification subscription state: checking support, subscribing, and unsubscribing. */
 export function usePushNotifications() {
   useEffect(() => {
     initPushRouting()

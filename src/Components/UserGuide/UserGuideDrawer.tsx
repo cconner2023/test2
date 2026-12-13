@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { X, List } from 'lucide-react';
+import { X, List, BookOpenText } from 'lucide-react';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
@@ -43,7 +43,7 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
         () => searchHits.map(hit => ({
             type: 'guide-section' as const,
             id: `guide:${hit.id}`,
-            icon: '📘',
+            icon: BookOpenText,
             text: hit.title,
             data: { guideSectionId: hit.id, subtitle: hit.context },
         })),

@@ -3,12 +3,6 @@ import { createLogger } from '../Utilities/Logger'
 import { ok, err, succeed, fail, type Result, type ServiceResult } from './result'
 import { getErrorMessage } from '../Utilities/errorUtils'
 
-/**
- * Cluster directory — the clusters the caller "knows" (own, loans, parent,
- * children, associated peers, supervisor scope) with their nicknames.
- * Nickname display is gated on membership in this set; every other cluster
- * renders its unit name (clinics.name). See Utilities/clusterLabel.ts.
- */
 
 const logger = createLogger('ClusterDirectoryService')
 
@@ -30,7 +24,6 @@ export async function fetchClusterDirectory(): Promise<Result<ClusterDirectoryEn
   return ok((data ?? []) as ClusterDirectoryEntry[])
 }
 
-/** Supervisor (own scope) or dev. Empty/whitespace clears the nickname. */
 export async function setClusterNickname(
   clinicId: string,
   nickname: string,

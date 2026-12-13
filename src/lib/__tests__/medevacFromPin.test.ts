@@ -22,7 +22,6 @@ describe('buildMedevacFromPin', () => {
     expect(r.error).toBeUndefined()
     expect(r.mgrs).toBeTruthy()
     expect(r.req.l1).toBe(r.mgrs)
-    // DC area is in 18S grid square.
     expect(r.req.l1.startsWith('18S')).toBe(true)
   })
 

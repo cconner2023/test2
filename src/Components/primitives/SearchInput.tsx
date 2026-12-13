@@ -1,10 +1,3 @@
-/** Shared search input with two variants. Owns no submit button — Enter / the
- *  keyboard's search key submits via `onSubmit`. Owns a clear X unless the caller
- *  has its own cancel outside (`hideClear`).
- *
- *  - `underline` (default): border-b only, search icon, used inline within panels/drawers/overlays.
- *  - `bordered`: rounded-full pill with shadow; reserved for NavTop and other top-level chrome.
- */
 import { Search, X } from 'lucide-react'
 import { forwardRef, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
@@ -16,7 +9,6 @@ interface SearchInputProps {
     className?: string
     autoFocus?: boolean
     hideSearchIcon?: boolean
-    /** Drop the inline clear X — set when the caller renders its own cancel/close outside the field. */
     hideClear?: boolean
     variant?: 'underline' | 'bordered'
     onFocus?: () => void

@@ -1,18 +1,3 @@
-/**
- * Barcode codec — compact encrypted Data Matrix encoding.
- *
- * Produces the smallest possible ASCII-safe barcode string by:
- *
- * 1. Binary packing: replaces "!{base64}" text segments with raw deflated
- *    bytes (\x00{2-byte-length}{bytes}), saving ~33% per segment.
- * 2. Outer deflateRaw: compresses the entire mixed buffer.
- * 3. AES-256-GCM encryption: PHI protection (+28 bytes for IV + auth tag).
- * 4. Base64 encoding: ASCII-safe for Data Matrix and ZXing decode.
- *
- * Output: "enc:" + base64(IV(12) + ciphertext + tag(16))
- *
- * Falls back to plain ASCII pipe-delimited when no encryption key available.
- */
 
 import { deflateRaw, inflateRaw } from 'pako'
 import bwipjs from 'bwip-js'
@@ -22,23 +7,12 @@ import { aesGcmEncrypt, aesGcmDecrypt } from '../lib/aesGcm'
 import { logError } from './ErrorHandler'
 import { splitEnvelope, splitPlaintext } from './barcodeParts'
 
-// ---- Constants ----
 
-/** Prefix for the encrypted barcode display/paste format. */
 export const ENCRYPTED_PREFIX = 'enc:'
 
-/**
- * Marker byte for embedded raw deflated blobs inside the mixed buffer.
- * 0x00 never appears in printable ASCII pipe-delimited content.
- */
 const BLOB_MARKER = 0x00
 
-// ---- Binary packing (strip base64 overhead from text segments) ----
 
-/**
- * Replace each "!{base64}" compressed text segment with
- * \x00{2-byte big-endian length}{raw deflated bytes}, saving ~33% per segment.
- */
 function packToMixedBinary(asciiPayload: string): Uint8Array {
   const parts = asciiPayload.split('|')
   const buffers: Uint8Array[] = []
@@ -46,7 +20,7 @@ function packToMixedBinary(asciiPayload: string): Uint8Array {
 
   for (let pi = 0; pi < parts.length; pi++) {
     if (pi > 0) {
-      buffers.push(new Uint8Array([0x7C])) // '|'
+      buffers.push(new Uint8Array([0x7C]))
       totalLen += 1
     }
 
@@ -113,7 +87,7 @@ function packPECompact(segment: string): Uint8Array {
 
   for (let si = 0; si < sections.length; si++) {
     if (si > 0) {
-      packedSections.push(new Uint8Array([0x7E])) // '~'
+      packedSections.push(new Uint8Array([0x7E]))
       totalLen += 1
     }
 
@@ -157,7 +131,7 @@ function packAbnormalDetails(details: string): Uint8Array {
 
   for (let ei = 0; ei < entries.length; ei++) {
     if (ei > 0) {
-      buffers.push(new Uint8Array([0x2C])) // ','
+      buffers.push(new Uint8Array([0x2C]))
       totalLen += 1
     }
 
@@ -214,7 +188,6 @@ function packUserSegment(segment: string): Uint8Array {
   return new TextEncoder().encode(segment)
 }
 
-// ---- Unpack: restore mixed binary back to ASCII pipe-delimited string ----
 
 function unpackFromMixedBinary(data: Uint8Array): string {
   let result = ''
@@ -235,15 +208,7 @@ function unpackFromMixedBinary(data: Uint8Array): string {
   return result
 }
 
-// ---- Encrypt / Decrypt ----
 
-/**
- * Encrypt an ASCII barcode payload.
- *
- * Pipeline: pack (strip base64) → deflateRaw → AES-GCM → "enc:" + base64
- *
- * Returns the "enc:{base64}" string, or null if no encryption key available.
- */
 export async function encryptBarcode(asciiPayload: string): Promise<string | null> {
   const key = await getBarcodeKey()
   if (!key) return null
@@ -262,13 +227,6 @@ export async function encryptBarcode(asciiPayload: string): Promise<string | nul
 }
 
 
-/**
- * Decrypt an "enc:{base64}" barcode string back to ASCII pipe-delimited format.
- *
- * Pipeline: base64 decode → AES-GCM decrypt → inflateRaw → unpack blobs → ASCII
- *
- * Returns the original ASCII string, or null on failure.
- */
 export async function decryptBarcode(text: string): Promise<string | null> {
   if (!text.startsWith(ENCRYPTED_PREFIX)) return null
 
@@ -288,13 +246,6 @@ export async function decryptBarcode(text: string): Promise<string | null> {
   }
 }
 
-/**
- * Decrypt raw bytes (from a binary Data Matrix scan) back to ASCII pipe-delimited format.
- *
- * Pipeline: AES-GCM decrypt → inflateRaw → unpack blobs → ASCII
- *
- * Skips base64 decode since raw bytes come directly from the scanner.
- */
 export async function decryptBarcodeBytes(bytes: Uint8Array, quiet = false): Promise<string | null> {
   const key = await getBarcodeKey()
   if (!key) return null
@@ -311,14 +262,12 @@ export async function decryptBarcodeBytes(bytes: Uint8Array, quiet = false): Pro
 
 const PRINTABLE_ASCII = /^[\x20-\x7E\r\n]*$/
 
-/** One char per byte (0–255) — the string form of a binary-mode barcode. */
 export function bytesToLatin1(bytes: Uint8Array): string {
   let s = ''
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
   return s
 }
 
-/** Normalize a scanned barcode to its "enc:" form when it was binary-mode ciphertext. */
 export function toEncryptedText(text: string): string {
   if (isEncryptedBarcode(text) || PRINTABLE_ASCII.test(text)) return text
   const bytes = new Uint8Array(text.length)
@@ -326,45 +275,29 @@ export function toEncryptedText(text: string): string {
   return ENCRYPTED_PREFIX + uint8ToBase64(bytes)
 }
 
-/** "enc:" form of a raw envelope (e.g. one reassembled from a multi-symbol set). */
 export function envelopeToEncryptedText(envelope: Uint8Array): string {
   return ENCRYPTED_PREFIX + uint8ToBase64(envelope)
 }
 
-/** Check if a string is an encrypted barcode ("enc:" prefix). */
 export function isEncryptedBarcode(text: string): boolean {
   return !!text && text.startsWith(ENCRYPTED_PREFIX)
 }
 
 
-// ---- 3-path decrypt waterfall ----
 
-/**
- * 3-path barcode decrypt waterfall.
- * 1. Raw binary bytes (from BYTE_SEGMENTS or camera scanner)
- * 2. Text-mode encrypted barcode ("enc:{base64}")
- * 3. Binary-mode barcode decoded as ISO-8859-1 (no "enc:" prefix, no pipes)
- * Falls through to plaintext if no decrypt path matches.
- * Returns null if decryption was needed but failed (missing key).
- */
 export async function decryptBarcodePayload(
   text: string,
   rawBytes?: Uint8Array | null,
 ): Promise<string | null> {
-  // Path 1: raw binary bytes available
   if (rawBytes && rawBytes.length > 0 && !isEncryptedBarcode(text)) {
     const decrypted = await decryptBarcodeBytes(rawBytes)
     if (decrypted) return decrypted
   }
 
-  // Path 2: text-mode encrypted barcode ("enc:{base64}")
   if (isEncryptedBarcode(text)) {
     return decryptBarcode(text)
   }
 
-  // Path 3: binary-mode barcode decoded as ISO-8859-1. Plaintext payloads are
-  // printable ASCII; ciphertext bytes essentially always include a byte outside it.
-  // (A "no pipes" test misses most real payloads — random bytes often contain 0x7C.)
   if (!PRINTABLE_ASCII.test(text)) {
     const bytes = new Uint8Array(text.length)
     for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
@@ -372,21 +305,10 @@ export async function decryptBarcodePayload(
     if (decrypted) return decrypted
   }
 
-  // Path 4: plain unencrypted pipe-delimited content
   return text
 }
 
-// ---- Shared Barcode Rendering ----
 
-/**
- * Render a Data Matrix barcode to a canvas element.
- * Accepts an ASCII-safe string (plain pipe-delimited or "enc:{base64}").
- *
- * "enc:" payloads are printed as the raw ciphertext bytes in binary (Base256)
- * mode — same AES-GCM ciphertext, minus base64's 33% inflation. Scans come back
- * through decryptBarcodePayload paths 1/3. The "enc:" string stays the app-side
- * (copy/paste/display) form.
- */
 export function renderBarcodeToCanvas(
   canvas: HTMLCanvasElement,
   encodedData: string,
@@ -404,19 +326,12 @@ export function renderBarcodeToCanvas(
   })
 }
 
-// ---- Multi-symbol rendering ----
 
-/** One printable Data Matrix symbol: latin1 bytes (binary) or plain ASCII text. */
 export interface BarcodeSymbol {
   text: string
   binary: boolean
 }
 
-/**
- * The symbols to print for an encoded value. Short "enc:" envelopes and short
- * plain text → one symbol (unchanged legacy format); long ones → a 2–25 symbol
- * series (see barcodeParts.ts). The "enc:" string itself is never split.
- */
 export function barcodeSymbols(encodedData: string): BarcodeSymbol[] {
   if (!isEncryptedBarcode(encodedData)) {
     const parts = splitPlaintext(encodedData)
@@ -427,7 +342,6 @@ export function barcodeSymbols(encodedData: string): BarcodeSymbol[] {
   return splitEnvelope(envelope).map(bytes => ({ text: bytesToLatin1(bytes), binary: true }))
 }
 
-/** Render one symbol from barcodeSymbols() to a canvas. */
 export function renderBarcodeSymbol(
   canvas: HTMLCanvasElement,
   symbol: BarcodeSymbol,

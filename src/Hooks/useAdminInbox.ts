@@ -14,13 +14,8 @@ export type FeedItem =
   | { key: string; kind: 'feedback'; data: FeedbackRow; date: string; pendingRank: 0 | 1 }
 
 export interface AdminInbox {
-  /** Every triage item, pending first then newest first. Filter by kind at the
-   *  render site — the fetch is shared. */
   items: FeedItem[]
-  /** UIC (upper-cased) → the cluster claiming it, for the request rows' cluster
-   *  match. */
   uicToClinic: Map<string, AdminClinic>
-  /** False until the first load lands — lets the list hold its empty state. */
   loaded: boolean
 }
 
@@ -47,15 +42,6 @@ const matchesQuery = (item: FeedItem, q: string): boolean => {
     || (f.needs_improvement?.toLowerCase().includes(q) ?? false)
 }
 
-/**
- * The admin inbox's shared read — account requests, feature suggestions, and
- * user feedback merged into one sorted feed.
- *
- * Loaded once by the drawer shell (which also derives the Inbox tab's attention
- * dot from it) and handed to AdminInbox, whose sections filter it by kind.
- *
- * Approved requests never appear: they are no longer triage.
- */
 export function useAdminInbox(enabled = true): AdminInbox {
   const gen = useInvalidation('requests')
 
@@ -110,7 +96,6 @@ export function useAdminInbox(enabled = true): AdminInbox {
   return { items, uicToClinic, loaded }
 }
 
-/** Narrow a loaded feed to one section: the kinds it shows, matching the query. */
 export function selectFeedItems(
   items: FeedItem[],
   kinds: ReadonlyArray<FeedKind>,

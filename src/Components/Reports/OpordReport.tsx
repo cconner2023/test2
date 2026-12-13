@@ -71,7 +71,6 @@ export function OpordReport() {
   return (
     <div className="flex flex-col gap-4 px-4 py-4">
 
-      {/* Header — no Section wrapper */}
       <SectionCard>
         <InlineRow label="Unit / Callsign">
           <input
@@ -102,7 +101,6 @@ export function OpordReport() {
         </InlineRow>
       </SectionCard>
 
-      {/* 1. Situation */}
       <Section title="1. Situation" className="mb-0">
         <SectionCard>
           <LabeledTextarea
@@ -151,7 +149,6 @@ export function OpordReport() {
         </SectionCard>
       </Section>
 
-      {/* 2. Mission */}
       <Section title="2. Mission" className="mb-0">
         <SectionCard>
           <InlineRow label="WHO">
@@ -202,7 +199,6 @@ export function OpordReport() {
         </SectionCard>
       </Section>
 
-      {/* 3. Execution */}
       <Section title="3. Execution" className="mb-0">
         <SectionCard>
           <LabeledTextarea
@@ -220,7 +216,6 @@ export function OpordReport() {
             rows={3}
           />
 
-          {/* Subordinate Tasks */}
           <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest px-4 pt-3 pb-1">
             Tasks to Subordinate Units
           </p>
@@ -271,7 +266,6 @@ export function OpordReport() {
         </SectionCard>
       </Section>
 
-      {/* 4. Admin / Log */}
       <Section title="4. Admin / Log" className="mb-0">
         <SectionCard>
           <LabeledTextarea
@@ -327,7 +321,6 @@ export function OpordReport() {
         </SectionCard>
       </Section>
 
-      {/* 5. Command & Signal */}
       <Section title="5. Command & Signal" className="mb-0">
         <SectionCard>
           <InlineRow label="CO Location">
@@ -395,7 +388,6 @@ export function OpordReport() {
         </SectionCard>
       </Section>
 
-      {/* Notes + export */}
       <Section title="Notes" className="mb-0">
         <SectionCard>
           <TextArea

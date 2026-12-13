@@ -13,7 +13,6 @@ export interface KBCategory {
 }
 
 export const kbCategories: KBCategory[] = [
-    // ── Medications ───────────────────────────────────────────
     {
         id: 'medications',
         label: 'Medications',
@@ -22,7 +21,6 @@ export const kbCategories: KBCategory[] = [
         group: 'medications',
     },
 
-    // ── Training ──────────────────────────────────────────────
     {
         id: 'stp',
         label: 'STP 8-68W13-SM-TG',
@@ -45,7 +43,6 @@ export const kbCategories: KBCategory[] = [
         group: 'training',
     },
 
-    // ── Screening Tools ───────────────────────────────────────
     {
         id: 'gad7',
         label: 'GAD-7',
@@ -75,7 +72,6 @@ export const kbCategories: KBCategory[] = [
         group: 'screening',
     },
 
-    // ── Calculators ───────────────────────────────────────────
     {
         id: 'vital-signs',
         label: 'Conversions',
@@ -98,7 +94,6 @@ export const kbCategories: KBCategory[] = [
         group: 'calculators',
     },
 
-    // ── Reports ───────────────────────────────────────────────
     {
         id: '9-line',
         label: '9-Line MEDEVAC',

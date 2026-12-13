@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { EmptyState } from '@/Components/primitives/EmptyState';
+import { SectionHeader } from '@/Components/primitives/Section';
 import type { ImportedMedicNote } from '../ProviderDrawer';
 import { medicFieldText, type MedicField } from './medicFields';
 import { NoteHistorySection } from '../NoteHistorySection';
@@ -21,10 +22,10 @@ interface ProviderNoteProps {
   onOpenSection: (section: ProviderSection) => void;
   peSection: ReactNode;
   medicAssessmentNode?: ReactNode;
+  providerAssessmentNode?: ReactNode;
   onOpenMedic: (field: MedicField) => void;
 }
 
-const SECTION_LABEL_CLASS = 'text-[9pt] font-semibold text-primary uppercase tracking-wider';
 const CARD_CLASS = 'relative rounded-2xl border border-themeblue3/10 bg-themewhite2 overflow-hidden';
 
 export interface NotePart {
@@ -66,12 +67,13 @@ function NotePartBlock({ author, amendedBy, onEdit, divided, children }: Omit<No
   );
 }
 
-export function NotePartSection({ label, addLabel, medic, provider, onAdd }: {
+export function NotePartSection({ label, addLabel, medic, provider, onAdd, action }: {
   label: string;
   addLabel: string;
   medic?: NotePart | null;
   provider?: NotePart | null;
   onAdd?: () => void;
+  action?: ReactNode;
 }) {
   const body = medic || provider ? (
     <div className={CARD_CLASS}>
@@ -91,8 +93,8 @@ export function NotePartSection({ label, addLabel, medic, provider, onAdd }: {
   ) : null;
 
   return (
-    <div className="space-y-3 md:space-y-2">
-      <p className={SECTION_LABEL_CLASS}>{label}</p>
+    <div>
+      <SectionHeader action={action}>{label}</SectionHeader>
       {body}
     </div>
   );
@@ -111,6 +113,7 @@ export function ProviderNote({
   onOpenSection,
   peSection,
   medicAssessmentNode,
+  providerAssessmentNode,
   onOpenMedic,
 }: ProviderNoteProps) {
   const medic = importedMedicNote;
@@ -168,7 +171,9 @@ export function ProviderNote({
             label="Assessment"
             addLabel="Add assessment"
             medic={medicPart('assessment', medicAssessmentNode ?? null, false)}
-            provider={providerPart(assessmentNote, 'assessment')}
+            provider={providerAssessmentNode
+              ? { content: providerAssessmentNode, author: providerSignature || undefined }
+              : providerPart(assessmentNote, 'assessment')}
             onAdd={() => onOpenSection('assessment')}
           />
           <NotePartSection

@@ -23,7 +23,6 @@ interface aviationType {
 }
 
 export const medList: medListTypes[] = [
-    // index 0
     {
         icon: "Tylenol",
         text: "Acetaminophen",
@@ -46,7 +45,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 1
     {
         icon: "Acetasol HC",
         text: "Acetic Acid/Hydrocortisone",
@@ -69,7 +67,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 2
     {
         icon: "Aspirin, Bayer",
         text: "Aspirin",
@@ -92,7 +89,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 3
     {
         icon: "Differin Cream, 0.1% Gel is OTC",
         text: "Adapalene",
@@ -115,7 +111,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 4
     {
         icon: "Proventil, Ventolin",
         text: "Albuterol",
@@ -138,7 +133,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 5
     {
         icon: "Domeboro's Solution, Boro-packs, Pedi-Boro",
         text: "Aluminum Acetate",
@@ -161,7 +155,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 6
     {
         icon: "Zithromax",
         text: "Azithromycin",
@@ -184,7 +177,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 7
     {
         icon: "Baciguent",
         text: "Bacitracin",
@@ -207,7 +199,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 8
     {
         icon: "Cepacol Lozenge",
         text: "Benzocaine",
@@ -230,7 +221,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 9
     {
         icon: "Acne-Clear, Acne Treatment",
         text: "Benzoyl Peroxide",
@@ -253,7 +243,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 10
     {
         icon: "Dulcolax",
         text: "Bisacodyl",
@@ -276,7 +265,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 11
     {
         icon: "Maalox, Pepto-Bismol",
         text: "Bismuth Subsalicylate",
@@ -303,7 +291,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 12
     {
         icon: "Caladryl, Calagesic",
         text: "Calamine/Zinc Oxide",
@@ -326,7 +313,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 13
     {
         icon: "Rocephin",
         text: "Ceftriaxone",
@@ -349,7 +335,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 14
     {
         icon: "Benadryl",
         text: "Diphenhydramine",
@@ -372,7 +357,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 15
     {
         icon: "Colace",
         text: "Docusate Sodium",
@@ -395,7 +379,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 16
     {
         icon: "Aoxa, Vibramycine",
         text: "Doxycycline",
@@ -418,7 +401,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 17
     {
         icon: "EpiPen",
         text: "Epinephrine",
@@ -441,7 +423,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 18
     {
         icon: "Diflucan",
         text: "Fluconazole",
@@ -464,7 +445,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 19
     {
         icon: "GlucaGen/ Glucagon Emergency Kit",
         text: "Glucagon",
@@ -487,7 +467,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 20
     {
         icon: "Mucinex Childrens, Robitussin, Tussin",
         text: "Guaifenesin",
@@ -510,7 +489,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 21
     {
         icon: "Westcort Cream",
         text: "Hydrocortisone",
@@ -533,7 +511,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 22
     {
         icon: "Analpram- HC",
         text: "Hydrocortisone/Pramoxine",
@@ -556,7 +533,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 23
     {
         icon: "Motrin, Advil",
         text: "Ibuprofen",
@@ -579,7 +555,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 24
     {
         icon: "Toradol",
         text: "Ketorolac",
@@ -602,7 +577,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 25
     {
         icon: "Viscous Lidocaine 2%",
         text: "Lidocaine",
@@ -625,7 +599,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 26
     {
         icon: "Imodium",
         text: "Loperamide",
@@ -648,7 +621,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 27
     {
         icon: "Claritin",
         text: "Loratadine",
@@ -671,7 +643,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 28
     {
         icon: "BenGay, Icy Hot",
         text: "Menthol",
@@ -694,7 +665,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 29
     {
         icon: "Flagyl",
         text: "Metronidazole",
@@ -717,7 +687,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 30
     {
         icon: "Aleve, Naprosyn",
         text: "Naproxen",
@@ -740,7 +709,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 31
     {
         icon: "Macrobid",
         text: "Nitrofurantoin",
@@ -763,7 +731,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 32
     {
         icon: "Afrin",
         text: "Oxymetazoline",
@@ -786,7 +753,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 33
     {
         icon: "Nix",
         text: "Permethrin",
@@ -809,7 +775,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 34
     {
         icon: "Elimite",
         text: "Permethrin",
@@ -832,7 +797,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 35
     {
         icon: "Pyridium",
         text: "Phenazopyridine",
@@ -845,7 +809,6 @@ export const medList: medListTypes[] = [
         adverse: "Headache, Dizziness; Stomach Cramps; Discolor urine, fabric or clothing, contacts (if touching after touching tablets)",
         aviation: [{ icon: "None", text: "" }]
     },
-    // index 36
     {
         icon: "Miralax",
         text: "Polyethylene Glycol",
@@ -859,7 +822,6 @@ export const medList: medListTypes[] = [
         aviation: [{ icon: "None", text: "" }
         ]
     },
-    // index 37
     {
         icon: "Betadine",
         text: "Povidone-Iodine",
@@ -882,7 +844,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 38
     {
         icon: "Systane Balance",
         text: "Artificial Tears",
@@ -905,7 +866,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 39
     {
         icon: "Sudafed",
         text: "Pseudoephedrine",
@@ -928,7 +888,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 40
     {
         icon: "Zantac",
         text: "Ranitidine",
@@ -951,7 +910,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 41
     {
         icon: "Lamisil",
         text: "Terbinafine",
@@ -974,7 +932,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 42
     {
         icon: "Septra, Bactrim",
         text: "Trimethoprim/Sulfamethoxazole",
@@ -997,7 +954,6 @@ export const medList: medListTypes[] = [
             }
         ]
     },
-    // index 43
     {
         icon: "Valtrex",
         text: "Valacyclovir",

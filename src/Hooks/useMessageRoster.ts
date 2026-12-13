@@ -6,26 +6,11 @@ import { SYSTEM_USER_ID } from '../lib/signal/systemIdentity'
 import type { ClinicMedic } from '../Types/SupervisorTestTypes'
 import type { DecryptedSignalMessage } from '../lib/signal/transportTypes'
 
-/**
- * SINGLE SOURCE for "who can I message" — the recipient roster shared by every
- * recipient-selection surface (new message, forward, share-to-chat). Assembles
- * the cluster roster (from the shared useClinicMedics store) plus an optional
- * self row and any code-added out-cluster peers, drops SYSTEM + duplicates, and
- * hands back the same name/rank/id filter every picker used to hand-roll.
- *
- * Consumers own the ACTION on select (open conversation / forward plaintext /
- * sendStructured); this hook only owns the list.
- */
 export interface MessageRosterOptions {
-  /** Prepend a self row (self-notes conversation). Off by default. */
   includeSelf?: boolean
-  /** Last-name shown for the self row (e.g. 'You' | 'Notes'). */
   selfLabel?: string
-  /** Recipient ids to omit (e.g. the current conversation peer for forward). */
   excludeIds?: string[]
-  /** Out-cluster peers resolved via user-code lookup — pinned after self. */
   extraPeers?: ClinicMedic[]
-  /** When provided, contacts that already have a conversation sort first. */
   conversations?: Record<string, DecryptedSignalMessage[]>
 }
 
@@ -55,19 +40,16 @@ export function useMessageRoster(options: MessageRosterOptions = {}): MessageRos
       seen.add(m.id)
       out.push(m)
     }
-    // Self row first (opt-in), then code-added out-cluster peers, then cluster.
     if (includeSelf && selfMedic) push(selfMedic)
     for (const m of extraPeers ?? []) push(m)
     for (const m of medics) {
-      // The real-user row from the cluster roster is never a plain contact —
-      // self only appears via the pinned row above (or not at all).
       if (selfMedic && m.id === selfMedic.id) continue
       push(m)
     }
     if (conversations) {
       const selfId = selfMedic?.id
       out.sort((a, b) => {
-        if (a.id === selfId) return -1  // keep self pinned on top
+        if (a.id === selfId) return -1
         if (b.id === selfId) return 1
         const aHas = conversations[a.id]?.length ? 1 : 0
         const bHas = conversations[b.id]?.length ? 1 : 0

@@ -15,7 +15,6 @@ interface AdminInboxProps {
   inbox: InboxData
   threads: AdminSystemConversation[]
   searchQuery: string
-  /** Feed key of the open item (`req-…`, `fb-…`, `sug-…`, `sys-…`) — gets the selection rail. */
   activeKey: string | null
   onOpenRequest: (request: AccountRequest) => void
   onOpenFeedback: (feedback: FeedbackRow) => void
@@ -24,7 +23,6 @@ interface AdminInboxProps {
 }
 
 const REQUEST_KINDS = ['request'] as const
-// Suggestions and feedback share a section: both are "a user told us something".
 const FEEDBACK_KINDS = ['suggestion', 'feedback'] as const
 
 function formatTimestamp(iso: string): string {
@@ -39,7 +37,6 @@ function formatTimestamp(iso: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-// Literal class pairs — Tailwind can't see interpolated colour names.
 const TONES = {
   blue: ['bg-themeblue2/10', 'text-themeblue2'],
   yellow: ['bg-themeyellow/10', 'text-themeyellow'],
@@ -73,12 +70,6 @@ const REQUEST_GLYPH: Record<string, { icon: LucideIcon; tone: Tone }> = {
   approved: { icon: UserCheck, tone: 'green' },
 }
 
-/**
- * The admin triage queue — account requests, user feedback + suggestions, and
- * dev↔user system threads, as labelled sections of one list. A section renders
- * only when it has items; presence is the signal. Every row opens its detail
- * in the drawer's detail pane / sheet, where its actions live.
- */
 export function AdminInbox({
   inbox,
   threads,
@@ -150,7 +141,6 @@ export function AdminInbox({
   const threadRow = (t: AdminSystemConversation) => {
     const p = t.peerProfile
     const body = t.lastMessage.plaintext || (t.lastMessage.content?.type === 'image' ? 'Photo' : '')
-    // Inbound replies (recipient = SYSTEM) read bare; dev-authored ones get "You:".
     const preview = t.lastMessage.recipientId === SYSTEM_USER_ID ? body : `You: ${body}`
     return row(`sys-${t.peerId}`, () => onOpenThread(t.peerId),
       <Glyph icon={MessageSquare} tone="blue" />,

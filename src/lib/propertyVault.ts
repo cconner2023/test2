@@ -1,16 +1,3 @@
-/**
- * propertyVault — property fan-out via Signal Protocol clinic-vault.
- *
- * Non-hook module (callable from propertyService) mirroring useCalendarVault's
- * sendEvent / resolveTargetClinics. Property entities are encrypted per-device
- * via X3DH/Double Ratchet and fanned out to every device of each target clinic
- * (the vault peer + each member's clinic device), so a delete is a durable
- * per-device envelope consumed on drain, and the assignment follows the holder
- * across clusters.
- *
- * Device ids are read from useMessagingStore.getState() (no React needed);
- * userId is passed by the caller (propertyService already threads it).
- */
 
 import { supabase } from './supabase'
 import { useMessagingStore } from '../stores/useMessagingStore'
@@ -26,15 +13,6 @@ import { encryptForAllClinicDevices, fanOutToClinics, VAULT_DEVICE_ID, type FanO
 
 const logger = createLogger('PropertyVault')
 
-/**
- * Resolve the set of clinics a property entity should be distributed to:
- * {authoringClinicId} ∪ (each holder's [home clinic, ...active loans]).
- *
- * holderIds come from current_holder_id (items) / from+to_holder_id (custody).
- * Membership sets resolve via get_user_clinic_sets (SECURITY DEFINER) so a
- * holder whose home/loan clinics fall outside the author's auth_clinic_ids()
- * still resolves. On failure falls back to [authoringClinicId].
- */
 export async function resolvePropertyTargetClinics(
   authoringClinicId: string | null | undefined,
   holderIds: string[],
@@ -59,15 +37,6 @@ export async function resolvePropertyTargetClinics(
   return Array.from(set)
 }
 
-/**
- * Encrypt and fan out a property entity via Signal clinic-vault fan-out.
- * Returns the originId on success (the same id stored on the local row + spine),
- * or null when nothing was sent (offline / no devices / no targets).
- *
- * Fan-out targets (priority): fanToClinics > data.target_clinic_ids > [data.clinic_id].
- * The originId is taken from data.originId (caller pre-stamps it so the local
- * projection, the spine row, and the envelope all carry the same id), else generated.
- */
 export async function fanPropertyEvent(
   userId: string | null,
   action: 'c' | 'u' | 'd',
@@ -106,27 +75,12 @@ export async function sendPropertyEvent(
   return r && r.outcome.landed.length > 0 ? r.originId : null
 }
 
-/** One entity to fan out in a coalesced batch. payload.originId is pre-stamped by the
- *  caller so the local row, spine, and envelope share the id (same contract as sendPropertyEvent). */
 export interface PropertyBatchEvent {
   action: 'c' | 'u' | 'd'
   entity: PropertyEntity
   payload: PropertyEventPayload
 }
 
-/**
- * Coalesced fan-out for many property entities authored in ONE operation (CSV import).
- *
- * Same wire format as sendPropertyEvent — still N independent per-entity vault messages,
- * so the receiver drain / replay is unchanged — but the per-clinic device fetch + session
- * prune happen ONCE per clinic instead of once per entity, and the network sends run
- * concurrently. Encryption stays SEQUENTIAL per clinic: the Double Ratchet is stateful, so
- * two entities' encrypts against the same clinic session must not interleave. Only the
- * post-encrypt sendMessageFanOut inserts (pure DB writes) are parallelized.
- *
- * Returns the set of originIds that reached ≥1 device — the caller queues the rest for the
- * reconnect drain (mirrors fanProperty's queuePendingPropertySend fallback).
- */
 export async function sendPropertyEventsBatch(
   userId: string | null,
   events: PropertyBatchEvent[],
@@ -141,8 +95,6 @@ export async function sendPropertyEventsBatch(
 
   const actionMap = { c: 'create', u: 'update', d: 'delete' } as const
 
-  // Serialize + stamp originId once per event; resolve its target clinics (same priority as
-  // sendPropertyEvent: target_clinic_ids > clinic_id).
   interface Prepared { originId: string; serialized: string; clinics: string[] }
   const prepared: Prepared[] = events.map(ev => {
     const content: PropertyEventContent = {
@@ -154,7 +106,6 @@ export async function sendPropertyEventsBatch(
     return { originId: ev.payload.originId ?? crypto.randomUUID(), serialized: serializeContent(content), clinics }
   })
 
-  // Group by clinic so the device fetch + prune are paid once per clinic, not once per event.
   const byClinic = new Map<string, Prepared[]>()
   for (const p of prepared) {
     for (const c of p.clinics) {
@@ -189,8 +140,6 @@ export async function sendPropertyEventsBatch(
       }
       const vaultTargeted = targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID)
 
-      // Encrypt SEQUENTIALLY (ratchet is stateful), collect the network sends, then await them
-      // together — the sends only insert already-sealed envelopes, so they're safe to parallelize.
       const sends: Promise<{ originId: string; ok: boolean }>[] = []
       for (const p of clinicEvents) {
         const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, p.serialized, userId)
@@ -225,7 +174,6 @@ export async function sendPropertyEventsBatch(
   return sentOriginIds
 }
 
-/** Hard-delete vault messages by origin id (used on retract to drop the old fan-out). */
 export async function deletePropertyVaultMessages(originIds: string[], clinicId: string): Promise<void> {
   if (originIds.length === 0 || !clinicId) return
   try {

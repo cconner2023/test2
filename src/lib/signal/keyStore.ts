@@ -1,21 +1,3 @@
-/**
- * IndexedDB persistence for Signal Protocol key material.
- *
- * Separate database from the clinic key store (packagebackend-keystore)
- * to isolate Signal Protocol state and allow independent versioning.
- *
- * Database: adtmc-signal-store
- * Stores:
- *   localIdentity  - Our own identity key pairs (single record, key="self")
- *   preKeys        - One-time pre-key pairs (keyed by keyId)
- *   signedPreKeys  - Signed pre-key pairs (keyed by keyId)
- *   peerIdentities - Known peer identity public keys (keyed by userId)
- *
- * Follows the same patterns as cryptoService.ts:
- * - Singleton IDB instance
- * - Graceful error handling (try/catch, logger.warn, return null)
- * - Transactional batch writes
- */
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../../Utilities/Logger'
@@ -31,32 +13,31 @@ import type {
 
 const logger = createLogger('SignalKeyStore')
 
-// ---- Database Schema ----
 
 interface SignalDB extends DBSchema {
   localIdentity: {
-    key: string               // always "self"
+    key: string
     value: StoredLocalIdentity
   }
   preKeys: {
-    key: number               // keyId
+    key: number
     value: StoredPreKey
   }
   signedPreKeys: {
-    key: number               // keyId
+    key: number
     value: StoredSignedPreKey
   }
   peerIdentities: {
-    key: string               // identityKey: `${userId}:${deviceId}`
+    key: string
     value: StoredPeerIdentity
   }
   sessions: {
-    key: string               // sessionKey: `${peerId}:${peerDeviceId}`
+    key: string
     value: StoredSession
     indexes: { 'by-peerId': string }
   }
   senderKeys: {
-    key: string               // senderKeyId: `${groupId}:${memberId}:${deviceId}`
+    key: string
     value: SenderKeyState
     indexes: {
       'by-groupId': string
@@ -64,8 +45,8 @@ interface SignalDB extends DBSchema {
     }
   }
   groupSecrets: {
-    key: string               // groupId
-    value: { groupId: string; secret: string /* base64 */; epoch?: number }
+    key: string
+    value: { groupId: string; secret: string; epoch?: number }
   }
 }
 
@@ -78,27 +59,23 @@ export const { getDb, destroy: destroySignalDb } = createIdbSingleton<SignalDB>(
   SIGNAL_DB_VERSION,
   {
     upgrade(db, oldVersion, _newVersion, tx) {
-      // v1: Core key stores
       if (oldVersion < 1) {
         db.createObjectStore('localIdentity')
         db.createObjectStore('preKeys')
         db.createObjectStore('signedPreKeys')
         db.createObjectStore('peerIdentities')
       }
-      // v2: Session state for Double Ratchet
       if (oldVersion < 2) {
         if (!db.objectStoreNames.contains('sessions')) {
           db.createObjectStore('sessions')
         }
       }
-      // v3: Index sessions by peerId to avoid full-scan in loadSessionsForPeer
       if (oldVersion < 3) {
         const store = tx.objectStore('sessions')
         if (!store.indexNames.contains('by-peerId')) {
           store.createIndex('by-peerId', 'peerId')
         }
       }
-      // v4: Sender keys for group messaging (one per group × member × device)
       if (oldVersion < 4) {
         if (!db.objectStoreNames.contains('senderKeys')) {
           const senderKeyStore = db.createObjectStore('senderKeys')
@@ -106,7 +83,6 @@ export const { getDb, destroy: destroySignalDb } = createIdbSingleton<SignalDB>(
           senderKeyStore.createIndex('by-memberId', 'memberId')
         }
       }
-      // v5: Group secrets for group name encryption
       if (oldVersion < 5) {
         if (!db.objectStoreNames.contains('groupSecrets')) {
           db.createObjectStore('groupSecrets')
@@ -116,7 +92,6 @@ export const { getDb, destroy: destroySignalDb } = createIdbSingleton<SignalDB>(
   },
 )
 
-// ---- Local Identity ----
 
 export async function loadLocalIdentity(): Promise<StoredLocalIdentity | null> {
   try {
@@ -134,7 +109,6 @@ export async function saveLocalIdentity(identity: StoredLocalIdentity): Promise<
   await db.put('localIdentity', identity, LOCAL_IDENTITY_KEY)
 }
 
-// ---- Pre-Keys ----
 
 export async function loadPreKey(keyId: number): Promise<StoredPreKey | null> {
   try {
@@ -165,13 +139,6 @@ export async function removePreKey(keyId: number): Promise<void> {
   }
 }
 
-/**
- * Atomically load and remove a pre-key in a single IDB transaction.
- * Two concurrent callers with the same keyId will serialize on the
- * object-store transaction; the loser sees null and falls back to 3DH.
- * Without this, load+remove split across two transactions allows both
- * callers to read the key before either deletes it (double-consume race).
- */
 export async function consumePreKeyAtomic(keyId: number): Promise<StoredPreKey | null> {
   try {
     const db = await getDb()
@@ -200,7 +167,6 @@ export async function getAllPreKeyIds(): Promise<number[]> {
   }
 }
 
-// ---- Signed Pre-Keys ----
 
 export async function loadSignedPreKey(keyId: number): Promise<StoredSignedPreKey | null> {
   try {
@@ -229,7 +195,6 @@ export async function getLatestSignedPreKeyId(): Promise<number> {
   }
 }
 
-/** Load the latest signed pre-key (by highest keyId), or null if none exist. */
 export async function loadLatestSignedPreKey(): Promise<StoredSignedPreKey | null> {
   try {
     const latestId = await getLatestSignedPreKeyId()
@@ -241,11 +206,6 @@ export async function loadLatestSignedPreKey(): Promise<StoredSignedPreKey | nul
   }
 }
 
-/**
- * Delete signed pre-keys older than maxAgeDays, keeping the latest
- * regardless of age so there's always at least one available.
- * Returns the number of pruned keys.
- */
 export async function pruneOldSignedPreKeys(maxAgeDays: number): Promise<number> {
   try {
     const db = await getDb()
@@ -274,7 +234,6 @@ export async function pruneOldSignedPreKeys(maxAgeDays: number): Promise<number>
   }
 }
 
-// ---- Peer Identities ----
 
 export async function loadPeerIdentity(identityKey: string): Promise<StoredPeerIdentity | null> {
   try {
@@ -302,7 +261,6 @@ export async function getAllPeerIdentities(): Promise<StoredPeerIdentity[]> {
   }
 }
 
-// ---- Sessions ----
 
 export async function loadSession(sessionKey: string): Promise<StoredSession | null> {
   try {
@@ -329,7 +287,6 @@ export async function deleteSession(sessionKey: string): Promise<void> {
   }
 }
 
-/** Load all sessions for a given peer across all their devices. */
 export async function loadSessionsForPeer(peerId: string): Promise<StoredSession[]> {
   try {
     const db = await getDb()
@@ -342,10 +299,7 @@ export async function loadSessionsForPeer(peerId: string): Promise<StoredSession
   }
 }
 
-// ---- Cleanup ----
 
-/** Clear all Signal Protocol key material and sessions from IndexedDB.
- *  Called on sign-out alongside clearKeyStore() from cryptoService. */
 export async function clearSignalStore(): Promise<void> {
   try {
     const db = await getDb()
@@ -369,11 +323,6 @@ export async function clearSignalStore(): Promise<void> {
   }
 }
 
-/**
- * Aggressively destroy the entire signal key store database.
- * Closes the connection, deletes the DB, and resets module state.
- * Called on primary logout for a clean slate.
- */
 export async function destroySignalStore(): Promise<void> {
   logger.info('Destroyed signal key store database')
   await destroySignalDb()

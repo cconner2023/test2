@@ -1,11 +1,14 @@
 import { SearchResults } from './SearchResults'
-import { useShellSearchStore } from '../stores/useShellSearchStore'
+import { MapSearchBlank } from './MapOverlay/MapSearchFacets'
+import { useTopShellCard } from '../stores/useShellStore'
+import { useMapSearchStore } from '../stores/useMapSearchStore'
 import type { SearchResultType } from '../Types/CatTypes'
 
 interface MobileGlobalSearchProps {
   isOpen: boolean
   value: string
   onClose: () => void
+  onQueryChange: (value: string) => void
   results: SearchResultType[]
   isSearching: boolean
   onResultClick: (result: SearchResultType) => void
@@ -13,24 +16,18 @@ interface MobileGlobalSearchProps {
 
 const BELOW_HEADER = 'calc(var(--sat, 0px) + var(--nav-h,4rem))'
 
-export function MobileGlobalSearch({ isOpen, value, onClose, results, isSearching, onResultClick }: MobileGlobalSearchProps) {
-  const takeover = useShellSearchStore(s => s.takeover)
+export function MobileGlobalSearch({ isOpen, value, onClose, onQueryChange, results, isSearching, onResultClick }: MobileGlobalSearchProps) {
+  const scope = useTopShellCard()?.searchScope ?? null
+  const facet = useMapSearchStore(s => s.facet)
+  const isMap = scope === 'map'
+
   if (!isOpen) return null
 
-  const term = takeover ? takeover.value : value
-  const hasQuery = term.trim().length > 0
-  const showCard = takeover
-    ? hasQuery || !!takeover.blankState || !!takeover.footer
-    : hasQuery
-
-  const handlePick = (result: SearchResultType) => {
-    if (!takeover) {
-      onResultClick(result)
-      return
-    }
-    if (takeover.onResultClick(result) === true) return
-    onClose()
-  }
+  const term = isMap && facet ? '' : value
+  const blankState = isMap
+    ? <MapSearchBlank results={results} onResultClick={onResultClick} onQueryChange={onQueryChange} />
+    : undefined
+  const showCard = term.trim().length > 0 || !!blankState
 
   return (
     <>
@@ -47,13 +44,12 @@ export function MobileGlobalSearch({ isOpen, value, onClose, results, isSearchin
         >
           <div className="pointer-events-auto min-h-0 flex flex-col">
             <SearchResults
-              results={takeover ? takeover.results : results}
+              results={results}
               searchTerm={term}
-              onResultClick={handlePick}
-              isSearching={takeover ? !!takeover.isSearching : isSearching}
-              blankState={takeover?.blankState}
-              footer={takeover?.footer}
-              hideIcons={takeover?.hideIcons}
+              onResultClick={onResultClick}
+              isSearching={isSearching}
+              blankState={blankState}
+              hideIcons={isMap}
             />
           </div>
         </div>

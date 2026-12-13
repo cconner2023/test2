@@ -1,12 +1,3 @@
-/**
- * AdminFeatureVotesSection — dev-only admin UI for feature voting cycles.
- *
- * Each cycle is a fixed set of up to 3 options — admin enters cycle title and
- * 1–3 option titles in a single popover at creation time.
- *
- * User-submitted suggestions are NOT managed here. They show up in the admin
- * Inbox section's Feedback group alongside other feedback items.
- */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Lightbulb, Lock, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
@@ -34,7 +25,7 @@ import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
 const MAX_OPTIONS_PER_CYCLE = 3
@@ -52,7 +43,6 @@ export function AdminFeatureVotesSection() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  // New-cycle popover state
   const [newCycleOpen, setNewCycleOpen] = useState(false)
   const [newCycleTitle, setNewCycleTitle] = useState('')
   const [newCycleOptions, setNewCycleOptions] = useState<string[]>([''])
@@ -64,7 +54,6 @@ export function AdminFeatureVotesSection() {
   const [confirmCloseCycle, setConfirmCloseCycle] = useState<string | null>(null)
   const [confirmDeleteOption, setConfirmDeleteOption] = useState<{ cycleId: string; candidateId: string } | null>(null)
 
-  // Per-option voters popover state
   const [voters, setVoters] = useState<Record<string, VotersByCandidate>>({})
   const [optionPopover, setOptionPopover] = useState<{
     cycleId: string
@@ -83,9 +72,6 @@ export function AdminFeatureVotesSection() {
     return []
   }, [])
 
-  // isClosed defaults false: every mutation call site operates on the active cycle.
-  // Closed cycles are served cache-first (IDB candidates + localStorage tally) with
-  // no egress; the active cycle stays live.
   const loadCycleData = useCallback(async (cycleId: string, isClosed = false) => {
     const result = await fetchCycleData(cycleId, isClosed)
     if (result.ok) {
@@ -101,8 +87,6 @@ export function AdminFeatureVotesSection() {
     (async () => {
       setLoading(true)
       const cs = await loadCycles()
-      // Only load data for the cycles actually rendered (active + the 10 most
-      // recent closed), not the entire cycle history.
       const active = cs.filter((c) => c.closedAt == null)
       const closed = cs.filter((c) => c.closedAt != null).slice(0, 10)
       await Promise.all([
@@ -171,7 +155,6 @@ export function AdminFeatureVotesSection() {
       return
     }
 
-    // Create options in sequence so sort_order matches input order
     for (let i = 0; i < options.length; i++) {
       const r = await addCandidate({
         cycleId: cycleResult.cycle.id,
@@ -335,9 +318,6 @@ export function AdminFeatureVotesSection() {
 
         {error && <ErrorDisplay message={error} />}
 
-        {/* Active cycle — only one exists at a time. The cycle name IS the section
-            header (with its action pill); the card below holds only the options.
-            Empty state's corner action creates a cycle. */}
         <section>
           {activeCycles.length === 0 ? (
             <>
@@ -357,18 +337,15 @@ export function AdminFeatureVotesSection() {
 
               return (
                 <div key={cycle.id}>
-                  {/* Section header = cycle name */}
-                  <div className="mb-2">
-                    <p className="text-[9pt] font-semibold text-primary uppercase tracking-widest truncate">{cycle.title}</p>
-                    {cycle.description && (
-                      <p className="text-[9pt] text-tertiary mt-0.5 line-clamp-1">{cycle.description}</p>
-                    )}
-                  </div>
-
-                  {/* Options card + overlay action pill riding the top edge (lifted
-                      to a sibling of the overflow-hidden card so it isn't clipped) */}
-                  <div className="relative">
-                    <OverlayActionMenu
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[9pt] font-semibold text-primary uppercase tracking-widest truncate">{cycle.title}</p>
+                      {cycle.description && (
+                        <p className="text-[9pt] text-tertiary mt-0.5 line-clamp-1">{cycle.description}</p>
+                      )}
+                    </div>
+                    <SectionMenu
+                      label="Cycle actions"
                       items={[
                         ...(canAddOption ? [{
                           key: 'add',
@@ -380,11 +357,14 @@ export function AdminFeatureVotesSection() {
                         { key: 'delete', label: 'Delete cycle', icon: Trash2, destructive: true, onAction: () => setConfirmDeleteCycle(cycle.id) },
                       ]}
                     />
-                    <div className="w-full rounded-2xl border border-themeblue3/10 bg-themewhite2 overflow-hidden">
+                  </div>
+
+                  <div>
+                    <div className="w-full -mx-3">
                     {candidates.length === 0 ? (
                       <EmptyState title="No options yet" bordered={false} />
                     ) : (
-                      <div className="divide-y divide-themeblue3/10">
+                      <div>
                         {candidates.map((c) => {
                           const voteCount = tally[c.id] ?? 0
                           const pct = total > 0 ? Math.round((voteCount / total) * 100) : 0
@@ -393,7 +373,7 @@ export function AdminFeatureVotesSection() {
                               key={c.id}
                               type="button"
                               onClick={() => openOptionPopover(cycle.id, c)}
-                              className="relative w-full text-left px-4 py-3 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors"
+                              className="relative w-full text-left px-3 py-3 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors"
                             >
                               <div
                                 className="absolute inset-y-0 left-0 bg-themeblue2/10 pointer-events-none"
@@ -430,15 +410,14 @@ export function AdminFeatureVotesSection() {
           )}
         </section>
 
-        {/* Past cycles — compact list, historical only */}
         {closedCycles.length > 0 && (
           <div>
             <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider mb-2">Past cycles</p>
-            <div className="rounded-2xl border border-themeblue3/10 bg-themewhite2 overflow-hidden divide-y divide-themeblue3/10">
+            <div className="-mx-3">
               {closedCycles.map((c) => {
                 const total = totalVotesFor(c.id)
                 return (
-                  <div key={c.id} className="px-4 py-2.5 flex items-center gap-3">
+                  <div key={c.id} className="px-3 py-2.5 flex items-center gap-3">
                     <Lock size={12} className="text-tertiary shrink-0" />
                     <p className="text-sm text-primary truncate flex-1">{c.title}</p>
                     <span className="text-[9pt] text-tertiary shrink-0">
@@ -458,7 +437,6 @@ export function AdminFeatureVotesSection() {
         )}
       </div>
 
-      {/* New cycle popover — cycle title + up to 3 option inputs */}
       <PaneSurface
         isOpen={newCycleOpen}
         loading={busy}
@@ -582,7 +560,7 @@ export function AdminFeatureVotesSection() {
               maxLength={280}
             />
           ) : (
-            <div className="px-4 py-3">
+            <div className="px-3 py-3">
               {(() => {
                 const list = voters[optionPopover.cycleId]?.[optionPopover.candidate.id] ?? []
                 const loaded = voters[optionPopover.cycleId] !== undefined
@@ -603,7 +581,7 @@ export function AdminFeatureVotesSection() {
                     <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider mb-1.5 flex items-center gap-1">
                       <Users size={10} /> {list.length} voter{list.length === 1 ? '' : 's'}
                     </p>
-                    <div className="divide-y divide-tertiary/10">
+                    <div>
                       {list.map((v) => (
                         <div key={v.userId} className="py-2">
                           <p className="text-sm text-primary truncate">{v.displayName}</p>

@@ -1,13 +1,12 @@
-export function SelectedCheck({ className = '', colorClass = 'bg-themeblue2' }: { className?: string; colorClass?: string }) {
+import { Check } from 'lucide-react'
+
+export function SelectedCheck({ className = '', colorClass = 'text-themeblue2' }: { className?: string; colorClass?: string }) {
   return (
-    <span
+    <Check
+      size={14}
       role="img"
       aria-label="Selected"
-      className={`w-5 h-5 rounded-full ${colorClass} flex items-center justify-center shrink-0 ${className}`}
-    >
-      <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true">
-        <path d="M1 4L3.5 6.5L9 1" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </span>
+      className={`shrink-0 ${colorClass} ${className}`}
+    />
   )
 }

@@ -25,12 +25,10 @@ import type { StepResult } from '../Types/SupervisorTestTypes'
 
 const logger = createLogger('TrainingCompletions')
 
-// ── localStorage Keys for Migration ──────────────────────────
 
 const TRAINING_PROGRESS_KEY = 'adtmc_training_progress';
 const SUPERVISOR_TESTS_KEY = 'adtmc_supervisor_tests';
 
-// ── Migration Helpers ────────────────────────────────────────
 
 interface OldTaskProgress {
   lastViewedAt: string;
@@ -57,16 +55,6 @@ interface OldSupervisorTestsData {
   tests: OldSupervisorTestRecord[];
 }
 
-/**
- * Migrate training progress from localStorage to the new IndexedDB-backed system.
- *
- * For each entry in `viewedTasks`:
- *   - If `completed: true`, creates a read completion via createReadCompletion().
- *   - If `completed: false` (viewed but not completed), adds to the local
- *     viewedTasks set (lightweight, not synced).
- *
- * After migration, the localStorage key is removed.
- */
 async function migrateTrainingProgress(
   userId: string
 ): Promise<{ viewedTaskIds: Set<string>; migrated: number }> {
@@ -85,13 +73,9 @@ async function migrateTrainingProgress(
 
     for (const [taskId, progress] of Object.entries(parsed.viewedTasks)) {
       if (progress.completed) {
-        // Create a read completion for completed tasks. A refused emit skips the
-        // entry rather than aborting the loop — the remaining tasks are still
-        // migratable, and the localStorage key is only dropped once, below.
         const res = await createReadCompletion(taskId, userId);
         if (res.success) migrated++;
       } else {
-        // Just viewed, not completed -- track locally only
         viewedTaskIds.add(taskId);
       }
     }
@@ -108,12 +92,6 @@ async function migrateTrainingProgress(
   return { viewedTaskIds, migrated };
 }
 
-/**
- * Migrate supervisor tests from localStorage to the new IndexedDB-backed system.
- *
- * For each test record, creates a test completion via createTestCompletion().
- * After migration, the localStorage key is removed.
- */
 async function migrateSupervisorTests(userId: string): Promise<number> {
   let migrated = 0;
 
@@ -148,14 +126,6 @@ async function migrateSupervisorTests(userId: string): Promise<number> {
   return migrated;
 }
 
-// ── Shared initial-sync coordinator ──────────────────────────
-// ~4 components mount useTrainingCompletions (TrainingPanel ×2, TrainingDrawer,
-// SupervisorDrawer); each init() previously fired its own fullSync() network
-// pull+push on mount → a training_completions GET fan-out (a top PostgREST
-// egress source). fullSync is idempotent (last-write-wins reconcile + queue
-// push), so the initial pull is shared here: concurrent mounts await ONE
-// in-flight fullSync, and remounts within the TTL skip the network entirely and
-// rely on the local IDB read + realtime + the connectivity-listener resync path.
 let trainingInitSyncInflight: Promise<void> | null = null
 let trainingInitSyncUser: string | null = null
 let trainingInitSyncAt = 0
@@ -164,7 +134,7 @@ const TRAINING_INIT_SYNC_TTL_MS = 30_000
 async function ensureInitialTrainingSync(userId: string): Promise<void> {
   if (trainingInitSyncInflight) return trainingInitSyncInflight
   if (trainingInitSyncUser === userId && Date.now() - trainingInitSyncAt < TRAINING_INIT_SYNC_TTL_MS) {
-    return // synced for this user very recently — skip the redundant network round-trip
+    return
   }
   trainingInitSyncInflight = (async () => {
     try {
@@ -178,24 +148,11 @@ async function ensureInitialTrainingSync(userId: string): Promise<void> {
   return trainingInitSyncInflight
 }
 
-// ── Load the current-state completions from the audit_log event fold ──────────
-// Offline-first: local IDB events + server (read_audit), deduped, training-only,
-// folded into TrainingCompletionUI. training_completions is still dual-written and
-// serves as a fallback (below) so a fold-fetch failure never blanks training.
 async function loadFoldedCompletions(
   userId: string,
 ): Promise<{ completions: TrainingCompletionUI[]; runCounts: Map<string, number> }> {
-  // Active clinic, matching what emitTrainingEvent now stamps — a supervisor
-  // toggled into a loaned cluster reads back the events they just wrote there.
-  const { clinicId, supervisingClinicId } = useAuthStore.getState();
-  const activeClinicId = supervisingClinicId ?? clinicId;
-  const events = await loadAuditBySubject(userId, activeClinicId ?? '');
+  const events = await loadAuditBySubject(userId);
   const training = events.filter((e) => e.domain === 'training');
-  // Run counts come off the SAME deduped raw set, BEFORE the fold collapses
-  // repeat reads. No second fetch, and it is the only way the self surface can
-  // see occurrence totals rather than a boolean 'has read this'. Voided events
-  // come out first — the fold takes the raw set because it reads the tombstones,
-  // a count must not (see liveTrainingEvents).
   return {
     completions: await enrichCalendarLinks(foldTrainingState(training)),
     runCounts: countAlgorithmRuns(liveTrainingEvents(training), userId),
@@ -298,9 +255,6 @@ export const useTrainingStore = create<TrainingState>()((set, get) => ({
         .then((res) => {
           if (get().userId !== userId) return
           if (!res.success) {
-            // Put the assignment back. The optimistic row said "done" against
-            // an event that was refused, and a refold would have restored the
-            // pending assignment anyway — do it now rather than a tick later.
             logger.error('Complete assignment failed:', res.error)
             set((s) => ({ completions: s.completions.map((c) => (c.id === existingAssignment.id ? existingAssignment : c)) }))
             return
@@ -340,9 +294,6 @@ export const useTrainingStore = create<TrainingState>()((set, get) => ({
       .then((res) => {
         if (get().userId !== userId) return
         if (!res.success) {
-          // Drop the optimistic row — nothing was recorded, and leaving it up
-          // shows a completion that vanishes on the next refold with no
-          // explanation. Same reason the evaluator keeps its pane open.
           logger.error('Create read completion failed:', res.error)
           set((s) => ({
             completions: s.completions.filter((c) => c.id !== optimisticCompletion.id),
@@ -391,10 +342,6 @@ export const useTrainingStore = create<TrainingState>()((set, get) => ({
     const target = get().completions.find((c) => c.id === completionId)
     set((s) => ({ completions: s.completions.filter((c) => c.id !== completionId) }))
 
-    // Linked to a calendar event? cascade through the calendar delete gate —
-    // it fan-outs 'd' and cascades back via deleteCompletionsByCalendarOriginId
-    // (which voids the linked completions). calendarOriginId is populated on the
-    // fold rows by enrichCalendarLinks from the link projection.
     if (target?.calendarOriginId) {
       const event = useCalendarStore
         .getState()
@@ -408,11 +355,11 @@ export const useTrainingStore = create<TrainingState>()((set, get) => ({
       }
     }
 
-    // No linked event: event-source the delete (emit completion.voided + drop link).
-    // Refresh either way — on a refused void it is what puts the row back.
     deleteCompletionApi(completionId, userId)
       .then((res) => {
         if (!res.success) logger.error('Delete completion failed:', res.error)
+        else if (res.purgeError) logger.warn(`Completion ${completionId} voided, purge failed: ${res.purgeError}`)
+        else if (res.purged === 0) logger.warn(`Completion ${completionId} voided, no row erased`)
         void refreshCompletionsFor(userId)
       })
       .catch((err) => {

@@ -30,6 +30,8 @@ export interface ChildTrainingView {
   computedAt: string
 }
 
+export type ChildTrainingGap = 'unpublished' | 'soldier-missing'
+
 export interface SupervisorScope {
   loading: boolean
   isSupervisor: boolean
@@ -57,6 +59,7 @@ export interface SupervisorScope {
   encounterWeeks: TrainingActivityWeek[]
   encounterCatalog: EncounterCategoryRollup[]
   childTraining: ChildTrainingView | null
+  childTrainingGap: ChildTrainingGap | null
   subjectLabel: string
   exportStem: string
 }
@@ -132,14 +135,14 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
     [trainingEvents, scopeIds],
   )
 
-  const childTraining = useMemo<ChildTrainingView | null>(() => {
-    if (!isChildScope) return null
+  const child = useMemo<{ view: ChildTrainingView | null; gap: ChildTrainingGap | null }>(() => {
+    if (!isChildScope) return { view: null, gap: null }
     const childClinicId = subject.type === 'child-cluster' || subject.type === 'child-soldier'
       ? subject.clinicId
       : null
     const summary = childClusters.find(c => c.clinicId === childClinicId)?.summary
     const categories = summary?.categories
-    if (!summary || !categories?.length) return null
+    if (!summary || !categories?.length) return { view: null, gap: 'unpublished' }
 
     const row = (areaName: string, passed: number, total: number) => ({
       areaName,
@@ -150,23 +153,32 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
 
     if (subject.type === 'child-soldier') {
       const areas = summary.soldiers?.find(s => s.user_id === subject.soldier.id)?.areas
-      if (!areas) return null
+      if (!areas) return { view: null, gap: 'soldier-missing' }
       const passedByArea = new Map(areas.map(a => [a.area, a.passed]))
       return {
-        rows: categories.map(c => row(c.area, passedByArea.get(c.area) ?? 0, c.tasks)),
-        soldierCount: 1,
-        activity: undefined,
-        computedAt: summary.computed_at,
+        view: {
+          rows: categories.map(c => row(c.area, passedByArea.get(c.area) ?? 0, c.tasks)),
+          soldierCount: 1,
+          activity: undefined,
+          computedAt: summary.computed_at,
+        },
+        gap: null,
       }
     }
 
     return {
-      rows: categories.map(c => row(c.area, c.passed, c.tasks * summary.medic_count)),
-      soldierCount: summary.medic_count,
-      activity: summary.activity,
-      computedAt: summary.computed_at,
+      view: {
+        rows: categories.map(c => row(c.area, c.passed, c.tasks * summary.medic_count)),
+        soldierCount: summary.medic_count,
+        activity: summary.activity,
+        computedAt: summary.computed_at,
+      },
+      gap: null,
     }
   }, [isChildScope, subject, childClusters])
+
+  const childTraining = child.view
+  const childTrainingGap = child.gap
 
   const clusterDirectory = useClusterDirectoryVersion()
   const subjectLabel = useMemo(() => {
@@ -222,6 +234,7 @@ export function useSupervisorScope(subject: TreeSelection): SupervisorScope {
     encounterWeeks,
     encounterCatalog,
     childTraining,
+    childTrainingGap,
     subjectLabel,
     exportStem,
   }

@@ -1,21 +1,3 @@
-/**
- * Feature Voting service — offline-first reads + writes for the community
- * feature-vote subsystem.
- *
- * Voting model:
- *   - One vote per cycle per user, stored with unique(cycle_id, user_id).
- *   - Votes are mutable — re-voting is an UPDATE on the same row.
- *   - Tally is fetched after submit and derived from aggregate row counts.
- *
- * Suggestion model:
- *   - Users create suggestions with status='pending'.
- *   - Dev admins approve → convert to feature_vote_candidates; reject → status change.
- *   - Approved suggestions link back via feature_vote_candidates.source_suggestion_id.
- *
- * Dev gate: admin-only operations check useAuthStore.isDevRole and fail fast.
- * Server RLS is permissive (matches training_completions pattern) — the gate
- * is app-layer, not defense-in-depth.
- */
 
 import { supabase } from './supabase'
 import { useAuthStore } from '../stores/useAuthStore'
@@ -50,9 +32,6 @@ import { deltaRead, invalidateDeltaCache, localStorageBase, type DeltaCacheConfi
 
 const logger = createLogger('FeatureVotingService')
 
-// ============================================================
-// Types
-// ============================================================
 
 export interface FeatureVoteCycle {
   id: string
@@ -102,9 +81,6 @@ export interface FeatureVoteSuggestion {
 
 export type VoteTally = Record<string, number>
 
-// ============================================================
-// Row → UI converters
-// ============================================================
 
 function rowToCycle(r: Record<string, unknown>): FeatureVoteCycle {
   return {
@@ -158,9 +134,6 @@ function rowToSuggestion(r: Record<string, unknown>): FeatureVoteSuggestion {
   }
 }
 
-// ============================================================
-// UI → Local (write-through cache mappers)
-// ============================================================
 
 function cycleToLocal(c: FeatureVoteCycle): LocalFeatureVoteCycle {
   return {
@@ -207,11 +180,7 @@ function suggestionToLocal(s: FeatureVoteSuggestion): LocalFeatureVoteSuggestion
   }
 }
 
-// ============================================================
-// Public Reads
-// ============================================================
 
-/** Fetch the currently open voting cycle (closed_at is null). Returns null if none. */
 export async function fetchActiveCycle(): Promise<Result<FeatureVoteCycle | null>> {
   const { data, error } = await supabase
     .from('feature_vote_cycles')
@@ -222,7 +191,6 @@ export async function fetchActiveCycle(): Promise<Result<FeatureVoteCycle | null
     .maybeSingle()
 
   if (error) {
-    // Network failure → serve last-known open cycle from IDB (offline-first).
     logger.warn('fetchActiveCycle network failed, falling back to IDB', error.message)
     const local = await getLocalFeatureVoteCycles()
     const open = local
@@ -235,12 +203,6 @@ export async function fetchActiveCycle(): Promise<Result<FeatureVoteCycle | null
   return ok(cycle)
 }
 
-// Admin-only cycle list (AdminFeatureVotesSection reloads on every tab open).
-// Cache-first + updated_at delta. feature_vote_cycles is hard-deleted (no archived_at
-// column), so deletes can't ride the delta — clearCyclesCache() wipes after every cycle
-// mutation and the next read cold-refetches. Dev-only/single-actor, so cross-device
-// delete staleness is a non-issue. The user-facing store uses fetchActiveCycle, not this.
-/** Raw cycle DB row: an opaque record carrying the cursor + (absent) tombstone. */
 interface CycleDeltaRow {
   [key: string]: unknown
   id: string
@@ -267,7 +229,6 @@ const allCyclesCfg: DeltaCacheConfig<FeatureVoteCycle, CycleDeltaRow> = {
   memTtlMs: 60 * 1000,
 }
 
-/** Wipe the cycles cache after any cycle mutation (hard-delete can't ride the delta). */
 function clearCyclesCache(): void {
   invalidateDeltaCache(CYCLES_KEY)
   cyclesBase.clearBase(CYCLES_KEY)
@@ -283,11 +244,6 @@ export async function fetchAllCycles(): Promise<Result<FeatureVoteCycle[]>> {
 }
 
 export async function fetchCandidates(cycleId: string, opts?: { preferLocal?: boolean }): Promise<Result<FeatureVoteCandidate[]>> {
-  // Candidates are immutable for the life of a cycle. For a CLOSED cycle the IDB
-  // write-through is authoritative, so serve it directly and skip the network —
-  // the admin console reloads every cycle on each open, and past cycles never
-  // change. Only fall through to the wire when the local projection is empty
-  // (cold device that has never opened the console).
   if (opts?.preferLocal) {
     const local = await getLocalFeatureVoteCandidates(cycleId)
     if (local.length > 0) {
@@ -306,7 +262,6 @@ export async function fetchCandidates(cycleId: string, opts?: { preferLocal?: bo
     .order('sort_order', { ascending: true })
 
   if (error) {
-    // Candidates are immutable for the life of a cycle → IDB is authoritative offline.
     logger.warn('fetchCandidates network failed, falling back to IDB', error.message)
     const local = await getLocalFeatureVoteCandidates(cycleId)
     return ok(
@@ -329,7 +284,6 @@ export async function fetchUserVote(cycleId: string, userId: string): Promise<Re
     .maybeSingle()
 
   if (error) {
-    // The user's own vote is already persisted locally on submit.
     logger.warn('fetchUserVote network failed, falling back to IDB', error.message)
     const local = await getLocalFeatureVoteForUserCycle(userId, cycleId)
     return ok(local ? rowToVote(local as unknown as Record<string, unknown>) : null)
@@ -344,11 +298,6 @@ export interface CandidateVoter {
 
 export type VotersByCandidate = Record<string, CandidateVoter[]>
 
-/**
- * Fetch the voters for each candidate in a cycle.
- * Dev-gated at the call site (AdminFeatureVotesSection); profile lookup
- * is a separate pass so we don't depend on a Postgres relation hint.
- */
 export async function fetchVoters(cycleId: string): Promise<Result<VotersByCandidate>> {
   const { data: votes, error } = await supabase
     .from('feature_votes')
@@ -382,10 +331,6 @@ export async function fetchVoters(cycleId: string): Promise<Result<VotersByCandi
   return ok(out)
 }
 
-// A CLOSED cycle's tally is frozen (no new votes after close), so persist it once
-// and serve from localStorage on later console opens — zero egress vs a full
-// feature_votes re-pull per past cycle per open. Keyed per cycle; cleared when the
-// cycle is deleted (clearClosedTally in deleteCycle).
 const CLOSED_TALLY_PREFIX = 'adtmc_fvtally_'
 
 function loadClosedTally(cycleId: string): VoteTally | null {
@@ -396,11 +341,11 @@ function loadClosedTally(cycleId: string): VoteTally | null {
 }
 
 function saveClosedTally(cycleId: string, tally: VoteTally): void {
-  try { localStorage.setItem(CLOSED_TALLY_PREFIX + cycleId, JSON.stringify(tally)) } catch { /* quota */ }
+  try { localStorage.setItem(CLOSED_TALLY_PREFIX + cycleId, JSON.stringify(tally)) } catch { }
 }
 
 function clearClosedTally(cycleId: string): void {
-  try { localStorage.removeItem(CLOSED_TALLY_PREFIX + cycleId) } catch { /* ignore */ }
+  try { localStorage.removeItem(CLOSED_TALLY_PREFIX + cycleId) } catch { }
 }
 
 export async function fetchTally(cycleId: string, opts?: { cacheClosed?: boolean }): Promise<Result<VoteTally>> {
@@ -424,9 +369,6 @@ export async function fetchTally(cycleId: string, opts?: { cacheClosed?: boolean
   return ok(tally)
 }
 
-/** Load a cycle's admin-console data (candidates + tally). CLOSED cycles are
- *  immutable → served from IDB + localStorage with no egress; the single ACTIVE
- *  cycle stays live on the wire. */
 export async function fetchCycleData(
   cycleId: string,
   isClosed: boolean,
@@ -462,14 +404,7 @@ export async function fetchSuggestions(opts?: { status?: FeatureVoteSuggestionSt
   return ok(suggestions)
 }
 
-// ============================================================
-// User Writes (offline-first)
-// ============================================================
 
-/**
- * Submit or update the user's vote for an active cycle.
- * Upserts on (cycle_id, user_id) — a second call replaces the candidate choice.
- */
 export async function submitVote(params: {
   cycleId: string
   candidateId: string
@@ -533,7 +468,6 @@ export async function submitVote(params: {
   })
 }
 
-/** Submit a feature suggestion (pending admin approval). */
 export async function submitSuggestion(params: {
   userId: string
   title: string
@@ -606,7 +540,6 @@ export async function submitSuggestion(params: {
   })
 }
 
-/** Delete a suggestion — user can remove their own pending suggestion. */
 export async function deleteSuggestion(suggestionId: string, userId: string): Promise<ServiceResult> {
   await deleteLocalFeatureVoteSuggestion(suggestionId)
   const { error } = await supabase.from('feature_vote_suggestions').delete().eq('id', suggestionId).eq('user_id', userId)
@@ -614,9 +547,6 @@ export async function deleteSuggestion(suggestionId: string, userId: string): Pr
   return succeed()
 }
 
-// ============================================================
-// Admin Writes (dev-role gated)
-// ============================================================
 
 function requireDev(): Result<true> {
   const { isDevRole } = useAuthStore.getState()
@@ -792,10 +722,6 @@ export async function deleteCandidate(candidateId: string): Promise<ServiceResul
   return succeed()
 }
 
-/**
- * Approve a suggestion: mark approved + create a candidate in the target cycle.
- * The candidate records source_suggestion_id so admins can trace it back.
- */
 export async function approveSuggestion(params: {
   suggestionId: string
   cycleId: string
@@ -859,7 +785,6 @@ export async function rejectSuggestion(params: {
   return succeed()
 }
 
-/** Admin-only: permanently delete a suggestion (treats it as a dismissable feedback item). */
 export async function adminDeleteSuggestion(suggestionId: string): Promise<ServiceResult> {
   const gate = requireDev()
   if (!gate.ok) return fail(gate.error)
@@ -870,9 +795,6 @@ export async function adminDeleteSuggestion(suggestionId: string): Promise<Servi
   return succeed()
 }
 
-// ============================================================
-// Errors
-// ============================================================
 
 export function getFeatureVotingErrorMessage(e: unknown): string {
   return getErrorMessage(e, 'Feature voting action failed')

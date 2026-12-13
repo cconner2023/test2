@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 
-/** Returns true when viewport width ≤ 767px. Updates on resize. */
 export function useIsMobile(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
@@ -17,9 +16,6 @@ export function useIsMobile(): boolean {
 }
 
 
-/** Returns true at Tailwind `lg` and up (viewport width >= 1024px). Updates on
- *  resize. Use for layouts that need a third state above `useIsMobile`'s
- *  mobile/desktop split — e.g. a side-by-side pane that only fits at lg. */
 export function useIsWide(): boolean {
   const query = '(min-width: 1024px)'
   const [isWide, setIsWide] = useState(() =>
@@ -37,7 +33,6 @@ export function useIsWide(): boolean {
 }
 
 
-/** True when the primary pointer is touch. */
 export function useIsTouch(): boolean {
   const query = '(pointer: coarse)'
   const [isTouch, setIsTouch] = useState(() =>

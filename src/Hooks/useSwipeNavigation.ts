@@ -4,29 +4,16 @@ import { GESTURE_THRESHOLDS, isGestureZoneStart } from '../Utilities/GestureUtil
 import { followPanel } from './useColumnSwipe'
 
 interface UseSwipeNavigationOptions {
-  /** Whether swipe navigation is enabled */
   enabled: boolean
-  /** Current view depth (must be > 0 for swipe-back to be possible) */
   viewDepth: number
-  /** Callback when swipe-back gesture completes (rightward swipe) */
   onSwipeBack: () => void
-  /** Called during active leftward drag from right edge — drives messages slide open */
   onRightEdgeDrag?: (offset: number) => void
-  /** Called on release after right-edge leftward drag — commits or cancels messages open */
   onRightEdgeDragEnd?: (offset: number, velocity: number) => void
-  /** Minimum swipe distance to trigger navigation (pixels) */
   threshold?: number
-  /** Minimum velocity to trigger navigation (px/ms) */
   velocityThreshold?: number
-  /** Panel nudged during a back swipe */
   followRef?: RefObject<HTMLElement | null>
 }
 
-/**
- * Cross-column swipe gesture detector.
- * Detects swipe-right gestures and calls onSwipeBack.
- * Detects right-edge leftward drags and delegates to messages slide.
- */
 export function useSwipeNavigation({
   enabled,
   viewDepth,
@@ -45,15 +32,12 @@ export function useSwipeNavigation({
     ({ active, first, movement: [mx], velocity: [vx], direction: [dx], tap, initial: [ix, iy] }) => {
       if (!enabled || tap) return
 
-      // Gesture began inside a gesture zone — the zone owns horizontal drags;
-      // the screen-edge strips (incl. right-edge messages) stay with us.
       if (first) zoneOwnedRef.current = isGestureZoneStart(ix, iy)
       if (zoneOwnedRef.current) {
         if (!active) zoneOwnedRef.current = false
         return
       }
 
-      // Decide delegation on first significant move
       if (first) {
         edgeDelegateRef.current = false
         committedRef.current = false
@@ -79,7 +63,6 @@ export function useSwipeNavigation({
         if (viewDepth > 0) followPanel(followRef?.current, mx, true)
       } else {
         if (viewDepth > 0) followPanel(followRef?.current, 0, false)
-        // Gesture ended — check if threshold met for back navigation
         if (committedRef.current) return
         const clampedOffset = Math.max(0, mx)
         const shouldNav = clampedOffset > threshold || (vx > velocityThreshold && dx > 0)

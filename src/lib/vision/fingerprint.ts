@@ -1,11 +1,6 @@
-/**
- * fingerprint.ts — pure image processing functions for visual item identification.
- * No React, no side-effects. All math runs synchronously on the main thread.
- */
 
 import type { VisualFingerprint } from '../../Types/PropertyTypes'
 
-// ─── Grayscale ────────────────────────────────────────────────────────────────
 
 function toGrayscale(imageData: ImageData): Float32Array {
   const { data, width, height } = imageData
@@ -17,10 +12,8 @@ function toGrayscale(imageData: ImageData): Float32Array {
   return gray
 }
 
-// ─── Otsu threshold ───────────────────────────────────────────────────────────
 
 function otsuThreshold(gray: Float32Array): number {
-  // Build 256-bin histogram (values 0-255)
   const hist = new Float64Array(256)
   for (let i = 0; i < gray.length; i++) {
     hist[Math.round(gray[i])] += 1
@@ -56,7 +49,6 @@ function otsuThreshold(gray: Float32Array): number {
   return threshold
 }
 
-// ─── Bounding rect ────────────────────────────────────────────────────────────
 
 interface BoundingRect {
   minX: number
@@ -92,10 +84,8 @@ function findBoundingRect(gray: Float32Array, width: number, height: number, thr
   return { minX, maxX, minY, maxY, foregroundCount }
 }
 
-// ─── Hu moments ───────────────────────────────────────────────────────────────
 
 function computeHuMoments(gray: Float32Array, width: number, height: number, threshold: number): number[] {
-  // Raw spatial moments
   let m00 = 0, m10 = 0, m01 = 0
   let m11 = 0, m20 = 0, m02 = 0
   let m21 = 0, m12 = 0, m30 = 0, m03 = 0
@@ -122,7 +112,6 @@ function computeHuMoments(gray: Float32Array, width: number, height: number, thr
   const cx = m10 / m00
   const cy = m01 / m00
 
-  // Central moments
   const mu20 = m20 - cx * m10
   const mu02 = m02 - cy * m01
   const mu11 = m11 - cx * m01
@@ -131,7 +120,6 @@ function computeHuMoments(gray: Float32Array, width: number, height: number, thr
   const mu21 = m21 - 2 * cx * m11 - cy * m20 + 2 * cx * cx * m01
   const mu12 = m12 - 2 * cy * m11 - cx * m02 + 2 * cy * cy * m10
 
-  // Normalised central moments: nu_pq = mu_pq / m00^(1 + (p+q)/2)
   const n = (p: number, q: number, mu: number) => mu / Math.pow(m00, 1 + (p + q) / 2)
 
   const nu20 = n(2, 0, mu20)
@@ -142,7 +130,6 @@ function computeHuMoments(gray: Float32Array, width: number, height: number, thr
   const nu21 = n(2, 1, mu21)
   const nu12 = n(1, 2, mu12)
 
-  // Standard 7 Hu invariant moments
   const h1 = nu20 + nu02
   const h2 = (nu20 - nu02) ** 2 + 4 * nu11 ** 2
   const h3 = (nu30 - 3 * nu12) ** 2 + (3 * nu21 - nu03) ** 2
@@ -160,22 +147,20 @@ function computeHuMoments(gray: Float32Array, width: number, height: number, thr
   return [h1, h2, h3, h4, h5, h6, h7]
 }
 
-// ─── Color histogram ──────────────────────────────────────────────────────────
 
 function computeColorHist(imageData: ImageData): number[] {
   const { data } = imageData
   const hist = new Array<number>(24).fill(0)
 
   for (let i = 0; i < data.length; i += 4) {
-    const rBin = Math.floor(data[i] / 32)       // 0..7
-    const gBin = Math.floor(data[i + 1] / 32)   // 0..7
-    const bBin = Math.floor(data[i + 2] / 32)   // 0..7
+    const rBin = Math.floor(data[i] / 32)
+    const gBin = Math.floor(data[i + 1] / 32)
+    const bBin = Math.floor(data[i + 2] / 32)
     hist[rBin] += 1
     hist[8 + gBin] += 1
     hist[16 + bBin] += 1
   }
 
-  // L1 normalise
   const pixelCount = data.length / 4
   const channelPixels = pixelCount || 1
   for (let i = 0; i < 24; i++) {
@@ -185,12 +170,7 @@ function computeColorHist(imageData: ImageData): number[] {
   return hist
 }
 
-// ─── Public API ───────────────────────────────────────────────────────────────
 
-/**
- * Derives a VisualFingerprint from an ImageData frame and any decoded barcodes.
- * All computation is synchronous — suitable for main-thread use on small inventory.
- */
 export function extractFingerprint(imageData: ImageData, barcodes: string[]): VisualFingerprint {
   const { width, height } = imageData
   const totalPixels = width * height
@@ -208,8 +188,6 @@ export function extractFingerprint(imageData: ImageData, barcodes: string[]): Vi
   const color_hist = computeColorHist(imageData)
 
   const hasBarcodes = barcodes.length > 0
-  // If barcodes present, visual features were also reliably computed → 'both'
-  // No barcodes → 'visual'
   const enroll_method: VisualFingerprint['enroll_method'] = hasBarcodes ? 'both' : 'visual'
 
   return {

@@ -2,7 +2,6 @@ import { useState, useCallback, useRef } from 'react';
 import type { TemplateNode, StepNode, ChoiceNode, BranchNode } from '../Data/TemplateTypes';
 import { processTextNodes } from '../Utilities/templateEngine';
 
-/** An inline BranchNode that has its own options and pauses for user input */
 type InlineBranch = BranchNode & { label: string; options: string[] };
 
 function isInlineBranch(node: TemplateNode): node is InlineBranch {
@@ -61,7 +60,6 @@ export function useTemplateSession() {
             }
 
             if (node.type === 'branch') {
-                // Inline branch — pause and show its own choice UI
                 if (isInlineBranch(node)) {
                     return {
                         newText: text,
@@ -78,16 +76,13 @@ export function useTemplateSession() {
                         },
                     };
                 }
-                // Linked branch — resolve using filledValues
                 const chosen = filledValues[node.triggerField];
                 const branchChildren = (chosen && node.branches[chosen]) ? node.branches[chosen] : [];
                 const newQueue = [...branchChildren, ...queue.slice(i + 1)];
                 return advanceQueue(newQueue, filledValues, text, cursor);
             }
 
-            // step or choice — pause
             if (node.type === 'step' || node.type === 'choice') {
-                // Pre-select the default option for choice nodes
                 let defaultIdx = -1;
                 if (node.type === 'choice' && node.defaultValue) {
                     const filtered = node.options.filter(o => o.trim() !== '');
@@ -144,7 +139,6 @@ export function useTemplateSession() {
         let cursorAfter: number;
 
         if (activeNode.type === 'branch') {
-            // Inline branch — do NOT insert value, splice matching branch children
             newText = currentText;
             cursorAfter = insertPosition;
             const branchChildren = activeNode.branches[value] ?? [];
@@ -159,12 +153,10 @@ export function useTemplateSession() {
             return { newText: result.newText, cursorPosition: result.cursorPosition };
         }
 
-        // No-insert choice — store the value (drives linked branches) but type nothing
         if (activeNode.type === 'choice' && activeNode.noInsert) {
             newText = currentText;
             cursorAfter = insertPosition;
         } else {
-            // Step or Choice — insert value into text
             cursorAfter = insertPosition + value.length;
             const existingText = currentText.slice(insertPosition);
             if (existingText.startsWith(value)) {
@@ -193,16 +185,14 @@ export function useTemplateSession() {
         }));
     }, []);
 
-    /** Total selectable items: options + "Other" for choice, just options for inline branch */
     const getChoiceCount = useCallback(() => {
         const { activeNode } = state;
         if (!activeNode || !state.showDropdown) return 0;
         if (activeNode.type === 'choice') {
-            // +1 for "Other" free-text — except a no-insert choice has no free-text path
             return activeNode.options.filter((o) => o.trim() !== '').length + (activeNode.noInsert ? 0 : 1);
         }
         if (activeNode.type === 'branch' && activeNode.options) {
-            return activeNode.options.filter((o) => o.trim() !== '').length; // no "Other"
+            return activeNode.options.filter((o) => o.trim() !== '').length;
         }
         return 0;
     }, [state]);

@@ -10,7 +10,6 @@ interface Props {
     onToggle: (id: string) => void
 }
 
-/* ── Constants matching the SVG viewBox ──────────────────────────────────── */
 
 const VB_X = 0
 const VB_Y = 95
@@ -22,17 +21,12 @@ const MOBILE_H = Math.round(MOBILE_W * (VB_H / VB_W))
 const DESKTOP_W = 520
 const DESKTOP_H = Math.round(DESKTOP_W * (VB_H / VB_W))
 
-// Dashed region divider lines (in SVG coordinate space)
 const DIVIDERS = [
-    // Posterior: upper-back / lower-back split
     { x1: 110, y1: 490, x2: 360, y2: 490 },
-    // Anterior: chest / abdomen split
     { x1: 660, y1: 480, x2: 920, y2: 480 },
-    // Anterior: abdomen / genitalia split
     { x1: 700, y1: 600, x2: 880, y2: 600 },
 ]
 
-/* ── Component ───────────────────────────────────────────────────────────── */
 
 export function BodyRegionSvg({ patientType, burnedRegions, onToggle }: Props) {
     const isMobile = useNavigationStore(s => s.isMobile)
@@ -47,7 +41,6 @@ export function BodyRegionSvg({ patientType, burnedRegions, onToggle }: Props) {
                 height={h}
                 className="select-none"
             >
-                {/* Detailed body outline */}
                 <image
                     href={bodyOutline}
                     x={VB_X}
@@ -57,7 +50,6 @@ export function BodyRegionSvg({ patientType, burnedRegions, onToggle }: Props) {
                     preserveAspectRatio="xMidYMid meet"
                 />
 
-                {/* Region dividers */}
                 {DIVIDERS.map((l, i) => (
                     <line
                         key={i}
@@ -67,7 +59,6 @@ export function BodyRegionSvg({ patientType, burnedRegions, onToggle }: Props) {
                     />
                 ))}
 
-                {/* Region hit zones */}
                 {ALL_RECTS.map(rect => {
                     const burned = burnedRegions.has(rect.id)
                     const meta = REGIONS_MAP[rect.id]
@@ -128,7 +119,6 @@ export function BodyRegionSvg({ patientType, burnedRegions, onToggle }: Props) {
                 })}
             </svg>
 
-            {/* Labels outside SVG canvas */}
             <div className="flex justify-around mt-1" style={{ width: w }}>
                 <p className="text-[9pt] md:text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Posterior</p>
                 <p className="text-[9pt] md:text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Anterior</p>

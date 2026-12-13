@@ -1,13 +1,9 @@
-// Types/ReportTypes.ts
-// Tactical report formats: LACE, SITREP, OPORD
 
-// ── LACE Report ──────────────────────────────────────────────────────────────
-// Liquids, Ammunition, Casualties, Equipment
 
 export interface LaceAmmoLine {
   type: string
   onHand: number
-  pct: number      // 0–100
+  pct: number
 }
 
 export interface LaceEquipmentLine {
@@ -20,22 +16,18 @@ export interface LaceReport {
   unit: string
   dtg: string
 
-  // L — Liquids
   waterLiters: number
   waterHours: number
   waterResupply: boolean
 
-  // A — Ammunition
   ammo: LaceAmmoLine[]
 
-  // C — Casualties
   kia: number
   wiaUrgent: number
   wiaPriority: number
   wiaRoutine: number
   medevacRequested: boolean
 
-  // E — Equipment
   equipment: LaceEquipmentLine[]
 
   notes?: string
@@ -54,7 +46,6 @@ export function emptyLaceReport(): LaceReport {
   }
 }
 
-// ── SITREP ───────────────────────────────────────────────────────────────────
 
 export type EnemyContactType = 'small-arms' | 'indirect' | 'ied' | 'other'
 export type CardinalDirection = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW'
@@ -96,8 +87,6 @@ export function emptySitrep(): Sitrep {
   }
 }
 
-// ── OPORD ─────────────────────────────────────────────────────────────────────
-// 5-Paragraph Field Order (SMEAC)
 
 export interface OpordTask {
   unit: string
@@ -109,7 +98,6 @@ export interface Opord {
   dtg: string
   operationName?: string
 
-  // 1 — Situation
   enemyComposition: string
   enemyActivity: string
   friendlyHigher: string
@@ -117,20 +105,17 @@ export interface Opord {
   attachments: string
   civilConsiderations: string
 
-  // 2 — Mission (5Ws)
   missionWho: string
   missionWhat: string
   missionWhen: string
   missionWhere: string
   missionWhy: string
 
-  // 3 — Execution
   commanderIntent: string
   conceptOfOps: string
   subordinateTasks: OpordTask[]
   coordinatingInstructions: string
 
-  // 4 — Administration / Logistics
   supplyClass1: string
   supplyClass3: string
   supplyClass5: string
@@ -139,7 +124,6 @@ export interface Opord {
   medicalCCP: string
   medevacChannel: string
 
-  // 5 — Command / Signal
   commandLocation: string
   successionOfCommand: string
   freqPrimary: string

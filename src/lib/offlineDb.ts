@@ -1,24 +1,3 @@
-/**
- * IndexedDB-based offline storage for notes and sync queue.
- * Uses the 'idb' library for a promise-based IndexedDB wrapper.
- *
- * This module provides:
- * - Local note persistence for offline-first operation
- * - Sync queue management for pending Supabase mutations
- * - Training completion local storage with offline-first sync
- *
- * SCHEMA VERSION HISTORY:
- *   v1 - Original schema with _synced boolean on notes
- *   v2 - Added sync_status ('pending'|'synced'|'error') to notes,
- *        added retry_count + last_error to syncQueue,
- *        added symptom/disposition fields to notes for display,
- *        added compound index on notes for sync queries
- *   v3 - Expanded trainingCompletions store: added completion_type,
- *        result, supervisor_id, step_results, supervisor_notes;
- *        replaced _synced with _sync_status/_sync_retry_count/
- *        _last_sync_error/_last_sync_error_message; added compound
- *        indexes by-user-type and by-user-sync
- */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { EchelonReadinessSummary } from './echelonSummary'
 import type { CompletionType, CompletionResult, Json } from '../Types/database.types'
@@ -42,40 +21,26 @@ import {
 } from './propertyLayout'
 import type { LocalMapOverlay } from '../Types/MapOverlayTypes'
 
-// ---- Tile Cache Types ----
 
 export interface TileCacheEntry {
-  key: string  // "overlayId/z/x/y"
+  key: string
   data: Blob
 }
 
-/**
- * Active GPS recording buffer — persisted so a reload/crash mid-recording
- * does not lose track data. Cleared by the recorder hook on save or discard.
- * Keyed by overlayId so each overlay can host one in-progress recording.
- */
 export interface TrackBufferEntry {
-  overlayId: string  // keyPath
+  overlayId: string
   startedAt: string
-  /** Each sample: [lat, lng, isoTimestamp]. */
   points: [number, number, string][]
   status: 'recording' | 'paused'
 }
 
-/**
- * Imported basemap metadata (Phase 3: MBTiles, geo-PDF, future GeoTIFF).
- * Each imported file becomes a TileSource registered at boot. Tile blobs
- * live in importedBasemapTiles keyed by `${sourceId}/${z}/${x}/${y}` (XYZ
- * y-axis — TMS y is converted on the way in for MBTiles).
- */
 export interface ImportedBasemapMeta {
-  sourceId: string  // keyPath — also the TileSource.id; e.g. 'mbtiles:<uuid>'
+  sourceId: string
   name: string
   format: 'mbtiles' | 'geopdf' | 'geotiff'
-  /** Tile MIME — driven by the source format ('image/png', 'image/jpeg', 'image/webp'). */
   tileMime: string
-  bounds?: [number, number, number, number]  // [west, south, east, north]
-  center?: [number, number]  // [lat, lng]
+  bounds?: [number, number, number, number]
+  center?: [number, number]
   minZoom: number
   maxZoom: number
   tileCount: number
@@ -85,24 +50,18 @@ export interface ImportedBasemapMeta {
 }
 
 export interface ImportedBasemapTile {
-  key: string   // keyPath — `${sourceId}/${z}/${x}/${y}` (XYZ)
+  key: string
   blob: Blob
 }
 
 export interface TileMetadata {
-  overlayId: string  // keyPath
-  bbox: [number, number, number, number]  // [west, south, east, north]
+  overlayId: string
+  bbox: [number, number, number, number]
   tileCount: number
   sizeBytes: number
   cachedAt: string
   zoomMin: number
   zoomMax: number
-  /**
-   * Tile source the cache was downloaded from (e.g. 'osm', 'esri-imagery').
-   * Optional for backwards compatibility — pre-Phase-2 entries are 'osm'.
-   * One overlay caches one source at a time; switching sources requires
-   * re-download.
-   */
   sourceId?: string
 }
 import { createLogger } from '../Utilities/Logger'
@@ -113,68 +72,38 @@ import type { AuditDomain, AuditSubjectType } from './auditTypes'
 
 const logger = createLogger('OfflineDb')
 
-// ---- Sync Status Type ----
 
-/** Sync status for local training completions. */
 export type TrainingCompletionSyncStatus = 'pending' | 'synced' | 'error'
 
-/**
- * Persisted base for an admin delta-cache key (see src/lib/deltaCache.ts).
- * Used by the admin user list, whose rows carry avatar_blob — too large to keep
- * in localStorage, so the base lives in IDB (blob-safe, large quota). Keyed by
- * the delta-cache key (e.g. 'user:all'). `rows` is stored opaquely; the consumer
- * in adminService.ts owns the row shape and casts on load.
- */
 export interface AdminCacheEntry {
   key: string
   rows: unknown[]
   hwm: string | null
-  /** Epoch ms when this base was last written — drives the SWR staleness window. */
   ts: number
 }
 
-/**
- * Delta cursor for one audit read scope (a clinic+domain or subject pull).
- *
- * The high-water mark CANNOT be derived from the cached rows themselves: every
- * scope shares the one `auditLog` store, so a narrow subject pull caches rows
- * with high seq values that a wider clinic+domain pull has never seen. Taking
- * max(seq) over the store would advance that wider cursor past the gap and skip
- * those events forever. One cursor per scope, advanced only by that scope's own
- * pull, is the only correct reading.
- *
- * Cleared wherever the rows it describes are cleared (sign-out, clinic
- * eviction) — a surviving cursor over a purged cache is the same gap.
- */
 export interface AuditCursorEntry {
-  /** Scope key: `clinic|<clinicId>|<domain>` or `subject|<clinicId>|<subjectId>`. */
   key: string
-  /** Highest server `seq` this scope has pulled. */
   seq: number
   ts: number
 }
 
-// ---- Database Schema ----
 
 export interface SyncQueueItem {
-  id: string                     // UUID for the queue entry itself
+  id: string
   user_id: string
   action: 'create' | 'update' | 'delete'
   table_name: string
-  record_id: string              // ID of the record being synced
+  record_id: string
   payload: Record<string, unknown>
   created_at: string
   synced_at: string | null
   status: 'pending' | 'synced' | 'failed'
-  /** Number of times this item has been retried after failure. */
   retry_count: number
-  /** Human-readable error from the last attempt. */
   last_error: string | null
-  /** ISO timestamp when this item becomes eligible for retry (exponential backoff). */
   next_retry_at: string | null
 }
 
-/** Local-only sync metadata attached to offline-first records. */
 export interface LocalSyncMeta {
   _sync_status: TrainingCompletionSyncStatus
   _sync_retry_count: number
@@ -226,8 +155,6 @@ export interface LocalFeatureVoteSuggestion extends LocalSyncMeta {
   updated_at: string
 }
 
-/** Shape of a training completion stored in IndexedDB. Mirrors the
- *  Supabase training_completions row plus local-only metadata. */
 export interface LocalTrainingCompletion {
   id: string
   user_id: string
@@ -244,7 +171,6 @@ export interface LocalTrainingCompletion {
   created_at: string
   updated_at: string
 
-  // ---- Local-only metadata (not sent to Supabase) ----
   _sync_status: TrainingCompletionSyncStatus
   _sync_retry_count: number
   _last_sync_error: string | null
@@ -268,12 +194,8 @@ export interface LocalAuditLog extends LocalSyncMeta {
   created_at: string
 }
 
-/** Mutable link between a logical training completion (user+item+type) and the
- *  calendar event it was born from. Replaces training_completions.calendar_origin_id
- *  under event-sourcing — relink rotates origin_id in place (NOT an event), and the
- *  calendar delete-cascade reads this to know which completions to void. */
 export interface TrainingCalendarLink {
-  key: string // `${user_id}:${training_item_id}:${completion_type}`
+  key: string
   origin_id: string
   user_id: string
   training_item_id: string
@@ -300,8 +222,6 @@ interface PackageBackEndDB extends DBSchema {
       'by-user-sync': [string, string]
     }
   }
-  /** Parent-side cache of de-identified readiness rollups fanned up from child
-   *  clusters. Keyed by source_clinic_id (latest-wins). See echelonSummary.ts. */
   echelonSummaries: {
     key: string
     value: EchelonReadinessSummary
@@ -349,8 +269,6 @@ interface PackageBackEndDB extends DBSchema {
       'by-location': string
     }
   }
-  /** Per-canvas tag version (ms timestamp) — guards the clinic-vault tag channel
-   *  from clobbering a fresher local canvas. Keyed by canvas location_id. */
   locationTagCanvasMeta: {
     key: string
     value: { location_id: string; version: number }
@@ -364,23 +282,23 @@ interface PackageBackEndDB extends DBSchema {
     }
   }
   cachedTiles: {
-    key: string  // "overlayId/z/x/y"
+    key: string
     value: TileCacheEntry
   }
   tileMetadata: {
-    key: string  // overlayId
+    key: string
     value: TileMetadata
   }
   trackBuffer: {
-    key: string  // overlayId — only one active recording per overlay
+    key: string
     value: TrackBufferEntry
   }
   importedBasemapMeta: {
-    key: string  // sourceId, e.g. 'mbtiles:<uuid>'
+    key: string
     value: ImportedBasemapMeta
   }
   importedBasemapTiles: {
-    key: string  // `${sourceId}/${z}/${x}/${y}`
+    key: string
     value: ImportedBasemapTile
   }
   featureVoteCycles: {
@@ -412,7 +330,7 @@ interface PackageBackEndDB extends DBSchema {
     }
   }
   adminCache: {
-    key: string  // delta-cache key, e.g. 'user:all'
+    key: string
     value: AdminCacheEntry
   }
   auditLog: {
@@ -443,10 +361,6 @@ const DB_VERSION = 22
 
 let dbInstance: IDBPDatabase<PackageBackEndDB> | null = null
 
-/**
- * Get or create the IndexedDB database instance.
- * Handles schema upgrades from v1 to v2.
- */
 export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
   if (dbInstance) return dbInstance
 
@@ -455,7 +369,6 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
   dbInstance = await openDB<PackageBackEndDB>(dbName(DB_NAME), DB_VERSION, {
     upgrade(db, oldVersion, _newVersion, transaction) {
       upgradedFrom = oldVersion
-      // ---- Legacy notes store (no longer used, kept for schema compat) ----
       if (oldVersion < 1) {
         const notesStore = (db as any).createObjectStore('notes', { keyPath: 'id' })
         notesStore.createIndex('by-user', 'user_id')
@@ -474,7 +387,6 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         }
       }
 
-      // ---- Sync queue store ----
       if (oldVersion < 1) {
         const syncStore = db.createObjectStore('syncQueue', { keyPath: 'id' })
         syncStore.createIndex('by-status', 'status')
@@ -487,18 +399,15 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         }
       }
 
-      // ---- Training completions store ----
       if (oldVersion < 1) {
         const trainingStore = db.createObjectStore('trainingCompletions', { keyPath: 'id' })
         trainingStore.createIndex('by-user', 'user_id')
         trainingStore.createIndex('by-training-item', 'training_item_id')
       }
 
-      // v2 → v3: Expand trainingCompletions with new columns and sync metadata
       if (oldVersion < 3) {
         const trainingStore = transaction.objectStore('trainingCompletions')
 
-        // Add new compound indexes
         if (!trainingStore.indexNames.contains('by-user-type')) {
           trainingStore.createIndex('by-user-type', ['user_id', 'completion_type'])
         }
@@ -507,54 +416,45 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         }
       }
 
-      // v3 → v4: Property management stores
       if (oldVersion < 4) {
-        // Property items
         const itemsStore = db.createObjectStore('propertyItems', { keyPath: 'id' })
         itemsStore.createIndex('by-clinic', 'clinic_id')
         itemsStore.createIndex('by-holder', 'current_holder_id')
         itemsStore.createIndex('by-parent', 'parent_item_id')
         itemsStore.createIndex('by-clinic-sync', ['clinic_id', '_sync_status'])
 
-        // Property locations
         const locationsStore = db.createObjectStore('propertyLocations', { keyPath: 'id' })
         locationsStore.createIndex('by-clinic', 'clinic_id')
         locationsStore.createIndex('by-parent', 'parent_id')
 
-        // Property discrepancies
         const discrepanciesStore = db.createObjectStore('propertyDiscrepancies', { keyPath: 'id' })
         discrepanciesStore.createIndex('by-responsible', 'responsible_holder_id')
         discrepanciesStore.createIndex('by-item', 'item_id')
         discrepanciesStore.createIndex('by-status', 'status')
       }
 
-      // v4 → v5: Location tags store
       if (oldVersion < 5) {
         const tagsStore = db.createObjectStore('locationTags', { keyPath: 'id' })
         tagsStore.createIndex('by-location', 'location_id')
       }
 
-      // v5 → v6: Map overlays store
       if (oldVersion < 6) {
         const overlaysStore = db.createObjectStore('mapOverlays', { keyPath: 'id' })
         overlaysStore.createIndex('by-clinic', 'clinic_id')
         overlaysStore.createIndex('by-clinic-sync', ['clinic_id', '_sync_status'])
       }
 
-      // v6 → v7: Offline tile cache stores
       if (oldVersion < 7) {
         db.createObjectStore('cachedTiles', { keyPath: 'key' })
         db.createObjectStore('tileMetadata', { keyPath: 'overlayId' })
       }
 
-      // v8 → v9: Track recording buffer (Phase 2.3)
       if (oldVersion < 9) {
         if (!db.objectStoreNames.contains('trackBuffer')) {
           db.createObjectStore('trackBuffer', { keyPath: 'overlayId' })
         }
       }
 
-      // v10 → v11: Imported basemaps (Phase 3) — MBTiles / geo-PDF / GeoTIFF.
       if (oldVersion < 11) {
         if (!db.objectStoreNames.contains('importedBasemapMeta')) {
           db.createObjectStore('importedBasemapMeta', { keyPath: 'sourceId' })
@@ -564,18 +464,11 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         }
       }
 
-      // v11 → v12: Drop the mapPhotos store. The Attach-photo waypoint feature
-      // was removed before any user-visible usage; the v10 create block is
-      // gone, so this delete only fires for existing v10/v11 installs.
       if (oldVersion < 12) {
         dropLegacyStore(db, 'mapPhotos')
       }
 
-      // v13 retired the per-device `vaultCursors` store: the clinic vault drain
-      // is now snapshot + tail (see clinicVaultDevice.ts), so there is no cursor.
-      // Any existing store is left as a harmless orphan — no migration needed.
 
-      // v7 → v8: Feature voting stores
       if (oldVersion < 8) {
         db.createObjectStore('featureVoteCycles', { keyPath: 'id' })
 
@@ -592,15 +485,10 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         suggStore.createIndex('by-status', 'status')
       }
 
-      // v14: admin delta-cache base store (blob-safe persisted base for the
-      // admin user list — avatar_blob is too large for localStorage).
       if (oldVersion < 14) {
         db.createObjectStore('adminCache', { keyPath: 'key' })
       }
 
-      // v14 → v15: unified append-only audit_log event store (offline-first,
-      // clinic-key-encrypted payload). Indexed by subject for per-entity
-      // timeline folds and by clinic+sync for the queue drain.
       if (oldVersion < 15) {
         const auditStore = db.createObjectStore('auditLog', { keyPath: 'id' })
         auditStore.createIndex('by-clinic', 'clinic_id')
@@ -608,16 +496,11 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         auditStore.createIndex('by-clinic-sync', ['clinic_id', '_sync_status'])
       }
 
-      // v15 → v16: training↔calendar link projection (replaces the now-retired
-      // training_completions.calendar_origin_id under event-sourcing).
       if (oldVersion < 16) {
         const linkStore = db.createObjectStore('trainingCalendarLinks', { keyPath: 'key' })
         linkStore.createIndex('by-origin', 'origin_id')
       }
 
-      // v16 → v17: custody_ledger local projection. Property now rides the clinic
-      // vault (per-device fan-out + snapshot), so custody entries must be readable
-      // offline rather than online-only.
       if (oldVersion < 17) {
         const custodyStore = db.createObjectStore('custodyLedger', { keyPath: 'id' })
         custodyStore.createIndex('by-item', 'item_id')
@@ -625,35 +508,18 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
         custodyStore.createIndex('by-holder', 'to_holder_id')
       }
 
-      // v17 → v18: per-canvas tag version store. Guards the clinic-vault tag
-      // channel (loadSnapshotPropertyTags / applyTags) from overwriting a
-      // canvas whose local geometry is fresher than a stale snapshot/envelope —
-      // the root cause of "zone canvas geometry resets".
       if (oldVersion < 18) {
         db.createObjectStore('locationTagCanvasMeta', { keyPath: 'location_id' })
       }
 
-      // v18 → v19: echelon readiness summaries — the parent-side cache of the
-      // de-identified rollups child clusters fan up. Keyed by source_clinic_id
-      // (latest-wins). Written by the deferred vault-consume path; read by the
-      // "Subordinate Units" cards.
       if (oldVersion < 19) {
         db.createObjectStore('echelonSummaries', { keyPath: 'source_clinic_id' })
       }
 
-      // v19 → v20: per-scope audit delta cursors. Starting empty is correct —
-      // a missing cursor reads as seq 0, so the first pull after the upgrade is
-      // a full one and re-caches what is already there (append-only, keyed by
-      // id, so it cannot duplicate).
       if (oldVersion < 20) {
         db.createObjectStore('auditCursors', { keyPath: 'key' })
       }
 
-      // v20 → v21: sync-status index on auditLog. The encrypt-or-defer flush has
-      // to find parked rows across EVERY clinic (an event is stamped with the
-      // clinic its actor was supervising), and the existing by-clinic-sync index
-      // cannot answer that without a clinic to key on. Runs on the 30s sync tick,
-      // so the alternative — a full-store scan — is not one.
       if (oldVersion < 21) {
         transaction.objectStore('auditLog').createIndex('by-sync', '_sync_status')
       }
@@ -667,9 +533,6 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
     logger.warn('Legacy location tag fold failed:', e)
   }
 
-  // Post-open migration: upgrade existing trainingCompletions rows from v2 format.
-  // IndexedDB upgrade transactions can't do async iteration with await in all
-  // browsers, so we do this after the DB is fully opened.
   if (upgradedFrom >= 0 && upgradedFrom < 3) {
     try {
       const tx = dbInstance.transaction('trainingCompletions', 'readwrite')
@@ -678,7 +541,6 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
 
       for (const item of allItems) {
         const raw = item as unknown as Record<string, unknown>
-        // Migrate rows that still have the old _synced boolean
         if ('_synced' in raw && !('_sync_status' in raw && raw._sync_status)) {
           const wasSynced = raw._synced as boolean
           const migrated: LocalTrainingCompletion = {
@@ -715,11 +577,7 @@ export async function getDb(): Promise<IDBPDatabase<PackageBackEndDB>> {
 }
 
 
-// ============================================================
-// Sync Queue Payload Encryption
-// ============================================================
 
-/** Encrypt a payload object for at-rest storage in IndexedDB. */
 async function encryptPayload(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   try {
     const encrypted = await encryptString(JSON.stringify(payload))
@@ -729,7 +587,6 @@ async function encryptPayload(payload: Record<string, unknown>): Promise<Record<
   }
 }
 
-/** Decrypt a payload that may be encrypted or legacy plaintext. */
 async function decryptPayload(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (typeof payload._encrypted === 'string') {
     try {
@@ -742,26 +599,16 @@ async function decryptPayload(payload: Record<string, unknown>): Promise<Record<
   return payload
 }
 
-/** Decrypt the payload field on a SyncQueueItem (returns a copy). */
 async function decryptQueueItem(item: SyncQueueItem): Promise<SyncQueueItem> {
   return { ...item, payload: await decryptPayload(item.payload) }
 }
 
-// ============================================================
-// Sync Queue Operations
-// ============================================================
 
-/**
- * Add an item to the sync queue.
- * Deduplicates: if a pending item for the same record+action exists,
- * it replaces the payload rather than creating a duplicate.
- */
 export async function addToSyncQueue(
   item: Omit<SyncQueueItem, 'id' | 'created_at' | 'synced_at' | 'status' | 'retry_count' | 'last_error' | 'next_retry_at'>
 ): Promise<SyncQueueItem> {
   const db = await getDb()
 
-  // Phase 1: Read existing items (separate transaction so async encryption doesn't break it)
   const allPending = await db.getAllFromIndex('syncQueue', 'by-user-status', [item.user_id, 'pending'])
   const existing = allPending.find(
     (q) => q.record_id === item.record_id && q.table_name === item.table_name
@@ -789,7 +636,6 @@ export async function addToSyncQueue(
     return { ...existing, payload: item.payload }
   }
 
-  // Phase 2: Encrypt and write new item
   const encryptedPayload = await encryptPayload(item.payload)
   const queueItem: SyncQueueItem = {
     ...item,
@@ -806,15 +652,6 @@ export async function addToSyncQueue(
   return { ...queueItem, payload: item.payload }
 }
 
-/**
- * Remove every queued sync item (pending OR failed) for a single record.
- *
- * Used when a record is hard-deleted locally: a still-outstanding create/update
- * would otherwise resurrect it server-side AFTER the delete — e.g. a create that
- * FK-failed (status 'failed', so addToSyncQueue's pending-only dedup never merged
- * the delete into it) gets retried post-delete and re-inserts a LIVE row. Caller
- * enqueues the fresh soft-delete afterward. Returns the count removed.
- */
 export async function removeSyncQueueItemsForRecord(
   userId: string,
   tableName: string,
@@ -834,9 +671,6 @@ export async function removeSyncQueueItemsForRecord(
   return removed
 }
 
-/**
- * Get all pending sync items for a user, ordered by creation time (FIFO).
- */
 export async function getPendingSyncItems(userId: string): Promise<SyncQueueItem[]> {
   const db = await getDb()
   const items = await db.getAllFromIndex('syncQueue', 'by-user-status', [userId, 'pending'])
@@ -846,18 +680,12 @@ export async function getPendingSyncItems(userId: string): Promise<SyncQueueItem
   )
 }
 
-/**
- * Get all failed sync items for a user (for retry).
- */
 export async function getFailedSyncItems(userId: string): Promise<SyncQueueItem[]> {
   const db = await getDb()
   const items = await db.getAllFromIndex('syncQueue', 'by-user-status', [userId, 'failed'])
   return Promise.all(items.map(decryptQueueItem))
 }
 
-/**
- * Mark a sync queue item as successfully synced.
- */
 export async function markSyncItemSynced(itemId: string): Promise<void> {
   const db = await getDb()
   const item = await db.get('syncQueue', itemId)
@@ -868,10 +696,6 @@ export async function markSyncItemSynced(itemId: string): Promise<void> {
   }
 }
 
-/**
- * Mark a sync queue item as failed, recording the error message.
- * Optionally sets next_retry_at for exponential backoff scheduling.
- */
 export async function markSyncItemFailed(itemId: string, error?: string, nextRetryAt?: string): Promise<void> {
   const db = await getDb()
   const item = await db.get('syncQueue', itemId)
@@ -884,11 +708,6 @@ export async function markSyncItemFailed(itemId: string, error?: string, nextRet
   }
 }
 
-/**
- * Reset failed sync items back to pending for retry.
- * Only resets items that haven't exceeded maxRetries AND whose
- * exponential backoff period has elapsed (next_retry_at <= now).
- */
 export async function resetFailedItemsForRetry(
   userId: string,
   maxRetries: number = 5
@@ -903,11 +722,10 @@ export async function resetFailedItemsForRetry(
 
   for (const item of failedItems) {
     if (item.retry_count < maxRetries) {
-      // Respect exponential backoff: only reset if the backoff period has elapsed
       if (item.next_retry_at) {
         const retryTime = new Date(item.next_retry_at).getTime()
         if (retryTime > now) {
-          continue // Backoff period hasn't elapsed yet
+          continue
         }
       }
       item.status = 'pending'
@@ -920,10 +738,6 @@ export async function resetFailedItemsForRetry(
   return resetCount
 }
 
-/**
- * Get the soonest next_retry_at time for failed items that are still eligible for retry.
- * Returns the timestamp in ms, or null if no items are awaiting retry.
- */
 export async function getNextRetryTime(userId: string, maxRetries: number = 5): Promise<number | null> {
   const db = await getDb()
   const failedItems = await db.getAllFromIndex('syncQueue', 'by-user-status', [userId, 'failed'])
@@ -941,11 +755,6 @@ export async function getNextRetryTime(userId: string, maxRetries: number = 5): 
   return soonest
 }
 
-/**
- * Reset ALL failed sync items back to pending, regardless of retry count.
- * Called on app restart / new session to give permanently-failed items
- * a fresh set of retry attempts. Resets retry_count and next_retry_at.
- */
 export async function resetAllFailedItems(userId: string): Promise<number> {
   const db = await getDb()
   const failedItems = await getFailedSyncItems(userId)
@@ -967,10 +776,6 @@ export async function resetAllFailedItems(userId: string): Promise<number> {
   return resetCount
 }
 
-/**
- * Clean up old synced queue items to prevent IndexedDB bloat.
- * Removes items synced more than `maxAgeMs` ago.
- */
 export async function cleanupSyncedItems(maxAgeMs: number = 7 * 24 * 60 * 60 * 1000): Promise<number> {
   const db = await getDb()
   const tx = db.transaction('syncQueue', 'readwrite')
@@ -994,14 +799,8 @@ export async function cleanupSyncedItems(maxAgeMs: number = 7 * 24 * 60 * 60 * 1
   return removed
 }
 
-// ============================================================
-// Training Completions Operations
-// ============================================================
 
-// ── Echelon readiness summaries (parent-side cache) ──────────────────────────
 
-/** Upsert a received child summary (latest-wins by source_clinic_id). Stamps
- *  received_at when the caller hasn't. */
 export async function putEchelonSummary(summary: EchelonReadinessSummary): Promise<void> {
   const db = await getDb()
   await db.put('echelonSummaries', {
@@ -1010,7 +809,6 @@ export async function putEchelonSummary(summary: EchelonReadinessSummary): Promi
   })
 }
 
-/** All cached summaries, or just those for the given source clinics. */
 export async function getEchelonSummaries(
   sourceClinicIds?: string[],
 ): Promise<EchelonReadinessSummary[]> {
@@ -1021,17 +819,11 @@ export async function getEchelonSummaries(
   return all.filter((s) => wanted.has(s.source_clinic_id))
 }
 
-/**
- * Get all local training completions for a user.
- */
 export async function getLocalTrainingCompletions(userId: string): Promise<LocalTrainingCompletion[]> {
   const db = await getDb()
   return db.getAllFromIndex('trainingCompletions', 'by-user', userId)
 }
 
-/**
- * Save or update a training completion in IndexedDB (upsert).
- */
 export async function saveLocalTrainingCompletion(
   completion: LocalTrainingCompletion
 ): Promise<void> {
@@ -1039,17 +831,11 @@ export async function saveLocalTrainingCompletion(
   await db.put('trainingCompletions', completion)
 }
 
-/**
- * Hard-delete a training completion from IndexedDB entirely.
- */
 export async function hardDeleteLocalTrainingCompletion(completionId: string): Promise<void> {
   const db = await getDb()
   await db.delete('trainingCompletions', completionId)
 }
 
-/**
- * Update the sync status of a local training completion.
- */
 export async function updateTrainingCompletionSyncStatus(
   completionId: string,
   status: TrainingCompletionSyncStatus,
@@ -1073,23 +859,15 @@ export async function updateTrainingCompletionSyncStatus(
   await db.put('trainingCompletions', completion)
 }
 
-// ============================================================
-// Audit Log Operations (unified append-only event store)
-// ============================================================
 
-/** Get all local audit events for a clinic. */
 export async function getLocalAuditLogs(clinicId: string): Promise<LocalAuditLog[]> {
   const db = await getDb()
   return db.getAllFromIndex('auditLog', 'by-clinic', clinicId)
 }
 
-/** Get all local audit events for a clinic in one domain, oldest first. */
-export async function getLocalAuditLogsByClinicDomain(
-  clinicId: string,
-  domain: string,
-): Promise<LocalAuditLog[]> {
+export async function getLocalAuditLogsByDomain(domain: string): Promise<LocalAuditLog[]> {
   const db = await getDb()
-  const rows = await db.getAllFromIndex('auditLog', 'by-clinic', clinicId)
+  const rows = await db.getAll('auditLog')
   return rows
     .filter((r) => r.domain === domain)
     .sort(byAuditTime)
@@ -1107,33 +885,27 @@ export async function getAllLocalAuditLogs(): Promise<LocalAuditLog[]> {
   return db.getAll('auditLog')
 }
 
-/** Get all local audit events about a subject (user/item/algorithm), oldest first. */
 export async function getLocalAuditLogsBySubject(subjectId: string): Promise<LocalAuditLog[]> {
   const db = await getDb()
   const rows = await db.getAllFromIndex('auditLog', 'by-subject', subjectId)
   return rows.sort(byAuditTime)
 }
 
-/** Get a single local audit event by id (for in-place edit/delete of PMCS hx). */
 export async function getLocalAuditLog(eventId: string): Promise<LocalAuditLog | undefined> {
   const db = await getDb()
   return db.get('auditLog', eventId)
 }
 
-/** Save or update an audit event in IndexedDB (upsert by id — append-only in
- *  spirit; updates only stamp the server-assigned seq / sync status). */
 export async function saveLocalAuditLog(event: LocalAuditLog): Promise<void> {
   const db = await getDb()
   await db.put('auditLog', event)
 }
 
-/** Hard-delete a local audit event (used only by clear/teardown paths). */
 export async function deleteLocalAuditLog(eventId: string): Promise<void> {
   const db = await getDb()
   await db.delete('auditLog', eventId)
 }
 
-/** Update the sync status of a local audit event. */
 export async function updateAuditLogSyncStatus(
   eventId: string,
   status: TrainingCompletionSyncStatus,
@@ -1157,15 +929,11 @@ export async function updateAuditLogSyncStatus(
   await db.put('auditLog', event)
 }
 
-// ============================================================
-// Training ↔ Calendar Link Projection (event-sourcing)
-// ============================================================
 
 function trainingLinkKey(userId: string, trainingItemId: string, completionType: string): string {
   return `${userId}:${trainingItemId}:${completionType}`
 }
 
-/** Link a logical training completion to the calendar event it was born from. */
 export async function setTrainingCalendarLink(
   userId: string, trainingItemId: string, completionType: string, originId: string,
 ): Promise<void> {
@@ -1179,7 +947,6 @@ export async function setTrainingCalendarLink(
   })
 }
 
-/** Get the calendar link for a logical completion (null if none). */
 export async function getTrainingCalendarLink(
   userId: string, trainingItemId: string, completionType: string,
 ): Promise<TrainingCalendarLink | null> {
@@ -1187,7 +954,6 @@ export async function getTrainingCalendarLink(
   return (await db.get('trainingCalendarLinks', trainingLinkKey(userId, trainingItemId, completionType))) ?? null
 }
 
-/** Rotate origin_id on every link pointing at oldOriginId (calendar vault re-create). */
 export async function relinkTrainingCalendarOrigin(oldOriginId: string, newOriginId: string): Promise<void> {
   const db = await getDb()
   const rows = await db.getAllFromIndex('trainingCalendarLinks', 'by-origin', oldOriginId)
@@ -1200,13 +966,11 @@ export async function relinkTrainingCalendarOrigin(oldOriginId: string, newOrigi
   await tx.done
 }
 
-/** All logical completions linked to a calendar origin (for delete-cascade). */
 export async function getTrainingCalendarLinksByOrigin(originId: string): Promise<TrainingCalendarLink[]> {
   const db = await getDb()
   return db.getAllFromIndex('trainingCalendarLinks', 'by-origin', originId)
 }
 
-/** Drop a logical completion's calendar link. */
 export async function deleteTrainingCalendarLink(
   userId: string, trainingItemId: string, completionType: string,
 ): Promise<void> {
@@ -1214,32 +978,17 @@ export async function deleteTrainingCalendarLink(
   await db.delete('trainingCalendarLinks', trainingLinkKey(userId, trainingItemId, completionType))
 }
 
-// ============================================================
-// Property Items Operations
-// ============================================================
 
-/**
- * Get all local property items for a clinic.
- */
 export async function getLocalPropertyItems(clinicId: string): Promise<LocalPropertyItem[]> {
   const db = await getDb()
   return db.getAllFromIndex('propertyItems', 'by-clinic', clinicId)
 }
 
-/**
- * Get ALL local property items across clinics. Needed by the clinic-vault
- * snapshot builder: a cross-cluster item authored in clinic A but fanned to
- * clinic B has clinic_id=A, so the by-clinic index misses it for clinic B —
- * the snapshot filter matches on target_clinic_ids in JS instead.
- */
 export async function getAllLocalPropertyItems(): Promise<LocalPropertyItem[]> {
   const db = await getDb()
   return db.getAll('propertyItems')
 }
 
-/**
- * Save or update a property item in IndexedDB (upsert).
- */
 export async function saveLocalPropertyItem(item: LocalPropertyItem): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('propertyItems', 'readwrite')
@@ -1248,51 +997,32 @@ export async function saveLocalPropertyItem(item: LocalPropertyItem): Promise<vo
   await tx.done
 }
 
-/**
- * Hard-delete a property item from IndexedDB.
- */
 export async function deleteLocalPropertyItem(itemId: string): Promise<void> {
   const db = await getDb()
   await db.delete('propertyItems', itemId)
 }
 
-/**
- * Get property items by holder.
- */
 export async function getLocalPropertyItemsByHolder(holderId: string): Promise<LocalPropertyItem[]> {
   const db = await getDb()
   return db.getAllFromIndex('propertyItems', 'by-holder', holderId)
 }
 
-/**
- * Get sub-items of a parent property item.
- */
 export async function getLocalPropertySubItems(parentId: string): Promise<LocalPropertyItem[]> {
   const db = await getDb()
   return db.getAllFromIndex('propertyItems', 'by-parent', parentId)
 }
 
-// ============================================================
-// Property Locations Operations
-// ============================================================
 
-/**
- * Get all local property locations for a clinic.
- */
 export async function getLocalPropertyLocations(clinicId: string): Promise<LocalPropertyLocation[]> {
   const db = await getDb()
   return db.getAllFromIndex('propertyLocations', 'by-clinic', clinicId)
 }
 
-/** All local property zones across clinics — for the cross-cluster snapshot filter. */
 export async function getAllLocalPropertyLocations(): Promise<LocalPropertyLocation[]> {
   const db = await getDb()
   return db.getAll('propertyLocations')
 }
 
-/**
- * Save or update a property location in IndexedDB (upsert).
- */
 export async function saveLocalPropertyLocation(location: LocalPropertyLocation): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('propertyLocations', 'readwrite')
@@ -1301,17 +1031,11 @@ export async function saveLocalPropertyLocation(location: LocalPropertyLocation)
   await tx.done
 }
 
-/**
- * Hard-delete a property location from IndexedDB.
- */
 export async function deleteLocalPropertyLocation(locationId: string): Promise<void> {
   const db = await getDb()
   await db.delete('propertyLocations', locationId)
 }
 
-// ============================================================
-// Location Tags Operations
-// ============================================================
 
 function inClinic(row: { clinic_id: string; target_clinic_ids?: string[] }, clinicId: string): boolean {
   return row.clinic_id === clinicId || (row.target_clinic_ids?.includes(clinicId) ?? false)
@@ -1504,146 +1228,90 @@ async function foldLegacyLocationTags(): Promise<void> {
   await tx.done
 }
 
-// ============================================================
-// Property Discrepancies Operations
-// ============================================================
 
-/**
- * Get discrepancies for a responsible holder.
- */
 export async function getLocalDiscrepancies(holderId: string): Promise<LocalDiscrepancy[]> {
   const db = await getDb()
   return db.getAllFromIndex('propertyDiscrepancies', 'by-responsible', holderId)
 }
 
-/**
- * Get all discrepancies for a clinic (by iterating items).
- */
 export async function getLocalDiscrepanciesByStatus(status: string): Promise<LocalDiscrepancy[]> {
   const db = await getDb()
   return db.getAllFromIndex('propertyDiscrepancies', 'by-status', status)
 }
 
-/** All local discrepancies across clinics — for the clinic-vault snapshot builder. */
 export async function getAllLocalDiscrepancies(): Promise<LocalDiscrepancy[]> {
   const db = await getDb()
   return db.getAll('propertyDiscrepancies')
 }
 
-/**
- * Save or update a discrepancy in IndexedDB (upsert).
- */
 export async function saveLocalDiscrepancy(discrepancy: LocalDiscrepancy): Promise<void> {
   const db = await getDb()
   await db.put('propertyDiscrepancies', discrepancy)
 }
 
-/**
- * Hard-delete a discrepancy from IndexedDB.
- */
 export async function deleteLocalDiscrepancy(discrepancyId: string): Promise<void> {
   const db = await getDb()
   await db.delete('propertyDiscrepancies', discrepancyId)
 }
 
-// ============================================================
-// Custody Ledger Operations (local projection, vault-delivered)
-// ============================================================
 
-/** All custody entries for a clinic (includes cross-cluster copies if their clinic_id matches). */
 export async function getLocalCustodyByClinic(clinicId: string): Promise<LocalCustodyEntry[]> {
   const db = await getDb()
   return db.getAllFromIndex('custodyLedger', 'by-clinic', clinicId)
 }
 
-/** All custody entries for one item (the item's transfer history). */
 export async function getLocalCustodyByItem(itemId: string): Promise<LocalCustodyEntry[]> {
   const db = await getDb()
   return db.getAllFromIndex('custodyLedger', 'by-item', itemId)
 }
 
-/** All local custody entries across clinics — for the cross-cluster snapshot filter. */
 export async function getAllLocalCustody(): Promise<LocalCustodyEntry[]> {
   const db = await getDb()
   return db.getAll('custodyLedger')
 }
 
-/** All custody entries belonging to one DA 2062 hand receipt (sign_down + sign_up
- *  rows). No by-receipt index — receipts are small, so filter the full store. */
 export async function getLocalCustodyByReceipt(handReceiptId: string): Promise<LocalCustodyEntry[]> {
   const db = await getDb()
   const all = await db.getAll('custodyLedger')
   return all.filter((r) => r.hand_receipt_id === handReceiptId)
 }
 
-/** Upsert a custody entry (idempotent — append-only entity keyed by id). */
 export async function saveLocalCustodyEntry(entry: LocalCustodyEntry): Promise<void> {
   const db = await getDb()
   await db.put('custodyLedger', entry)
 }
 
-/** Hard-delete a custody entry from IndexedDB (used only by logout/clear). */
 export async function deleteLocalCustody(entryId: string): Promise<void> {
   const db = await getDb()
   await db.delete('custodyLedger', entryId)
 }
 
-// ============================================================
-// Map Overlays Operations
-// ============================================================
 
-/**
- * Get all local map overlays for a clinic.
- */
 export async function getLocalMapOverlays(clinicId: string): Promise<LocalMapOverlay[]> {
   const db = await getDb()
   return db.getAllFromIndex('mapOverlays', 'by-clinic', clinicId)
 }
 
-/**
- * Get ALL local map overlays across clusters. Overlays fanned in from related
- * clusters for their tracking pins keep their own clinic_id, so the by-clinic
- * index misses them — snapshot + Tracking Board filter on target_clinic_ids in JS.
- */
 export async function getAllLocalMapOverlays(): Promise<LocalMapOverlay[]> {
   const db = await getDb()
   return db.getAll('mapOverlays')
 }
 
-/**
- * Get a single local map overlay by ID.
- */
 export async function getLocalMapOverlay(overlayId: string): Promise<LocalMapOverlay | undefined> {
   const db = await getDb()
   return db.get('mapOverlays', overlayId)
 }
 
-/**
- * Save or update a map overlay in IndexedDB (upsert).
- */
 export async function saveLocalMapOverlay(overlay: LocalMapOverlay): Promise<void> {
   const db = await getDb()
   await db.put('mapOverlays', overlay)
 }
 
-/**
- * Hard-delete a map overlay from IndexedDB.
- */
 export async function deleteLocalMapOverlay(overlayId: string): Promise<void> {
   const db = await getDb()
   await db.delete('mapOverlays', overlayId)
 }
 
-/**
- * Membership eviction: hard-delete every clinic-scoped projection row for one
- * clinic (map overlays + property items/locations) when a user is removed from
- * a cluster, so no stale cluster data lingers on the device. Best-effort and
- * per-store isolated — a failure on one store does not block the others.
- *
- * Overlay/calendar tombstones live in their own DBs (adtmc-map-overlay-events /
- * adtmc-calendar-events) and are NOT touched here — the resurrection guard must
- * outlive eviction exactly as it does on logout.
- */
 export async function purgeClinicScopedData(clinicId: string): Promise<void> {
   const db = await getDb()
 
@@ -1711,8 +1379,6 @@ export async function purgeClinicScopedData(clinicId: string): Promise<void> {
     }
   }
 
-  // Cursors describe the rows just deleted. Leaving one behind would make the
-  // next pull for a re-granted clinic resume mid-stream against an empty cache.
   try {
     const keys = await db.getAllKeys('auditCursors')
     const stale = keys.filter((k) => String(k).includes(clinicId))
@@ -1726,14 +1392,7 @@ export async function purgeClinicScopedData(clinicId: string): Promise<void> {
   }
 }
 
-// ============================================================
-// Cleanup Operations
-// ============================================================
 
-/**
- * Clear only the offline tile cache stores.
- * Safe to call at any time — tiles re-download on demand.
- */
 export async function clearTileCache(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['cachedTiles', 'tileMetadata'], 'readwrite')
@@ -1743,27 +1402,16 @@ export async function clearTileCache(): Promise<void> {
   logger.info('Cleared tile cache from IndexedDB')
 }
 
-/**
- * Clear all user data from IndexedDB.
- * Called on intentional sign-out to prevent data leaking between accounts.
- */
 export async function clearAllUserData(): Promise<void> {
   const db = await getDb()
   const wanted = [
     'syncQueue', 'trainingCompletions',
-    // auditCursors must go with auditLog (same transaction) — a cursor outliving
-    // its rows resumes mid-stream against an empty cache and the skipped events
-    // never arrive.
     'auditLog', 'auditCursors', 'trainingCalendarLinks',
     'propertyItems', 'propertyLocations', 'propertyDiscrepancies', 'custodyLedger',
     'locationTags', 'locationTagCanvasMeta', 'mapOverlays', 'cachedTiles', 'tileMetadata',
     'adminCache', 'echelonSummaries', 'trackBuffer',
     'featureVoteCycles', 'featureVoteCandidates', 'featureVotes', 'featureVoteSuggestions',
   ] as const
-  // A DB whose version number outran its schema (a dev build that bumped
-  // DB_VERSION with a different store set) is missing stores the upgrade will
-  // never create. Naming one in transaction() throws NotFoundError for the whole
-  // wipe, which aborts sign-out — so clear what exists and report the rest.
   const stores = wanted.filter(s => db.objectStoreNames.contains(s))
   const missing = wanted.filter(s => !db.objectStoreNames.contains(s))
   if (missing.length) logger.warn(`clearAllUserData: stores missing from IndexedDB, skipped: ${missing.join(', ')}`)
@@ -1772,13 +1420,8 @@ export async function clearAllUserData(): Promise<void> {
   logger.info('Cleared all user data from IndexedDB')
 }
 
-// ============================================================
-// Feature Voting Operations
-// ============================================================
 
-// ---- Admin delta-cache base (IDB-backed persistence for deltaCache) ----
 
-/** Load the persisted delta-cache base for an admin key (e.g. 'user:all'). */
 export async function getAdminCache(key: string): Promise<AdminCacheEntry | null> {
   try {
     const db = await getDb()
@@ -1789,18 +1432,15 @@ export async function getAdminCache(key: string): Promise<AdminCacheEntry | null
   }
 }
 
-/** Persist (replace) the delta-cache base for an admin key. Stamps ts for SWR. */
 export async function putAdminCache(key: string, rows: unknown[], hwm: string | null): Promise<void> {
   try {
     const db = await getDb()
     await db.put('adminCache', { key, rows, hwm, ts: Date.now() })
   } catch (error) {
-    // Best effort — the in-memory deltaCache layer still applies this session.
     logger.error('putAdminCache failed:', error)
   }
 }
 
-/** Drop the persisted base for an admin key (forces a cold full refetch). */
 export async function clearAdminCache(key: string): Promise<void> {
   try {
     const db = await getDb()
@@ -1918,14 +1558,7 @@ export async function updateFeatureVoteSuggestionSyncStatus(
   await db.put('featureVoteSuggestions', s)
 }
 
-// ============================================================
-// Shared Utilities
-// ============================================================
 
-/**
- * Strip local-only metadata fields from a record before sending to Supabase.
- * Fields prefixed with _ are IndexedDB-only tracking fields.
- */
 export function stripLocalFields(record: Record<string, unknown>): Record<string, unknown> {
   const cleaned: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(record)) {

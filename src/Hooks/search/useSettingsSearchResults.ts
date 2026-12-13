@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from 'lucide-react';
 import { useMemo } from 'react';
 import { useAuth } from '@/Hooks/useAuth';
 import { useBetaFlag } from '@/lib/betaFeatures';
@@ -28,7 +29,7 @@ export function useSettingsSearchResults(query: string): SearchResultType[] {
             results.push({
                 type: 'settings-item',
                 id: `set:${dest.panel}`,
-                icon: '⚙️',
+                icon: SlidersHorizontal,
                 text: dest.label,
                 data: { settingsPanel: dest.panel, subtitle: dest.subtitle },
             });

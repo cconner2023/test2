@@ -56,8 +56,6 @@ export async function startRecording(): Promise<RecordingController> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
 
   const mime = selectMimeType()
-  // 24 kbps keeps a 120 s note near 360 KB on R2. Browser defaults run 64-128 kbps;
-  // iOS Safari's audio/mp4 (AAC) may ignore the hint and fall back to its own default.
   const recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 24000 })
 
   const audioCtx = new AudioContext()
@@ -148,18 +146,6 @@ export async function startRecording(): Promise<RecordingController> {
   }
 }
 
-/**
- * Clock-style duration for an audio length: `m:ss`.
- *
- * Five byte-identical copies of this lived across the Settings surfaces that show
- * an audio length — the voicemail greeting row, the on-call greeting row, the call
- * voicemail controls, the conversation info panel and the message bubble. They all
- * format the same thing (a recording's seconds), so they share one definition here,
- * next to the recorder that produces the number.
- *
- * Negative and fractional inputs are clamped and floored rather than trusted: the
- * duration can arrive from a decoded blob whose metadata rounds oddly.
- */
 export function formatAudioDuration(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`

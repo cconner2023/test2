@@ -1,28 +1,10 @@
-/**
- * BetweenAssignmentsBanner — non-blocking "you're between clusters" awareness (#4).
- *
- * When a supervisor PCS-abandons a soldier (or they self-leave, see the Settings
- * Leave-Cluster flow), they land in ZERO clusters. The app still works — triage,
- * navigation, personal messages, and personal property are all intact — but the
- * clinic-scoped surfaces (calendar, roster, clinic messages, cluster property) go
- * empty. Without a signal that reads as "expected, not broken."
- *
- * This is that signal: a dismissable banner, never a modal (medics muscle-dismiss
- * blocking prompts under time pressure — see the non-blocking UX rule). There is no
- * self-join yet — re-entry is the gaining unit's supervisor pulling them in, which
- * clears clinicId and hides this automatically.
- *
- * Shows only when the user has NO reachable cluster at all (no home clinic AND no
- * active loan). Dismissable per session (sessionStorage); reappears next load while
- * still in limbo. Rendered through TopBanner.
- */
-
 import { useEffect, useState } from 'react'
-import { Compass } from 'lucide-react'
+import { Compass, WifiOff } from 'lucide-react'
 import { TopBanner } from './primitives/TopBanner'
 import { useAuthStore } from '../stores/useAuthStore'
 
 const DISMISS_KEY = 'beacon_between_assignments_dismissed'
+const OFFLINE_DISMISS_KEY = 'beacon_no_connection_dismissed'
 
 export function BetweenAssignmentsBanner() {
   const userId = useAuthStore((s) => s.user?.id)
@@ -30,19 +12,36 @@ export function BetweenAssignmentsBanner() {
   const isGuest = useAuthStore((s) => s.isGuest)
   const clinicId = useAuthStore((s) => s.clinicId)
   const surrogateCount = useAuthStore((s) => s.surrogateClinicIds.length)
+  const membershipConfirmed = useAuthStore((s) => s.membershipConfirmed)
+  const profileReadFailed = useAuthStore((s) => s.profileReadFailed)
 
-  // In limbo only when there is no reachable cluster at all — a loaned-in medic
-  // (surrogate set) still has a working clinic context, so it's not limbo.
-  const inLimbo = !!userId && sessionReady && !isGuest && !clinicId && surrogateCount === 0
+  const noMembership = !!userId && sessionReady && !isGuest && !clinicId && surrogateCount === 0
+  const inLimbo = noMembership && membershipConfirmed
+  const noConnection = noMembership && !membershipConfirmed && profileReadFailed
 
   const [dismissed, setDismissed] = useState(() => {
     try { return sessionStorage.getItem(DISMISS_KEY) === '1' } catch { return false }
   })
+  const [offlineDismissed, setOfflineDismissed] = useState(() => {
+    try { return sessionStorage.getItem(OFFLINE_DISMISS_KEY) === '1' } catch { return false }
+  })
   const [visible, setVisible] = useState(false)
+  const [offlineVisible, setOfflineVisible] = useState(false)
+  const [online, setOnline] = useState(() => navigator.onLine)
+
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine)
+    window.addEventListener('online', sync)
+    window.addEventListener('offline', sync)
+    return () => {
+      window.removeEventListener('online', sync)
+      window.removeEventListener('offline', sync)
+    }
+  }, [])
 
   const shouldShow = inLimbo && !dismissed
+  const shouldShowOffline = noConnection && !offlineDismissed
 
-  // Delay slightly so it doesn't pop in during the login / transfer animation.
   useEffect(() => {
     if (!shouldShow) {
       setVisible(false)
@@ -52,21 +51,49 @@ export function BetweenAssignmentsBanner() {
     return () => clearTimeout(t)
   }, [shouldShow])
 
+  useEffect(() => {
+    if (!shouldShowOffline) {
+      setOfflineVisible(false)
+      return
+    }
+    const t = setTimeout(() => setOfflineVisible(true), 1200)
+    return () => clearTimeout(t)
+  }, [shouldShowOffline])
+
   const handleDismiss = () => {
     setVisible(false)
     setDismissed(true)
-    try { sessionStorage.setItem(DISMISS_KEY, '1') } catch { /* private mode — ephemeral is fine */ }
+    try { sessionStorage.setItem(DISMISS_KEY, '1') } catch { }
+  }
+
+  const handleOfflineDismiss = () => {
+    setOfflineVisible(false)
+    setOfflineDismissed(true)
+    try { sessionStorage.setItem(OFFLINE_DISMISS_KEY, '1') } catch { }
   }
 
   return (
-    <TopBanner
-      item={inLimbo && visible ? true : null}
-      tone="info"
-      icon={Compass}
-      zIndex={78}
-      onDismiss={handleDismiss}
-      title={() => 'Between assignments'}
-      body={() => "You're not in a cluster right now. Your gaining unit's supervisor will add you — then your calendar, roster, and cluster messages come back."}
-    />
+    <>
+      <TopBanner
+        item={inLimbo && visible ? true : null}
+        tone="info"
+        icon={Compass}
+        zIndex={78}
+        onDismiss={handleDismiss}
+        title={() => 'Between assignments'}
+        body={() => "You're not in a cluster right now. Your gaining unit's supervisor will add you — then your calendar, roster, and cluster messages come back."}
+      />
+      <TopBanner
+        item={noConnection && offlineVisible ? true : null}
+        tone="error"
+        icon={WifiOff}
+        zIndex={78}
+        onDismiss={handleOfflineDismiss}
+        title={() => (online ? 'No connection' : 'Offline')}
+        body={() => (online
+          ? 'The network is up but the server is not reachable. Complete the Wi-Fi sign-in in the browser, then reload.'
+          : 'The device has no network. Your cluster, calendar, and roster return when the device reconnects.')}
+      />
+    </>
   )
 }

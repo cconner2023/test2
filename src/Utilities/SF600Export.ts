@@ -1,60 +1,56 @@
-/**
- * SF600 (Chronological Record of Medical Care) PDF generation.
- * Overlays note text onto SF600_1.pdf (first page with header/footer)
- * and SF600_2.pdf (continuation pages)
- */
-import { toWinAnsi, wrapText } from './pdfText'
+import { clipToWidth, toWinAnsi, wrapText } from './pdfText'
 import { isNoteHeader } from './noteHeaders'
 import { historyLine, type NoteHistory } from './noteHistory'
 import { MONTHS_UPPER, toDateKey } from './dates'
 export { downloadPdfBytes } from './downloadUtils'
 
-/**
- * Patient identification captured per-export for the SF600 bottom-left
- * "PATIENT'S IDENTIFICATION" block on page 1. Ephemeral — collected at export
- * time, written into the PDF, never persisted or placed on the wire.
- */
 export interface PatientIdentification {
   lastName: string
   firstName: string
   middleInitial: string
   dodid: string
   gender: '' | 'M' | 'F'
-  dob: string        // ISO 'YYYY-MM-DD' from the date picker
+  dob: string
   rankGrade: string
 }
 
 export interface SF600Params {
   noteText: string
-  date: string        // display date string (e.g. "18 MAR 2026") — DATE column, row 1
-  time?: string       // military time 'HHMM' — DATE column, row 2
-  signatureName?: string  // e.g. "CONNER CHRISTOPHER D PA-C, CPT, USA"
-  patient?: PatientIdentification  // bottom-left patient identification block (page 1)
-  /** Page-1 "HOSPITAL OR MEDICAL FACILITY" box — the cluster label
-   *  (nickname, falling back to unit name). */
+  date: string
+  time?: string
+  signatureName?: string
+  patient?: PatientIdentification
   facility?: string
-  /** Allergy / meds / social history go in the left (DATE) column under the time,
-   *  and their lines are dropped from noteText. Surgical history stays in the body. */
   history?: NoteHistory
 }
 
-/**
- * Initials (first, middle, last) from a signature name shaped
- * "LAST FIRST M[ CRED], RANK, COMPONENT".
- */
+const NAME_INITIAL = /^[A-Za-z]\.?$/
+
 function signatureInitials(name: string): string {
-  const [last, first, middle] = name.split(',')[0].trim().split(/\s+/)
-  const mi = middle && /^[A-Z]\.?$/i.test(middle) ? middle[0] : ''
-  return [first?.[0], mi, last?.[0]].filter(Boolean).join('').toUpperCase()
+  const parts = name.split(',').map(s => s.trim()).filter(Boolean)
+  if (!parts.length) return ''
+  const head = parts[0].split(/\s+/)
+  let last: string
+  let given: string[]
+  if (head.length === 1 && parts.length > 1) {
+    last = head[0]
+    given = parts[1].split(/\s+/)
+  } else if (head.length >= 3 && NAME_INITIAL.test(head[1]) && !NAME_INITIAL.test(head[2])) {
+    last = head[head.length - 1]
+    given = head.slice(0, -1)
+  } else {
+    last = head[0]
+    given = head.slice(1)
+  }
+  const picked = given.filter((t, i) => i === 0 || NAME_INITIAL.test(t)).map(t => t[0])
+  return [...picked, last[0]].filter(Boolean).join('').toUpperCase()
 }
 
-/** Note date/time chosen at export (defaults to now, user-adjustable). */
 export interface SF600Stamp {
-  date: string  // ISO 'YYYY-MM-DD' (local)
-  time: string  // military 'HHMM'
+  date: string
+  time: string
 }
 
-/** Current local date/time as an SF600Stamp. */
 export function nowStamp(d = new Date()): SF600Stamp {
   const p = (n: number) => String(n).padStart(2, '0')
   return {
@@ -63,7 +59,6 @@ export function nowStamp(d = new Date()): SF600Stamp {
   }
 }
 
-/** Format an ISO 'YYYY-MM-DD' as 'DD MMM YYYY' (SF600 date column / patient block). */
 export function formatDob(iso: string): string {
   if (!iso) return ''
   const [y, m, d] = iso.split('-')
@@ -72,16 +67,14 @@ export function formatDob(iso: string): string {
   return `${d} ${MONTHS_UPPER[mi]} ${y}`
 }
 
-// ── Layout constants (PDF points, origin = bottom-left, 72 pts/inch) ──
-// Tune anchor Y and line heights here; row arrays are computed below.
 
-const PAGE1_ANCHOR_Y = 603     // first row baseline
-const PAGE1_FIRST_GAP = 25    // row 0 → row 1 (thinner header row)
-const PAGE1_LINE_HEIGHT = 24 // row 1+ spacing
+const PAGE1_ANCHOR_Y = 603
+const PAGE1_FIRST_GAP = 25
+const PAGE1_LINE_HEIGHT = 24
 const PAGE1_ROWS = 18
 
-const PAGE2_ANCHOR_Y = 720     // first row baseline
-const PAGE2_LINE_HEIGHT = 24 // uniform spacing
+const PAGE2_ANCHOR_Y = 720
+const PAGE2_LINE_HEIGHT = 24
 const PAGE2_ROWS = 25
 
 function buildRowPositions(anchor: number, rows: number, lineHeight: number, firstGap?: number): number[] {
@@ -98,14 +91,11 @@ const PAGE2_ROW_Y = buildRowPositions(PAGE2_ANCHOR_Y, PAGE2_ROWS, PAGE2_LINE_HEI
 
 const LAYOUT = {
   dateCol: { x: 25 },
-  noteCol: { x: 125, maxWidth: 470 },
-  page2NoteX: 115,  // adjust independently from page 1
+  noteCol: { x: 125, maxWidth: 462 },
+  page2NoteX: 115,
   fontSize: 10,
 } as const
 
-// Bottom-left "PATIENT'S IDENTIFICATION" block (page 1 only). PDF points,
-// origin = bottom-left. Values only (no labels), one per line, single-spaced
-// from the top baseline down; empty fields collapse — calibrate against SF600_1.pdf.
 const PATIENT_BLOCK = {
   fontSize: 8,
   x: 30,
@@ -113,8 +103,6 @@ const PATIENT_BLOCK = {
   lineHeight: 10,
 } as const
 
-// Page-1 "HOSPITAL OR MEDICAL FACILITY" box: label baseline y≈185 at x=22,
-// next row label at y≈161, STATUS column starts x≈239. Value sits under the label.
 const FACILITY_BOX = {
   fontSize: 8,
   minFontSize: 6,
@@ -123,8 +111,6 @@ const FACILITY_BOX = {
   maxWidth: 210,
 } as const
 
-// Left (DATE) column history block: one line per ruled row, starting on page 1
-// under the time row and continuing down page 2+ when it runs out of rows.
 const HISTORY_BLOCK = {
   fontSize: 8,
   maxWidth: 95,
@@ -132,15 +118,10 @@ const HISTORY_BLOCK = {
 
 const GENDER_LABEL = { M: 'Male', F: 'Female' } as const
 
-/**
- * Generate a filled SF600 PDF by overlaying note text on the templates.
- * Returns raw PDF bytes.
- */
 export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
   const pdfLib = await import('pdf-lib')
   const { PDFDocument, StandardFonts, rgb } = pdfLib
 
-  // Fetch both templates in parallel
   const [template1Url, template2Url] = [
     new URL('../Data/SF600_1.pdf', import.meta.url).href,
     new URL('../Data/SF600_2.pdf', import.meta.url).href,
@@ -155,7 +136,6 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   const black = rgb(0, 0, 0)
 
-  // Strip existing "Signed:" line — SF600 renders its own signature row
   const dateStamp = toDateKey(new Date()).replace(/-/g, '')
   const clean = (s: string) => toWinAnsi(s, font)
   let noteText = params.noteText
@@ -166,15 +146,13 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
   }
   let noteBody = clean(noteText.replace(/\n?Signed:.*$/m, '').trimEnd())
 
-  // Wrap note text into visual lines, then append signature row marker
-  const SIG_LINE = '__SIG_LINE__'
+  const sigName = params.signatureName || ''
   const allLines = wrapText(noteBody, font, LAYOUT.fontSize, LAYOUT.noteCol.maxWidth)
-  if (params.signatureName) {
-    allLines.push(SIG_LINE)
+  const sigIndex = sigName ? allLines.length : -1
+  if (sigName) {
+    allLines.push('')
   }
 
-  // Left-column history lines (allergy / meds / social). Every title always
-  // prints; a blank field reads 'Denies'.
   const histLines: { text: string; bold?: boolean }[] = []
   if (h) {
     const val = (v: string) => v.trim() || 'Denies'
@@ -188,17 +166,14 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
     add('MEDS:', [val(h.homeMeds)])
     add('SocHx:', [`Tobacco: ${val(h.tobacco)}`, `ETOH: ${val(h.etoh)}`])
   }
-  const HIST_PAGE1_START = 2 // rows 0-1 hold date and time
+  const HIST_PAGE1_START = 2
   const histPage1 = histLines.slice(0, PAGE1_ROW_Y.length - HIST_PAGE1_START)
   const histOverflow = histLines.slice(histPage1.length)
 
-  // Paginate: first chunk → page 1, remaining → continuation pages. Whichever
-  // column (note body or history) runs longer sets the page count.
   const page1Lines = allLines.slice(0, PAGE1_ROW_Y.length)
   const overflowLines = allLines.slice(PAGE1_ROW_Y.length)
   const continuationPageCount = Math.ceil(Math.max(overflowLines.length, histOverflow.length) / PAGE2_ROW_Y.length)
 
-  // Add continuation pages from SF600_2 template
   if (continuationPageCount > 0) {
     const srcDoc = await PDFDocument.load(template2Bytes)
     for (let p = 0; p < continuationPageCount; p++) {
@@ -209,10 +184,8 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
 
   const pages = pdfDoc.getPages()
 
-  // ── Draw page 1 ──
   const p1 = pages[0]
 
-  // Date in DATE column (first row)
   if (params.date) {
     p1.drawText(params.date, {
       x: LAYOUT.dateCol.x,
@@ -222,7 +195,6 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
       color: black,
     })
   }
-  // Military time in DATE column (second row)
   if (params.time) {
     p1.drawText(params.time, {
       x: LAYOUT.dateCol.x,
@@ -233,25 +205,19 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
     })
   }
 
-  // ── History block (left column), one line per row ──
   const drawHistLine = (page: ReturnType<typeof pdfDoc.getPages>[0], l: { text: string; bold?: boolean }, y: number) => {
     page.drawText(l.text, { x: LAYOUT.dateCol.x, y, size: HISTORY_BLOCK.fontSize, font: l.bold ? boldFont : font, color: black })
   }
   histPage1.forEach((l, i) => drawHistLine(p1, l, PAGE1_ROW_Y[HIST_PAGE1_START + i]))
 
-  // ── Hospital or medical facility (page 1 only) ──
-  // Shrink to fit the box down to minFontSize, then truncate.
   const facility = params.facility && clean(params.facility).trim()
   if (facility) {
     let size: number = FACILITY_BOX.fontSize
     while (size > FACILITY_BOX.minFontSize && font.widthOfTextAtSize(facility, size) > FACILITY_BOX.maxWidth) size -= 0.5
-    let text = facility
-    while (text.length > 1 && font.widthOfTextAtSize(text, size) > FACILITY_BOX.maxWidth) text = text.slice(0, -1)
-    if (text !== facility) text = text.slice(0, -1).trimEnd() + '…'
+    const text = clipToWidth(facility, font, size, FACILITY_BOX.maxWidth)
     p1.drawText(text, { x: FACILITY_BOX.x, y: FACILITY_BOX.y, size, font, color: black })
   }
 
-  // ── Patient identification block (bottom-left, page 1 only) ──
   if (params.patient) {
     const pt = params.patient
     const nameLine = [pt.lastName, [pt.firstName, pt.middleInitial].filter(Boolean).join(' ')]
@@ -274,17 +240,15 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
     })
   }
 
-  // Helper: draw a text line or the signature row
-  const drawLine = (page: ReturnType<typeof pdfDoc.getPages>[0], line: string, x: number, y: number) => {
-    if (line === SIG_LINE) {
-      // Render: NAME / INITIALS / DATE — all on one row
-      const sigText = [params.signatureName!, signatureInitials(params.signatureName!), dateStamp]
+  const drawLine = (page: ReturnType<typeof pdfDoc.getPages>[0], line: string, index: number, x: number, y: number) => {
+    if (index === sigIndex) {
+      const sigText = [sigName, signatureInitials(sigName), dateStamp]
         .filter(Boolean).join(' / ')
       page.drawText(clean(sigText), { x, y, size: LAYOUT.fontSize, font, color: black })
       return
     }
 
-    if (!line && line !== '') return
+    if (!line) return
     page.drawText(line, {
       x,
       y,
@@ -294,19 +258,17 @@ export async function generateSF600(params: SF600Params): Promise<Uint8Array> {
     })
   }
 
-  // Note lines on page 1 — each line placed at its exact row position
   page1Lines.forEach((line, i) => {
-    drawLine(p1, line, LAYOUT.noteCol.x, PAGE1_ROW_Y[i])
+    drawLine(p1, line, i, LAYOUT.noteCol.x, PAGE1_ROW_Y[i])
   })
 
-  // ── Draw continuation pages ──
   for (let p = 0; p < continuationPageCount; p++) {
     const page = pages[p + 1]
     const startLine = p * PAGE2_ROW_Y.length
     const chunk = overflowLines.slice(startLine, startLine + PAGE2_ROW_Y.length)
 
     chunk.forEach((line, i) => {
-      drawLine(page, line, LAYOUT.page2NoteX, PAGE2_ROW_Y[i])
+      drawLine(page, line, PAGE1_ROW_Y.length + startLine + i, LAYOUT.page2NoteX, PAGE2_ROW_Y[i])
     })
     histOverflow.slice(startLine, startLine + PAGE2_ROW_Y.length)
       .forEach((l, i) => drawHistLine(page, l, PAGE2_ROW_Y[i]))

@@ -1,3 +1,4 @@
+import { Library } from 'lucide-react';
 import { useMemo } from 'react';
 import { buildKbIndex, dedupeKbEntries, matchKbEntry, type KbIndexEntry } from '@/lib/kbIndex';
 import { KB_TC3_MODE } from '@/lib/featureFlags';
@@ -33,7 +34,7 @@ export function useKbSearchResults(query: string): SearchResultType[] {
             results.push({
                 type: 'kb-entry',
                 id: `kb:${e.view}:${e.targetId ?? 'view'}`,
-                icon: '📚',
+                icon: Library,
                 text: e.label,
                 data: { kbView: e.view!, kbTargetId: e.targetId ?? undefined, subtitle: e.subtitle },
             });

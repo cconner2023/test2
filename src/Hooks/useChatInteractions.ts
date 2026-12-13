@@ -1,25 +1,3 @@
-/**
- * Shared chat interaction state and handlers.
- *
- * Extracted from MessagesPanel.tsx where the identical state management
- * logic was duplicated in both ChatDetail and GroupChatDetail.
- *
- * Manages:
- * - Context menu (long press position + target message)
- * - Edit mode (editing message id + edit text)
- * - Selection state (selected message ids + multi-select)
- * - Forward picker visibility
- * - Reply-to banner
- * - Thread view (active thread id)
- * - Delete confirmation pending state
- *
- * Also provides computed derived values:
- * - threadReplyCounts: how many replies each message root has
- * - threadMessages: messages in the active thread view
- * - mainViewMessages: messages excluding thread replies
- * - contextMsg: the message being context-menued
- * - hasSelection, canDeleteSelection: selection state helpers
- */
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import type { DecryptedSignalMessage } from '../lib/signal/transportTypes'
@@ -36,26 +14,17 @@ export interface PendingDelete {
 }
 
 export interface ChatInteractionsOptions {
-  /** The conversation key (peerId or groupId) — used in delete/swipe handlers. */
   conversationKey: string
-  /** The current user's id — used for "can delete" checks. */
   userId: string
-  /** All messages in this conversation. */
   messages: DecryptedSignalMessage[]
-  /** Called when a message edit should be saved. */
   editMessage: (conversationKey: string, messageId: string, newText: string) => void
-  /** Called when messages should be permanently deleted. */
   deleteMessages: (conversationKey: string, messageIds: string[]) => void
-  /** Ref to the input element (for focus management after reply/forward). */
   inputRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>
-  /** Called to send a message to a specific peer (for forward flow). */
   sendMessage: (peerId: string, text: string) => Promise<boolean>
-  /** Forwards an attachment by reference when the message carries one. */
   sendStructured?: (peerId: string, content: MessageContent, originId: string, preview: string) => Promise<boolean>
 }
 
 export interface ChatInteractionsResult {
-  // ── Context menu ──
   contextMenu: { messageId: string; x: number; y: number; rect?: DOMRect; cloneHtml?: string } | null
   contextMsg: DecryptedSignalMessage | null
   handleLongPress: (message: DecryptedSignalMessage, x: number, y: number, rect?: DOMRect, cloneHtml?: string) => void
@@ -63,46 +32,37 @@ export interface ChatInteractionsResult {
   handleStartEdit: () => void
   handleSaveImage: () => Promise<void>
   handleCopyImage: () => Promise<void>
-  /** Decrypted file for the file message under the context menu, once ready. */
   contextFile: File | null
-  /** Decrypt it on demand when the menu's prepare has not finished. */
   prepareContextFile: () => Promise<File | null>
   closeContextMenu: () => void
 
-  // ── Edit mode ──
   editingMessageId: string | null
   editText: string
   setEditText: (text: string) => void
   handleSaveEdit: () => void
   handleCancelEdit: () => void
 
-  // ── Forward ──
   showForwardPicker: boolean
   forwardingMessage: DecryptedSignalMessage | null
   handleContextForward: () => void
   handleForwardSelect: (medic: ClinicMedic) => Promise<void>
   closeForwardPicker: () => void
 
-  // ── Reply ──
   replyingTo: DecryptedSignalMessage | null
   setReplyingTo: (msg: DecryptedSignalMessage | null) => void
   handleContextReply: () => void
 
-  // ── Thread ──
   activeThreadId: string | null
   setActiveThreadId: (id: string | null) => void
   handleOpenThread: (rootMessageId: string) => void
 
-  // ── Delete confirmation ──
   pendingDelete: PendingDelete | null
   handleContextDelete: () => void
   handleConfirmDelete: () => void
   closePendingDelete: () => void
 
-  // ── Swipe action ──
   handleSwipeAction: (msg: DecryptedSignalMessage, action: SwipeAction) => void
 
-  // ── Derived values ──
   threadReplyCounts: Record<string, number>
   threadLastReply: Record<string, string>
   threadMessages: DecryptedSignalMessage[]
@@ -119,27 +79,20 @@ export function useChatInteractions({
   sendMessage,
   sendStructured,
 }: ChatInteractionsOptions): ChatInteractionsResult {
-  // ── Context menu ──
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number; rect?: DOMRect; cloneHtml?: string } | null>(null)
 
-  // ── Edit mode ──
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
 
-  // ── Forward ──
   const [showForwardPicker, setShowForwardPicker] = useState(false)
   const [forwardingMessage, setForwardingMessage] = useState<DecryptedSignalMessage | null>(null)
 
-  // ── Reply ──
   const [replyingTo, setReplyingTo] = useState<DecryptedSignalMessage | null>(null)
 
-  // ── Thread ──
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null)
 
-  // ── Delete confirmation ──
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
 
-  // ── Derived values ──
   const threadReplyCounts = useMemo(() => {
     const counts: Record<string, number> = {}
     for (const m of messages) {
@@ -150,8 +103,6 @@ export function useChatInteractions({
     return counts
   }, [messages])
 
-  // Most recent reply timestamp per thread root — drives the "last reply Xm"
-  // label on the thread affordance (Slack-style).
   const threadLastReply = useMemo(() => {
     const last: Record<string, string> = {}
     for (const m of messages) {
@@ -209,7 +160,6 @@ export function useChatInteractions({
 
   const contextMsg = contextMenu ? messages.find(m => m.id === contextMenu.messageId) ?? null : null
 
-  // ── Context menu handlers ──
   const handleLongPress = useCallback((message: DecryptedSignalMessage, x: number, y: number, rect?: DOMRect, cloneHtml?: string) => {
     setContextMenu({ messageId: message.id, x, y, rect, cloneHtml })
   }, [])
@@ -327,7 +277,6 @@ export function useChatInteractions({
 
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
 
-  // ── Edit handlers ──
   const handleSaveEdit = useCallback(() => {
     if (!editingMessageId) return
     const trimmed = editText.trim()
@@ -343,7 +292,6 @@ export function useChatInteractions({
     setEditText('')
   }, [])
 
-  // ── Context menu reply ──
   const handleContextReply = useCallback(() => {
     if (!contextMsg) return
     setReplyingTo(contextMsg)
@@ -351,7 +299,6 @@ export function useChatInteractions({
     inputRef.current?.focus()
   }, [contextMsg, inputRef])
 
-  // ── Context menu forward ──
   const handleContextForward = useCallback(() => {
     if (!contextMsg) return
     setForwardingMessage(contextMsg)
@@ -383,19 +330,13 @@ export function useChatInteractions({
     setForwardingMessage(null)
   }, [])
 
-  // ── Thread handlers ──
   const handleOpenThread = useCallback((rootMessageId: string) => {
     setActiveThreadId(rootMessageId)
     setReplyingTo(null)
   }, [])
 
-  // ── Context menu delete ──
   const handleContextDelete = useCallback(() => {
     if (!contextMsg) return
-    // Own messages are deletable as always. Outside-origin SYSTEM cards
-    // (outside→cluster chat, on-call call/voicemail records) are clearable by
-    // ANY clinic member — they're authored by SYSTEM, belong to nobody, and the
-    // delete fans out cluster-wide by originId (mirrors intake decline).
     const isOwn = contextMsg.senderId === userId
     const t = contextMsg.content?.type
     const isClearableCard = t === 'outside_message' || t === 'oncall_call'
@@ -412,11 +353,6 @@ export function useChatInteractions({
 
   const closePendingDelete = useCallback(() => setPendingDelete(null), [])
 
-  // ── Swipe action handler ──
-  // Fires the immediate-action bindings (reply / forward / delete). The `menu`
-  // and `off` bindings never reach here — `menu` is routed through onLongPress
-  // (opens the lifted-clone context menu) and `off` is a no-op, both resolved in
-  // MessageBubble. Direction→action mapping is the user's swipeActions pref.
   const handleSwipeAction = useCallback((msg: DecryptedSignalMessage, action: SwipeAction) => {
     switch (action) {
       case 'reply':
@@ -436,7 +372,6 @@ export function useChatInteractions({
   }, [conversationKey, userId, inputRef])
 
   return {
-    // Context menu
     contextMenu,
     contextMsg,
     handleLongPress,
@@ -447,34 +382,27 @@ export function useChatInteractions({
     contextFile,
     prepareContextFile,
     closeContextMenu,
-    // Edit mode
     editingMessageId,
     editText,
     setEditText,
     handleSaveEdit,
     handleCancelEdit,
-    // Forward
     showForwardPicker,
     forwardingMessage,
     handleContextForward,
     handleForwardSelect,
     closeForwardPicker,
-    // Reply
     replyingTo,
     setReplyingTo,
     handleContextReply,
-    // Thread
     activeThreadId,
     setActiveThreadId,
     handleOpenThread,
-    // Delete confirmation
     pendingDelete,
     handleContextDelete,
     handleConfirmDelete,
     closePendingDelete,
-    // Swipe action
     handleSwipeAction,
-    // Derived values
     threadReplyCounts,
     threadLastReply,
     threadMessages,

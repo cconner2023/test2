@@ -1,27 +1,3 @@
-/**
- * Phase 4.4 — Strip-map PDF generator.
- *
- * Hand-rolled (no template) US Letter portrait PDF showing a leg-by-leg
- * navigation table for a route. Built from StripMapData produced by
- * computeLegs.ts.
- *
- * Layout:
- *   ┌──────────────────────────────────────────────────┐
- *   │ STRIP MAP — <overlay> · <route>                  │
- *   │ ──────────────────────────────────────────────── │
- *   │ Total: 4.32 km · 43 min @ 100 m/min · Bearings G │
- *   │                                                  │
- *   │ #  Distance   Az     End grid              Time  │
- *   │ 1   245 m     087°G  18S UJ 2337 0651      2:27  │
- *   │ 2   180 m     145°G  18S UJ 2350 0640      1:48  │
- *   │ ...                                              │
- *   │                                                  │
- *   │ Generated 2026-05-10 12:00 · Bearing reference G │
- *   └──────────────────────────────────────────────────┘
- *
- * Multi-page when leg count exceeds page capacity. ~40 legs/page at body
- * font size 9.
- */
 
 import {
   type StripMapData,
@@ -31,7 +7,7 @@ import {
   bearingSuffix,
 } from './computeLegs'
 
-const PAGE_W = 612    // US Letter portrait, points
+const PAGE_W = 612
 const PAGE_H = 792
 const MARGIN_X = 48
 const MARGIN_TOP = 48
@@ -85,7 +61,6 @@ export async function generateStripMapPdf(data: StripMapData): Promise<Uint8Arra
   for (let p = 0; p < totalPages; p++) {
     const page = pdf.addPage([PAGE_W, PAGE_H])
 
-    // Header
     let y = PAGE_H - MARGIN_TOP
     page.drawText('STRIP MAP', { x: MARGIN_X, y: y - 14, size: FONT_TITLE, font: helvBold, color: black })
     page.drawText(`${data.overlayName}${data.routeName ? ' · ' + data.routeName : ''}`, {
@@ -102,11 +77,9 @@ export async function generateStripMapPdf(data: StripMapData): Promise<Uint8Arra
       thickness: 0.7, color: black,
     })
 
-    // Summary line
     y -= HEADER_H
     page.drawText(subText, { x: MARGIN_X, y, size: FONT_SUMMARY, font: helv, color: black })
 
-    // Column headers
     y -= SUMMARY_H
     drawHeaderRow(page, y, helvBold, black)
     page.drawLine({
@@ -115,14 +88,12 @@ export async function generateStripMapPdf(data: StripMapData): Promise<Uint8Arra
       thickness: 0.5, color: black,
     })
 
-    // Body rows
     y -= COLS_HEADER_H
     const start = p * rowsPerPage
     const end = Math.min(start + rowsPerPage, data.legs.length)
     for (let i = start; i < end; i++) {
       const leg = data.legs[i]
       const rowY = y - 9
-      // Zebra striping
       if ((i - start) % 2 === 1) {
         page.drawRectangle({
           x: MARGIN_X - 4,
@@ -142,7 +113,6 @@ export async function generateStripMapPdf(data: StripMapData): Promise<Uint8Arra
       y -= ROW_H
     }
 
-    // Footer
     const footerY = MARGIN_BOTTOM
     page.drawLine({
       start: { x: MARGIN_X, y: footerY + 10 },
@@ -157,7 +127,6 @@ export async function generateStripMapPdf(data: StripMapData): Promise<Uint8Arra
   return pdf.save()
 }
 
-// ─────────────────────────── helpers ───────────────────────────
 
 function drawHeaderRow(
   page: import('pdf-lib').PDFPage,

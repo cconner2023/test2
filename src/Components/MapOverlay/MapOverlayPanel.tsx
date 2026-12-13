@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Plus, Check, Navigation, Layers, Pencil, MessageSquare, Share2, Copy, LocateFixed, RadioTower, Spline, Hexagon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, Route, Pentagon, Trash2, X, Ruler, Undo2, Plus, Check, Navigation, Layers, Pencil, MessageSquare, Share2, Copy, LocateFixed, RadioTower, Spline, Hexagon, Square, History, TriangleAlert, Search } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AddFab } from '@/Components/primitives/AddFab';
 import { ActionPill } from '@/Components/primitives/ActionPill';
@@ -50,7 +50,7 @@ import type { OverlayFeature, DrawMode, WaypointType } from '../../Types/MapOver
 import type { LocalMapOverlay, MapOverlay } from '../../Types/MapOverlayTypes';
 import { DEFAULT_FEATURE_STYLE, WAYPOINT_LABELS, PIN_GLYPHS } from '../../Types/MapOverlayTypes';
 import { WaypointIcon } from './WaypointIcon';
-import MapView from './MapView';
+import MapView, { DEFAULT_CENTER, DEFAULT_ZOOM } from './MapView';
 import type { MapViewHandle, PresenceMarker } from './MapView';
 import {
   presenceOverlayId,
@@ -72,13 +72,11 @@ import { MapOverlayBreadcrumb } from './MapOverlayBreadcrumb';
 import { cloneFeatureForOverlay } from '../../lib/cloneFeature';
 import { useNavigationStore } from '../../stores/useNavigationStore';
 import { geocodeErrorMessage, resolveExact, resolveSearch, resolveSearchQuiet, searchAddresses, type SearchResult } from './searchResolver';
-import { SearchResults, SearchResultRow } from '@/Components/SearchResults';
-import { SearchDropdownGroup } from '@/Components/primitives/SearchDropdown';
+import { SearchResults } from '@/Components/SearchResults';
 import type { SearchResultType } from '../../Types/CatTypes';
 import { useMapSearchStore } from '../../stores/useMapSearchStore';
-import { useShellSearchStore } from '../../stores/useShellSearchStore';
-import { MapSearchSheet, mapSearchModeItems, type MapSearchMode } from './MapSearchSheet';
-import { FooterActions } from '@/Components/primitives/FooterActions';
+import { MapSearchBlank } from './MapSearchFacets';
+import { isCoordFacet, MAP_FACET_PLACEHOLDER } from '@/Hooks/search/searchScope';
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill';
@@ -433,6 +431,7 @@ interface MapOverlayPanelProps {
   onClose: () => void;
   initialOverlayId?: string | null;
   initialFeatureId?: string | null;
+  focusSeq?: number;
 }
 
 const UI_TIMING = { FEEDBACK_DURATION: 4000 } as const;
@@ -481,7 +480,7 @@ function closestSegmentInsertIndex(geometry: [number, number][], point: [number,
   return bestIdx;
 }
 
-export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialFeatureId }: MapOverlayPanelProps) {
+export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialFeatureId, focusSeq = 0 }: MapOverlayPanelProps) {
   const isMobile = useIsMobile();
   const { user, profile, clinicId, supervisingClinicId } = useAuth();
   const activeClinicId = supervisingClinicId ?? clinicId;
@@ -525,14 +524,13 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
   const [showGrid, setShowGrid] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [coordMode, setCoordMode] = useState<MapSearchMode | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [addressQuery, setAddressQuery] = useState('');
   const [addressHits, setAddressHits] = useState<SearchResult[]>([]);
   const [addressPending, setAddressPending] = useState(false);
   const pushRecent = useMapSearchStore(s => s.pushRecent);
   const recentSearches = useMapSearchStore(s => s.recentSearches);
-  const clearRecents = useMapSearchStore(s => s.clearRecents);
+  const facet = useMapSearchStore(s => s.facet);
 
   const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
   const [measureResult, setMeasureResult] = useState<{ distanceM: number; bearing: number } | null>(null);
@@ -548,8 +546,8 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savingOverlay, setSavingOverlay] = useState(false);
-  const [mapCenter, setMapCenter] = useState<[number, number]>([0, 0]);
-  const [mapZoom, setMapZoom] = useState(4);
+  const [mapCenter, setMapCenter] = useState<[number, number]>(DEFAULT_CENTER);
+  const [mapZoom, setMapZoom] = useState(DEFAULT_ZOOM);
   const [addressError, setAddressError] = useState<string | null>(null);
 
   const searchBiasRef = useRef<[number, number]>([0, 0]);
@@ -1971,86 +1969,66 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     void runAddressLookup(searchQuery);
   }, [searchQuery, runPlaceSearch, runAddressLookup]);
 
-  const handleRecentSelect = useCallback((lat: number, lng: number) => {
-    mapRef.current?.flyTo(lat, lng, 15);
-    setTempPoint({ lat, lng });
-    setSearchQuery('');
-    setSearchOpen(false);
-  }, []);
-
-  const openCoordMode = useCallback((next: MapSearchMode) => {
-    setSearchOpen(false);
-    setSearchQuery('');
-    setAddressQuery('');
-    setAddressHits([]);
-    useShellSearchStore.getState().dismiss?.();
-    setCoordMode(next);
-  }, []);
-
-  const coordItems = useMemo(() => mapSearchModeItems(openCoordMode), [openCoordMode]);
-
-  const coordFooter = useMemo(() => <FooterActions items={coordItems} />, [coordItems]);
-
-  const handlePlacePick = useCallback((result: SearchResult) => {
-    mapRef.current?.flyTo(result.lat, result.lng, result.zoom ?? 15);
-    setTempPoint({ lat: result.lat, lng: result.lng });
-    pushRecent({ query: result.label, label: result.label, lat: result.lat, lng: result.lng });
-  }, [pushRecent]);
-
-  const pinResults = useMemo(() => {
-    const out: { feature: OverlayFeature; overlayId: string; overlayName: string }[] = [];
-    for (const overlay of treeOverlays) {
-      if (isPresenceOverlayId(overlay.id)) continue;
-      for (const feature of overlay.features) {
-        if (feature.type !== 'waypoint' || feature.geometry.length === 0) continue;
-        out.push({ feature, overlayId: overlay.id, overlayName: overlay.name || 'Overlay' });
-        if (out.length >= 12) return out;
-      }
-    }
-    return out;
-  }, [treeOverlays]);
-
-  const handlePinSelect = useCallback((feature: OverlayFeature, sourceOverlayId: string) => {
-    setSearchOpen(false);
-    handleSelectFeature(feature, sourceOverlayId);
-  }, [handleSelectFeature]);
-
   const searchResults = useMemo<SearchResultType[]>(() => {
     const raw = searchQuery.trim();
+    const out: SearchResultType[] = [];
+
+    if (facet === 'pins') {
+      const q = raw.toLowerCase();
+      for (const overlay of treeOverlays) {
+        if (isPresenceOverlayId(overlay.id)) continue;
+        for (const feature of overlay.features) {
+          if (feature.type !== 'waypoint' || feature.geometry.length === 0) continue;
+          if (q && !feature.label?.toLowerCase().includes(q) && !feature.notes?.toLowerCase().includes(q)) continue;
+          out.push({
+            type: 'map-feature',
+            id: `${overlay.id}:${feature.id}`,
+            icon: MapPin,
+            text: feature.label || '(pin)',
+            data: { overlayId: overlay.id, overlayName: overlay.name, featureId: feature.id, featureSubtitle: overlay.name || 'Overlay' },
+          });
+          if (out.length >= 40) return out;
+        }
+      }
+      return out;
+    }
+
     if (!raw) return [];
     const q = raw.toLowerCase();
-    const out: SearchResultType[] = [];
-    const exact = resolveExact(raw);
+    const exact = facet === 'address' ? null : resolveExact(raw);
     if (exact) {
       out.push({
         type: 'map-place',
         id: `place:exact:${exact.label}`,
-        icon: '📍',
+        icon: MapPin,
         text: exact.label,
         data: { mapPlace: { query: raw, lat: exact.lat, lng: exact.lng, label: exact.label }, subtitle: 'Go to on map' },
       });
     }
-    for (const overlay of treeOverlays) {
-      if (out.length >= 30) break;
-      if (overlay.name?.toLowerCase().includes(q) || overlay.description?.toLowerCase().includes(q)) {
-        out.push({
-          type: 'map-overlay',
-          id: overlay.id,
-          icon: '🗺️',
-          text: overlay.name || '(untitled overlay)',
-          data: { overlayId: overlay.id, overlayName: overlay.name },
-        });
-      }
-      for (const feature of overlay.features) {
+    if (isCoordFacet(facet)) return out;
+    if (facet !== 'address') {
+      for (const overlay of treeOverlays) {
         if (out.length >= 30) break;
-        if (!feature.label?.toLowerCase().includes(q) && !feature.notes?.toLowerCase().includes(q)) continue;
-        out.push({
-          type: 'map-feature',
-          id: `${overlay.id}:${feature.id}`,
-          icon: feature.type === 'route' ? '➰' : feature.type === 'area' ? '⬛' : '📍',
-          text: feature.label || `(${feature.type})`,
-          data: { overlayId: overlay.id, overlayName: overlay.name, featureId: feature.id, featureSubtitle: overlay.name },
-        });
+        if (overlay.name?.toLowerCase().includes(q) || overlay.description?.toLowerCase().includes(q)) {
+          out.push({
+            type: 'map-overlay',
+            id: overlay.id,
+            icon: Layers,
+            text: overlay.name || '(untitled overlay)',
+            data: { overlayId: overlay.id, overlayName: overlay.name },
+          });
+        }
+        for (const feature of overlay.features) {
+          if (out.length >= 30) break;
+          if (!feature.label?.toLowerCase().includes(q) && !feature.notes?.toLowerCase().includes(q)) continue;
+          out.push({
+            type: 'map-feature',
+            id: `${overlay.id}:${feature.id}`,
+            icon: feature.type === 'route' ? Spline : feature.type === 'area' ? Square : MapPin,
+            text: feature.label || `(${feature.type})`,
+            data: { overlayId: overlay.id, overlayName: overlay.name, featureId: feature.id, featureSubtitle: overlay.name },
+          });
+        }
       }
     }
     if (!exact) {
@@ -2059,7 +2037,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         out.push({
           type: 'map-place',
           id: `place:recent:${r.ts}`,
-          icon: '🕘',
+          icon: History,
           text: r.label,
           data: { mapPlace: { query: r.query, lat: r.lat, lng: r.lng, label: r.label }, subtitle: 'Recent map search' },
         });
@@ -2069,7 +2047,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
         out.push({
           type: 'map-place',
           id: 'place:addr:none',
-          icon: addressError ? '⚠️' : '📍',
+          icon: addressError ? TriangleAlert : MapPin,
           text: raw,
           data: {
             mapPlace: { query: raw },
@@ -2082,67 +2060,23 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
           out.push({
             type: 'map-place',
             id: `place:addr:${a.lat},${a.lng}`,
-            icon: '📍',
+            icon: MapPin,
             text: a.label,
             data: { mapPlace: { query: raw, lat: a.lat, lng: a.lng, label: a.label }, subtitle: a.detail ?? 'Address' },
           });
         }
-      } else if (raw.length >= 3) {
+      } else if (raw.length >= (facet === 'address' ? 1 : 3)) {
         out.push({
           type: 'map-place',
           id: `place:lookup:${q}`,
-          icon: '🔎',
+          icon: Search,
           text: raw,
-          data: { mapPlace: { query: raw }, subtitle: 'Search addresses — press Enter' },
+          data: { mapPlace: { query: raw }, subtitle: 'Look up address on map' },
         });
       }
     }
     return out;
-  }, [searchQuery, treeOverlays, recentSearches, addressQuery, addressHits, addressError]);
-
-  const searchBlankState = useMemo(() => {
-    if (recentSearches.length === 0 && pinResults.length === 0) return undefined;
-    return (
-      <>
-        {recentSearches.length > 0 && (
-          <SearchDropdownGroup
-            title="Recent"
-            trailing={(
-              <button
-                type="button"
-                onClick={clearRecents}
-                className="text-[9pt] text-tertiary hover:text-primary"
-                title="Clear recent searches"
-              >
-                Clear
-              </button>
-            )}
-          >
-            {recentSearches.map((entry) => (
-              <SearchResultRow
-                key={`${entry.ts}-${entry.label}`}
-                text={entry.label}
-                subtitle={entry.query !== entry.label ? entry.query : undefined}
-                onClick={() => handleRecentSelect(entry.lat, entry.lng)}
-              />
-            ))}
-          </SearchDropdownGroup>
-        )}
-        {pinResults.length > 0 && (
-          <SearchDropdownGroup title="Pins">
-            {pinResults.map((pin) => (
-              <SearchResultRow
-                key={`${pin.overlayId}:${pin.feature.id}`}
-                text={pin.feature.label || WAYPOINT_LABELS[pin.feature.waypoint_type ?? 'circle']}
-                subtitle={pin.overlayName}
-                onClick={() => handlePinSelect(pin.feature, pin.overlayId)}
-              />
-            ))}
-          </SearchDropdownGroup>
-        )}
-      </>
-    );
-  }, [recentSearches, clearRecents, handleRecentSelect, pinResults, handlePinSelect]);
+  }, [searchQuery, treeOverlays, recentSearches, addressQuery, addressHits, addressError, facet]);
 
   const handleSearchResultClick = useCallback((result: SearchResultType): boolean => {
     if (result.type === 'map-place') {
@@ -2174,34 +2108,47 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
     return false;
   }, [treeOverlays, pushRecent, runAddressLookup, handleSelectFeature, handleFocusPersonnel, receivedIds, focusReceived, handleOpenOverlay]);
 
-  const searchPlaceholder = 'Address, grid, lat/lng…';
+  const searchPlaceholder = facet ? MAP_FACET_PLACEHOLDER[facet] : 'Address, grid, lat/lng…';
 
-  const registerShellSearch = useShellSearchStore(s => s.register);
-  const clearShellSearch = useShellSearchStore(s => s.clear);
+  const searchBlankState = (
+    <MapSearchBlank
+      results={searchResults}
+      onResultClick={handleSearchResultClick}
+      onQueryChange={handleSearchChange}
+    />
+  );
+
+  const searchTerm = facet ? '' : searchQuery;
+
+  const setGridAnchor = useMapSearchStore(s => s.setGridAnchor);
   useEffect(() => {
-    if (!isMobile || !isVisible) return;
-    registerShellSearch({
-      id: 'map',
-      value: searchQuery,
-      onChange: handleSearchChange,
-      onSubmit: handleSearchSubmit,
-      placeholder: searchPlaceholder,
-      results: searchResults,
-      isSearching: addressPending,
-      blankState: searchBlankState,
-      footer: coordFooter,
-      hideIcons: true,
-      onResultClick: handleSearchResultClick,
-    });
+    if (!isVisible) return;
+    setGridAnchor(mgrsSquareLabel(mapCenter[0], mapCenter[1]));
+  }, [isVisible, mapCenter, setGridAnchor]);
+
+  const setFacet = useMapSearchStore(s => s.setFacet);
+  useEffect(() => {
+    if (isVisible) return;
+    setFacet(null);
+  }, [isVisible, setFacet]);
+
+  const focusedSeqRef = useRef(focusSeq);
+  useEffect(() => {
+    if (!isVisible || loading || !hasAutoNavigated.current) return;
+    if (focusSeq === focusedSeqRef.current) return;
+    focusedSeqRef.current = focusSeq;
+    if (!initialOverlayId) return;
+    const target = treeOverlays.find(o => o.id === initialOverlayId);
+    if (!target) return;
+    const feat = initialFeatureId ? target.features.find(f => f.id === initialFeatureId) : null;
+    if (feat) handleSelectFeature(feat, target.id);
+    else if (isPresenceOverlayId(target.id)) handleFocusPersonnel();
+    else if (receivedIds.has(target.id)) focusReceived(target);
+    else handleOpenOverlay(target as MapOverlay);
   }, [
-    isMobile, isVisible, searchQuery, coordFooter,
-    searchResults, searchBlankState, addressPending, handleSearchSubmit, handleSearchChange,
-    handleSearchResultClick, registerShellSearch,
+    isVisible, loading, focusSeq, initialOverlayId, initialFeatureId, treeOverlays,
+    handleSelectFeature, handleOpenOverlay, handleFocusPersonnel, receivedIds, focusReceived,
   ]);
-  useEffect(() => {
-    if (!isMobile || !isVisible) return;
-    return () => clearShellSearch('map');
-  }, [isMobile, isVisible, clearShellSearch]);
 
   const mapPlaceRequest = useNavigationStore(s => s.mapPlaceRequest);
   const clearMapPlaceRequest = useNavigationStore(s => s.clearMapPlaceRequest);
@@ -2378,11 +2325,10 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
             dropdown: (
               <SearchResults
                 results={searchResults}
-                searchTerm={searchQuery}
+                searchTerm={searchTerm}
                 onResultClick={handleSearchResultClick}
                 isSearching={addressPending}
                 blankState={searchBlankState}
-                footer={coordFooter}
                 hideIcons
               />
             ),
@@ -2995,14 +2941,6 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
             inset={252}
             zIndex={1020}
             closeOnEsc={false}
-          />
-
-          <MapSearchSheet
-            mode={coordMode}
-            gridAnchor={mgrsSquareLabel(mapCenter[0], mapCenter[1])}
-            bias={{ lat: mapCenter[0], lng: mapCenter[1] }}
-            onClose={() => setCoordMode(null)}
-            onPick={handlePlacePick}
           />
 
           </div>

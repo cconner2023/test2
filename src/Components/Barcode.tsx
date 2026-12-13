@@ -6,16 +6,12 @@ import { barcodeSymbols, renderBarcodeSymbol, type BarcodeSymbol } from '../Util
 import { logError } from '../Utilities/ErrorHandler';
 import { selectIsAuthenticated, useAuthStore } from '../stores/useAuthStore';
 
-// ---------------------------------------------------------------------------
-// BarcodeDisplay — shared visual component for barcode canvas + encoded text
-// ---------------------------------------------------------------------------
 
 interface BarcodeDisplayProps {
     encodedText: string;
     layout?: 'row' | 'col';
 }
 
-/** One symbol of a (possibly multi-symbol) series, with an "i / N" caption when N > 1. */
 function SymbolCanvas({ symbol, index, total }: { symbol: BarcodeSymbol; index: number; total: number }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -40,7 +36,6 @@ function SymbolCanvas({ symbol, index, total }: { symbol: BarcodeSymbol; index: 
     );
 }
 
-/** Renders the Data Matrix symbol(s) alongside the encoded string display. */
 export function BarcodeDisplay({ encodedText, layout }: BarcodeDisplayProps) {
     const symbols = useMemo(() => {
         if (!encodedText) return [];
@@ -73,9 +68,6 @@ export function BarcodeDisplay({ encodedText, layout }: BarcodeDisplayProps) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// NoteBarcodeGenerator — encodes + encrypts note state, then displays barcode
-// ---------------------------------------------------------------------------
 
 interface NoteBarcodeGeneratorProps {
     algorithmOptions: AlgorithmOptions[];
@@ -102,7 +94,6 @@ export function NoteBarcodeGenerator({
         [algorithmOptions, cardStates, noteOptions.includeAlgorithm, noteOptions.includeDecisionMaking, noteOptions.chiefComplaint, noteOptions.assessmentNote, noteOptions.selectedDdx, noteOptions.customDdx, noteOptions.customNote, noteOptions.physicalExamNote, noteOptions.planNote, noteOptions.history, noteOptions.user, noteOptions.userId, symptomCode]
     );
 
-    // Encrypt (pack + deflate + AES-GCM + base64); skip for guests, fall back to plain ASCII if no key
     useEffect(() => {
         let cancelled = false;
         (async () => {

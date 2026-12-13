@@ -1,6 +1,5 @@
 import { UserPlus } from 'lucide-react'
 
-/** Format a timestamp as a human-readable relative time string */
 export const formatLastActive = (isoString: string | null): string => {
   if (!isoString) return 'Never'
   const now = Date.now()
@@ -19,7 +18,6 @@ export const formatLastActive = (isoString: string | null): string => {
   return `${Math.floor(months / 12)}y ago`
 }
 
-/** Color class for the last-active indicator dot */
 export const lastActiveColor = (isoString: string | null): string => {
   if (!isoString) return 'bg-tertiary/30'
   const hrs = (Date.now() - new Date(isoString).getTime()) / 3_600_000
@@ -28,7 +26,6 @@ export const lastActiveColor = (isoString: string | null): string => {
   return 'bg-tertiary/40'
 }
 
-/** Condensed 1-letter role abbreviation */
 const ROLE_ABBREV: Record<string, string> = {
   medic: 'M',
   supervisor: 'S',
@@ -56,7 +53,6 @@ export const RoleBadge = ({ role }: { role: string }) => {
   )
 }
 
-/** Badge marking a user onboarded via the supervisor drawer (not admin-created). */
 export const SupervisorCreatedBadge = () => (
   <span
     title="Created by supervisor"

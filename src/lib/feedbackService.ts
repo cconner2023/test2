@@ -15,7 +15,6 @@ export interface FeedbackSubmission {
   most_useful_feature?: string | null
   desired_feature?: string | null
   needs_improvement?: string | null
-  /** JPEG blobs to encrypt + attach. Auth users only (bucket insert needs auth). */
   imageBlobs?: Blob[]
 }
 
@@ -32,20 +31,13 @@ export interface FeedbackRow {
   created_at: string
 }
 
-// ─── Delta cache for the dev-only feedback list ───────────────────────────────
-// getFeedbackList polled repeatedly in the admin panel (see api logs). Single
-// dev-scope set; cache-first + updated_at delta so reopening transfers nothing.
-// Deletes soft-delete via archived_at so removals ride the delta.
 
-/** Delta row = stored feedback plus the cursor + tombstone the cache consumes. */
 interface FeedbackDeltaRow extends FeedbackRow {
   updated_at: string
   archived_at: string | null
 }
 
-/** Dev tolerates up to 5 min staleness on the feedback list before a bg delta. */
 const FEEDBACK_TTL_MS = 5 * 60 * 1000
-// Globally-namespaced mem-cache key (deltaCache mem Map is shared across tables).
 const FEEDBACK_KEY = 'feedback:all'
 const feedbackBase = localStorageBase<FeedbackRow>('adtmc_feedback_cache_v1', FEEDBACK_TTL_MS)
 
@@ -54,7 +46,6 @@ const feedbackListCfg: DeltaCacheConfig<FeedbackRow, FeedbackDeltaRow> = {
   loadBase: feedbackBase.loadBase,
   saveBase: feedbackBase.saveBase,
   fetchDelta: async (since) => {
-    // since!==null → include archived rows so removals propagate; cold → live only.
     let q = supabase.from('feedback').select('*').order('updated_at')
     q = since ? q.gt('updated_at', since) : q.is('archived_at', null)
     const { data, error } = await q
@@ -62,15 +53,9 @@ const feedbackListCfg: DeltaCacheConfig<FeedbackRow, FeedbackDeltaRow> = {
     return (data ?? []) as unknown as FeedbackDeltaRow[]
   },
   toRow: ({ updated_at: _u, archived_at: _a, ...row }) => row as FeedbackRow,
-  // Monitoring view: refresh warm memory via a cheap delta at most every 30s so a
-  // dev catches new submissions within a session without re-pulling the full list.
   memTtlMs: 30 * 1000,
 }
 
-/**
- * Submit feedback to the feedback table.
- * Attaches user_id and display_name from the current auth session if available.
- */
 export async function submitFeedback(
   data: FeedbackSubmission
 ): Promise<ServiceResult> {
@@ -91,9 +76,6 @@ export async function submitFeedback(
       display_name = profileResult.ok ? profileResult.data.display_name : null
     }
 
-    // Encrypt + upload any images first (auth only — attachment-sign rejects anon
-    // inserts). A single failed upload aborts the whole submission so the row
-    // never references a missing blob.
     let attachments: FeedbackAttachment[] | null = null
     if (user_id && data.imageBlobs?.length) {
       const uploaded: FeedbackAttachment[] = []
@@ -127,13 +109,6 @@ export async function submitFeedback(
   }
 }
 
-/**
- * Delete a feedback row. Dev-only via RLS.
- * Also purges any encrypted image blobs from storage (best-effort, so a
- * storage failure never blocks the row delete). Pass the row's attachments so
- * we know which blobs to drop; the soft-deleted row keeps its now-dangling
- * paths but is filtered out of the list, so nothing tries to decrypt them.
- */
 export async function deleteFeedback(
   id: string,
   attachments?: FeedbackAttachment[] | null,
@@ -142,8 +117,6 @@ export async function deleteFeedback(
     if (attachments?.length) {
       await deleteFeedbackImages(attachments.map((a) => a.path))
     }
-    // Soft-delete: stamp archived_at so the tombstone rides the updated_at delta
-    // (the BEFORE UPDATE trigger bumps updated_at). Dev-gated by feedback_update_dev RLS.
     const { error } = await supabase
       .from('feedback')
       .update({ archived_at: new Date().toISOString() })
@@ -156,13 +129,8 @@ export async function deleteFeedback(
   }
 }
 
-/**
- * Get all feedback ordered by created_at desc.
- * Only succeeds for dev users due to RLS policies.
- */
 export async function getFeedbackList(): Promise<FeedbackRow[]> {
   try {
-    // Cache-first + delta. Cache holds insertion order; restore the public sort.
     const rows = await deltaRead(feedbackListCfg)
     return [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
   } catch (error) {

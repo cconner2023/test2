@@ -1,12 +1,3 @@
-/**
- * Admin Service
- *
- * Handles admin operations like approving/deleting account requests
- * and managing user roles.
- *
- * Role changes go through SECURITY DEFINER RPC functions to prevent
- * privilege escalation via direct table updates.
- */
 
 import { supabase } from './supabase'
 import { terminateUserProperty } from './propertyService'
@@ -38,12 +29,6 @@ import { getAdminCache, putAdminCache, clearAdminCache } from './offlineDb'
 
 const logger = createLogger('AdminService')
 
-/**
- * SWR freshness window for the admin delta caches (users + clinics). A warm read
- * past this age serves cached rows instantly AND kicks a background delta, so a
- * dev editing across a long session still catches others' writes. These are
- * monitoring views — see the memTtlMs note in src/lib/deltaCache.ts.
- */
 const ADMIN_CACHE_TTL_MS = 5 * 60 * 1000
 
 export interface AdminUser {
@@ -59,8 +44,6 @@ export interface AdminUser {
   roles: string[]
   clinic_id: string | null
   clinic_name: string | null
-  /** Intra-clinic sub-unit (platoon/squad) id; null = HQ / unassigned. Render-
-   *  only grouping — never an access boundary. See Utilities/subCluster.ts. */
   sub_cluster_id: string | null
   surrogate_clinic_id: string | null
   surrogate_clinic_name: string | null
@@ -72,9 +55,6 @@ export interface AdminUser {
   supervisor_created: boolean
 }
 
-/**
- * Check if the current user has dev role
- */
 export async function isDevUser(): Promise<boolean> {
   try {
     const user = useAuthStore.getState().user
@@ -92,21 +72,8 @@ export async function isDevUser(): Promise<boolean> {
   }
 }
 
-/**
- * Promise cache for getAllAccountRequests, keyed by the `requests` invalidation
- * generation plus the status filter (callers pass 'pending' for the summary and
- * undefined for the full list — distinct cache entries). AdminClinicDetail and the
- * inbox feed (useAdminInbox) both load on every drawer open; without this each
- * fired its own round-trip. Bust via invalidate('requests'). Mirrors the
- * listAllUsers / listClinics caches.
- */
 let accountRequestsCache: { gen: number; byStatus: Map<string, Promise<AccountRequest[]>> } | null = null
 
-/**
- * Get account requests, optionally filtered by status (dev only). Without a
- * status, approved requests are excluded server-side (pending only).
- * Served from the gen-keyed promise cache; bust via invalidate('requests').
- */
 export async function getAllAccountRequests(
   status?: 'pending' | 'approved'
 ): Promise<AccountRequest[]> {
@@ -129,16 +96,11 @@ async function fetchAccountRequests(
   key: string,
 ): Promise<AccountRequest[]> {
   try {
-    // Explicit columns: `*` would ship password_hash (and unused audit columns)
-    // to the client on every read.
     let query = supabase
       .from('account_requests')
       .select('id, email, first_name, last_name, middle_initial, credential, rank, component, uic, status, request_type, status_check_token, user_id, requested_at, reviewed_at, notes')
       .order('requested_at', { ascending: false })
 
-    // Approved requests are no longer triage and no caller renders them; the
-    // unfiltered read would otherwise grow with every signup (auto-approvals
-    // included) only to be dropped client-side.
     query = status ? query.eq('status', status) : query.neq('status', 'approved')
 
     const { data, error } = await query
@@ -165,19 +127,11 @@ async function fetchAccountRequests(
     }))
   } catch (error) {
     logger.error('Failed to get account requests:', error)
-    // Drop this entry so the next call retries instead of caching the empty fallback.
     if (accountRequestsCache?.gen === gen) accountRequestsCache.byStatus.delete(key)
     return []
   }
 }
 
-/**
- * Approve an account request and create the user account.
- *
- * The user already set their password when submitting the request.
- * The RPC creates the auth user using the stored password hash.
- * The user can immediately log in with their email and password.
- */
 export async function approveAccountRequest(
   requestId: string,
 ): Promise<ServiceResult<{ userId: string; email: string; firstName: string; lastName: string }>> {
@@ -210,7 +164,6 @@ export async function approveAccountRequest(
       return fail(validated.error ?? 'Approval succeeded but returned unexpected data')
     }
 
-    // Approval created a new auth user + profile — pull it into the user cache.
     void bustUserCache()
 
     return succeed({
@@ -225,21 +178,11 @@ export async function approveAccountRequest(
   }
 }
 
-/**
- * Send the "account approved" notification email via Magic Link template.
- * Returns a ServiceResult so callers can surface delivery failures — the
- * user account is already created at this point, so a failure here is
- * non-fatal but worth telling the admin about.
- */
 export async function sendApprovalEmail(
   email: string,
-  /** Optional admin intro, rendered "[rank] [lastName], [intro]" above the
-   *  template. Ignored server-side for .mil recipients (relay envelope). */
   intro?: { text: string; rank?: string; lastName?: string },
 ): Promise<ServiceResult> {
   try {
-    // send-auth-email mints a 24h magic link (GoTrue) and delivers it via Resend,
-    // with .mil relay routing. Replaces the old GoTrue signInWithOtp magic-link send.
     const { error } = await supabase.functions.invoke('send-auth-email', {
       body: {
         kind: 'magiclink',
@@ -258,9 +201,6 @@ export async function sendApprovalEmail(
   }
 }
 
-/**
- * Permanently delete an account request.
- */
 export async function deleteAccountRequest(
   requestId: string
 ): Promise<ServiceResult> {
@@ -278,9 +218,6 @@ export async function deleteAccountRequest(
   }
 }
 
-/**
- * Get user's roles
- */
 export async function getUserRoles(userId: string): Promise<string[]> {
   try {
     const { data } = await supabase
@@ -295,10 +232,6 @@ export async function getUserRoles(userId: string): Promise<string[]> {
   }
 }
 
-/**
- * Set all roles for a user in a single RPC call.
- * The RPC verifies the caller has dev role — prevents self-escalation.
- */
 export async function setUserRoles(
   userId: string,
   roles: ('medic' | 'supervisor' | 'dev' | 'provider')[]
@@ -317,10 +250,6 @@ export async function setUserRoles(
   }
 }
 
-/**
- * Add a role to a user via SECURITY DEFINER RPC function.
- * The RPC verifies the caller has dev role — prevents self-escalation.
- */
 export async function addUserRole(
   userId: string,
   role: 'medic' | 'supervisor' | 'dev' | 'provider'
@@ -345,9 +274,6 @@ export async function addUserRole(
   }
 }
 
-/**
- * Remove a role from a user via SECURITY DEFINER RPC function.
- */
 export async function removeUserRole(
   userId: string,
   role: 'medic' | 'supervisor' | 'dev' | 'provider'
@@ -356,7 +282,7 @@ export async function removeUserRole(
     const currentRoles = await getUserRoles(userId)
     const newRoles = currentRoles.filter(r => r !== role) as ('medic' | 'supervisor' | 'dev' | 'provider')[]
 
-    if (newRoles.length === currentRoles.length) return succeed() // Role wasn't present
+    if (newRoles.length === currentRoles.length) return succeed()
 
     const { error } = await supabase.rpc('set_user_roles', {
       target_user_id: userId,
@@ -371,37 +297,10 @@ export async function removeUserRole(
   }
 }
 
-/**
- * Admin user list — tier-2 deltaCache (see v2/conventions egress drawer).
- *
- * Five admin surfaces (AdminDirectory, AdminUserDetail,
- * AdminClinicDetail, RequestDetail, FeedbackDetail) call listAllUsers on mount,
- * and the admin drawer never rides the offline-first IDB pipeline, so every open
- * used to
- * re-pull the FULL user list (incl. avatar_blob) — the dominant account-
- * maintenance egress sink. Now: a persisted base + an `updated_at`-keyed delta
- * (admin_list_users(p_since)) — a cold read pulls the full list once, then every
- * reload pulls only the users that actually changed.
- *
- * Persisted base lives in IDB (adminCache store), NOT localStorage, because rows
- * carry avatar_blob (encrypted photo) — too large for the ~5MB localStorage quota.
- *
- * HARD-DELETE / AUTH-EDIT caveat: profiles has no archived_at, so a delete can't
- * ride an updated_at delta; and updateUserEmail touches auth.users (not profiles)
- * so it never advances updated_at. Both must WIPE this cache (bustUserCache({wipe:
- * true})) to force a cold refetch. Every other mutation does a cheap delta-since-
- * hwm revalidate. Dev-only single-actor console, so cross-device delete staleness
- * between wipes is acceptable (same posture as feature_vote_cycles).
- */
 interface AdminUserDelta extends AdminUser {
   updated_at: string
 }
 
-// `:v2` bump (2026-06-26): admin_list_users gained the sub_cluster_id column.
-// Delta caches don't re-pull a row whose updated_at hasn't advanced, so an
-// existing base persisted before the column existed would serve rows missing
-// sub_cluster_id forever (roster/tree sub-unit grouping silently falls back to
-// HQ). Changing the key orphans the old base and forces one cold full read.
 const USER_CACHE_KEY = 'user:all:v2'
 
 const userCacheCfg: DeltaCacheConfig<AdminUser, AdminUserDelta> = {
@@ -413,8 +312,6 @@ const userCacheCfg: DeltaCacheConfig<AdminUser, AdminUserDelta> = {
   },
   saveBase: (key, rows, hwm) => putAdminCache(key, rows, hwm),
   fetchDelta: async (since) => {
-    // p_since was added by the admin_list_users_since_delta migration; cast the
-    // args until database.types.ts is regenerated.
     const { data, error } = await supabase.rpc(
       'admin_list_users',
       (since ? { p_since: since } : {}) as never,
@@ -432,20 +329,11 @@ const userCacheCfg: DeltaCacheConfig<AdminUser, AdminUserDelta> = {
       surrogate_clinic_name: u.surrogate_clinic_name ?? null,
     }))
   },
-  // Strip the delta cursor; AdminUser doesn't carry updated_at.
   toRow: ({ updated_at, ...row }) => row,
   memTtlMs: ADMIN_CACHE_TTL_MS,
-  // A background revalidate that picked up another device's (or our own deferred,
-  // now-flushed) write bumps the 'users' gen so an open admin list re-reads it.
   onRevalidated: () => useInvalidationStore.getState().invalidate('users'),
 }
 
-/**
- * Bust the admin user cache after a mutation. `wipe` forces a cold refetch — use
- * it for a hard delete or an auth.users-only change (email) that can't ride the
- * updated_at delta. Otherwise a cheap delta-since-hwm revalidate that pulls only
- * the touched row. Returns a promise the caller may await before re-listing.
- */
 export function bustUserCache(opts?: { wipe?: boolean }): Promise<unknown> {
   if (opts?.wipe) {
     invalidateDeltaCache(USER_CACHE_KEY)
@@ -454,10 +342,7 @@ export function bustUserCache(opts?: { wipe?: boolean }): Promise<unknown> {
   return revalidateDeltaCache(userCacheCfg)
 }
 
-/** Match the RPC's `order by last_name, first_name nulls last` — deltaCache
- *  returns insertion order, so the public sort contract is restored here. */
 function compareAdminUsers(a: AdminUser, b: AdminUser): number {
-  // Empty/null names sort last (matches the RPC's `nulls last`).
   const cmp = (x: string | null, y: string | null) => {
     const xe = x == null || x === ''
     const ye = y == null || y === ''
@@ -468,18 +353,11 @@ function compareAdminUsers(a: AdminUser, b: AdminUser): number {
   return ln !== 0 ? ln : cmp(a.first_name, b.first_name)
 }
 
-/**
- * List all users (profiles + email). Dev only. Cache-first delta read; never
- * throws (deltaRead serves the stale base on network failure).
- */
 export async function listAllUsers(): Promise<AdminUser[]> {
   const rows = await deltaRead(userCacheCfg)
   return [...rows].sort(compareAdminUsers)
 }
 
-/**
- * Create a new user directly (dev only).
- */
 export async function createUser(userData: {
   email: string
   tempPassword: string
@@ -517,7 +395,6 @@ export async function createUser(userData: {
     const validated = validateRpcResult<{ user_id: string; email: string; message: string }>(
       data, ['user_id'], 'createUser'
     )
-    // New profile row (updated_at = now) flows in via the next delta.
     void bustUserCache()
     return succeed({ userId: validated.ok ? validated.data.user_id : undefined })
   } catch (error) {
@@ -526,9 +403,6 @@ export async function createUser(userData: {
   }
 }
 
-/**
- * Reset a user's password (dev only).
- */
 export async function resetUserPassword(
   userId: string,
   newPassword: string
@@ -553,11 +427,6 @@ export async function resetUserPassword(
   }
 }
 
-/**
- * Delete a user and all associated data (dev only). Property is vault-backed, so
- * the deleted user's zone subtree + owned items are torn down client-side (fanned
- * deletes + tombstones) before the RPC drops the profile and auth rows.
- */
 export async function deleteUser(
   userId: string
 ): Promise<ServiceResult> {
@@ -574,7 +443,6 @@ export async function deleteUser(
     })
 
     if (error) return fail(error.message)
-    // Hard delete — no archived_at to ride the delta, so wipe + cold refetch.
     await bustUserCache({ wipe: true })
     return succeed()
   } catch (error) {
@@ -583,11 +451,6 @@ export async function deleteUser(
   }
 }
 
-/**
- * Force-logout a user across all devices (dev only).
- * Invalidates all auth sessions and clears device registrations + Signal key bundles.
- * The user must re-authenticate and re-register on every device.
- */
 export async function forceLogoutUser(
   userId: string
 ): Promise<ServiceResult<{ sessionsDeleted?: number; devicesDeleted?: number; bundlesDeleted?: number }>> {
@@ -613,28 +476,17 @@ export async function forceLogoutUser(
   }
 }
 
-/**
- * Clinic summary returned by listClinics.
- */
 export interface AdminClinic {
   id: string
   name: string
   uics: string[]
-  /** @deprecated — superseded by parent_clinic_id reverse lookup. Retained
-   *  for one release while consumers migrate. New writes should use
-   *  parent_clinic_id on the child row instead of mutating this array. */
   child_clinic_ids: string[]
   associated_clinic_ids: string[]
   location: string | null
   location_id: string | null
-  /** Single-parent command tree. Null = root clinic. Edited admin-only. */
   parent_clinic_id: string | null
 }
 
-/**
- * Canonical installation/post taxonomy (public.locations).
- * Source of truth for the location picker; clinics reference rows via location_id.
- */
 export interface AdminLocation {
   id: string
   country_code: string
@@ -649,29 +501,12 @@ export interface AdminLocation {
   parent_id: string | null
 }
 
-// The location taxonomy (~50–200 rows) is canonical, almost never changes, yet
-// listLocations() runs on mount from ~7 surfaces (ClinicPanel, SupervisorDrawer,
-// MapOverlayPanel, admin screens). It rides the generic deltaCache — the SAME
-// egress discipline as users + clinics: a persisted base, then a DELTA keyed on
-// updated_at so an idle revalidate transfers nothing. NIPR-safe (plain PostgREST,
-// no storage-CDN). A cold device does ONE full fetch (the `since=null` fallback),
-// then delta forever. No bundled seed — there is no committed artifact to go
-// stale (the prior build-time encrypted seed + scripts/build-locations-seed.mjs
-// are gone; staleness self-heals on first online read).
 const LOCATION_COLUMNS = 'id, country_code, subdivision, installation, sub_area, display_name, timezone, command, lat, lon, parent_id'
 
-/** Background-revalidate TTL for the persisted base. Aligned with the rest of the
- *  admin drawer (ADMIN_CACHE_TTL_MS) so locations revalidate on cold start exactly
- *  like users/clinics — a stale persisted base (and a warm-memory read past the
- *  window, via memTtlMs below) kicks a background delta. */
 const LOCATIONS_TTL_MS = ADMIN_CACHE_TTL_MS
 
-/** A delta row carries the soft-delete + cursor fields the picker shape omits. */
 interface LocationDeltaRow extends AdminLocation { archived_at: string | null; updated_at: string }
 
-/** Rows changed since `since`. When `since` is null this is the cold fallback —
- *  full live set only. When set, archived rows MUST come through so deltaCache
- *  can drop a freshly-archived location from every reader's base. */
 async function fetchLocationsDelta(since: string | null): Promise<LocationDeltaRow[]> {
   let q = supabase.from('locations').select(`${LOCATION_COLUMNS}, archived_at, updated_at`).order('updated_at')
   q = since ? q.gt('updated_at', since) : q.is('archived_at', null)
@@ -680,9 +515,6 @@ async function fetchLocationsDelta(since: string | null): Promise<LocationDeltaR
   return (data || []) as LocationDeltaRow[]
 }
 
-// Generic deltaCache config for the locations taxonomy — mirrors userCacheCfg /
-// clinicCacheCfg. localStorage-backed (small set, no PHI); fresh `adtmc_locations_v3`
-// prefix so the retired bespoke v2 cache (different key) is ignored, not migrated.
 const LOCATION_CACHE_KEY = 'location:all'
 const locationsPersistence = localStorageBase<AdminLocation>('adtmc_locations_v3', LOCATIONS_TTL_MS)
 const locationCacheCfg: DeltaCacheConfig<AdminLocation, LocationDeltaRow> = {
@@ -690,43 +522,25 @@ const locationCacheCfg: DeltaCacheConfig<AdminLocation, LocationDeltaRow> = {
   loadBase: locationsPersistence.loadBase,
   saveBase: locationsPersistence.saveBase,
   fetchDelta: fetchLocationsDelta,
-  // Strip the delta cursor + tombstone; AdminLocation carries neither.
   toRow: ({ archived_at, updated_at, ...row }) => row,
-  // Same SWR posture as users/clinics — a warm-memory read past the window kicks
-  // a background delta so a session that's already loaded locations still catches
-  // another device's writes.
   memTtlMs: ADMIN_CACHE_TTL_MS,
   onRevalidated: () => useInvalidationStore.getState().invalidate('locations'),
 }
 
-/** Reconcile after a dev location mutation. The delta-since-hwm returns exactly
- *  the row just written (or the archive tombstone), so the EDITING device sees its
- *  change immediately. Cheap — a delta, not a cold refetch. */
 function commitLocationsMutation(): Promise<AdminLocation[]> {
   return revalidateDeltaCache(locationCacheCfg)
 }
 
-/**
- * List all non-archived locations. Authenticated; small set (~50–200 rows).
- * Cache-first delta read (memory → persisted → cold full fetch); never throws
- * (deltaRead serves the stale base on network failure).
- */
 export async function listLocations(): Promise<AdminLocation[]> {
   return deltaRead(locationCacheCfg)
 }
 
-/**
- * Create a location (dev only — RLS-gated). Parent is optional; cycle
- * prevention is enforced by the locations_no_cycle trigger.
- */
 export async function createLocation(data: {
   country_code: string
   subdivision?: string | null
   installation: string
   sub_area?: string | null
   display_name: string
-  /** Optional — auto-filled from device IANA tz on the writer. Column retained
-   *  NOT NULL for now but unused at read time (clients render in device tz). */
   timezone?: string
   command?: string | null
   lat?: number | null
@@ -760,10 +574,6 @@ export async function createLocation(data: {
   }
 }
 
-/**
- * Update a location (dev only). Pass parent_id: null to detach.
- * Cycle prevention enforced by the locations_no_cycle trigger.
- */
 export async function updateLocation(
   id: string,
   updates: {
@@ -793,10 +603,6 @@ export async function updateLocation(
   }
 }
 
-/**
- * Archive a location (soft-delete — locations are never hard-deleted because
- * clinics.location_id FK is ON DELETE RESTRICT). Sets archived_at = now().
- */
 export async function archiveLocation(id: string): Promise<ServiceResult> {
   try {
     const { error } = await supabase
@@ -812,26 +618,8 @@ export async function archiveLocation(id: string): Promise<ServiceResult> {
   }
 }
 
-/**
- * Cache decrypted clinic locations keyed by the tuple that uniquely identifies
- * the ciphertext: clinic id + encryption key + ciphertext. If any of those
- * change (rotation, re-encrypt, location update), the cache naturally misses.
- */
 const locationDecryptCache = new Map<string, string | null>()
 
-/**
- * Admin clinic list — tier-2 deltaCache. Same egress discipline as listAllUsers,
- * but the persisted base lives in localStorage (clinic rows are small — no blob).
- * Cold read pulls the full live set once; reloads pull only clinics whose
- * `updated_at` advanced (the trg_clinics_updated_at trigger bumps it, and the
- * reciprocal-association sync bumps each touched peer's row too).
- *
- * The persisted base stores the DECRYPTED location string (operational, non-PHI)
- * and NEVER the encryption_key — decryption happens inside fetchDelta.
- *
- * HARD-DELETE caveat: clinics has no archived_at, so deleteClinic WIPES the cache
- * (bustClinicCache({wipe:true})). Create/update do a cheap revalidate.
- */
 interface ClinicDeltaRow extends AdminClinic {
   updated_at: string
 }
@@ -852,7 +640,6 @@ const clinicCacheCfg: DeltaCacheConfig<AdminClinic, ClinicDeltaRow> = {
     const { data, error } = await q
     if (error) throw error
 
-    // Decrypt location fields using each clinic's own encryption key (memoized).
     return Promise.all(
       (data || []).map(async (row) => {
         let location: string | null = row.location
@@ -880,17 +667,11 @@ const clinicCacheCfg: DeltaCacheConfig<AdminClinic, ClinicDeltaRow> = {
       })
     )
   },
-  // Strip the delta cursor (also drops encryption_key — never persisted).
   toRow: ({ updated_at, ...row }) => row,
   memTtlMs: ADMIN_CACHE_TTL_MS,
   onRevalidated: () => useInvalidationStore.getState().invalidate('clinics'),
 }
 
-/**
- * Bust the admin clinic cache after a mutation. `wipe` forces a cold refetch
- * (hard delete); otherwise a cheap delta-since-hwm revalidate. Returns a promise
- * the caller may await before re-listing (createClinic does, to find the new row).
- */
 export function bustClinicCache(opts?: { wipe?: boolean }): Promise<unknown> {
   if (opts?.wipe) {
     invalidateDeltaCache(CLINIC_CACHE_KEY)
@@ -900,23 +681,11 @@ export function bustClinicCache(opts?: { wipe?: boolean }): Promise<unknown> {
   return revalidateDeltaCache(clinicCacheCfg)
 }
 
-/**
- * List all clinics. Dev only. Cache-first delta read; never throws. Sorted by
- * name to preserve the public contract (deltaCache returns insertion order).
- */
 export async function listClinics(): Promise<AdminClinic[]> {
   const rows = await deltaRead(clinicCacheCfg)
   return [...rows].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/**
- * Create a new clinic (dev only).
- *
- * The clinic row is created first. Vault provisioning and reciprocal
- * association sync happen afterward — if either fails, the clinic still
- * exists, so we return the failures as `warnings` rather than failing the
- * whole operation. The UI should surface these to the admin.
- */
 export async function createClinic(data: {
   name: string
   location?: string
@@ -932,12 +701,7 @@ export async function createClinic(data: {
       ? await encryptWithRawKey(rawKey, data.location)
       : null
 
-    // Auto-associate with existing clinics that share the same canonical location.
-    // Legacy clinics without location_id don't participate until backfilled.
     const seedAssociated = new Set(data.associated_clinic_ids || [])
-    // Hierarchy parent always joins the messaging cluster — get_location_medics
-    // reads associated_clinic_ids only, so a parent at a different location
-    // would otherwise see the child in Supervisor but not in Messages.
     if (data.parent_clinic_id) seedAssociated.add(data.parent_clinic_id)
     if (data.location_id) {
       const { data: sameLocation, error: locError } = await supabase
@@ -974,8 +738,6 @@ export async function createClinic(data: {
     const newId = result.id
     const warnings: string[] = []
 
-    // Provision clinic vault device immediately so the encryption identity
-    // exists from creation — not deferred until first member login.
     if (newId) {
       const vaultResult = await provisionClinicVaultAsAdmin(newId, rawKey)
       if (!vaultResult.ok) {
@@ -984,7 +746,6 @@ export async function createClinic(data: {
       }
     }
 
-    // Reciprocal: add new clinic to each associated clinic's array
     if (newId && initialAssociated.length > 0) {
       const syncFailures = await syncAssociatedClinics(newId, [], initialAssociated)
       if (syncFailures.length > 0) {
@@ -992,8 +753,6 @@ export async function createClinic(data: {
       }
     }
 
-    // Await the revalidate so a caller that re-lists (handleClinicCreated) finds
-    // the new row. The new clinic + any bumped peers ride the delta-since-hwm.
     await bustClinicCache()
 
     return succeed({ id: newId, warnings: warnings.length > 0 ? warnings : undefined })
@@ -1003,11 +762,6 @@ export async function createClinic(data: {
   }
 }
 
-/**
- * Check whether a clinic has its vault rows provisioned. Returns false if
- * vault_device_keys row is missing — the rescue UI uses this to decide
- * whether to surface the "Provision vault" action.
- */
 export async function clinicHasVault(clinicId: string): Promise<boolean> {
   const { data, error } = await supabase
     .from('vault_device_keys')
@@ -1021,11 +775,6 @@ export async function clinicHasVault(clinicId: string): Promise<boolean> {
   return !!data
 }
 
-/**
- * Admin rescue: provision the vault for an existing clinic that is missing
- * its vault rows. Fetches the clinic's encryption_key, generates fresh
- * X3DH material client-side, and submits via admin_provision_clinic_vault.
- */
 export async function rescueClinicVault(
   clinicId: string,
 ): Promise<ServiceResult> {
@@ -1047,11 +796,6 @@ export async function rescueClinicVault(
   }
 }
 
-/**
- * Admin rescue: re-batch associated_clinic_ids for every clinic at a given
- * location. Forces the full peer set to be mutually associated. Dev-only,
- * gated server-side in the RPC. Returns the number of clinics touched.
- */
 export async function rescueClinicAssociationsByLocation(
   locationId: string,
 ): Promise<ServiceResult<{ touched: number }>> {
@@ -1067,15 +811,9 @@ export async function rescueClinicAssociationsByLocation(
   }
 }
 
-/**
- * Sync associated_clinic_ids reciprocally.
- * Adds `clinicId` to every clinic in `added`, removes it from every clinic in `removed`.
- * Returns a list of peer clinic ids that failed — empty if everything succeeded.
- */
 async function syncAssociatedClinics(clinicId: string, removed: string[], added: string[]): Promise<string[]> {
   const failures: string[] = []
 
-  // Disassociate via RPC (bi-directional, audited, marks invites as revoked)
   for (const peerId of removed) {
     const { error } = await supabase.rpc('disassociate_clinic', {
       p_clinic_id: clinicId,
@@ -1087,7 +825,6 @@ async function syncAssociatedClinics(clinicId: string, removed: string[], added:
     }
   }
 
-  // Add this clinic to newly associated clinics
   for (const peerId of added) {
     const { data: peer, error: fetchError } = await supabase
       .from('clinics')
@@ -1115,9 +852,6 @@ async function syncAssociatedClinics(clinicId: string, removed: string[], added:
   return failures
 }
 
-/**
- * Update an existing clinic (dev only).
- */
 export async function updateClinic(
   id: string,
   updates: {
@@ -1131,7 +865,6 @@ export async function updateClinic(
   }
 ): Promise<ServiceResult<{ warnings?: string[] }>> {
   try {
-    // Encrypt legacy free-text location if it's being updated (location_id is plain).
     const payload: Record<string, unknown> = { ...updates }
     if (updates.location !== undefined && updates.location !== null) {
       payload.location = await encryptClinicField(id, updates.location)
@@ -1139,7 +872,6 @@ export async function updateClinic(
 
     const warnings: string[] = []
 
-    // Reciprocal sync: diff old vs new associated_clinic_ids
     if (updates.associated_clinic_ids !== undefined) {
       const { data: current } = await supabase
         .from('clinics')
@@ -1162,7 +894,6 @@ export async function updateClinic(
       .eq('id', id)
 
     if (error) return fail(error.message)
-    // Edited clinic + any reciprocal peers ride the delta (each bumps updated_at).
     await bustClinicCache()
     return succeed({ warnings: warnings.length > 0 ? warnings : undefined })
   } catch (error) {
@@ -1171,9 +902,6 @@ export async function updateClinic(
   }
 }
 
-/**
- * Delete a clinic (dev only).
- */
 export async function deleteClinic(
   id: string
 ): Promise<ServiceResult> {
@@ -1184,7 +912,6 @@ export async function deleteClinic(
       .eq('id', id)
 
     if (error) return fail(error.message)
-    // Hard delete — no archived_at to ride the delta, so wipe + cold refetch.
     await bustClinicCache({ wipe: true })
     return succeed()
   } catch (error) {
@@ -1193,13 +920,6 @@ export async function deleteClinic(
   }
 }
 
-/**
- * Set a user's clinic assignment (dev only).
- * Pass null to clear the clinic.
- *
- * Uses the admin_set_clinic RPC function which verifies the
- * caller has dev role and validates the clinic exists.
- */
 export async function setUserClinic(
   userId: string,
   clinicId: string | null
@@ -1214,7 +934,6 @@ export async function setUserClinic(
     })
 
     if (error) return fail(error.message)
-    // clinic_id change bumps profiles.updated_at (+ clears surrogate via trigger).
     void bustUserCache()
     return succeed()
   } catch (error) {
@@ -1223,13 +942,6 @@ export async function setUserClinic(
   }
 }
 
-/**
- * Replace a user's entire active loan set atomically (dev-only).
- *
- * Admin paths edit by clinic id, so they can't go through the supervisor RPCs
- * that require an invite code. The server reconciles rows in one transaction
- * and refuses to loan the soldier to their own home clinic.
- */
 export async function setUserLoans(
   userId: string,
   clinicIds: string[],
@@ -1247,12 +959,6 @@ export async function setUserLoans(
   }
 }
 
-/**
- * List all loan rows relevant to a clinic (dev only). Returns 'in' rows
- * (loans pointing at this clinic) and 'out' rows (loans for users whose
- * home is this clinic). Bypasses the profile_clinic_loans RLS scope which
- * would otherwise hide rows for clinics outside the dev's own membership.
- */
 export async function listClinicLoans(
   clinicId: string,
 ): Promise<{ inUserIds: string[]; outMap: Map<string, string[]> }> {
@@ -1283,11 +989,6 @@ export async function listClinicLoans(
   }
 }
 
-/**
- * Read a single user's loan clinic_ids (dev only). Bypasses
- * profile_clinic_loans RLS so the admin user editor sees current loans
- * regardless of whether the caller shares a clinic with the target.
- */
 export async function listUserLoans(userId: string): Promise<string[]> {
   try {
     const { data, error } = await supabase.rpc('admin_list_user_loans', {
@@ -1304,9 +1005,6 @@ export async function listUserLoans(userId: string): Promise<string[]> {
   }
 }
 
-/**
- * Update a user's profile fields (dev only).
- */
 export async function updateUserProfile(
   userId: string,
   profileData: {
@@ -1344,18 +1042,10 @@ export async function updateUserProfile(
   }
 }
 
-/** Loose client-side email shape check — server re-validates authoritatively. */
 export function isValidEmail(email: string): boolean {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
 }
 
-/**
- * Update an existing user's login email. Dev only.
- * Email lives in auth.users + auth.identities (not profiles), so this goes
- * through the admin_update_user_email RPC which updates both and preserves
- * the confirmed state. The user keeps their password and logs in with the
- * corrected address.
- */
 export async function updateUserEmail(
   userId: string,
   email: string
@@ -1370,8 +1060,6 @@ export async function updateUserEmail(
     })
 
     if (error) return fail(error.message)
-    // Email lives in auth.users, NOT profiles — it never advances updated_at, so
-    // the delta can't carry it. Wipe to force a cold refetch with the new email.
     await bustUserCache({ wipe: true })
     return succeed()
   } catch (error) {
@@ -1380,11 +1068,6 @@ export async function updateUserEmail(
   }
 }
 
-/**
- * Correct a pending account request's email before approval — the earliest
- * point a typo can be caught, before any auth account is created. Dev has
- * UPDATE RLS on account_requests.
- */
 export async function updateAccountRequestEmail(
   requestId: string,
   email: string

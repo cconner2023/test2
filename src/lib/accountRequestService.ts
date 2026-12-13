@@ -1,18 +1,3 @@
-/**
- * Account Request Service
- *
- * Handles account request submissions and status checking.
- * Users submit requests without authentication via the submit_account_request RPC,
- * which returns a status_check_token. Both email AND token are required to check status.
- *
- * Security notes:
- *   - Submissions go through an RPC function (not direct table INSERT) to enforce
- *     rate limiting and return the status_check_token securely
- *   - Status checks use the check_request_status RPC which requires both email
- *     AND token (prevents unauthenticated enumeration of requests)
- *   - Direct SELECT on account_requests is blocked for anon users by RLS
- *   - Only dev-role users can read account_requests directly (admin panel)
- */
 
 import { supabase } from './supabase'
 import { createLogger } from '../Utilities/Logger'
@@ -58,26 +43,12 @@ export interface AccountRequestSubmission {
 }
 
 export type SubmitResult = ServiceResult<{
-  /** Save this token -- it is required to check request status later */
   statusCheckToken?: string
   requestId?: string
-  /** The UIC already belonged to a cluster, so the account exists already. */
   autoApproved?: boolean
-  /** Cluster the UIC resolved to. Only set when autoApproved. */
   clinicName?: string | null
 }>
 
-/**
- * Submit a new account request via the submit_account_request RPC.
- * Returns a status_check_token that the user must save to check status later.
- *
- * This RPC is the only place a duplicate account or pending request is
- * detected. Do not add a keystroke, blur or mount-time email lookup on the
- * login, request or forgot screens: the removed check_email_availability call
- * tripped NIPR/DHA phishing warnings (a typed .mil address sent off-domain
- * before any user action looks like a phishing kit's validation step) and let
- * anyone probe whether an address has an account.
- */
 export async function submitAccountRequest(
   request: AccountRequestSubmission
 ): Promise<SubmitResult> {
@@ -130,9 +101,6 @@ export async function submitAccountRequest(
     const result = validated.ok ? validated.data : null
     const autoApproved = result?.auto_approved === true
 
-    // The dev is told either way -- the difference is whether it is a queue item
-    // or a heads-up that an account already exists.
-    // The push function rebuilds the copy from the row named by request_id.
     if (result?.id) {
       fireNotification({ type: autoApproved ? 'new_account_auto' : 'new_account', request_id: result.id })
     }
@@ -149,10 +117,6 @@ export async function submitAccountRequest(
   }
 }
 
-/**
- * Submit a profile change request (authenticated users only).
- * Still uses the RPC to get a status_check_token.
- */
 export async function submitProfileChangeRequest(
   request: AccountRequestSubmission
 ): Promise<SubmitResult> {
@@ -200,16 +164,6 @@ export async function submitProfileChangeRequest(
   }
 }
 
-/**
- * Check the status of an account request using email + status_check_token.
- * Both are required -- this prevents unauthenticated enumeration.
- * Uses the check_request_status RPC (SECURITY DEFINER) since anon users
- * have no direct SELECT access to account_requests.
- */
-/**
- * Submit a support/help request from the login screen (no auth required).
- * Reuses the account_requests table via the same RPC with request_type = 'support'.
- */
 export async function submitSupportRequest(
   name: string,
   email: string,
@@ -292,7 +246,6 @@ export async function checkRequestStatus(
 
     if (!result || !result.found) return null
 
-    // The RPC only returns non-sensitive fields; fill in the rest as null
     return {
       id: result.id || '',
       email: result.email || '',

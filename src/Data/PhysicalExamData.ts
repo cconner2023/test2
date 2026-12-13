@@ -1,13 +1,8 @@
-// Data/PhysicalExamData.ts
-// Physical exam block definitions using paired findings model.
-// Consolidated master blocks with tiered findings for baseline/expanded PE.
 
-// ── Existing type exports (preserve) ──────────────────────────
 export type CategoryLetter = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M';
 export type Laterality = 'left' | 'right' | 'bilateral';
 export type SpineRegion = 'cervical' | 'thoracic' | 'lumbar' | 'sacral';
 
-// ── Paired findings model ─────────────────────────────────────
 export interface AbnormalOption {
     key: string;
     label: string;
@@ -23,7 +18,6 @@ export interface PEBlock {
     key: string;
     label: string;
     findings: PEFinding[];
-    /** Block takes a per-block L / R / BILAT selector. */
     lateral?: true;
 }
 
@@ -35,14 +29,11 @@ export interface VitalSignDef {
     placeholder: string;
 }
 
-// ── Master block types ────────────────────────────────────────
 export interface MasterPEFinding {
     key: string;
     normal: string;
     abnormals: AbnormalOption[];
     tier: 'baseline' | 'expanded';
-    /** Removed from the exam UI but kept in place: peCodec is index-based, so the
-     *  slot must survive for old barcodes to decode. Never delete — retire. */
     retired?: true;
 }
 
@@ -50,9 +41,7 @@ export interface MasterPEBlock {
     key: string;
     label: string;
     findings: MasterPEFinding[];
-    /** If set, this block is a child of another block (e.g. msk_back is child of msk) */
     parent?: string;
-    /** Block takes a per-block L / R / BILAT selector. */
     lateral?: true;
 }
 
@@ -72,14 +61,12 @@ export function isBackPainCode(code: string): boolean {
     return code === 'B-1';
 }
 
-/** Exam-line label with the block's laterality tag, e.g. "EYES (L)". */
 export function lateralLabel(label: string, laterality?: Laterality): string {
     if (!laterality) return label;
     const tag = laterality === 'bilateral' ? 'BILAT' : laterality === 'left' ? 'L' : 'R';
     return `${label} (${tag})`;
 }
 
-/** True when an abnormal label asks the examiner to "(specify…)" a detail. */
 export function isSpecifyLabel(label: string): boolean {
     return /\(specify\b/i.test(label);
 }
@@ -101,12 +88,6 @@ export function applySpecify(label: string, detail?: string): string {
     return d ? `${base}: ${d}` : base;
 }
 
-/**
- * Inspection / palpation / ROM findings shared by every MSK child block.
- * Keys are prefixed per joint so they stay globally unique (FINDING_TO_BLOCK).
- * Appended AFTER each block's special tests: the PE codec encodes findings and
- * abnormals by index, so prepending would corrupt previously encoded notes.
- */
 function jointExamFindings(prefix: string): MasterPEFinding[] {
     return [
         { key: `${prefix}NoErythema`, normal: 'No erythema', abnormals: [{ key: `${prefix}Erythema`, label: 'Erythema' }], tier: 'baseline' },
@@ -116,11 +97,7 @@ function jointExamFindings(prefix: string): MasterPEFinding[] {
     ];
 }
 
-// ══════════════════════════════════════════════════════════════
-// MASTER BLOCKS — consolidated PE with tiered findings
-// ══════════════════════════════════════════════════════════════
 
-/** Codec-positional source of truth — includes retired findings. Only peCodec reads this. */
 export const MASTER_BLOCKS_CODEC: MasterPEBlock[] = [
     {
         key: 'gen',
@@ -372,8 +349,6 @@ export const MASTER_BLOCKS_CODEC: MasterPEBlock[] = [
             ], tier: 'expanded' },
         ],
     },
-    // ── MSK Child Blocks (body-part-specific special tests) ──────
-    // Ordered anatomically top-to-bottom for coherent output
     {
         key: 'msk_neck',
         label: 'Neck',
@@ -706,7 +681,6 @@ export const MASTER_BLOCK_CODEC_LIBRARY: Record<string, MasterPEBlock> = Object.
     MASTER_BLOCKS_CODEC.map(b => [b.key, b])
 );
 
-/** UI-facing blocks — retired findings stripped. */
 export const MASTER_BLOCKS: MasterPEBlock[] = MASTER_BLOCKS_CODEC.map(b => ({
     ...b,
     findings: b.findings.filter(f => !f.retired),
@@ -719,18 +693,14 @@ export const MASTER_BLOCK_LIBRARY: Record<string, MasterPEBlock> = Object.fromEn
 export function getMasterBlocks(): MasterPEBlock[] { return MASTER_BLOCKS; }
 export function getMasterBlockByKey(key: string): MasterPEBlock | undefined { return MASTER_BLOCK_LIBRARY[key]; }
 
-/** MSK child block keys, ordered anatomically top-to-bottom */
 export const MSK_CHILD_KEYS: string[] = MASTER_BLOCKS
     .filter(b => b.parent === 'msk')
     .map(b => b.key);
 
-/** Set of all MSK child block keys for quick lookup */
 export const MSK_CHILD_KEY_SET: Set<string> = new Set(MSK_CHILD_KEYS);
 
-/** Top-level blocks only (excludes MSK children) — used by block pickers that show children separately */
 export const MASTER_BLOCKS_TOP_LEVEL: MasterPEBlock[] = MASTER_BLOCKS.filter(b => !b.parent);
 
-/** Map symptom code (e.g. 'B-3') to the corresponding MSK child block key */
 const SYMPTOM_TO_MSK_CHILD: Record<string, string> = {
     'B-1': 'msk_back',
     'B-2': 'msk_neck',
@@ -750,18 +720,14 @@ export function getMSKChildKey(symptomCode: string): string | null {
     return SYMPTOM_TO_MSK_CHILD[dashCode] ?? null;
 }
 
-// ── Focused exam layout ──────────────────────────────────────
 
-/** Baseline wrapper blocks shown before the focused blocks (baseline findings only). */
 export const BASELINE_BEFORE: string[] = ['gen', 'head', 'eyes'];
 
-/** Baseline wrapper blocks shown after the focused blocks (baseline findings only). */
 export const BASELINE_AFTER: string[] = ['neuro', 'psych'];
 
-/** Category-specific blocks to show in focused mode (all findings expanded). */
 export const FOCUSED_EXPANSION: Record<CategoryLetter, string[]> = {
     A: ['ears', 'nose', 'oral_throat', 'neck', 'cv', 'pulm'],
-    B: ['msk'],  // Base; getBlocksForFocusedExam resolves the child block from symptomCode
+    B: ['msk'],
     C: ['abd', 'rectal'],
     D: ['cv', 'pulm'],
     E: ['abd', 'gu'],
@@ -775,24 +741,12 @@ export const FOCUSED_EXPANSION: Record<CategoryLetter, string[]> = {
     M: ['gen'],
 };
 
-/**
- * Get blocks for a focused exam — bookend layout:
- * [baseline-before] → [category-specific expanded] → [baseline-after]
- *
- * - Baseline-before/after blocks show only `tier: 'baseline'` findings
- * - Category-specific blocks show ALL findings (baseline + expanded)
- * - If a baseline block also appears in the expansion list, it's promoted to fully expanded
- *   and removed from its baseline position to avoid duplication
- */
 export function getBlocksForFocusedExam(category: CategoryLetter, symptomCode?: string): {
     blocks: MasterPEBlock[];
     expandedKeys: Set<string>;
 } {
     let expansionKeys = FOCUSED_EXPANSION[category] || [];
 
-    // For category B, resolve the MSK child block from symptom code.
-    // Show ONLY the affected-limb child block — not the general 'msk' block too.
-    // Falls back to the base ['msk'] when no child resolves.
     if (category === 'B' && symptomCode) {
         const childKey = getMSKChildKey(symptomCode);
         if (childKey) {
@@ -801,8 +755,6 @@ export function getBlocksForFocusedExam(category: CategoryLetter, symptomCode?: 
     }
     const expandedSet = new Set(expansionKeys);
 
-    // Collect unique block keys in order: before → focused → after
-    // If a baseline block also appears in expansion, skip it from baseline position
     const orderedKeys: string[] = [];
     const seen = new Set<string>();
 
@@ -832,20 +784,13 @@ export function getBlocksForFocusedExam(category: CategoryLetter, symptomCode?: 
     return { blocks, expandedKeys: expandedSet };
 }
 
-/** Get blocks for a provider template — returns only the selected master blocks (all findings shown) */
 export function getBlocksForTemplate(keys: string[]): MasterPEBlock[] {
     return keys.map(k => MASTER_BLOCK_LIBRARY[k]).filter((b): b is MasterPEBlock => b !== undefined);
 }
 
-// ══════════════════════════════════════════════════════════════
-// @deprecated — Legacy data below. Use MASTER_BLOCKS instead.
-// Kept for backward compatibility during migration.
-// ══════════════════════════════════════════════════════════════
 
-/** @deprecated Use MASTER_BLOCKS */
 export const BASELINE_BEFORE_COUNT = 3;
 
-/** @deprecated Use MASTER_BLOCKS */
 export const BASELINE_WRAPPERS: PEBlock[] = [
     {
         key: 'bl_gen',
@@ -928,7 +873,6 @@ export const BASELINE_WRAPPERS: PEBlock[] = [
     },
 ];
 
-/** @deprecated Use MASTER_BLOCKS */
 export const SYSTEM_BLOCKS: PEBlock[] = [
     {
         key: 'sys_ears',
@@ -1798,10 +1742,7 @@ export const SYSTEM_BLOCKS: PEBlock[] = [
     },
 ];
 
-// Focused Category Blocks A-F
-// Each category is an array of PEBlock
 
-// ── Category A — HEENT ────────────────────────────────────────────────────────
 
 const FOCUSED_A: PEBlock[] = [
     {
@@ -2119,7 +2060,6 @@ const FOCUSED_A: PEBlock[] = [
     },
 ];
 
-// ── Category B — Musculoskeletal ──────────────────────────────────────────────
 
 const FOCUSED_B: PEBlock[] = [
     {
@@ -2308,12 +2248,10 @@ const FOCUSED_B: PEBlock[] = [
         key: 'cat_b_specialTests',
         label: 'Special Tests',
         findings: [
-            // Neck (B-2)
             { key: 'spurlings',         normal: "(-) Spurling's",         abnormals: [{ key: 'spurlingsPos',         label: "(+) Spurling's" }] },
             { key: 'distractionTest',   normal: '(-) Distraction test',   abnormals: [{ key: 'distractionTestPos',   label: '(+) Distraction test' }] },
             { key: 'lhermittes',        normal: "(-) Lhermitte's",        abnormals: [{ key: 'lhermittesPos',        label: "(+) Lhermitte's" }] },
             { key: 'hoffmans',          normal: "(-) Hoffman's",          abnormals: [{ key: 'hoffmansPos',          label: "(+) Hoffman's" }] },
-            // Back (B-1)
             { key: 'straightLegRaise',  normal: '(-) Straight leg raise', abnormals: [{ key: 'straightLegRaisePos', label: '(+) Straight leg raise' }] },
             { key: 'faber',             normal: '(-) FABER',              abnormals: [{ key: 'faberPos',             label: '(+) FABER' }] },
             { key: 'fadir',             normal: '(-) FADIR',              abnormals: [{ key: 'fadirPos',             label: '(+) FADIR' }] },
@@ -2321,7 +2259,6 @@ const FOCUSED_B: PEBlock[] = [
             { key: 'piriformisTest',    normal: '(-) Piriformis test',    abnormals: [{ key: 'piriformisTestPos',    label: '(+) Piriformis test' }] },
             { key: 'slumpTest',         normal: '(-) Slump test',         abnormals: [{ key: 'slumpTestPos',         label: '(+) Slump test' }] },
             { key: 'storkTest',         normal: '(-) Stork test',         abnormals: [{ key: 'storkTestPos',         label: '(+) Stork test' }] },
-            // Shoulder (B-3)
             { key: 'neer',              normal: '(-) Neer',               abnormals: [{ key: 'neerPos',              label: '(+) Neer' }] },
             { key: 'hawkins',           normal: '(-) Hawkins',            abnormals: [{ key: 'hawkinsPos',           label: '(+) Hawkins' }] },
             { key: 'emptyCan',          normal: '(-) Empty can',          abnormals: [{ key: 'emptyCanPos',          label: '(+) Empty can' }] },
@@ -2332,27 +2269,22 @@ const FOCUSED_B: PEBlock[] = [
             { key: 'crossBodyAdduction',normal: '(-) Cross-body adduction',abnormals: [{ key: 'crossBodyAdductionPos',label: '(+) Cross-body adduction' }] },
             { key: 'dropArm',           normal: '(-) Drop arm',           abnormals: [{ key: 'dropArmPos',           label: '(+) Drop arm' }] },
             { key: 'liftOff',           normal: '(-) Lift-off',           abnormals: [{ key: 'liftOffPos',           label: '(+) Lift-off' }] },
-            // Elbow (B-4)
             { key: 'tinelCubital',      normal: '(-) Tinel (cubital tunnel)',  abnormals: [{ key: 'tinelCubitalPos',  label: '(+) Tinel (cubital tunnel)' }] },
             { key: 'valgusStress',      normal: '(-) Valgus stress',      abnormals: [{ key: 'valgusStressPos',      label: '(+) Valgus stress' }] },
             { key: 'varusStress',       normal: '(-) Varus stress',       abnormals: [{ key: 'varusStressPos',       label: '(+) Varus stress' }] },
             { key: 'milkingManeuver',   normal: '(-) Milking maneuver',   abnormals: [{ key: 'milkingManeuverPos',   label: '(+) Milking maneuver' }] },
             { key: 'cozensTest',        normal: "(-) Cozen's test",       abnormals: [{ key: 'cozensTestPos',        label: "(+) Cozen's test" }] },
             { key: 'reverseCozens',     normal: "(-) Reverse Cozen's",    abnormals: [{ key: 'reverseCozensPos',     label: "(+) Reverse Cozen's" }] },
-            // Wrist (B-5)
             { key: 'tinelCarpal',       normal: '(-) Tinel (carpal tunnel)',   abnormals: [{ key: 'tinelCarpalPos',   label: '(+) Tinel (carpal tunnel)' }] },
             { key: 'phalen',            normal: '(-) Phalen',             abnormals: [{ key: 'phalenPos',            label: '(+) Phalen' }] },
             { key: 'finkelstein',       normal: '(-) Finkelstein',        abnormals: [{ key: 'finkelsteinPos',       label: '(+) Finkelstein' }] },
             { key: 'watsonsScaphoid',   normal: "(-) Watson's (scaphoid shift)", abnormals: [{ key: 'watsonsScaphoidPos', label: "(+) Watson's (scaphoid shift)" }] },
             { key: 'grindTestWrist',    normal: '(-) Grind test',         abnormals: [{ key: 'grindTestWristPos',    label: '(+) Grind test' }] },
-            // Hand (B-6) — Tinel (carpal tunnel), Phalen, Finkelstein deduplicated above
             { key: 'grindTest1stCmc',   normal: '(-) Grind test (1st CMC)', abnormals: [{ key: 'grindTest1stCmcPos', label: '(+) Grind test (1st CMC)' }] },
             { key: 'bunnelLittler',     normal: '(-) Bunnel-Littler',     abnormals: [{ key: 'bunnelLittlerPos',     label: '(+) Bunnel-Littler' }] },
-            // Hip (B-7) — FABER, FADIR, Ober, Piriformis deduplicated above
             { key: 'trendelenburg',     normal: '(-) Trendelenburg',      abnormals: [{ key: 'trendelenburgPos',     label: '(+) Trendelenburg' }] },
             { key: 'thomasTest',        normal: '(-) Thomas test',        abnormals: [{ key: 'thomasTestPos',        label: '(+) Thomas test' }] },
             { key: 'logRoll',           normal: '(-) Log roll',           abnormals: [{ key: 'logRollPos',           label: '(+) Log roll' }] },
-            // Knee (B-8)
             { key: 'lachman',           normal: '(-) Lachman',            abnormals: [{ key: 'lachmanPos',           label: '(+) Lachman' }] },
             { key: 'anteriorDrawer',    normal: '(-) Anterior drawer',    abnormals: [{ key: 'anteriorDrawerPos',    label: '(+) Anterior drawer' }] },
             { key: 'posteriorDrawer',   normal: '(-) Posterior drawer',   abnormals: [{ key: 'posteriorDrawerPos',   label: '(+) Posterior drawer' }] },
@@ -2362,17 +2294,14 @@ const FOCUSED_B: PEBlock[] = [
             { key: 'patellarApprehension', normal: '(-) Patellar apprehension', abnormals: [{ key: 'patellarApprehensionPos', label: '(+) Patellar apprehension' }] },
             { key: 'patellarGrind',     normal: '(-) Patellar grind',     abnormals: [{ key: 'patellarGrindPos',     label: '(+) Patellar grind' }] },
             { key: 'thessaly',          normal: '(-) Thessaly',           abnormals: [{ key: 'thessalyPos',          label: '(+) Thessaly' }] },
-            // Ankle (B-9) — Anterior drawer, Valgus stress, Varus stress deduplicated above
             { key: 'talarTilt',         normal: '(-) Talar tilt',         abnormals: [{ key: 'talarTiltPos',         label: '(+) Talar tilt' }] },
             { key: 'thompson',          normal: '(-) Thompson',           abnormals: [{ key: 'thompsonPos',          label: '(+) Thompson' }] },
             { key: 'squeezeTest',       normal: '(-) Squeeze test',       abnormals: [{ key: 'squeezeTestPos',       label: '(+) Squeeze test' }] },
             { key: 'externalRotationStress', normal: '(-) External rotation stress', abnormals: [{ key: 'externalRotationStressPos', label: '(+) External rotation stress' }] },
-            // Foot (B-10)
             { key: 'muldersClick',      normal: "(-) Mulder's click",     abnormals: [{ key: 'muldersClickPos',      label: "(+) Mulder's click" }] },
             { key: 'windlassTest',      normal: '(-) Windlass test',      abnormals: [{ key: 'windlassTestPos',      label: '(+) Windlass test' }] },
             { key: 'tinelTarsal',       normal: '(-) Tinel (tarsal tunnel)', abnormals: [{ key: 'tinelTarsalPos',    label: '(+) Tinel (tarsal tunnel)' }] },
             { key: 'squeezeTestMtp',    normal: '(-) Squeeze test (MTP)', abnormals: [{ key: 'squeezeTestMtpPos',    label: '(+) Squeeze test (MTP)' }] },
-            // Toe
             { key: 'grindTestToe',      normal: '(-) Grind test',         abnormals: [{ key: 'grindTestToePos',      label: '(+) Grind test' }] },
             { key: 'drawerTestMtp',     normal: '(-) Drawer test (MTP)',  abnormals: [{ key: 'drawerTestMtpPos',     label: '(+) Drawer test (MTP)' }] },
         ],
@@ -2414,7 +2343,6 @@ const FOCUSED_B: PEBlock[] = [
     },
 ];
 
-/** @deprecated Use MSK child blocks instead — kept for backward compatibility with old codec */
 export const SPECIAL_TESTS_BY_BODY_PART: Record<string, string[]> = {
     'B-1': ['straightLegRaise', 'faber', 'fadir', 'ober', 'piriformisTest', 'slumpTest'],
     'B-2': ['spurlings', 'hoffmans'],
@@ -2430,7 +2358,6 @@ export const SPECIAL_TESTS_BY_BODY_PART: Record<string, string[]> = {
     'B-TOE': ['grindTestToe', 'drawerTestMtp'],
 };
 
-// ── Category C — Gastrointestinal ─────────────────────────────────────────────
 
 const FOCUSED_C: PEBlock[] = [
     {
@@ -2580,7 +2507,6 @@ const FOCUSED_C: PEBlock[] = [
     },
 ];
 
-// ── Category D — Cardiorespiratory ────────────────────────────────────────────
 
 const FOCUSED_D: PEBlock[] = [
     {
@@ -2775,7 +2701,6 @@ const FOCUSED_D: PEBlock[] = [
     },
 ];
 
-// ── Category E — Genitourinary ────────────────────────────────────────────────
 
 const FOCUSED_E: PEBlock[] = [
     {
@@ -2929,7 +2854,6 @@ const FOCUSED_E: PEBlock[] = [
     },
 ];
 
-// ── Category F — Neuropsychiatric ─────────────────────────────────────────────
 
 const FOCUSED_F: PEBlock[] = [
     {
@@ -3143,7 +3067,6 @@ const FOCUSED_F: PEBlock[] = [
     },
 ];
 
-// ── Category G — Constitutional (4 blocks, 20 findings) ──────────────────────
 
 const FOCUSED_G: PEBlock[] = [
     {
@@ -3198,7 +3121,6 @@ const FOCUSED_G: PEBlock[] = [
     },
 ];
 
-// ── Category H — Eye (6 blocks, 18 findings) ─────────────────────────────────
 
 const FOCUSED_H: PEBlock[] = [
     {
@@ -3274,7 +3196,6 @@ const FOCUSED_H: PEBlock[] = [
     },
 ];
 
-// ── Category I — Gynecological (4 blocks, 16 findings) ───────────────────────
 
 const FOCUSED_I: PEBlock[] = [
     {
@@ -3320,7 +3241,6 @@ const FOCUSED_I: PEBlock[] = [
     },
 ];
 
-// ── Category J — Dermatological (6 blocks, 14 findings) ──────────────────────
 
 const FOCUSED_J: PEBlock[] = [
     {
@@ -3418,7 +3338,6 @@ const FOCUSED_J: PEBlock[] = [
     },
 ];
 
-// ── Category K — Environmental (5 blocks, 14 findings) ───────────────────────
 
 const FOCUSED_K: PEBlock[] = [
     {
@@ -3469,7 +3388,6 @@ const FOCUSED_K: PEBlock[] = [
     },
 ];
 
-// ── Category L — Miscellaneous (3 blocks, 12 findings) ───────────────────────
 
 const FOCUSED_L: PEBlock[] = [
     {
@@ -3509,7 +3427,6 @@ const FOCUSED_L: PEBlock[] = [
     },
 ];
 
-// ── Category M — Return Visit (3 blocks, 8 findings) ─────────────────────────
 
 const FOCUSED_M: PEBlock[] = [
     {
@@ -3551,7 +3468,6 @@ const FOCUSED_M: PEBlock[] = [
     },
 ];
 
-/** @deprecated Use MASTER_BLOCKS + FOCUSED_EXPANSION */
 export const FOCUSED_CATEGORIES: Record<CategoryLetter, PEBlock[]> = {
     A: FOCUSED_A,
     B: FOCUSED_B,
@@ -3582,19 +3498,16 @@ const MSK_BODY_PARTS: Record<string, string> = {
     'B-11': 'Extremity',
 };
 
-/** @deprecated */
 export function getCategoryFromSymptomCode(code: string): CategoryLetter | null {
     const match = code.match(/^([A-M])-/);
     return match ? (match[1] as CategoryLetter) : null;
 }
 
-/** @deprecated */
 export function getMSKBodyPart(code: string): { code: string; label: string } | null {
     const label = MSK_BODY_PARTS[code];
     return label ? { code, label } : null;
 }
 
-/** @deprecated */
 export function getPECategory(letter: CategoryLetter): { category: CategoryLetter; label: string; items: PEBlock[] } {
     const labels: Record<CategoryLetter, string> = {
         A: 'HEENT', B: 'Musculoskeletal', C: 'Gastrointestinal',
@@ -3605,7 +3518,6 @@ export function getPECategory(letter: CategoryLetter): { category: CategoryLette
     return { category: letter, label: labels[letter], items: FOCUSED_CATEGORIES[letter] };
 }
 
-/** @deprecated Use MASTER_BLOCKS */
 export const COMPREHENSIVE_DEFAULT_BLOCK_IDS: string[] = [
     'bl_gen', 'bl_eyes', 'sys_ears', 'sys_nose', 'sys_oral', 'sys_pharynx',
     'bl_hent', 'sys_neck', 'sys_cv', 'sys_pulm', 'sys_abd', 'sys_msk',
@@ -3622,14 +3534,9 @@ function buildBlockLibrary(): Record<string, PEBlock> {
     return lib;
 }
 
-/** @deprecated Use MASTER_BLOCK_LIBRARY */
 export const BLOCK_LIBRARY: Record<string, PEBlock> = buildBlockLibrary();
 
-/** @deprecated Use getMasterBlocks() */
 export function getBaselineWrappers(): PEBlock[] { return BASELINE_WRAPPERS; }
-/** @deprecated Use getBlocksForFocusedExam() */
 export function getFocusedBlocks(letter: CategoryLetter): PEBlock[] { return FOCUSED_CATEGORIES[letter] || []; }
-/** @deprecated Use getMasterBlocks() */
 export function getSystemBlocks(): PEBlock[] { return SYSTEM_BLOCKS; }
-/** @deprecated Use getMasterBlockByKey() */
 export function getBlockByKey(key: string): PEBlock | undefined { return BLOCK_LIBRARY[key]; }

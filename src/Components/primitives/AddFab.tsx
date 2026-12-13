@@ -19,9 +19,6 @@ interface AddFabProps {
   label?: string
   icon?: LucideIcon
   size?: 'md' | 'lg'
-  /** 'accent' (default) = filled action FAB. 'island' = a rail-cell face in its own
-   *  tray: an extension of a BottomIsland that is NOT a slider stop — inactive tint
-   *  at rest, thumb fill while its menu is open. */
   tone?: 'accent' | 'island'
   tray?: boolean
   className?: string

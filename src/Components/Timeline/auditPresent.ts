@@ -133,7 +133,6 @@ function describeEvent(e: AuditEvent, ctx: AuditPresentContext): AuditRowParts {
     case 'item.transferred': {
       const action = str(p.action) || 'transferred'
       const qty = typeof p.quantity_delta === 'number' && p.quantity_delta > 1 ? ` ×${p.quantity_delta}` : ''
-      // sign_up returns custody (from_holder → stock); sign_down hands it out.
       const label = action === 'sign_up'
         ? (p.from_holder_id ? `Returned${qty} from ${holderName(p.from_holder_id)}` : `Returned${qty}`)
         : action === 'sign_down'
@@ -172,8 +171,6 @@ function describeEvent(e: AuditEvent, ctx: AuditPresentContext): AuditRowParts {
         detail: '',
         tint: YELLOW,
       }
-    // Legacy standalone fault rows (pre-bundle data); new faults ride inside the
-    // pmcs.clear that found/corrected them, so no new rows of these types appear.
     case 'fault.opened':
       return {
         ...base,

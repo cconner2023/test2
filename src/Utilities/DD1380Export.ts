@@ -1,14 +1,10 @@
-// Utilities/DD1380Export.ts — Generate a filled DD Form 1380 (TCCC Card) PDF
 
 import { logError } from './ErrorHandler';
+import { clipToWidth, toWinAnsi, wrapText } from './pdfText';
 export { downloadPdfBytes } from './downloadUtils';
 import type { TC3Card } from '../Types/TC3Types';
 
-// ── Layout constants (PDF points, origin = bottom-left) ──
-// NOTE: These coordinates are starting estimates and will need visual calibration
-// against the actual DD1380.pdf template. Adjust x/y values to align with each field box.
 const COORDS = {
-    // ── Page 1 header row ─────────────────────────────────────────────────────
     rosterNo:       { x: 50,  y: 740 },
     patientName:    { x: 150, y: 740 },
     last4:          { x: 400, y: 740 },
@@ -20,28 +16,23 @@ const COORDS = {
     dtgTreatment:   { x: 430, y: 720 },
     allergies:      { x: 50,  y: 700 },
     mechanism:      { x: 50,  y: 680 },
-    // ── Hemorrhage ────────────────────────────────────────────────────────────
-    tqStart:        { x: 50,  y: 640 },  // first tourniquet row; decrement y by lineHeight per row
+    tqStart:        { x: 50,  y: 640 },
     lineHeight:     14,
-    // ── Airway / Respiration / Circulation ────────────────────────────────────
     airway:         { x: 50,  y: 580 },
     respiration:    { x: 50,  y: 560 },
     circulation:    { x: 50,  y: 540 },
-    // ── Vitals ────────────────────────────────────────────────────────────────
     vitals:         { x: 300, y: 580 },
-    // ── Medications ───────────────────────────────────────────────────────────
     medsStart:      { x: 300, y: 540 },
-    // ── Page 1 footer / Page 2 fields ─────────────────────────────────────────
     evacPriority:   { x: 50,  y: 100 },
     other:          { x: 50,  y: 80  },
     firstResponder: { x: 300, y: 80  },
     notes:          { x: 50,  y: 60  },
     providerName:   { x: 300, y: 60  },
-    // ── Font sizes ────────────────────────────────────────────────────────────
     fontSize:       { default: 8 },
 } as const;
 
 const MAX_LIST_ENTRIES = 6;
+const NOTES_MAX_LINES = 7;
 
 function fmtDateTime(iso: string): string {
     if (!iso) return '';
@@ -71,10 +62,13 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
     const fs = COORDS.fontSize.default;
     const lh = COORDS.lineHeight;
 
-    const draw = (page: typeof page1, text: string, x: number, y: number, maxWidth?: number) => {
-        if (!text) return;
+    const draw = (page: typeof page1 | null, text: string, x: number, y: number, maxWidth?: number) => {
+        if (!page || !text) return;
         try {
-            page.drawText(text, { x, y, size: fs, font, color: black, ...(maxWidth ? { maxWidth } : {}) });
+            const safe = toWinAnsi(text, font);
+            const out = maxWidth ? clipToWidth(safe, font, fs, maxWidth) : safe;
+            if (!out) return;
+            page.drawText(out, { x, y, size: fs, font, color: black });
         } catch (e) {
             logError('DD1380Export.draw', e);
         }
@@ -83,7 +77,6 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
     const { card } = params;
     const c = card.casualty;
 
-    // ── Header ────────────────────────────────────────────────────────────────
     draw(page1, c.battleRosterNo, COORDS.rosterNo.x, COORDS.rosterNo.y);
     const fullName = [c.lastName, c.firstName].filter(Boolean).join(', ');
     draw(page1, fullName, COORDS.patientName.x, COORDS.patientName.y);
@@ -96,13 +89,11 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
     draw(page1, fmtDateTime(c.dateTimeOfTreatment), COORDS.dtgTreatment.x, COORDS.dtgTreatment.y);
     draw(page1, c.allergies, COORDS.allergies.x, COORDS.allergies.y);
 
-    // ── Mechanism ─────────────────────────────────────────────────────────────
     const m = card.mechanism;
     let mechText = m.types.join(', ');
     if (m.types.includes('Other') && m.otherDescription) mechText += ` (${m.otherDescription})`;
     draw(page1, mechText, COORDS.mechanism.x, COORDS.mechanism.y);
 
-    // ── Tourniquets ───────────────────────────────────────────────────────────
     const tqs = card.march.massiveHemorrhage.tourniquets;
     const tqDisplay = tqs.slice(0, MAX_LIST_ENTRIES);
     tqDisplay.forEach((tq, i) => {
@@ -114,7 +105,6 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
         draw(page1, `+${overflow} more`, COORDS.tqStart.x, COORDS.tqStart.y - MAX_LIST_ENTRIES * lh);
     }
 
-    // ── Airway ────────────────────────────────────────────────────────────────
     const aw = card.march.airway;
     const awItems: string[] = [];
     if (aw.intact) awItems.push('Intact');
@@ -126,7 +116,6 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
     if (aw.airwayType) awItems.push(aw.airwayType);
     draw(page1, awItems.join(', '), COORDS.airway.x, COORDS.airway.y);
 
-    // ── Respiration ───────────────────────────────────────────────────────────
     const resp = card.march.respiration;
     const respItems: string[] = [];
     if (resp.needleDecomp.performed) respItems.push(`Needle-D (${resp.needleDecomp.side})`);
@@ -135,7 +124,6 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
     if (resp.o2) respItems.push(`O2 via ${resp.o2Method || '?'}`);
     draw(page1, respItems.join(', '), COORDS.respiration.x, COORDS.respiration.y);
 
-    // ── Circulation / IV Access ───────────────────────────────────────────────
     const ivs = card.march.circulation.ivAccess;
     const ivDisplay = ivs.slice(0, MAX_LIST_ENTRIES);
     const ivText = ivDisplay.map(iv => `${iv.type} ${iv.site} ${iv.gauge} ${iv.time}`).join('  |  ');
@@ -145,7 +133,6 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
         draw(page1, ivText, COORDS.circulation.x, COORDS.circulation.y);
     }
 
-    // ── Vitals (first set) ────────────────────────────────────────────────────
     const vs = card.vitals[0];
     if (vs) {
         const vitalsText = [
@@ -158,7 +145,6 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
         draw(page1, vitalsText, COORDS.vitals.x, COORDS.vitals.y);
     }
 
-    // ── Medications ───────────────────────────────────────────────────────────
     const meds = card.medications;
     const medsDisplay = meds.slice(0, MAX_LIST_ENTRIES);
     medsDisplay.forEach((med, i) => {
@@ -170,11 +156,9 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
         draw(page1, `+${overflow} more`, COORDS.medsStart.x, COORDS.medsStart.y - MAX_LIST_ENTRIES * lh);
     }
 
-    // ── Evac Priority ─────────────────────────────────────────────────────────
-    const targetPage = page2 ?? page1;
+    const targetPage = page2;
     draw(targetPage, card.evacuation.priority, COORDS.evacPriority.x, COORDS.evacPriority.y);
 
-    // ── Other interventions ───────────────────────────────────────────────────
     const o = card.other;
     const otherItems: string[] = [];
     if (o.combatPillPack) otherItems.push('[X] Combat Pill Pack');
@@ -183,16 +167,16 @@ export async function generateDD1380Pdf(params: DD1380ExportParams): Promise<Uin
     if (o.hypothermiaPrevention.applied) otherItems.push(`[X] Hypothermia: ${o.hypothermiaPrevention.type || 'Yes'}`);
     draw(targetPage, otherItems.join('  '), COORDS.other.x, COORDS.other.y);
 
-    // ── First Responder ───────────────────────────────────────────────────────
     const fr = card.firstResponder;
     const frName = [fr.lastName, fr.firstName].filter(Boolean).join(', ');
     const frText = frName ? (fr.last4 ? `${frName} (${fr.last4})` : frName) : '';
     draw(targetPage, frText, COORDS.firstResponder.x, COORDS.firstResponder.y);
 
-    // ── Notes ─────────────────────────────────────────────────────────────────
-    draw(targetPage, card.notes.trim(), COORDS.notes.x, COORDS.notes.y, 250);
+    const noteLines = wrapText(toWinAnsi(card.notes.trim(), font), font, fs, 250);
+    noteLines.slice(0, NOTES_MAX_LINES).forEach((line, i) => {
+        draw(targetPage, line, COORDS.notes.x, COORDS.notes.y - i * lh);
+    });
 
-    // ── Provider ──────────────────────────────────────────────────────────────
     if (params.providerName) {
         draw(targetPage, params.providerName, COORDS.providerName.x, COORDS.providerName.y);
     }

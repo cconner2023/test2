@@ -1,10 +1,3 @@
-/**
- * Supabase implementation of SignalTransport.
- *
- * Extracts the messaging CRUD operations from signalService.ts into a class
- * implementing the SignalTransport interface. Same Supabase calls, just
- * organized behind the transport adapter.
- */
 
 import { supabase } from '../supabase'
 import { ok, err, getErrorMessage, type Result } from '../result'
@@ -16,25 +9,11 @@ import type { SignalMessageRow } from './transportTypes'
 
 const logger = createLogger('SupabaseTransport')
 
-/**
- * Unread catch-up horizon. Rows older than this are NOT re-fetched — they are
- * permanently undecryptable past the pre-key / SPK rotation window, yet
- * fetchUnread re-pulls full payloads on every foreground (egress leak). This
- * is a FETCH floor only: read_at is never written, so decrypt-retry semantics
- * are unchanged (legit transient failures resolve within a session or two,
- * far inside this window — see the 2026-04-26 request-accepted disappearance
- * bug, which forbids markRead-on-decrypt-failure). Content beyond this window
- * recovers via backup/vault, not the unread queue.
- */
-const UNREAD_FETCH_HORIZON_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
+const UNREAD_FETCH_HORIZON_MS = 30 * 24 * 60 * 60 * 1000
 
 export class SupabaseTransport implements SignalTransport {
   name = 'supabase'
 
-  /**
-   * Run a Supabase query with standardised error handling.
-   * Wraps try-catch + error check + logging.
-   */
   private async runQuery<T>(
     query: () => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>,
     label: string,
@@ -70,12 +49,10 @@ export class SupabaseTransport implements SignalTransport {
     )
     if (!result.ok) return result
 
-    // Fire push notification (fire-and-forget, skip self-notes and silent sends)
     if (!params.silent) {
       if (params.senderId && params.senderId !== params.recipientId) {
         this.fireNotif(params.recipientId, params.messageType)
       } else if (!params.senderId) {
-        // senderId not provided — always notify (conservative)
         this.fireNotif(params.recipientId, params.messageType)
       }
     }
@@ -107,7 +84,6 @@ export class SupabaseTransport implements SignalTransport {
     )
     if (!result.ok) return result
 
-    // Single notification for the batch (skip silent sends)
     if (!params.silent) {
       const firstType = params.messages[0].messageType
       if (params.senderId && params.senderId !== params.recipientId) {
@@ -122,16 +98,10 @@ export class SupabaseTransport implements SignalTransport {
   }
 
   async fetchUnread(userId: string, deviceId?: string): Promise<Result<SignalMessageRow[]>> {
-    // Per-recipient read state lives in signal_message_reads; the RPC filters
-    // it server-side (NOT EXISTS) and still honours legacy signal_messages.read_at
-    // for rows that pre-date the 20260514_signal_message_reads migration. It is
-    // SECURITY INVOKER, so RLS is what it was for the old two-query version, which
-    // also pulled every read id ever (silently capped at PostgREST's max-rows).
     const horizon = new Date(Date.now() - UNREAD_FETCH_HORIZON_MS).toISOString()
     return this.runQuery<SignalMessageRow[]>(
       () => supabase.rpc('fetch_unread_signal_messages', {
         p_recipient_id: userId,
-        // SQL treats null as "any device"; the generated arg type can't say so.
         p_device_id: (deviceId ?? null) as string,
         p_since: horizon,
       }),
@@ -163,14 +133,12 @@ export class SupabaseTransport implements SignalTransport {
   async hardDeleteByOriginId(originIds: string[]): Promise<Result<void>> {
     if (originIds.length === 0) return ok(undefined)
 
-    // 1. Delete sender's own rows via SECURITY DEFINER RPC (bypasses RLS)
     const rpcResult = await this.runQuery<number>(
       () => supabase.rpc('hard_delete_by_origin_id', { p_origin_ids: originIds }),
       'hardDeleteByOriginId:rpc',
     )
     if (!rpcResult.ok) logger.warn('hardDeleteByOriginId RPC error:', rpcResult.error)
 
-    // 2. Delete received copies (RLS: recipient_id = auth.uid())
     const directResult = await this.runQuery<void>(
       () => supabase.from('signal_messages').delete().in('origin_id', originIds),
       'hardDeleteByOriginId:direct',
@@ -181,10 +149,6 @@ export class SupabaseTransport implements SignalTransport {
     return ok(undefined)
   }
 
-  // Cluster-wide purge for SYSTEM-authored, sealed-sender cards (intake / outside-message /
-  // oncall-call): sender_id is NULL so hardDeleteByOriginId's sender-scoped RPC deletes
-  // nothing, and RLS lets a member clear only their own copy. This RPC deletes EVERY row for
-  // an origin the caller is a recipient of, server-side (SECURITY DEFINER bypasses RLS).
   async hardDeleteRecipientOrigin(originIds: string[]): Promise<Result<void>> {
     if (originIds.length === 0) return ok(undefined)
 
@@ -197,11 +161,6 @@ export class SupabaseTransport implements SignalTransport {
     return ok(undefined)
   }
 
-  // Dev-gated purge for SYSTEM-authored rows (operator outbound via
-  // send_signal_message_as_system stamps sender_id = SYSTEM). The sender-scoped
-  // hardDeleteByOriginId (sender_id = auth.uid() = the dev) cannot touch them and
-  // hardDeleteRecipientOrigin is recipient-scoped; this RPC deletes every copy
-  // server-side (SECURITY DEFINER bypasses RLS, is_dev() gated).
   async hardDeleteSystemOrigin(originIds: string[]): Promise<Result<void>> {
     if (originIds.length === 0) return ok(undefined)
 
@@ -246,7 +205,6 @@ export class SupabaseTransport implements SignalTransport {
   }
 
   private fireNotif(recipientId: string, messageType: string): void {
-    // Only notify for user-visible message types — receipts, syncs, deletes are protocol-level
     if (messageType !== 'message' && messageType !== 'initial' && messageType !== 'request') return
 
     fireNotification({

@@ -1,30 +1,3 @@
-/**
- * useTrainingCompletions -- Primary hook for training completion CRUD and offline sync.
- *
- * This hook provides the interface between the React UI and the
- * offline-first training completions infrastructure:
- *   - IndexedDB (offlineDb.ts) for local persistence
- *   - Sync queue (offlineDb.ts) for pending mutations
- *   - Sync service (syncService.ts) for push/pull with Supabase
- *   - Training service (trainingService.ts) for CRUD operations
- *
- * It exposes:
- *   - `completions`: TrainingCompletionUI[] with syncStatus for badge display
- *   - `isTaskCompleted`: check if a read completion exists for a task
- *   - `getTestResult`: get the test completion for a task
- *   - `getSubjectAreaProgress`: viewed/completed/total counts for a subject area
- *   - `markTaskCompleted`, `submitTestEvaluation`, `deleteCompletion`: CRUD
- *   - `isTaskViewed`, `markTaskViewed`: lightweight local state (not synced)
- *   - `isSyncing`, `pendingCount`: sync status indicators
- *
- * IMPORTANT: All writes go to IndexedDB first. If online, an
- * immediate sync to Supabase is attempted. If offline, the change
- * is queued and will sync when connectivity returns.
- *
- * Also handles migration from the old localStorage-based hooks
- * (useTrainingProgress and useSupervisorTests) to the new
- * IndexedDB + Supabase system.
- */
 
 import { useCallback, useEffect, useId, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -36,16 +9,9 @@ import { useCalendarWrite } from './useCalendarWrite';
 import { getTaskData } from '../Data/TrainingData';
 import type { subjectAreaArray } from '../Types/CatTypes';
 
-// Re-export TrainingCompletionUI so existing imports
-// from './useTrainingCompletions' work without reaching into trainingService.
 export type { TrainingCompletionUI } from '../lib/trainingService';
 
-// ── Hook ─────────────────────────────────────────────────────
 
-/**
- * Primary hook for training completion CRUD, offline-first IndexedDB persistence, and Supabase sync.
- * Provides read/test completion queries, progress tracking, and realtime cross-device updates.
- */
 export function useTrainingCompletions() {
   const holderId = useId();
   const {
@@ -78,14 +44,10 @@ export function useTrainingCompletions() {
 
   useEffect(() => acquireTraining(holderId), [holderId]);
 
-  // Page visibility — pauses realtime channels when backgrounded
   const isPageVisible = usePageVisibility();
 
-  // Calendar delete gate — used to cascade assignment deletion into the
-  // linked calendar event before the training row is removed.
   const { deleteEvent: deleteCalendarEvent } = useCalendarWrite();
 
-  // ── Catch-up refresh when page becomes visible ─────────────
 
   const prevVisibleRef = useRef(true);
   useEffect(() => {
@@ -95,7 +57,6 @@ export function useTrainingCompletions() {
     prevVisibleRef.current = isPageVisible;
   }, [isOwner, isPageVisible, refresh]);
 
-  // ── Query Operations ───────────────────────────────────────
 
   const isTaskCompleted = useCallback(
     (taskId: string): boolean => {
@@ -106,14 +67,6 @@ export function useTrainingCompletions() {
     [completions]
   );
 
-  /**
-   * The most recent read of a task, or undefined if it has never been read.
-   *
-   * Reads stack one row per rep (see trainingFold), so "when did I last do this"
-   * is a max over rows rather than a lookup — and it is the value a doctrine
-   * refresh interval is measured from, which is why the reader shows the date
-   * rather than a bare "Completed".
-   */
   const getLastRead = useCallback(
     (taskId: string): TrainingCompletionUI | undefined => {
       let latest: TrainingCompletionUI | undefined;
@@ -148,7 +101,6 @@ export function useTrainingCompletions() {
         if (!hasData) continue;
         total++;
 
-        // Check if the task has a read completion
         const hasReadCompletion = completions.some(
           (c) => c.trainingItemId === task.icon && c.completionType === 'read'
         );
@@ -165,7 +117,6 @@ export function useTrainingCompletions() {
     [completions, viewedTasks]
   );
 
-  // ── Assignment Queries ─────────────────────────────────────
 
   const getAssignments = useCallback(
     (): TrainingCompletionUI[] => {
@@ -215,14 +166,12 @@ export function useTrainingCompletions() {
     [completions]
   );
 
-  // ── Mutation Operations ────────────────────────────────────
 
   const deleteCompletion = useCallback(
     (completionId: string): void => deleteCompletionInStore(completionId, deleteCalendarEvent),
     [deleteCompletionInStore, deleteCalendarEvent]
   );
 
-  // ── Viewed Tasks (Local-Only) ──────────────────────────────
 
   const isTaskViewed = useCallback(
     (taskId: string): boolean => {
@@ -231,9 +180,6 @@ export function useTrainingCompletions() {
     [viewedTasks]
   );
 
-  // Cross-device training events arrive on the clinic vault; routeAuditEvent
-  // bumps the 'training' invalidation domain. State is the event fold (synthetic
-  // ids), so a bump can't mutate in place — it re-folds instead.
   const trainingGen = useInvalidation('training');
   const firstGenRef = useRef(trainingGen);
   useEffect(() => {
@@ -244,9 +190,6 @@ export function useTrainingCompletions() {
 
   return {
     completions,
-    /** Logged runs per algorithm id for the current user, from raw events -
-     *  the runs component of algorithm completion. Empty until the first fold
-     *  load resolves. */
     algorithmRunCounts,
     isTaskCompleted,
     getLastRead,
@@ -257,17 +200,13 @@ export function useTrainingCompletions() {
     deleteCompletion,
     isTaskViewed,
     markTaskViewed,
-    // Assignment queries
     getAssignments,
     getPendingAssignments,
     getOverdueAssignments,
     isTaskAssigned,
     getAssignment,
-    // Assignment mutation
     assignTask,
-    /** Whether a sync operation is currently in progress. */
     isSyncing,
-    /** Number of completions with syncStatus === 'pending'. */
     pendingCount,
   };
 }

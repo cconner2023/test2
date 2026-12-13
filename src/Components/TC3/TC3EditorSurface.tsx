@@ -39,8 +39,6 @@ export function TC3EditorSurface(props: Props) {
   const id = useId()
   const holdsCard = !isMobile && !!detail && detail.activeId === id
 
-  // Desktop Esc: while this editor is the open card, close it before the TC3
-  // drawer itself closes.
   useEscBackout(holdsCard && isOpen, onClose)
 
   const closeRef = useRef(onClose)
@@ -58,10 +56,6 @@ export function TC3EditorSurface(props: Props) {
 
   const { saveAction } = props
 
-  // Save (Check) + Close (X) as a single grouped cluster: one HeaderPill →
-  // borderless icons on desktop, a bordered pill on mobile. Same PillButton
-  // styling for both; Save carries the success accent (green underline desktop /
-  // filled circle mobile) to read as primary.
   const saveClosePills = (
     <>
       {saveAction && (
@@ -77,8 +71,6 @@ export function TC3EditorSurface(props: Props) {
     </>
   )
 
-  // ── Desktop — portaled into the host's lifted detail card ──
-  // PaneHeader: reset/remove (leading) · title · [ellipsis] Save · Close.
   if (!isMobile && detail) {
     if (!isOpen || !holdsCard || !detail.paneRef.current) return null
     return createPortal(
@@ -99,10 +91,6 @@ export function TC3EditorSurface(props: Props) {
     )
   }
 
-  // ── Mobile — bottom Sheet ──
-  // reset/remove rides the header-left; Save folds into the Sheet's Close pill
-  // (Sheet groups `actions` + Close in one HeaderPill). Capped at 60dvh so the
-  // sheet never dominates the viewport — the body scrolls past it.
   return (
     <Sheet
       isOpen={isOpen}
@@ -128,9 +116,6 @@ export function TC3EditorSurface(props: Props) {
   )
 }
 
-/** Header-left secondary action(s) — reset / remove. One HeaderPill so it reads
- *  as a grouped pill on mobile and borderless icons on desktop, matching the
- *  Save/Close cluster on the right. */
 function LeftAction({ actions = [], onClose }: { actions?: Props['actions']; onClose: () => void }) {
   const items = (actions ?? []).filter((a) => a.icon)
   if (items.length === 0) return null
@@ -157,7 +142,6 @@ function LeftAction({ actions = [], onClose }: { actions?: Props['actions']; onC
   )
 }
 
-/** Shared editor body — headerCard · search · content · add · supplemental · footer. */
 function useEditorBody({
   isOpen,
   preview,

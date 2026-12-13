@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { parseGPX, serializeGPX } from '../gpx'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'

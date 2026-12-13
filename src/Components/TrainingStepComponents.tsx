@@ -2,17 +2,6 @@ import { AlertTriangle, Info, OctagonAlert } from 'lucide-react'
 import type { PerformanceStep } from '../Data/TrainingData'
 import type { TcccSection } from '../Data/TcccModules'
 
-/**
- * A skill sheet's own TASK/CONDITION/STANDARD/EQUIPMENT block plus its sheet-level NOTEs.
- *
- * Shared by both surfaces that render a sheet — the ICTL packet (inline under the deferring
- * step) and the TCCC module browser — because STANDARD is the pass bar and carries the time
- * limit ("Perform NDC in 3 minutes or less") that no step in the list states. A surface that
- * shows the steps without it shows the procedure but not the grade.
- *
- * Renders nothing for a `derived: true` section: a didactic slide deck publishes no such block,
- * and reconstructing one from learning objectives would launder weak provenance into a standard.
- */
 export function TcccSheetHeader({ section }: { section: TcccSection }) {
     const { task, condition, standard, equipment, notes } = section
     if (!task && !condition && !standard && !equipment && !notes?.length) return null
@@ -41,11 +30,6 @@ export function TcccSheetHeader({ section }: { section: TcccSection }) {
 }
 
 export function StepCallout({ type, text }: { type: 'danger' | 'warning' | 'caution' | 'note'; text: string }) {
-    // Bar treatment (matches the User Guide's left-accent language) — no card box.
-    // Color stays per-type because it carries clinical severity: red DANGER vs yellow
-    // WARNING vs orange CAUTION vs blue NOTE must read at a glance, so it lives on the
-    // bar, icon, and label rather than a full tinted card. DANGER is the doctrinal top
-    // tier (a black box in the MEDCoE packets) — it must outrank WARNING visually.
     const styles = {
         danger: { bar: 'border-themered', text: 'text-themered', icon: <OctagonAlert size={13} className="text-themered shrink-0" />, label: 'DANGER' },
         warning: { bar: 'border-themeyellow', text: 'text-themeyellow', icon: <AlertTriangle size={13} className="text-themeyellow shrink-0" />, label: 'WARNING' },
@@ -54,10 +38,6 @@ export function StepCallout({ type, text }: { type: 'danger' | 'warning' | 'caut
     }
     const s = styles[type]
 
-    // Icon rides the LABEL row, not a leading gutter column. Keeping it in a gutter indented
-    // every line of the body past it, which cost horizontal room the callout text needs and
-    // broke the left edge it should share with the surrounding step text. Header and body now
-    // start on the same left edge, so the icon reads as part of the label rather than a bullet.
     return (
         <div className={`pl-3 mt-1.5 border-l-2 ${s.bar}`}>
             <div className="flex items-center gap-1.5">
@@ -73,8 +53,6 @@ export function PerformanceStepItem({ step }: { step: PerformanceStep }) {
     return (
         <div className={`${step.isSubStep ? 'ml-6' : ''}`}>
             <div className="flex items-start gap-2 py-1.5">
-                {/* min-w, not w: deep ICTL outline numbers ('2d(1)(a)') would otherwise wrap
-                    inside a fixed 24px column. Short numbers still align on the same right edge. */}
                 <span className="text-[9pt] text-tertiary font-mono min-w-6 shrink-0 text-right whitespace-nowrap mt-px">
                     {step.number}
                 </span>
@@ -88,5 +66,4 @@ export function PerformanceStepItem({ step }: { step: PerformanceStep }) {
     )
 }
 
-/** @deprecated Import from '@/Components/primitives/Section' instead */
 export { SectionHeader } from '@/Components/primitives/Section'

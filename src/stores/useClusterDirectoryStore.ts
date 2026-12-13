@@ -1,11 +1,3 @@
-/**
- * Zustand store for the caller's cluster directory (own + peer clusters with
- * nicknames). Drives nickname-vs-unit-name labelling — see Utilities/clusterLabel.ts.
- *
- * Self-hydrating: hydrates when a user signs in and whenever the 'clinics'
- * domain is invalidated; clears on sign-out. Persisted so labels survive
- * offline cold starts.
- */
 
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -14,11 +6,9 @@ import { useAuthStore } from './useAuthStore'
 import { useInvalidationStore } from './useInvalidationStore'
 
 interface ClusterDirectoryState {
-  /** Owner of the persisted entries — guards against a prior account's cache. */
   userId: string | null
   entries: Record<string, ClusterDirectoryEntry>
   hydrate: () => Promise<void>
-  /** Optimistic local patch after a nickname edit. */
   patchNickname: (clinicId: string, nickname: string | null) => void
   clear: () => void
 }
@@ -39,7 +29,6 @@ export const useClusterDirectoryStore = create<ClusterDirectoryState>()(
         inflight = (async () => {
           const res = await fetchClusterDirectory()
           if (!res.ok) return
-          // Sign-out / account switch raced the fetch — drop the result.
           if (useAuthStore.getState().user?.id !== userId) return
           const entries: Record<string, ClusterDirectoryEntry> = {}
           for (const e of res.data) entries[e.id] = e
@@ -64,9 +53,6 @@ export const useClusterDirectoryStore = create<ClusterDirectoryState>()(
   ),
 )
 
-// ── Lifecycle wiring ────────────────────────────────────────────────────────
-// Deferred a microtask so a circular import through useAuthStore (anything it
-// pulls in that labels clusters) can't observe an uninitialised binding.
 queueMicrotask(() => {
   let lastUserId: string | null = useAuthStore.getState().user?.id ?? null
   if (lastUserId) void useClusterDirectoryStore.getState().hydrate()

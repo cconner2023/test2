@@ -1,8 +1,3 @@
-/**
- * Sender-key (group) correctness: distribution binding, no chain rewind,
- * rotated-key detection, and out-of-order keys surviving a reload.
- * Real Web Crypto; the IDB store is an in-memory Map shared across reloads.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -24,13 +19,11 @@ vi.mock('../senderKeyStore', () => {
 
 type SenderKeyMod = typeof import('../senderKey')
 
-/** Fresh module instance = a page reload (module-scoped state gone, store kept). */
 async function load(): Promise<SenderKeyMod> {
   vi.resetModules()
   return import('../senderKey')
 }
 
-/** Separate devices: each gets its own store. */
 function useStore(store: Map<string, unknown>) { g.__sk = store }
 
 const G = 'group-1'
@@ -48,7 +41,6 @@ describe('sender keys', () => {
     const forged = sk.createDistribution(aliceKey)
 
     useStore(bobStore)
-    // Mallory relays a distribution claiming to be alice's key.
     expect(await sk.processSenderKeyDistribution(forged, members, { userId: 'mallory', deviceId: 'dev-m' })).toBe(false)
     expect(await sk.processSenderKeyDistribution(forged, members, { userId: 'alice', deviceId: 'dev-a' })).toBe(true)
   })
@@ -66,7 +58,6 @@ describe('sender keys', () => {
     useStore(bobStore)
     await sk.processSenderKeyDistribution(dist0, members, { userId: 'alice', deviceId: 'dev-a' })
     expect(await sk.senderKeyDecrypt(m0)).toBe('zero')
-    // Stale copy of the same distribution arrives again (catch-up replay).
     await sk.processSenderKeyDistribution(dist0, members, { userId: 'alice', deviceId: 'dev-a' })
     expect(await sk.senderKeyDecrypt(m1)).toBe('one')
   })
@@ -100,7 +91,7 @@ describe('sender keys', () => {
     useStore(bobStore)
     await sk.processSenderKeyDistribution(dist, members, { userId: 'alice', deviceId: 'dev-a' })
     expect(await sk.senderKeyDecrypt(m1)).toBe('one')
-    sk = await load() // reload before the late message arrives
+    sk = await load()
     expect(await sk.senderKeyDecrypt(m0)).toBe('zero')
   })
 })

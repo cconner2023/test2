@@ -1,7 +1,7 @@
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { useState, useEffect, useCallback } from 'react'
 import { clusterLabel } from '../../../Utilities/clusterLabel'
-import { Plus, Pencil, UserMinus } from 'lucide-react'
+import { Plus, Pencil, UserMinus, KeyRound } from 'lucide-react'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneCard } from '@/Components/primitives/PaneCard'
@@ -11,6 +11,7 @@ import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { clinicMemberName } from './supervisorHelpers'
 import { AddMemberPopover } from '../../ClinicAdmin/AddMemberPopover'
 import { MemberEditPopover } from '../../ClinicAdmin/MemberEditPopover'
+import type { MemberEditAction } from '../../ClinicAdmin/MemberEditPopover'
 import {
   listClinicMembers,
   removeClinicMember,
@@ -48,6 +49,7 @@ export function ChildClinicRosterBody({
   const [removeTarget, setRemoveTarget] = useState<ClinicMember | null>(null)
   const [removing, setRemoving] = useState(false)
   const [editTarget, setEditTarget] = useState<ClinicMember | null>(null)
+  const [editAction, setEditAction] = useState<MemberEditAction | undefined>(undefined)
   const [menu, setMenu] = useState<{ rect: DOMRect; member: ClinicMember } | null>(null)
 
   const refresh = useCallback(async () => {
@@ -112,7 +114,8 @@ export function ChildClinicRosterBody({
         layout="list"
         align="right"
         items={menu ? [
-          { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => setEditTarget(menu.member) },
+          { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => { setEditAction('edit'); setEditTarget(menu.member) } },
+          { key: 'reset', label: 'Reset password', icon: KeyRound, onAction: () => { setEditAction('reset'); setEditTarget(menu.member) } },
           ...(menu.member.id === currentUserId ? [] : [{
             key: 'remove',
             label: 'Remove from cluster',
@@ -139,10 +142,11 @@ export function ChildClinicRosterBody({
       <MemberEditPopover
         isOpen={!!editTarget}
         memberId={editTarget?.id ?? null}
+        initialAction={editAction}
         clinicId={clinicId}
         fallbackProfile={editTarget ? toFallbackProfile(editTarget) : undefined}
         hideClusterActions
-        onClose={() => setEditTarget(null)}
+        onClose={() => { setEditTarget(null); setEditAction(undefined) }}
         onChanged={refresh}
       />
     </>

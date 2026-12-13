@@ -1,19 +1,5 @@
 import { useSyncExternalStore } from 'react'
 
-/**
- * Tracking Board card swipe bindings — the Messaging swipe model applied to BRN
- * cards. Same direction naming (ltr = "swipe right", rtl = "swipe left").
- *
- *   open    — open the BRN page (same as tap)
- *   move    — lift the card into a "Move to" station picker
- *   delete  — remove the BRN from the board (ConfirmDialog first)
- *   off     — direction disabled
- *
- * Stale stored values (the old advance/back/menu, and the removed forward) coerce back to defaults.
- *
- * SKELETON persistence: per-device localStorage. When the board goes live this
- * should ride the profiles row like messaging's swipe_actions (cross-device).
- */
 
 export type TrackingSwipeBinding = 'open' | 'move' | 'delete' | 'off'
 
@@ -46,12 +32,11 @@ function read(): TrackingSwipeActions {
   }
 }
 
-// Cached snapshot — useSyncExternalStore needs a stable reference between changes.
 let snapshot: TrackingSwipeActions = read()
 
 export function setTrackingSwipeActions(next: TrackingSwipeActions) {
   snapshot = next
-  try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* private mode — in-memory only */ }
+  try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { }
   listeners.forEach(l => l())
 }
 

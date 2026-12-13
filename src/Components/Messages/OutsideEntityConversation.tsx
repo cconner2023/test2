@@ -16,27 +16,17 @@ import { ErrorPill } from '@/Components/primitives/ErrorPill'
 export type DraftPayload = { text: string } | { content: ImageContent | FileContent; preview: string }
 
 interface Props {
-  /** Channel record — key + metadata. Outlives the messages by design. Null while drafting. */
   channel: OutsideEntityChannel | null
-  /** Unsent draft: the channel is minted by the first send. Returns an error or null. */
   draft?: { id: string; email: string; send: (payload: DraftPayload) => Promise<string | null> }
-  /** Cluster name shown as the conversation header (the sender the recipient sees). */
   clusterName: string
-  /** Every conversation, not just this one: the thread renders from the channel's
-   * entity_id, the rest backs the forward picker. */
   conversations: Record<string, DecryptedSignalMessage[]>
   medics: ClinicMedic[]
-  /** Send to a REAL signal peer — reached only by forward, never by the composer. */
   sendMessage: (peerId: string, text: string, threadId?: string) => Promise<boolean>
   editMessage: (peerId: string, messageId: string, newText: string) => void
   deleteMessages: (peerId: string, messageIds: string[]) => void
   fetchHistory: (peerId: string) => Promise<void>
-  /** Kill switch: revokes server-side, drops the local key, tombstones the thread. */
   deleteConversation: (conversationKey: string) => void
-  /** Clear the conversation's unread state on open. */
   markAsRead: (conversationKey: string) => void
-  /** Info card visibility — controlled, because the desktop drawer header owns the
-   * Info affordance (the mobile header inside this view owns the other one). */
   showInfo: boolean
   onShowInfo: (show: boolean) => void
   scrollToMessageId?: string | null
@@ -45,33 +35,10 @@ interface Props {
   onBack?: () => void
 }
 
-/** Liveness poll only — message delivery rides the signal transport. */
 const LIVENESS_MS = 30000
 
-/** Stable empty list: an email recipient has no availability to report, and an
- *  empty participants array is what suppresses the unavailable banner. */
 const NO_PARTICIPANTS: ParticipantStatus[] = []
 
-/**
- * Full-conversation medic-side surface for an OUTBOUND outside-contact (email) 1:1.
- *
- * Messages here are ORDINARY messages in the store, keyed by the channel's entity_id:
- * inbound replies arrive as per-device Signal envelopes (outside-entity-relay →
- * routeOutsideEntityReply) and outbound sends are authored locally alongside the
- * send_outside_entity_message post. That is why this component does not own a
- * thread: unread counts, the notification toast, the conversation preview, backup and
- * per-message delete are all the stock paths.
- *
- * It renders through ChatDetailView, so the medic gets the ordinary conversation —
- * same bubbles, lifted-row menu, reply, forward, info panel, headers. Only the
- * transport differs: the composer send is swapped for an ECIES-sealed RPC because
- * the channel is not a Signal peer and never rides the ratchet. A send to any OTHER
- * id (the forward path) falls through to the real peer sender untouched.
- *
- * The polling that remains is deliberately narrow: a LIVENESS check (has the channel
- * been revoked or expired?) plus a one-shot catch-up drain on open for anything
- * authored while this device had no keyed bundle. Neither is the delivery path.
- */
 export function OutsideEntityConversation({
   channel,
   draft,
@@ -104,8 +71,6 @@ export function OutsideEntityConversation({
   const expired = !!channel && (ended || new Date(channel.expires_at).getTime() <= Date.now())
   const active = !expired
 
-  // The outside_entity record is the channel anchor, not a chat message — hide it
-  // from the thread while leaving every other conversation intact for forwarding.
   const thread = useMemo(
     () => (conversations[peerId] ?? []).filter(m => m.content?.type !== 'outside_entity'),
     [conversations, peerId],
@@ -120,9 +85,6 @@ export function OutsideEntityConversation({
     fileOutsideEntityMessage(entry, peerId, userId, attached)
   }, [peerId, userId])
 
-  // Liveness + catch-up. The drain recovers replies stored while this device had no
-  // keyed bundle (or whose envelope failed to decrypt); addMessage de-dupes by id, so
-  // anything already delivered by envelope is a no-op.
   useEffect(() => {
     if (!active || !channel) return
     let cancelled = false
@@ -150,12 +112,6 @@ export function OutsideEntityConversation({
     return () => clearTimeout(timer)
   }, [error])
 
-  /**
-   * Composer send. Only the channel's own id goes out over the sealed RPC; every
-   * other id is a forward target and belongs to the ordinary peer sender.
-   * `threadId` is dropped — an email recipient has no thread to reply into, so a
-   * threaded send would strand the reply out of the main view.
-   */
   const handleSend = useCallback(async (id: string, text: string, threadId?: string) => {
     if (id !== peerId) return sendMessage(id, text, threadId)
     if (!active) return false
@@ -177,7 +133,6 @@ export function OutsideEntityConversation({
     return true
   }, [peerId, sendMessage, active, channel, draft, fileMessage])
 
-  // Photo and file only; the outside page has no resolver for refs or bundles.
   const handleSendStructured = useCallback(async (id: string, content: MessageContent, _originId: string, preview: string) => {
     if (id !== peerId || !active) return false
     if (content.type !== 'image' && content.type !== 'file') return false
@@ -199,7 +154,6 @@ export function OutsideEntityConversation({
     return true
   }, [peerId, active, channel, draft, fileMessage])
 
-  // Unreachable: sendStructured routes every staged photo.
   const handleSendImage = useCallback(async () => false, [])
 
   const resolveAvatar = useCallback((_msg: DecryptedSignalMessage, isOwn: boolean, sizeClass = 'w-7 h-7') => {
@@ -207,8 +161,6 @@ export function OutsideEntityConversation({
     return <UserAvatar avatarId={null} firstName={recipientEmail} lastName={null} className={sizeClass} />
   }, [recipientEmail])
 
-  // The info card is where this channel's kill switch lives — same slot as a
-  // group's Purge.
   const mobileHeader = (
     <MobilePageHeader
       className="md:hidden"

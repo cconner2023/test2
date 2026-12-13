@@ -1,19 +1,7 @@
-/**
- * CONOP / WARNO landscape PDF generator.
- *
- * Hand-rolled (no template) US-Letter LANDSCAPE one-pager built from a calendar
- * event. Full-width header band, a left 30% column (title, date range, details)
- * and a right 70% themed map snapshot of the event's linked
- * geometry. Mirrors the pdf-lib conventions in src/lib/stripMap/generatePdf.ts
- * (dynamic import, StandardFonts, returns Uint8Array). PPTX is a later phase.
- *
- * NO PHI: every field is operational vocabulary (titles, grids, equipment /
- * location labels). PHI never reaches an OverlayFeature.
- */
 
 import { formatDtgTime as toDtg } from '../../Utilities/dates'
 
-const PAGE_W = 792 // US Letter landscape, points
+const PAGE_W = 792
 const PAGE_H = 612
 const MARGIN = 36
 const HEADER_H = 52
@@ -21,9 +9,6 @@ const GUTTER = 18
 const FOOTER_H = 16
 const LEFT_FRAC = 0.3
 
-// Army baseline is Arial 10pt; pdf-lib has no Arial, so we use Helvetica (the
-// metric-compatible standard-14 substitute) and consolidate everything onto the
-// 10pt baseline. Title is the lone heading step-up; footer chrome stays smaller.
 const FONT_TITLE = 14
 const FONT_DTG = 10
 const FONT_SECTION = 10
@@ -32,22 +17,17 @@ const FONT_FOOTER = 8
 
 export interface ConopData {
   title: string
-  /** ISO start timestamp — rendered as a military DTG (Start: 210010JUN26). */
   startTime: string
-  /** ISO end timestamp — rendered as a military DTG (End: 211200JUN26). */
   endTime: string
-  /** All-day events have no meaningful end time; the End line is suppressed. */
   allDay: boolean
   location?: string | null
   assignedNames: string[]
   uniform?: string | null
   reportTime?: string | null
   notes?: string | null
-  /** Themed map PNG from renderConopMapSnapshot. Absent → left column spans full width. */
   mapPng?: Uint8Array | null
   mapW?: number
   mapH?: number
-  /** ISO timestamp; rendered in the footer. */
   generatedAt: string
 }
 
@@ -104,7 +84,6 @@ function drawFooter(ctx: Ctx, page: Page): void {
   })
 }
 
-/** Continuation page for an overflowing left column — no header band, no map. */
 function newContinuationPage(ctx: Ctx, title: string): void {
   drawFooter(ctx, ctx.page)
   ctx.page = ctx.pdf.addPage([PAGE_W, PAGE_H])
@@ -115,7 +94,6 @@ function newContinuationPage(ctx: Ctx, title: string): void {
     font: ctx.bold,
     color: ctx.grey,
   })
-  // Continuation column spans the full usable width.
   ctx.leftX = MARGIN
   ctx.leftW = PAGE_W - 2 * MARGIN
   ctx.y = PAGE_H - MARGIN - 28
@@ -161,7 +139,6 @@ export async function generateConopPdf(data: ConopData): Promise<Uint8Array> {
   const hasMap = !!data.mapPng && !!data.mapW && !!data.mapH
   const leftW = hasMap ? usableW * LEFT_FRAC - GUTTER / 2 : usableW
 
-  // ── Header band (full width) ──
   const headerY = PAGE_H - MARGIN
   page.drawText(data.title || 'Untitled', {
     x: MARGIN,
@@ -170,7 +147,6 @@ export async function generateConopPdf(data: ConopData): Promise<Uint8Array> {
     font: bold,
     color: black,
   })
-  // Start / End military DTG as the header subtext (no category).
   page.drawText(`Start: ${toDtg(data.startTime)}`, {
     x: MARGIN,
     y: headerY - 30,
@@ -194,7 +170,6 @@ export async function generateConopPdf(data: ConopData): Promise<Uint8Array> {
     color: black,
   })
 
-  // ── Right 70% map ──
   if (hasMap) {
     const png = await pdf.embedPng(data.mapPng!)
     const paneX = MARGIN + usableW * LEFT_FRAC + GUTTER / 2
@@ -220,7 +195,6 @@ export async function generateConopPdf(data: ConopData): Promise<Uint8Array> {
     })
   }
 
-  // ── Left 30% column ──
   const ctx: Ctx = {
     pdf,
     page,

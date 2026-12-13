@@ -23,37 +23,6 @@ function isPopulated(card: TC3Card): boolean {
   )
 }
 
-/**
- * The whole patient card as ONE scrollable column — the DD1380 front and back
- * merged (casualty · mechanism · body diagram · vitals · notes). Replaces the
- * old desktop 2-column grid and the mobile front/back wizard carousel; used by
- * TC3Drawer on both platforms. Export (Note & Barcode) is the bottom-right
- * advance FAB over a glass footer — the WriteNote NoteWizardFooter idiom.
- *
- * The Markers list and the Interventions list are both gone: the body diagram's
- * leader-line labels already name every pin, and treatment vs intervention is
- * differentiated on the marker itself.
- *
- * THREE LAYOUTS, NOT TWO. The side-by-side body pane only goes up at `lg`
- * (useIsWide) — at `md` the drawer's casualty rail already eats the width, so a
- * half-pane figure there was narrower than the forms beside it. md therefore
- * gets the same single column as mobile with the figure inline, and only the
- * mobile chrome (glass header clearance, safe-area padding, roster Sheet) stays
- * keyed to useIsMobile. There is no divider between the two lg panes: the body
- * pane's backdrop feathers in from its top and left edges instead, so the seam
- * is a fade rather than a rule.
- *
- * SURFACE: themewhite — the drawer's own surface, matching the roster rail and
- * the detail pane either side of it. It is NOT a canvas-coloured full-bleed
- * center like the map drawers (Property / MapOverlay); TC3 has no canvas, so a
- * canvas colour here just read as a darker column between two lighter panes.
- *
- * HEADER CLEARANCE: on mobile TC3Drawer floats a glass header, so the clearance
- * lives INSIDE this column rather than on the host wrapper — content has to
- * scroll UNDER the frosted band or the glass has nothing to blur and degrades
- * to a static bar. `--drawer-header-h` is only published while the header
- * floats, so the `0px` fallback makes it a no-op on desktop.
- */
 export const TC3CardColumn = memo(function TC3CardColumn() {
   const card = useTC3Store((s) => s.card)
   const openExport = useTC3Store((s) => s.openExport)
@@ -97,7 +66,6 @@ export const TC3CardColumn = memo(function TC3CardColumn() {
         </div>
       )}
 
-      {/* Export — advance FAB over a glass footer (WriteNote NoteWizardFooter idiom). */}
       {hasData && (
         <div
           className={`absolute bottom-0 inset-x-0 z-20 flex justify-end pointer-events-none pt-8 ${isMobile ? 'px-6' : 'px-4'}`}

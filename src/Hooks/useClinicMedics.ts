@@ -9,27 +9,12 @@ import type { AvatarBlob, ClinicMedic } from '../Types/SupervisorTestTypes'
 
 const logger = createLogger('ClinicMedics')
 
-/**
- * Cluster medic roster — SHARED across all consumers.
- *
- * ~17 components mount useClinicMedics (calendar panels, drawers, message
- * pickers, search, settings). Previously each instance held its own state and
- * fired its own `get_location_medics` RPC on mount, so a single render wave
- * issued many identical RPCs — a top PostgREST egress source. This module hoists
- * the roster into one Zustand store: every consumer reads the same medics, and
- * the network refresh runs at most ONCE per (userId, `users` invalidation
- * generation), de-duped across concurrent mounts. IDB cache still hydrates for
- * instant first paint. Roster mutations should `invalidate('users')` to force a
- * shared refresh.
- */
 
 interface ClinicMedicsState {
   medics: ClinicMedic[]
   loading: boolean
   error: string | null
-  /** `${userId}::${usersGen}` of the last successful network refresh. */
   fetchedKey: string | null
-  /** IDB cache hydrated at least once this session. */
   hydrated: boolean
   cacheLoaded: boolean
 }
@@ -43,7 +28,6 @@ const useClinicMedicsStore = create<ClinicMedicsState>(() => ({
   cacheLoaded: false,
 }))
 
-// Single in-flight network refresh, shared so concurrent mounts don't stack RPCs.
 let inflight: Promise<void> | null = null
 let generation = 0
 
@@ -65,9 +49,7 @@ function toAvatarBlob(value: unknown): AvatarBlob | null {
   return null
 }
 
-/** RPC-first roster fetch with same-clinic fallback. Returns null on soft failure. */
 async function fetchMedicsFromNetwork(userId: string): Promise<ClinicMedic[] | null> {
-  // ── Try RPC first (same + associated clinics) ──────────────────────
   try {
     const { data: rpcData, error: rpcError } = await supabase.rpc('get_location_medics')
     if (rpcError) {
@@ -98,7 +80,6 @@ async function fetchMedicsFromNetwork(userId: string): Promise<ClinicMedic[] | n
     logger.warn('RPC call threw, using fallback:', rpcErr instanceof Error ? rpcErr.message : rpcErr)
   }
 
-  // ── Fallback: same-clinic query ────────────────────────────────────
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('clinic_id')
@@ -140,8 +121,6 @@ async function fetchMedicsFromNetwork(userId: string): Promise<ClinicMedic[] | n
 
 async function runNetworkRefresh(userId: string, key: string): Promise<void> {
   const gen = generation
-  // Only show the spinner on a cold start (no roster yet). Background refreshes
-  // after cache hydration stay silent — no flash.
   if (useClinicMedicsStore.getState().medics.length === 0) {
     useClinicMedicsStore.setState({ loading: true })
   }
@@ -153,7 +132,6 @@ async function runNetworkRefresh(userId: string, key: string): Promise<void> {
       useClinicMedicsStore.setState({ medics, fetchedKey: key, loading: false })
       saveCachedClinicUsers(medics).catch(() => {})
     } else {
-      // Soft failure (e.g. RPC empty + no fallback data) — keep cache, clear spinner.
       useClinicMedicsStore.setState({ loading: false })
     }
   } catch (err) {
@@ -164,13 +142,7 @@ async function runNetworkRefresh(userId: string, key: string): Promise<void> {
   }
 }
 
-/**
- * Ensure the shared roster is hydrated + (at most once per key) refreshed.
- * Concurrent callers share the same IDB hydration and network round-trip.
- */
 async function ensureClinicMedics(userId: string, key: string, force = false): Promise<void> {
-  // Hydrate from IDB once for instant render. setState is synchronous, so the
-  // first caller flips `hydrated` before any await and later callers skip it.
   if (!useClinicMedicsStore.getState().hydrated) {
     useClinicMedicsStore.setState({ hydrated: true })
     const gen = generation
@@ -182,7 +154,7 @@ async function ensureClinicMedics(userId: string, key: string, force = false): P
     if (gen === generation) useClinicMedicsStore.setState({ cacheLoaded: true })
   }
 
-  if (!force && useClinicMedicsStore.getState().fetchedKey === key) return // already fresh this generation
+  if (!force && useClinicMedicsStore.getState().fetchedKey === key) return
   if (!force && inflight) return inflight
 
   const run = runNetworkRefresh(userId, key).finally(() => {
@@ -192,7 +164,6 @@ async function ensureClinicMedics(userId: string, key: string, force = false): P
   return run
 }
 
-/** Fetches medics from the same clinic + associated clinics (via RPC), with fallback. */
 export function useClinicMedics() {
   const userId = useAuthStore(s => s.user?.id ?? null)
   const usersGen = useInvalidation('users')

@@ -1,15 +1,3 @@
-// Hooks/useClinicConfig.ts — single consolidated read of the per-clinic config row.
-//
-// The clinic's config columns (category colors, name) all live on ONE `clinics` row that changes
-// rarely. Previously each lived behind its own hook firing its own
-// `select(<column>).eq('id', clinicId)` round-trip — so a surface mounting five
-// of them issued five GET /clinics for the same row, on every mount and every
-// `clinics` invalidation bump. That fan-out was a top PostgREST egress source.
-//
-// This module collapses them into a single fetch, keyed by (clinicId,
-// invalidation generation), with in-flight de-duplication so concurrent hook
-// mounts in the same render pass share ONE network request. The per-column
-// hooks below are thin selectors over the result and keep their old signatures.
 
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
@@ -22,8 +10,6 @@ export interface ClinicConfig {
   categoryColors: CategoryColorMap
 }
 
-// Stable empty snapshot — shared reference so "no clinic" renders never churn
-// downstream effects/selectors that depend on the returned arrays.
 const EMPTY: ClinicConfig = {
   name: null,
   categoryColors: {},
@@ -32,8 +18,6 @@ const EMPTY: ClinicConfig = {
 const CLINIC_CONFIG_COLUMNS =
   'name, calendar_category_colors'
 
-// Resolved snapshots + in-flight promises, both keyed `${clinicId}::${gen}`.
-// One round-trip per (clinic, invalidation generation), shared across hooks.
 const snapshots = new Map<string, ClinicConfig>()
 const inflight = new Map<string, Promise<ClinicConfig>>()
 
@@ -51,7 +35,6 @@ function fetchClinicConfig(clinicId: string, key: string): Promise<ClinicConfig>
     .then(({ data, error }) => {
       inflight.delete(key)
       if (error || !data) {
-        // Don't cache failures — let the next mount retry instead of pinning EMPTY.
         return EMPTY
       }
       const cfg: ClinicConfig = {
@@ -59,7 +42,6 @@ function fetchClinicConfig(clinicId: string, key: string): Promise<ClinicConfig>
         categoryColors: (data.calendar_category_colors as CategoryColorMap) ?? {},
       }
       snapshots.set(key, cfg)
-      // Bound the map: drop older generations for this clinic.
       const prefix = `${clinicId}::`
       for (const k of snapshots.keys()) {
         if (k !== key && k.startsWith(prefix)) snapshots.delete(k)
@@ -75,11 +57,6 @@ function fetchClinicConfig(clinicId: string, key: string): Promise<ClinicConfig>
   return p
 }
 
-/**
- * Consolidated per-clinic config. `targetClinicId` defaults to the caller's
- * assigned clinic; supervisor surfaces pass an explicit id to honor the
- * clinic-context toggle. Re-fetches on `clinics` invalidation bump.
- */
 export function useClinicConfig(targetClinicId?: string | null): ClinicConfig {
   const { clinicId: assignedClinicId } = useAuth()
   const clinicId = targetClinicId ?? assignedClinicId

@@ -3,12 +3,9 @@ import { PLAN_ORDER_CATEGORIES, PLAN_ORDER_LABELS } from '../Data/User';
 import type { PlanBlockState, PlanState } from '../Types/PlanTypes';
 import { formatMedNoteEntry, parseMedNoteEntry } from '@/Utilities/medTag';
 
-// ── Types ────────────────────────────────────────────────────
 
-// Block state is shared with the desktop pane flow (ProviderPlanSections).
 type BlockState = PlanBlockState;
 
-// Display order: meds → lab → radiology → referral → instructions → followUp
 const ALL_BLOCK_KEYS: PlanBlockKey[] = [
     ...PLAN_ORDER_CATEGORIES.filter(k => k !== 'followUp'),
     'instructions',
@@ -20,7 +17,6 @@ const BLOCK_LABELS: Record<PlanBlockKey, string> = {
     instructions: 'Instructions',
 };
 
-// ── Parsing ──────────────────────────────────────────────────
 
 function defaultBlockState(): BlockState {
     return { status: 'inactive', selectedTags: [], freeText: '' };
@@ -30,16 +26,6 @@ function emptyCustomTags(): Record<PlanBlockKey, string[]> {
     return { referral: [], meds: [], radiology: [], lab: [], followUp: [], instructions: [] };
 }
 
-/**
- * Parse seed text ("Label: a; b; c") into block states.
- *
- * Every semicolon-separated segment becomes an individually-removable
- * selectedTag — including auto-generated items the provider hasn't configured
- * as order tags. Unconfigured segments are returned as `customTags` so they're
- * registered in `allTags` (renders the block, keeps the item re-selectable from
- * the preview after it's unselected). Nothing lands in `freeText`, which has no
- * editor in this UI and would otherwise trap suggested items as an unremovable blob.
- */
 function parseInitialText(
     text: string,
     orderTags: PlanOrderTags,
@@ -68,12 +54,8 @@ function parseInitialText(
             if (trimmed.toUpperCase().startsWith(`${label.toUpperCase()}:`)) {
                 const rest = trimmed.slice(label.length + 1).trim();
                 const segments = rest.split(';').map(s => s.trim()).filter(Boolean);
-                // Med segments arrive in note form ("Label, #10, 0rf"); fold them
-                // back to the stored pipe form so they match a configured tag.
                 const normalized = key === 'meds' ? segments.map(parseMedNoteEntry) : segments;
                 const selected = [...new Set(normalized)];
-                // Segments not in the provider's configured tags become custom
-                // tags so they render as removable/re-selectable chips.
                 for (const seg of selected) {
                     if (!configuredTags[key].includes(seg) && !customTags[key].includes(seg)) {
                         customTags[key].push(seg);
@@ -91,7 +73,6 @@ function parseInitialText(
     return { states, customTags };
 }
 
-// ── Text generation ──────────────────────────────────────────
 
 function generateText(
     states: Record<PlanBlockKey, BlockState>,
@@ -113,7 +94,6 @@ function generateText(
     return lines.join('\n');
 }
 
-/** Pure `PlanState -> plan text` renderer. */
 export function generatePlanText(planState: PlanState): string {
     const body = generateText(
         planState.states,
@@ -124,7 +104,6 @@ export function generatePlanText(planState: PlanState): string {
     return [body, extra].filter(Boolean).join('\n');
 }
 
-/** Seed a PlanState from note text; inverse of generatePlanText. */
 export function parsePlanState(
     text: string,
     orderTags: PlanOrderTags,

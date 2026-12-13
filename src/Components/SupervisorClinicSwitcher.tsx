@@ -1,26 +1,3 @@
-/**
- * Cluster-context picker — matches Beacon's filter-panel pattern.
- *
- * Two surfaces:
- *   - SupervisorClinicFilterPanel — operating-as rows. CalendarDrawer's filter
- *     sidebar and the supervisor rail both mount it (mirrors
- *     categoryFilterPanel + personnelFilterPanel).
- *   - ClusterFilterPanel — render-only multi-select. Calendar's by default (its
- *     options = home + loans); the Tracking Board passes its own
- *     value/onChange (trackingClusterFilter) AND its own options, the clusters
- *     feeding that board, which are not the viewer's loans.
- *
- * A third surface, SupervisorClinicCardAction, used to ride the supervisor's
- * clinic overview card on mobile because that surface had no filter sidebar to
- * host the rows. The supervisor rail now renders into a mobile sheet, so the
- * picker itself is reachable there and the card action was redundant.
- *
- * Visible to any user with at least one active loan (supervisorRole no longer
- * gates). The toggle is the single clinic-context knob across calendar /
- * personnel / messages — `supervisingClinicId` drives event-visibility scope
- * via filteredEvents in CalendarPanel (strict scope + assigned-to-me bleed-
- * through). Server still validates every RPC against `auth_clinic_ids()`.
- */
 
 import { useShallow } from 'zustand/react/shallow'
 import { clusterLabel, useClusterDirectoryVersion } from '../Utilities/clusterLabel'
@@ -47,15 +24,6 @@ function useSupervisorContextOptions(): ClinicOption[] | null {
   ]
 }
 
-/**
- * Desktop filter-sidebar variant — mirrors categoryFilterPanel structure.
- *
- * Typography here is the rail's, not its own: a section label is 9pt semibold
- * secondary uppercase, an option row is a 10pt normal-weight secondary line, the
- * same two steps TreeRow uses below it. The panel used to run its label at 10pt
- * medium and its rows at 10pt medium primary, which put two more weights into a
- * 260px column that already had two.
- */
 export function SupervisorClinicFilterPanel() {
   const options = useSupervisorContextOptions()
   const { supervisingClinicId, setSupervisingClinic } = useAuth()
@@ -87,19 +55,9 @@ export function SupervisorClinicFilterPanel() {
   )
 }
 
-/**
- * Render-only cluster filter — narrows which clusters' events the calendar
- * shows WITHOUT touching supervisingClinicId (operating-as). Multi-select,
- * mirrors categoryFilterPanel: "All Clusters" clears to null; toggling rows
- * builds the selection; selecting every cluster collapses back to null.
- * With the derived options, shown only to users with at least one active loan.
- * value/onChange override the calendar's clusterFilter (pass both or neither).
- */
 export function ClusterFilterPanel({ value, onChange, options: given }: {
   value?: string[] | null
   onChange?: (ids: string[] | null) => void
-  /** Replace the home + loans options (Tracking Board: the board's own
-   *  clusters). Fewer than two = no panel. */
   options?: ClinicOption[]
 } = {}) {
   const derived = useSupervisorContextOptions()
@@ -159,10 +117,4 @@ export function ClusterFilterPanel({ value, onChange, options: given }: {
   )
 }
 
-/**
- * NOTE: the standalone SUB-CLUSTER filter panel was removed — sub-unit scoping in
- * the calendar now lives in the grouped personnel tree (CalendarDrawer), where a
- * sub-cluster header filters all its members. Property keeps its own local
- * sub-cluster lens. See v2/calendar.
- */
 

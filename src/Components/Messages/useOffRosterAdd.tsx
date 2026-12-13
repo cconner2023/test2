@@ -12,13 +12,9 @@ import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 
 export interface OffRosterAddOptions {
   navRef: RefObject<StackNav | null>
-  /** What a discovered user means to the caller (open chat / add to selection / add member). */
   onFound: (medic: ClinicMedic) => void
-  /** Reject a user already present (already in the group / already selected). */
   isPresent?: (id: string) => boolean
-  /** Message shown when `isPresent` rejects (default "Already added"). */
   presentMessage?: string
-  /** Title of the method-picker screen (default "Add Contact"). */
   methodsTitle?: string
 }
 
@@ -50,11 +46,8 @@ function medicFromRow(row: SearchUserRow): ClinicMedic {
 }
 
 export interface OffRosterAdd {
-  /** Spread into the host `screens` map. Keys: addmethods, addqr, addemail, addcode. */
   screens: Record<string, StackScreen>
-  /** Drill into the method picker (Scan QR / Email / Code) from a footer or row. */
   openMethods: (nav: StackNav) => void
-  /** Tear down lookup state (call from the host overlay's onClose). */
   reset: () => void
 }
 
@@ -89,7 +82,6 @@ export function useOffRosterAdd({
     setCodeValue(''); setCodeError(null); setCodeLoading(false)
   }, [stopScanning, clearResult])
 
-  // Resolve → hand to the caller → return the host card to its root screen.
   const finish = useCallback((medic: ClinicMedic) => {
     useMessagingStore.getState().setPeerProfile(medic)
     reset()
@@ -136,8 +128,6 @@ export function useOffRosterAdd({
     }
   }, [codeValue, isPresent, presentMessage, finish])
 
-  // QR result → resolve the scanned id. Gated on qrActiveRef so a stale result from
-  // a previous scan can't fire once we've left the QR screen.
   useEffect(() => {
     if (!scanResult || !qrActiveRef.current) return
     const uid = scanResult.trim()
@@ -199,7 +189,7 @@ export function useOffRosterAdd({
       title: 'Scan QR Code',
       onBack: (nav) => { reset(); nav.pop() },
       render: () => (
-        <div className="px-4 py-3 space-y-2">
+        <div className="py-3 space-y-2">
           <p className="text-[10pt] text-tertiary">Scan a user's QR code to add them.</p>
           <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
             <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover" playsInline muted />
@@ -220,7 +210,7 @@ export function useOffRosterAdd({
       onBack: (nav) => { setEmailValue(''); setEmailError(null); nav.pop() },
       headerActions: findAction(handleEmailLookup, !emailValue.trim() || emailLoading),
       render: () => (
-        <div className="px-1 py-1">
+        <div className="py-1">
           <TextInput
             label="Email"
             value={emailValue}
@@ -238,7 +228,7 @@ export function useOffRosterAdd({
       onBack: (nav) => { setCodeValue(''); setCodeError(null); nav.pop() },
       headerActions: findAction(handleCodeLookup, !codeValue.trim() || codeLoading),
       render: () => (
-        <div className="px-1 py-1">
+        <div className="py-1">
           <TextInput
             label="User Code"
             value={codeValue}

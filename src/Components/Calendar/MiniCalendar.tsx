@@ -4,14 +4,11 @@ import type { CalendarEvent } from '../../Types/CalendarTypes'
 import { toDateKey } from '../../Types/CalendarTypes'
 
 interface MiniCalendarProps {
-  selectedDate: string        // dateKey format "YYYY-MM-DD"
+  selectedDate: string
   onSelectDate: (dateKey: string) => void
   events: CalendarEvent[]
-  /** Hide the built-in month nav header (caller renders it externally) */
   hideHeader?: boolean
-  /** Controlled display month — when provided, component won't manage its own */
   displayMonth?: Date
-  /** Called when display month changes (for controlled mode) */
   onDisplayMonthChange?: (month: Date) => void
 }
 
@@ -21,8 +18,7 @@ function buildMonthGrid(displayMonth: Date): Date[] {
   const year = displayMonth.getFullYear()
   const month = displayMonth.getMonth()
   const firstOfMonth = new Date(year, month, 1)
-  // getDay(): 0=Sun, 1=Mon … 6=Sat — we want Mon-first grid
-  const firstDow = firstOfMonth.getDay() // 0-6
+  const firstDow = firstOfMonth.getDay()
   const leadingDays = firstDow === 0 ? 6 : firstDow - 1
 
   const grid: Date[] = []
@@ -33,7 +29,7 @@ function buildMonthGrid(displayMonth: Date): Date[] {
   for (let d = 1; d <= daysInMonth; d++) {
     grid.push(new Date(year, month, d))
   }
-  const remaining = 42 - grid.length // always render 6 rows
+  const remaining = 42 - grid.length
   for (let d = 1; d <= remaining; d++) {
     grid.push(new Date(year, month + 1, d))
   }
@@ -47,7 +43,6 @@ function isSameMonth(a: Date, b: Date): boolean {
 export function MiniCalendar({ selectedDate, onSelectDate, events, hideHeader, displayMonth: controlledMonth, onDisplayMonthChange }: MiniCalendarProps) {
   const todayKey = useMemo(() => toDateKey(new Date()), [])
 
-  // Internal state — used when not controlled externally
   const [internalMonth, setInternalMonth] = useState(() => {
     const [y, m] = selectedDate.split('-').map(Number)
     return new Date(y, m - 1, 1)
@@ -60,18 +55,15 @@ export function MiniCalendar({ selectedDate, onSelectDate, events, hideHeader, d
     else setInternalMonth(next)
   }, [displayMonth, onDisplayMonthChange])
 
-  // Sync displayMonth when selectedDate changes to a different month
   useEffect(() => {
     const [y, m] = selectedDate.split('-').map(Number)
     const selected = new Date(y, m - 1, 1)
     if (!isSameMonth(selected, displayMonth)) {
       setDisplayMonth(selected)
     }
-  // Only react to selectedDate changes, not displayMonth (would cause loop)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate])
 
-  // Build event key set for dot indicators
   const eventDateSet = useMemo(() => {
     const set = new Set<string>()
     for (const e of events) {
@@ -106,7 +98,6 @@ export function MiniCalendar({ selectedDate, onSelectDate, events, hideHeader, d
 
   return (
     <div className="px-3 pt-2 pb-1 select-none">
-      {/* Month header — hidden when caller renders it externally (e.g. in drawer header) */}
       {!hideHeader && (
         <div className="flex items-center justify-between mb-1">
           <button
@@ -135,7 +126,6 @@ export function MiniCalendar({ selectedDate, onSelectDate, events, hideHeader, d
         </div>
       )}
 
-      {/* Day-of-week header */}
       <div className="grid grid-cols-7">
         {DOW_LABELS.map((label, i) => (
           <div key={i} className="text-center text-[9pt] md:text-[9pt] font-medium text-tertiary uppercase py-0.5">
@@ -144,7 +134,6 @@ export function MiniCalendar({ selectedDate, onSelectDate, events, hideHeader, d
         ))}
       </div>
 
-      {/* Day grid */}
       <div className="grid grid-cols-7">
         {grid.map((date, i) => {
           const key = toDateKey(date)
@@ -174,7 +163,6 @@ export function MiniCalendar({ selectedDate, onSelectDate, events, hideHeader, d
               >
                 {date.getDate()}
               </button>
-              {/* Event dot — hidden when selected to keep it clean */}
               {hasEvents && !isSelected && (
                 <div className="w-1 h-1 rounded-full bg-themeblue3 -mt-0.5" />
               )}

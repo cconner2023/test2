@@ -1,20 +1,3 @@
-/**
- * Zustand store for cross-component data invalidation.
- *
- * Follows the TanStack Query mental model: mutation sites call `invalidate()`
- * with one or more domain keys, and consumer components subscribe to the
- * generation counter for the domains they care about. When a generation
- * bumps, the consumer re-fetches.
- *
- * Usage — mutation site:
- *   import { invalidate } from '../stores/useInvalidationStore'
- *   await deleteUser(id)
- *   invalidate('users', 'requests')
- *
- * Usage — consumer component:
- *   const gen = useInvalidation('users', 'clinics')
- *   useEffect(() => { loadData() }, [gen])
- */
 
 import { create } from 'zustand'
 
@@ -58,15 +41,9 @@ export const useInvalidationStore = create<InvalidationState>((set) => ({
     }),
 }))
 
-/** Shorthand for calling invalidate outside React (e.g. in service callbacks). */
 export const invalidate = (...domains: Domain[]) =>
   useInvalidationStore.getState().invalidate(...domains)
 
-/**
- * Subscribe to one or more domains. Returns a composite generation number
- * that changes whenever ANY of the watched domains is invalidated.
- * Drop into a useEffect dep array to trigger re-fetch.
- */
 export function useInvalidation(...domains: Domain[]): number {
   return useInvalidationStore((s) => {
     let sum = 0

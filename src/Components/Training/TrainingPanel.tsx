@@ -1,23 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import {
-  Activity,
-  Ban,
-  BookOpen,
-  CalendarPlus,
-  ChevronLeft,
-  ClipboardCheck,
-  Download,
-  GraduationCap,
-  UserPlus,
-  Users,
-} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Activity, Ban, BookOpen, CalendarPlus, ChevronLeft, ClipboardCheck, Download, GraduationCap, Users, Shield } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
-import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import type { ContextMenuItem, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { Sheet } from '@/Components/primitives/Sheet'
 import { MAP_SHEET_VH, MAP_SHEET_BODY_PX } from '@/Components/primitives/mapSheet'
@@ -31,10 +20,12 @@ import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useMedevacStore } from '../../stores/useMedevacStore'
 import { KB_TC3_MODE } from '../../lib/featureFlags'
 import { isEvaluableTaskId } from '../../Utilities/algorithmCompetency'
+import { listAllAlgorithms } from '../../Utilities/algorithmStp'
 import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import {
   formatMedicName,
   HQ_SUB_CLUSTER_ID,
+  isTrainingExempt,
   type FlatTask,
   type SoldierReadinessEntry,
   type TaskRecord,
@@ -42,6 +33,7 @@ import {
 import { TrainingExportOverlay } from '../Settings/Supervisor/TrainingExportOverlay'
 import type { CoverageSelection } from '../Settings/Supervisor/CoverageTasksView'
 import { hasContent as nineLineHasContent } from '../Reports/NineLineKB'
+import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import type { MedevacRequest } from '../../Types/MedevacTypes'
 import type { medListTypes } from '../../Data/MedData'
 import { getIctlTaskData } from '../../Data/ICTLContent'
@@ -57,6 +49,7 @@ import { kbDeepLink, kbScreenKey, kbScreenPath, type KbScreen } from './kbScreen
 import { TrainingDrillBody, TrainingStopList } from './TrainingCenterBody'
 import { TrainingPaneBody } from './TrainingPaneBody'
 import { TrainingCanvasHud } from './TrainingCanvasHud'
+import { TrainingHeaderRing } from './TrainingHeaderRing'
 import { TrainingRailHead } from './TrainingRailHead'
 import { TrainingScopeTree } from './TrainingScopeTree'
 import { SearchResults } from '../SearchResults'
@@ -87,8 +80,12 @@ import {
   type TrainingStop,
 } from './trainingScreens'
 import { subjectKey, subjectLevel, type TreeSelection } from './trainingSubject'
-import { TrainingIsoCanvas, type TrainingIsoCanvasHandle } from './iso/TrainingIsoCanvas'
-import { SELF_LEVEL, type SceneBuilding, type SceneGroup, type SceneStem } from './iso/echelonScene'
+import { TrainingIsoCanvas } from './iso/TrainingIsoCanvas'
+import { RING_TILT } from './iso/isoCamera'
+import { SELF_LEVEL, type SceneGroup } from './iso/echelonScene'
+
+type TrainingActionMode = 'evaluate' | 'schedule'
+type TrainingActionTarget = { kind: 'algorithm' | 'task'; id: string; name: string }
 
 const STOP_ICONS: Record<TrainingStop, ReactNode> = {
   lib: <GraduationCap className="w-5 h-5" />,
@@ -96,7 +93,6 @@ const STOP_ICONS: Record<TrainingStop, ReactNode> = {
   alg: <Activity className="w-5 h-5" />,
 }
 
-const SHEET_H_VAR = '--training-sheet-h'
 const DRILL_RESERVE = 432
 
 export interface TrainingPanelProps {
@@ -144,13 +140,9 @@ export function TrainingPanel({
   const [level, setLevel] = useState(SELF_LEVEL)
   const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [sheetHeight, setSheetHeight] = useState(0)
-  const handleSheetHeight = useCallback((px: number) => {
+  const handleSheetHeight = useCallback(() => {
     remeasureRestingBottoms()
-    setSheetHeight(px)
   }, [])
-
-  const isoRef = useRef<TrainingIsoCanvasHandle>(null)
 
   const kbScreen = kbStack.length > 0 ? kbStack[kbStack.length - 1] : null
   const center = centerStack[centerStack.length - 1] ?? null
@@ -374,39 +366,44 @@ export function TrainingPanel({
 
   useEffect(() => { setRailSearch('') }, [stop])
 
-  const handleSelectStem = useCallback((stem: SceneStem) => {
-    if (stem.child && stem.clinicId) {
-      const row = (canvasModel.childRosters[stem.clinicId] ?? []).find(r => r.id === stem.refId)
-      selectSubject({
-        type: 'child-soldier',
-        clinicId: stem.clinicId,
-        soldier: {
-          id: stem.refId,
-          name: row?.name ?? stem.label,
-          firstName: null,
-          lastName: null,
-          credential: null,
-          avatarId: null,
-        },
-      })
+  const handleSelectRing = useCallback((key: string) => {
+    if (key === 'self') { selectSubject({ type: 'cluster' }); return }
+    if (key.startsWith('sec:')) {
+      const subClusterId = key.slice(4)
+      if (subject.type === 'sub-cluster' && subject.subClusterId === subClusterId) {
+        selectSubject({ type: 'cluster' })
+        return
+      }
+      const name = canvasModel.dials.flatMap(d => d.segs).find(s => s.key === key)?.name ?? ''
+      selectSubject({ type: 'sub-cluster', subClusterId, name })
       return
     }
-    selectSubject({ type: 'soldier', soldierId: stem.refId })
-  }, [canvasModel.childRosters, selectSubject])
-
-  const handleSelectBuilding = useCallback((building: SceneBuilding) => {
-    if (building.clinicId) {
-      const child = scope.childClusters.find(c => c.clinicId === building.clinicId)
+    if (key.startsWith('sol:')) { selectSubject({ type: 'soldier', soldierId: key.slice(4) }); return }
+    if (!key.startsWith('child:')) return
+    const [, clinicId, userId] = key.split(':')
+    const child = scope.childClusters.find(c => c.clinicId === clinicId)
+    if (!userId) {
       if (child) selectSubject({ type: 'child-cluster', clinicId: child.clinicId, name: child.clinicName })
       return
     }
-    if (!building.subClusterId) return
-    if (subject.type === 'sub-cluster' && subject.subClusterId === building.subClusterId) {
-      selectSubject({ type: 'cluster' })
-      return
-    }
-    selectSubject({ type: 'sub-cluster', subClusterId: building.subClusterId, name: building.name })
-  }, [scope.childClusters, selectSubject, subject])
+    const row = (canvasModel.childRosters[clinicId] ?? []).find(r => r.id === userId)
+    const tick = canvasModel.dials
+      .flatMap(d => d.segs)
+      .flatMap(s => s.ticks)
+      .find(t => t.key === key)
+    selectSubject({
+      type: 'child-soldier',
+      clinicId,
+      soldier: {
+        id: userId,
+        name: row?.name ?? tick?.label ?? 'Published soldier',
+        firstName: null,
+        lastName: null,
+        credential: null,
+        avatarId: null,
+      },
+    })
+  }, [canvasModel.childRosters, canvasModel.dials, scope.childClusters, selectSubject, subject])
 
   const handleSelectGroup = useCallback((group: SceneGroup) => {
     if (!group.clinicId) { selectSubject({ type: 'cluster' }); return }
@@ -520,7 +517,7 @@ export function TrainingPanel({
     () => personnelHits.map(p => ({
       type: 'roster-member' as const,
       id: `ros:${p.id}`,
-      icon: '🎖️',
+      icon: Shield,
       text: p.label,
       data: { memberId: p.id, subtitle: p.subtitle || undefined },
     })),
@@ -536,10 +533,10 @@ export function TrainingPanel({
   const railHead = isSup && scope.isSupervisor ? (
     <div className="shrink-0">
       <TrainingRailHead
-        weeks={stop === 'alg'
-          ? scope.encounterWeeks
-          : scope.isChildScope
-            ? scope.childTraining?.activity
+        weeks={scope.isChildScope
+          ? (stop === 'alg' ? undefined : scope.childTraining?.activity)
+          : stop === 'alg'
+            ? scope.encounterWeeks
             : scope.activity}
         series={stop === 'alg' ? ['ran'] : undefined}
         onSelectWeek={stop === 'trn' && !scope.isChildScope ? actions.handleSelectWeek : undefined}
@@ -570,6 +567,19 @@ export function TrainingPanel({
 
   const soldierScope = subject.type === 'soldier' && !scope.isChildScope ? scope.scopeMedics[0] : null
 
+  const menuSoldiers = useMemo(
+    () => [...scope.scopeMedics].sort((a, b) => formatMedicName(a).localeCompare(formatMedicName(b))),
+    [scope.scopeMedics],
+  )
+
+  const menuTasks = useMemo<FlatTask[]>(() => {
+    const out: FlatTask[] = []
+    for (const tasks of scope.testableTaskMap.values()) out.push(...tasks)
+    return out.sort((a, b) => a.title.localeCompare(b.title))
+  }, [scope.testableTaskMap])
+
+  const menuAlgorithms = useMemo(() => listAllAlgorithms(), [])
+
   const actionItems = useMemo<ContextMenuItem[]>(() => {
     if (stop === 'lib' || scope.isChildScope) return []
 
@@ -580,28 +590,104 @@ export function TrainingPanel({
     }
     options.push({ key: 'export', label: 'Export completions', icon: Download, onAction: () => setExportOpen(true) })
 
-    const soldier = soldierScope
-    if (!soldier || center?.kind !== 'drill') return options
-    const sel = center.selection
+    if (!scope.isSupervisor) return options
 
-    if (sel.kind === 'algorithm') {
-      options.push(
-        { key: 'evaluate', label: 'Evaluate', icon: ClipboardCheck, onAction: () => actions.handleEvaluateAlgorithm(soldier, sel.algorithmId, sel.algorithmName) },
-        { key: 'schedule', label: 'Schedule Training', icon: CalendarPlus, onAction: () => actions.handleScheduleAlgorithm(soldier, sel.algorithmId, sel.algorithmName) },
-      )
-      return options
+    const sel = center?.kind === 'drill' ? center.selection : null
+    const onAlgorithm = sel?.kind === 'algorithm' ? sel : null
+    const onTask = sel?.kind === 'ictl' ? sel.task : null
+    const algorithmMode = !!onAlgorithm || (!onTask && stop === 'alg')
+    const hasTarget = !!onAlgorithm || !!onTask
+
+    const match = (text: string, filter: string) => {
+      const q = filter.trim().toLowerCase()
+      return q === '' || text.toLowerCase().includes(q)
     }
-    if (isEvaluableTaskId(sel.task.taskId)) {
+
+    const drilledTarget = (): TrainingActionTarget | null => {
+      if (onAlgorithm) return { kind: 'algorithm', id: onAlgorithm.algorithmId, name: onAlgorithm.algorithmName }
+      if (onTask) return { kind: 'task', id: onTask.taskId, name: onTask.title }
+      return null
+    }
+
+    const run = (soldier: ClinicMedic, mode: TrainingActionMode, target: TrainingActionTarget) => {
+      if (target.kind === 'algorithm') {
+        if (mode === 'evaluate') actions.handleEvaluateAlgorithm(soldier, target.id, target.name)
+        else actions.handleScheduleAlgorithm(soldier, target.id, target.name)
+        return
+      }
+      if (mode === 'evaluate') actions.handleEvaluateTask(soldier, target.id, target.name)
+      else actions.handleAssign(soldier, target.id, target.name)
+    }
+
+    const targetLevel = (soldier: ClinicMedic, mode: TrainingActionMode): SearchLevelSpec => algorithmMode
+      ? {
+          title: mode === 'evaluate' ? 'Evaluate algorithm' : 'Schedule algorithm',
+          placeholder: 'Search algorithms',
+          emptyText: 'No algorithm matches',
+          rows: f => menuAlgorithms
+            .filter(a => match(`${a.name} ${a.id} ${a.category}`, f))
+            .map(a => ({ id: a.id, label: a.name, sub: a.category })),
+          onPick: row => run(soldier, mode, { kind: 'algorithm', id: row.id, name: row.label }),
+        }
+      : {
+          title: mode === 'evaluate' ? 'Evaluate task' : 'Schedule task',
+          placeholder: 'Search tasks',
+          emptyText: 'No task matches',
+          rows: f => menuTasks
+            .filter(t => mode === 'schedule' || isEvaluableTaskId(t.taskId))
+            .filter(t => match(`${t.title} ${t.taskId} ${t.areaName}`, f))
+            .map(t => ({ id: t.taskId, label: t.title, sub: t.taskId })),
+          onPick: row => run(soldier, mode, { kind: 'task', id: row.id, name: row.label }),
+        }
+
+    const soldierLevel = (mode: TrainingActionMode): SearchLevelSpec => ({
+      title: mode === 'evaluate' ? 'Evaluate soldier' : 'Schedule training',
+      placeholder: 'Search personnel',
+      rowVariant: 'personnel',
+      emptyText: algorithmMode ? 'No soldier matches' : 'No rated soldier matches',
+      rows: f => menuSoldiers
+        .filter(m => algorithmMode || !isTrainingExempt(m))
+        .filter(m => match(`${formatMedicName(m)} ${m.credential ?? ''}`, f))
+        .map(m => ({
+          id: m.id,
+          label: formatMedicName(m),
+          sub: m.credential ?? undefined,
+          ...(hasTarget ? {} : { drill: targetLevel(m, mode) }),
+        })),
+      onPick: hasTarget
+        ? row => {
+            const soldier = menuSoldiers.find(m => m.id === row.id)
+            const target = drilledTarget()
+            if (soldier && target) run(soldier, mode, target)
+          }
+        : undefined,
+    })
+
+    const addAction = (mode: TrainingActionMode) => {
+      const label = mode === 'evaluate' ? 'Evaluate Soldier' : 'Schedule Training'
+      const icon = mode === 'evaluate' ? ClipboardCheck : CalendarPlus
+      if (mode === 'evaluate' && onTask && !isEvaluableTaskId(onTask.taskId)) return
+      if (!algorithmMode && soldierScope && isTrainingExempt(soldierScope)) return
+      const target = drilledTarget()
+      if (soldierScope && target) {
+        options.push({ key: mode, label, icon, onAction: () => run(soldierScope, mode, target) })
+        return
+      }
       options.push({
-        key: 'evaluate',
-        label: 'Evaluate',
-        icon: ClipboardCheck,
-        onAction: () => actions.handleEvaluateTask(soldier, sel.task.taskId, sel.task.title),
+        key: mode,
+        label,
+        icon,
+        search: soldierScope ? targetLevel(soldierScope, mode) : soldierLevel(mode),
       })
     }
-    options.push({ key: 'assign', label: 'Assign Task', icon: UserPlus, onAction: () => actions.handleAssign(soldier, sel.task.taskId, sel.task.title) })
+
+    addAction('evaluate')
+    addAction('schedule')
     return options
-  }, [stop, scope.isChildScope, soldierScope, center, actions, referenceTaskId, openReference])
+  }, [
+    stop, scope.isChildScope, scope.isSupervisor, soldierScope, center, actions,
+    referenceTaskId, openReference, menuSoldiers, menuTasks, menuAlgorithms,
+  ])
 
   const openNavSheet = useCallback(() => {
     setPaneStack([])
@@ -625,12 +711,10 @@ export function TrainingPanel({
   })
 
   const headerConfig = useMemo(() => {
-    const pills = [
-      actionItems.length > 0 ? <HeaderMenuPill key="more" items={actionItems} /> : null,
-      isMobile && isSupervisorStop(stop)
-        ? <PillButton key="nav" icon={Users} iconSize={18} onClick={openNavSheet} label="Personnel" />
-        : null,
-    ].filter(Boolean)
+    const menuItems: ContextMenuItem[] = isMobile && isSupervisorStop(stop)
+      ? [...actionItems, { key: 'nav', label: 'Personnel', icon: Users, onAction: openNavSheet }]
+      : actionItems
+    const pills = menuItems.length > 0 ? [<HeaderMenuPill key="more" items={menuItems} />] : []
     const selfBlock = isMobile && stop === 'lib' ? (
       <div key="self" className="min-w-0 text-right pr-1">
         <div className="truncate text-[11pt] font-bold tracking-[0.06em] text-primary font-mono leading-tight">{selfName}</div>
@@ -804,6 +888,7 @@ export function TrainingPanel({
   const stopList = isSupervisorStop(stop) ? (
     <TrainingStopList
       stop={stop}
+      subject={subject}
       scope={scope}
       onSelectCategory={handleSelectCategory}
       onSelectAlgoCategory={handleSelectAlgoCategory}
@@ -879,29 +964,26 @@ export function TrainingPanel({
     />
   )
 
-  const isoInsets = isMobile
-    ? { left: 60, right: 16, top: 16, bottom: 16 }
-    : { left: 60, right: 72, top: 24, bottom: 96 }
-  const isoReserve = isMobile ? undefined : { right: DRILL_RESERVE }
+  const isoInsets = { left: 60, right: DRILL_RESERVE, top: 24, bottom: 96 }
+  const headerDial = canvasModel.dials.find(d => d.level === level && (!canvasModel.selectedGroupId || d.key === canvasModel.selectedGroupId))
+    ?? canvasModel.dials.find(d => d.level === level)
+    ?? canvasModel.dials[0]
+    ?? null
 
   const canvas = (
     <TrainingIsoCanvas
-      ref={isoRef}
       scene={canvasModel.scene}
       level={level}
       explode={explode}
       insets={isoInsets}
-      reserve={isoReserve}
-      markGlyph={canvasModel.markGlyph}
-      selectedBuildingId={canvasModel.selectedBuildingId}
-      selectedStemId={canvasModel.selectedStemId}
       selectedGroupId={canvasModel.selectedGroupId}
-      stemValue={canvasModel.stemValue}
-      buildingValue={canvasModel.buildingValue}
+      dials={canvasModel.dials}
+      selectedRingKey={canvasModel.selectedRingKey}
       callout={canvasModel.callout}
-      fitKey={`${level}:${explode}:${subjectKey(subject)}:${canvasModel.selectedGroupId ?? ''}:${canvasModel.selectedBuildingId ?? ''}:${canvasModel.selectedStemId ?? ''}:${stop}`}
-      onSelectStem={handleSelectStem}
-      onSelectBuilding={handleSelectBuilding}
+      locked
+      tilt={RING_TILT}
+      fitKey={`${level}:${explode}:${canvasModel.fitKey}:${stop}`}
+      onSelectRing={handleSelectRing}
       onSelectGroup={handleSelectGroup}
       onSelectLevel={handleSelectLevel}
       onBackdrop={handleCanvasBackdrop}
@@ -912,10 +994,7 @@ export function TrainingPanel({
     <TrainingCanvasHud
       levels={canvasModel.scene.levels}
       explode={explode}
-      liftVar={SHEET_H_VAR}
       onToggleExplode={handleToggleExplode}
-      onZoomIn={() => isoRef.current?.zoomBy(1.5)}
-      onZoomOut={() => isoRef.current?.zoomBy(1 / 1.5)}
     />
   )
 
@@ -941,8 +1020,8 @@ export function TrainingPanel({
         mobilePanel
         searchScope="training"
         header={headerConfig}
-        glassHeader={isMobile && stop === 'lib'}
-        scrollDisabled={!(isMobile && stop === 'lib')}
+        glassHeader={isMobile}
+        scrollDisabled={!isMobile}
         scrollResetKey={stop}
       >
         <ContentWrapper>
@@ -953,15 +1032,15 @@ export function TrainingPanel({
                 {libraryRail(false)}
               </div>
             ) : (
-              <div
-                className="h-full relative"
-                style={{ [SHEET_H_VAR]: `${sheetHeight}px` } as CSSProperties}
-              >
+              <div className="relative min-h-full">
                 {guardedMain(
-                  <>
-                    {canvas}
-                    {hud}
-                  </>,
+                  <div className="pl-3 pb-4">
+                    <TrainingHeaderRing
+                      dial={headerDial}
+                      selectedRingKey={canvasModel.selectedRingKey}
+                      onSelectRing={handleSelectRing}
+                    />
+                  </div>,
                 )}
               </div>
             )

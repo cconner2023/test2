@@ -23,16 +23,13 @@ const VALID_CATEGORIES: EventCategory[] = ['training', 'duty', 'range', 'appoint
 
 const CSV_HEADERS = 'Title,Start Date,Start Time,End Date,End Time,All Day,Location,Description,Category'
 
-// ── Date / Time normalizers ─────────────────────────────────
 
 function normalizeDate(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
 
-  // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
 
-  // MM/DD/YYYY
   const mdy = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (mdy) {
     const [, m, d, y] = mdy
@@ -46,13 +43,11 @@ function normalizeTime(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
 
-  // HH:MM (24h)
   if (/^\d{1,2}:\d{2}$/.test(trimmed)) {
     const [h, m] = trimmed.split(':')
     return `${h.padStart(2, '0')}:${m}`
   }
 
-  // H:MM AM/PM
   const ampm = trimmed.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i)
   if (ampm) {
     let h = parseInt(ampm[1], 10)
@@ -82,7 +77,6 @@ function parseCategory(raw: string): EventCategory {
   return VALID_CATEGORIES.includes(v) ? v : 'other'
 }
 
-// ── CSV parsing helpers (inline — mirrored from PropertyCSV.ts) ─
 
 function splitCSVLines(text: string): string[] {
   const lines: string[] = []
@@ -139,7 +133,6 @@ function parseCSVRow(line: string): string[] {
   return fields.map(restoreCsvFormula)
 }
 
-// ── Public API ──────────────────────────────────────────────
 
 export function downloadCalendarCSVTemplate(): void {
   const example = [

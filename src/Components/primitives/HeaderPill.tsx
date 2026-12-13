@@ -2,11 +2,6 @@ import type { LucideIcon } from 'lucide-react'
 import { Children, createContext, useContext, type MouseEvent, type ReactNode } from 'react'
 import { useIsMobile } from '@/Hooks/useIsMobile'
 
-/** When true, PillButton/HeaderPill render their DESKTOP treatment even on a
- *  mobile viewport: no capsule bubble, desktop sizing, and `accent` as a tinted
- *  underline (never a filled circle). The Sheet primitive provides this around
- *  its header so header actions — including consumer-passed ones — un-bubble
- *  without touching every call site. Default false = viewport-driven as before. */
 const ForceDesktopChrome = createContext(false)
 export function DesktopChrome({ children }: { children: ReactNode }) {
     return <ForceDesktopChrome.Provider value={true}>{children}</ForceDesktopChrome.Provider>
@@ -44,9 +39,7 @@ interface PillButtonProps {
     iconSize?: number
     compact?: boolean
     disabled?: boolean
-    /** Tinted circle behind the icon (e.g. 'bg-themegreen/15 text-themegreen'). Legacy — prefer `accent`. */
     circleBg?: string
-    /** Semantic accent — renders as filled circle on mobile (in-pill), underlined icon on desktop. */
     accent?: AccentTone
 }
 
@@ -57,7 +50,6 @@ export function PillButton({ icon: Icon, onClick, label, variant = 'default', ic
     const size = touch ? 'w-11 h-11' : (compact ? 'w-8 h-8' : 'w-9 h-9')
     const resolvedIconSize = iconSize ?? (compact ? (touch ? 20 : 18) : (touch ? 22 : 20))
 
-    // Accent on desktop = underline treatment (no circle bg). Accent on mobile = filled circle.
     const useUnderline = accent && !isMobile
     const accentCircle = accent && isMobile ? ACCENT_CIRCLE[accent] : ''
     const accentText = useUnderline ? ACCENT_TEXT[accent] : ''

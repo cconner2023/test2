@@ -36,10 +36,11 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
             removeItem: s.removeItem,
             items: s.items,
             locations: s.locations,
+            isLoading: s.isLoading,
             enrollFingerprint: s.enrollFingerprint,
         }))
     )
-    const { navigateToPath, init, setEditingItem, removeItem, items, locations } = store
+    const { navigateToPath, init, setEditingItem, removeItem, items, locations, isLoading } = store
     const showAccountability = useFeatureGate('propertyAccountability')
     const isMobile = useIsMobile()
 
@@ -86,7 +87,11 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
     const clearPropertyDrawerItemId = useNavigationStore(s => s.clearPropertyDrawerItemId)
     useEffect(() => {
         if (!isVisible || !propertyDrawerItemId) return
-        if (!items.some(i => i.id === propertyDrawerItemId)) return
+        if (!items.some(i => i.id === propertyDrawerItemId)) {
+            if (isLoading || items.length === 0) return
+            clearPropertyDrawerItemId()
+            return
+        }
         const id = propertyDrawerItemId
         let raf2 = 0
         const raf1 = requestAnimationFrame(() => {
@@ -96,14 +101,18 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
             })
         })
         return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2) }
-    }, [isVisible, propertyDrawerItemId, items, clearPropertyDrawerItemId])
+    }, [isVisible, propertyDrawerItemId, items, isLoading, clearPropertyDrawerItemId])
 
     const propertyDrawerZoneId = useNavigationStore(s => s.propertyDrawerZoneId)
     const propertyDrawerCustody = useNavigationStore(s => s.propertyDrawerCustody)
     const clearPropertyDeepLink = useNavigationStore(s => s.clearPropertyDeepLink)
     useEffect(() => {
         if (!isVisible || !propertyDrawerZoneId) return
-        if (!locations.some(l => l.id === propertyDrawerZoneId)) return
+        if (!locations.some(l => l.id === propertyDrawerZoneId)) {
+            if (isLoading || locations.length === 0) return
+            clearPropertyDeepLink()
+            return
+        }
         const id = propertyDrawerZoneId
         let raf2 = 0
         const raf1 = requestAnimationFrame(() => {
@@ -113,7 +122,7 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
             })
         })
         return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2) }
-    }, [isVisible, propertyDrawerZoneId, locations, clearPropertyDeepLink])
+    }, [isVisible, propertyDrawerZoneId, locations, isLoading, clearPropertyDeepLink])
 
     useEffect(() => {
         if (!isVisible || !propertyDrawerCustody) return

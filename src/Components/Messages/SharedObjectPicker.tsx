@@ -25,7 +25,6 @@ function orderSetSub(o: PlanOrderSet): string {
   return `Order set · ${n} ${n === 1 ? 'order' : 'orders'}`
 }
 
-/** Join present fields into a consistent `a · b` sub-line (drops blanks). */
 function subLine(...parts: (string | null | undefined)[]): string | undefined {
   const kept = parts.filter(Boolean)
   return kept.length ? kept.join(' · ') : undefined
@@ -33,21 +32,12 @@ function subLine(...parts: (string | null | undefined)[]): string | undefined {
 
 interface SharedObjectPickerProps {
   isOpen: boolean
-  /** Live + button element. The anchored menu re-measures it on reflow so an iOS
-   *  keyboard collapse (input was focused when + was tapped) re-pins the menu to
-   *  the button instead of stranding it at the top of the screen. */
   anchorRef: React.RefObject<HTMLElement | null>
   clinicId: string | null
   onClose: () => void
-  /** User chose "Photo" — caller opens its file picker. */
   onPickPhoto: () => void
-  /** User chose "File" — caller opens an any-type picker (sent as-is, 25 MB cap). */
   onPickFile: () => void
-  /** User picked a clustered object to share (live shared_ref). Absent hides
-   *  Event / Map / Property (a surface that only takes photos and files). */
   onPick?: (content: SharedRefContent) => void
-  /** User picked a text template / order set — sent as a frozen note-blocks bundle
-   *  (no live ref exists for config). Caller packs + sends into the chat. */
   onPickBundle?: (source: BundleSource) => void
 }
 
@@ -68,8 +58,6 @@ export function SharedObjectPicker({
   const storeItems = usePropertyStore(s => s.items)
   const storeLocations = usePropertyStore(s => s.locations)
 
-  // Note-block sources for the Template step: personal (profile) + clinic content,
-  // merged. Text templates dedupe by abbr, order sets by id.
   const { profile } = useUserProfile()
   const { content: clinicContent } = useEditableClinicContent(clinicId)
   const textTemplates = useMemo<TextExpander[]>(() => {
@@ -82,8 +70,6 @@ export function SharedObjectPicker({
     return clinicContent.planOrderSets.filter(o => { if (seen.has(o.id)) return false; seen.add(o.id); return true })
   }, [clinicContent.planOrderSets])
 
-  // Property store only inits when its drawer opens; lazy-fetch clinic items the
-  // first time the user drills into Property with an empty cache.
   const [fetchedItems, setFetchedItems] = useState<LocalPropertyItem[] | null>(null)
   const [fetchedLocations, setFetchedLocations] = useState<LocalPropertyLocation[] | null>(null)
   const fetchStarted = useRef(false)
@@ -91,15 +77,9 @@ export function SharedObjectPicker({
   const propertyItems = storeItems.length > 0 ? storeItems : (fetchedItems ?? [])
   const propertyLocations = storeLocations.length > 0 ? storeLocations : (fetchedLocations ?? [])
 
-  // Live snapshot of everything the search levels read. AnchoredMenu holds each
-  // pushed level's spec in its OWN state, so `rows()` closures MUST read live data
-  // through this ref — otherwise a lazy fetch (property) or a store update wouldn't
-  // reach an already-open level.
   const dataRef = useRef({ events, overlays, propertyItems, propertyLocations, textTemplates, orderSets })
   dataRef.current = { events, overlays, propertyItems, propertyLocations, textTemplates, orderSets }
 
-  // Same for the pick callbacks + clinicId — lets `menuItems` build ONCE (stable
-  // identity) without going stale on prop changes.
   const ctxRef = useRef({ onPick, onPickBundle, onPickPhoto, onPickFile, clinicId })
   ctxRef.current = { onPick, onPickBundle, onPickPhoto, onPickFile, clinicId }
 
@@ -145,9 +125,6 @@ export function SharedObjectPicker({
       onPick: (r) => pickRef('property-item', r),
     }
 
-    // Flat list of every overlay feature across every overlay — no drill step. Row id
-    // is `${overlayId}:${featureId}` (both bare uuids, so one split is unambiguous) so
-    // onPick can resolve the parent overlay + feature live.
     const mapSpec: SearchLevelSpec = {
       title: 'Share a map feature',
       placeholder: 'Filter features…',
@@ -210,8 +187,6 @@ export function SharedObjectPicker({
       },
     }
 
-    // Fires as the Property row's side-effect (onAction) right before its drill —
-    // one-shot clinic-items fetch when the store cache is cold.
     const prefetchProperty = () => {
       const cid = ctxRef.current.clinicId
       if (!cid || fetchStarted.current) return

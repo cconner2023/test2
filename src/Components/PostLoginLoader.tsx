@@ -1,13 +1,6 @@
 import { useEffect, useState } from 'react'
 import { HudLoader } from '@/Components/primitives/HudLoader'
 
-/**
- * Full-screen loading overlay shown during first-time login while
- * profile data is fetched. Signal init continues in the background
- * after this dismisses. Matches the HTML splash screen aesthetic.
- *
- * Returning users never see this — sessionReady starts true for them.
- */
 export function PostLoginLoader({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const [opacity, setOpacity] = useState(1)
 

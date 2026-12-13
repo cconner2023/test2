@@ -20,66 +20,33 @@ import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { uploadRecordDoc, DOC_UPLOAD_ERROR } from '../../lib/recordDoc'
 import type { PmcsDoc } from '../../lib/propertyService'
 import { DISPATCH_EVENT_TYPES, foldOpenDispatches, type DispatchStatus } from '../../lib/dispatchFold'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
 import { createLogger } from '../../Utilities/Logger'
 import { getErrorMessage } from '../../Utilities/errorUtils'
 import { toDateKey, formatShortDate } from '../../Utilities/dates'
 
 const logger = createLogger('DispatchSheet')
 
-/**
- * DispatchSheet — the vehicle-dispatch surface (DA 5982/5987 motor-equipment
- * dispatch), the ops twin of PmcsSheet. Launched from the vehicle's header
- * ellipsis (NOT inline). A dispatch is append-only audit_log on the vehicle
- * location (dispatch.opened / dispatch.closed); the CURRENT dispatch is the open
- * dispatch.opened with no close, folded client-side (see lib/dispatchFold). No
- * PHI — exp date / odometer / dispatch form ride in the encrypted payload.
- *
- * An OverlayStack (the drill-down/morph primitive) — one card whose body morphs
- * across three screens instead of toggling a `view` flag + z-stacking a nested
- * RecordPreview. The same shape as PmcsSheet, scoped to the property drawer:
- *  - CURRENT (root): if on dispatch, the active card (exp date + status +
- *    odometer-out + dispatch doc) and a Return form (return date, odometer-in,
- *    optional return doc); the header verb returns the vehicle. If NOT on
- *    dispatch, the open intake (exp date, odometer-out, operator, TC, attach
- *    dispatch doc), whose Dispatch verb appears once an exp date is set. The Scan
- *    action opens DocScanner as a nested overlay on top.
- *  - HISTORY: every dispatch event as a row — tap one to drill into…
- *  - RECORD: the tapped event's detail (view dispatch form / delete), shared with
- *    the timeline via the headless useRecordPreview hook; its delete confirm is a
- *    z-stacked interrupt. Back pops history → current.
- *
- * Deleting the open dispatch.opened event removes the vehicle from the open-dispatch
- * fold, so its derived (render-only) calendar exp-date entry disappears too — the
- * store delete bumps the `properties` generation that useVehicleDispatches /
- * useDispatchCalendarEvents fold off (no real calendar row exists to delete).
- */
 
 interface DispatchSheetProps {
   isOpen: boolean
   onClose: () => void
-  /** The vehicle location this dispatch is on. */
   subjectId: string
   clinicId: string
-  /** Morph into the host's detail card (desktop) or bottom sheet (mobile) instead of opening an overlay. */
   cardHost?: CardMorphHost
 }
 
 export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }: DispatchSheetProps) {
   const [busy, setBusy] = useState(false)
   const [previewEvent, setPreviewEvent] = useState<AuditEvent | null>(null)
-  // Live stack nav (history → record drill-down is async from row taps).
   const navRef = useRef<StackNav | null>(null)
 
-  // Open-intake form state.
   const [expDate, setExpDate] = useState('')
   const [odoOut, setOdoOut] = useState('')
-  // Operator (driver) + TC (track commander) — each a cluster member or an off-roster
-  // (other-unit) party; only the display name persists into the dispatch payload.
   const [operator, setOperator] = useState<Party | null>(null)
   const [tc, setTc] = useState<Party | null>(null)
   const [openNote, setOpenNote] = useState('')
   const [openDocFile, setOpenDocFile] = useState<File | null>(null)
-  // Return form state.
   const [returnDate, setReturnDate] = useState('')
   const [odoIn, setOdoIn] = useState('')
   const [returnNote, setReturnNote] = useState('')
@@ -89,11 +56,12 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
 
   const userId = useAuthStore((s) => s.user?.id)
   const members = useRosterParties()
+  const { isMobile } = useRowDensity()
+  const rowPad = isMobile ? 'py-3' : 'py-2.5'
   const openDispatch = usePropertyStore((s) => s.openDispatch)
   const closeDispatch = usePropertyStore((s) => s.closeDispatch)
   const { events, loading } = useSubjectAudit(subjectId, clinicId, { enabled: isOpen, filter: DISPATCH_EVENT_TYPES })
 
-  // Reset transient UI when the overlay closes.
   useEffect(() => {
     if (!isOpen) {
       setPreviewEvent(null); setDocError(null)
@@ -162,12 +130,10 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
     }
   }
 
-  // ── CURRENT view ────────────────────────────────────────────────────────────
   const currentBody = (
     current ? (
     <div className="divide-y divide-tertiary/8">
-      {/* Active dispatch — exp date + status. */}
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className={`flex items-center gap-3 ${rowPad}`}>
         <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${statusBg(current.status)}`}>
           <CalendarClock size={14} />
         </div>
@@ -179,23 +145,18 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
         </div>
       </div>
 
-      {/* Return form — return date defaults today; odometer-in + return doc optional. */}
-      <div className="px-4 pt-2.5 pb-1 text-[8.5pt] font-semibold text-tertiary tracking-widest uppercase">
+      <div className="pt-2.5 pb-1 text-[8.5pt] font-semibold text-tertiary tracking-widest uppercase">
         Return
       </div>
       <DatePickerInput value={returnDate} onChange={setReturnDate} placeholder="Return date (today)" />
       <TextInput value={odoIn} onChange={(v) => setOdoIn(v.replace(/[^\d]/g, ''))} inputMode="numeric" placeholder="Odometer in" />
       {returnDocFile && <AttachedDocRow name={returnDocFile.name} onRemove={() => setReturnDocFile(null)} busy={busy} />}
-      {docError && <p className="px-4 pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
+      {docError && <p className="pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
     </div>
   ) : (
-    // No current dispatch — the open intake.
     <div className="divide-y divide-tertiary/8">
       <DatePickerInput value={expDate} onChange={setExpDate} placeholder="Dispatch expires" minDate={toDateKey(new Date())} />
       <TextInput value={odoOut} onChange={(v) => setOdoOut(v.replace(/[^\d]/g, ''))} inputMode="numeric" placeholder="Odometer out" />
-      {/* Who took it out — operator (driver) + TC (track commander), each a cluster
-          member OR an off-roster (other-unit) party via the shared PartyPicker. Ride
-          in the encrypted payload as a display name only, no PHI. */}
       <PartyPicker
         members={members}
         value={operator}
@@ -211,19 +172,15 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
         externalPlaceholder="Off-roster TC…"
       />
       {openDocFile && <AttachedDocRow name={openDocFile.name} onRemove={() => setOpenDocFile(null)} busy={busy} />}
-      {docError && <p className="px-4 pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
+      {docError && <p className="pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
     </div>
     )
   )
 
-  // The footer Scan action opens the DocScanner; its finished PDF routes to the
-  // active doc (the return doc when on dispatch, else the open doc).
   const activeDoc = current ? returnDocFile : openDocFile
 
   const previewParts = previewEvent ? auditRow(previewEvent) : null
 
-  // The history → record drill-down screen, shared with the timeline via the
-  // headless hook. Closing (back, or after edit/delete) pops to history.
   const recordView = useRecordPreview({
     event: previewEvent,
     onClose: () => { navRef.current?.pop(); setPreviewEvent(null) },
@@ -234,11 +191,6 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
     attachInBody: true,
   })
 
-  // Three morph screens (current ⇄ history → record) — one card whose body morphs
-  // instead of toggling a `view` flag + z-stacking a nested RecordPreview. The
-  // stack owns the back chevron; DocScanner stays a nested overlay launched on top
-  // (its own self-contained capture flow), and the delete ConfirmDialog stays a
-  // z-stacked INTERRUPT inside the record screen.
   const screens = {
     current: {
       title: 'Dispatch',
@@ -266,7 +218,6 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
       render: () => (
         <>
           {currentBody}
-          {/* Nested capture overlay — auto-stacks above this card via context. */}
           <DocScanner
             isOpen={scannerOpen}
             onClose={() => setScannerOpen(false)}

@@ -1,13 +1,3 @@
-/**
- * Phase 4.4 — Strip-map data layer.
- *
- * Pure functions that turn a route OverlayFeature into a leg-by-leg
- * navigation table: distance, true/grid/magnetic azimuth, MGRS endpoints,
- * cumulative distance, time at chosen pace count.
- *
- * No PDF, no React. The PDF generator (sibling generatePdf.ts) consumes
- * StripMapData; the UI consumes the same shape for an on-screen preview.
- */
 
 import { latLngToMgrs } from '../mgrsFormat'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
@@ -16,8 +6,6 @@ import {
   type BearingReference,
 } from '../declination'
 
-/** Pace-count standards (meters per minute). 100 m/min = double-time / no-load
- *  road march; 80 m/min = combat-loaded foot pace; 'off' = no time column. */
 export type Pace = 'off' | '100' | '80'
 
 const PACE_M_PER_MIN: Record<Exclude<Pace, 'off'>, number> = {
@@ -26,18 +14,14 @@ const PACE_M_PER_MIN: Record<Exclude<Pace, 'off'>, number> = {
 }
 
 export interface LegRow {
-  index: number             // 1-based
+  index: number
   distanceM: number
   cumulativeM: number
-  /** Stored on the feature side as TRUE bearing — converted at render time. */
   trueBearing: number
-  /** Bearing in the user's chosen reference (true/grid/magnetic). */
   refBearing: number
   startMgrs: string
   endMgrs: string
-  /** End-point label — falls back to truncated MGRS when no nearby waypoint. */
   endLabel: string
-  /** Minutes at the chosen pace. null when pace='off'. */
   paceMinutes: number | null
 }
 
@@ -49,21 +33,16 @@ export interface StripMapData {
   totalPaceMinutes: number | null
   bearingReference: BearingReference
   pace: Pace
-  /** Date the strip map was generated. */
   generatedAt: string
 }
 
 export interface ComputeLegsOptions {
   overlayName: string
   route: OverlayFeature
-  /** Other waypoints in the overlay — used to label legs that end on a waypoint. */
   waypoints?: OverlayFeature[]
   bearingReference: BearingReference
   pace: Pace
-  /** MGRS precision digits (1..5). 4 = 8-digit / 10m, the operationally
-   *  conventional readback precision. Default 4. */
   mgrsPrecision?: number
-  /** Date for the generatedAt field. Defaults to now. */
   now?: Date
 }
 
@@ -143,7 +122,6 @@ export function computeLegs(opts: ComputeLegsOptions): StripMapData {
   }
 }
 
-// ─────────────────────────── helpers ───────────────────────────
 
 function legGeometry(lat1: number, lng1: number, lat2: number, lng2: number): { distanceM: number; bearing: number } {
   const R = 6_371_000
@@ -181,7 +159,6 @@ function nearestWaypointLabel(
   return best ? best.label : null
 }
 
-// ─────────────────────────── format helpers (shared with PDF gen) ───────────
 
 export function formatDistance(m: number): string {
   return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`
@@ -189,7 +166,7 @@ export function formatDistance(m: number): string {
 
 export function formatPaceMinutes(minutes: number | null): string {
   if (minutes == null) return '—'
-  const total = Math.round(minutes * 60) // seconds
+  const total = Math.round(minutes * 60)
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)
   const s = total % 60

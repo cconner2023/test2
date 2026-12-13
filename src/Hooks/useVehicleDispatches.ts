@@ -1,32 +1,29 @@
-import { useEffect, useState } from 'react'
-import { loadAuditByClinicDomain } from '../lib/auditService'
-import { useInvalidation } from '../stores/useInvalidationStore'
+import { useEffect, useMemo, useState } from 'react'
 import { foldOpenDispatches, type OpenDispatch } from '../lib/dispatchFold'
+import { toDateKey } from '../Utilities/dates'
+import { usePropertyAuditEvents } from './usePropertyAuditEvents'
 
-/**
- * Clinic-wide fold of CURRENT open vehicle dispatches → keyed by vehicle location
- * id. Feeds the red-dot on vehicle rows (tree / list / map) and the calendar
- * exp-date derivation. Offline-first: local audit_log topped up by a delta
- * read_audit pull, then refolded. Re-runs on `properties` invalidation
- * (the store bumps it after open/close/delete) so the dot stays live. `now` is
- * stamped per run so expiring/expired status reflects the current time.
- *
- * Empty map when clinicId is null. Only vehicles WITH an open dispatch appear.
- */
+const DAY_WATCH_MS = 60_000
+const NO_DISPATCHES: Map<string, OpenDispatch> = new Map()
+
 export function useVehicleDispatches(clinicId: string | null): Map<string, OpenDispatch> {
-  const [map, setMap] = useState<Map<string, OpenDispatch>>(() => new Map())
-  const propGen = useInvalidation('properties')
+  const events = usePropertyAuditEvents(clinicId)
+  const [dayTick, setDayTick] = useState(0)
 
   useEffect(() => {
-    if (!clinicId) { setMap(new Map()); return }
-    let cancelled = false
-    ;(async () => {
-      const events = await loadAuditByClinicDomain(clinicId, 'property')
-      if (cancelled) return
-      setMap(foldOpenDispatches(events, Date.now()))
-    })()
-    return () => { cancelled = true }
-  }, [clinicId, propGen])
+    let dayKey = toDateKey(new Date())
+    const watch = setInterval(() => {
+      const nextKey = toDateKey(new Date())
+      if (nextKey === dayKey) return
+      dayKey = nextKey
+      setDayTick((t) => t + 1)
+    }, DAY_WATCH_MS)
+    return () => clearInterval(watch)
+  }, [])
 
-  return map
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick is the recompute trigger for the Date.now() read
+  return useMemo(() => {
+    if (!clinicId || events.length === 0) return NO_DISPATCHES
+    return foldOpenDispatches(events, Date.now())
+  }, [clinicId, events, dayTick])
 }

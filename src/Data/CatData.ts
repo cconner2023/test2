@@ -2,7 +2,6 @@ import type { catDataTypes, sideMenuDataType, subjectAreaArray, subjectAreaArray
 import { stp68wTraining } from './TrainingTaskList';
 
 export const menuData: sideMenuDataType[] = [
-    // Roles — role-gated, top of nav
     {
         text: 'Admin',
         icon: 'admin',
@@ -10,7 +9,6 @@ export const menuData: sideMenuDataType[] = [
         group: 'roles',
         access: 'admin',
     },
-    // Utility — tools
     {
         text: 'Blank Note',
         icon: 'provider',
@@ -29,7 +27,6 @@ export const menuData: sideMenuDataType[] = [
         action: 'import',
         group: 'utility',
     },
-    // Modules — released
     {
         text: "Messages",
         icon: 'messages',
@@ -67,7 +64,6 @@ export const menuData: sideMenuDataType[] = [
         group: 'modules',
         access: 'authenticated',
     },
-    // Modules — staged by lib/featureGate
     {
         text: "Tracking Board",
         icon: 'trackingBoard',
@@ -77,8 +73,6 @@ export const menuData: sideMenuDataType[] = [
         stage: 'beta',
         gate: 'trackingBoard',
     },
-    // System — pinned to the foot of the desktop rail (SideNav SYSTEM_ACTIONS).
-    // The guide sits beside Settings rather than inside it, where it was buried.
     {
         text: 'User Guide',
         icon: 'userGuide',
@@ -252,7 +246,6 @@ export const medcomTrainingData: medcom[] = [
     }
 ]
 
-// Build TrainingStpData from NewTraining.ts, consolidating tasks across all skill levels
 function buildTrainingStpData(): subjectAreaArray[] {
     const areaMap = new Map<string, Map<string, string>>()
 
@@ -289,7 +282,6 @@ function buildTrainingStpData(): subjectAreaArray[] {
 
 export const TrainingStpData: subjectAreaArray[] = buildTrainingStpData()
 
-// Helper to find an STP task by its ID across all consolidated subject areas
 function stpTask(taskId: string): subjectAreaArrayOptions {
     for (const area of TrainingStpData) {
         const task = area.options.find(t => t.icon === taskId)
@@ -297,7 +289,6 @@ function stpTask(taskId: string): subjectAreaArrayOptions {
     }
     return { id: 0, icon: taskId, text: taskId, isParent: false, parentId: 0 }
 }
-//Complaints - nested here to use in SearchHook
 export const catData: catDataTypes[] = [
     {
         id: 1,
@@ -336,7 +327,6 @@ export const catData: catDataTypes[] = [
                 id: 2,
                 icon: "A-2",
                 text: "Ear Pain/Drainage/Trauma",
-                // no general information
                 gen: [{}],
                 medcom: [medcomTrainingData[3]],
                 stp: [
@@ -393,7 +383,6 @@ export const catData: catDataTypes[] = [
                 id: 4,
                 icon: "A-4",
                 text: "Ringing in the Ears/Hearing Problems ",
-                // no general information
                 gen: [{}],
                 medcom: [medcomTrainingData[3]],
                 stp: [
@@ -421,7 +410,6 @@ export const catData: catDataTypes[] = [
                 id: 5,
                 icon: "A-5",
                 text: "Nosebleed/Nose Trauma ",
-                // no general information
                 gen: [{}],
                 medcom: [],
                 stp: [stpTask("081-68W-0254")],
@@ -451,7 +439,6 @@ export const catData: catDataTypes[] = [
                 id: 1,
                 icon: "B-1",
                 text: "Back Pain",
-                // no general information
                 gen: [{}],
                 medcom: [medcomTrainingData[14]],
                 stp: [stpTask("081-000-0103")],
@@ -478,7 +465,6 @@ export const catData: catDataTypes[] = [
                 id: 2,
                 icon: "B-2",
                 text: "Neck Pain",
-                // no general information
                 gen: [{}],
                 medcom: [medcomTrainingData[14]],
                 stp: [
@@ -710,7 +696,6 @@ export const catData: catDataTypes[] = [
                 id: 11,
                 icon: "B-11",
                 text: "Extremity, Non-joint Pain",
-                // no general information
                 gen: [{}],
                 medcom: [medcomTrainingData[14]],
                 stp: [
@@ -743,7 +728,6 @@ export const catData: catDataTypes[] = [
                 id: 1,
                 icon: "C-1",
                 text: "Nausea/Vomiting",
-                // no general information
                 gen: [{}],
                 medcom: [
                     medcomTrainingData[5],
@@ -2160,7 +2144,6 @@ export const catData: catDataTypes[] = [
                 id: 6,
                 icon: "L-6",
                 text: "Needs an Immunization",
-                // no general information
                 gen: [{}],
                 medcom: [medcomTrainingData[0]],
                 stp: [],

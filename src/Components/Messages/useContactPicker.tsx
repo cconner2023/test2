@@ -20,23 +20,6 @@ import type { OutsideEntityChannel } from '../../lib/outsideEntityChannelStore'
 import type { StackNav, StackScreen } from '../stackNav'
 import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 
-/**
- * useContactPicker — THE shared "pick who this goes to" card.
- *
- * New Message / New Group and Share-to-chat had drifted into two hand-rolled
- * roster lists over the same OverlayStack shell: different roster sources
- * (MessagesPanel filtered its own `allMedics`, the share picker used
- * useMessageRoster), different rows, and groups only on one side. This hook owns
- * that surface once — the roster rows, the existing-group rows, the New Group
- * builder, and the off-roster Add footer — and hands back the `main` StackScreen
- * plus the useOffRosterAdd screens for the host to spread into its own
- * OverlayStack. The host keeps the shell (z-tier, width) and decides what a pick
- * MEANS: open the conversation, or add a recipient to a send.
- *
- * Single-select (`onPick`) and multi-select (`selectedTargets`) are the same card;
- * only the row's trailing slot changes. A host that needs to morph the root for
- * its own phases overrides `main` after spreading `screens`.
- */
 
 export type ContactPickerTarget =
   | { kind: 'contact'; medic: ClinicMedic }
@@ -66,49 +49,29 @@ export function contactTargetName(t: ContactPickerTarget): string {
 }
 
 export interface ContactPickerOptions {
-  /** Shared nav of the host OverlayStack — off-roster resets the card through it. */
   navRef: RefObject<StackNav | null>
-  /** Root title in contacts mode (group mode always titles itself "New Group"). */
   title: string
-  /** Checkbox rows the caller reads from `selectedTargets`, vs tap-to-act rows. */
   multiSelect?: boolean
-  /** Single-select only: what a tapped row means. */
   onPick?: (target: ContactPickerTarget) => void
-  /** Prepend a self row (self-notes / save to your own conversation). */
   includeSelf?: boolean
   selfLabel?: string
-  /** Out-of-cluster peers merged into the roster (e.g. resolved peer profiles). */
   extraPeers?: ClinicMedic[]
-  /** List existing (non-system) groups alongside contacts. */
   includeGroups?: boolean
   outsideChannels?: OutsideEntityChannel[]
   allowOutsideEmail?: boolean
-  /** Offer the New Group builder in the footer. */
   allowCreateGroup?: boolean
-  /** Fires after createGroup resolves. The host decides what happens next —
-   *  close the card, or select the fresh group as a recipient. */
   onGroupCreated?: (groupId: string) => void
-  /** Hide the shared off-roster Add button (nothing an out-of-cluster user could
-   *  actually receive here). */
   hideAdd?: boolean
-  /** Drop the row leading slot (avatar / initials / mail glyph). A send card is a
-   *  name list, not a roster browser. */
   hideAvatars?: boolean
-  /** Extra left-pill buttons, contacts mode only (e.g. the outbound Email compose). */
   extraFooter?: (nav: StackNav) => ReactNode
-  /** Header action in contacts mode — the card's single primary (Send), handed
-   *  the live selection. Group mode owns the slot itself (Create Group). */
   headerAction?: (selection: { targets: ContactPickerTarget[]; count: number }) => ReactNode
   emptyText?: string
 }
 
 export interface ContactPicker {
-  /** Spread into the host `screens` map. Keys: main, plus the off-roster screens. */
   screens: Record<string, StackScreen>
-  /** Multi-select: what is currently checked, resolved to contacts / groups. */
   selectedTargets: ContactPickerTarget[]
   selectedCount: number
-  /** Tear down selection, group draft and lookup state (call from onClose / on open). */
   reset: () => void
 }
 
@@ -137,8 +100,6 @@ export function useContactPicker({
 
   const [mode, setMode] = useState<'contacts' | 'group'>('contacts')
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  // Peers resolved by QR / email / user code. They join the roster for this card
-  // only; useOffRosterAdd has already persisted the profile.
   const [foundPeers, setFoundPeers] = useState<ClinicMedic[]>([])
 
   const [emailDrafts, setEmailDrafts] = useState<string[]>([])
@@ -161,7 +122,6 @@ export function useContactPicker({
     ...(mergedExtras ? { extraPeers: mergedExtras } : {}),
   })
 
-  // System-typed groups (calendar / on-call / system) are machinery, not chats.
   const groupList = useMemo(
     () => Object.values(allGroups).filter(g => !g.systemType),
     [allGroups],
@@ -189,8 +149,6 @@ export function useContactPicker({
     })
   }, [])
 
-  // A found user is added to the roster AND acted on — the lookup only ever
-  // happened because you meant to reach them.
   const handleFound = useCallback((medic: ClinicMedic) => {
     setFoundPeers(prev => (prev.some(p => p.id === medic.id) ? prev : [...prev, medic]))
     if (mode === 'group') toggleGroupMember(medic.id)
@@ -261,8 +219,6 @@ export function useContactPicker({
     setMode('contacts')
     setGroupMemberIds(new Set())
     setGroupName('')
-    // On a multi-select card the group you just built IS a recipient — checking
-    // it saves the user hunting for the new row they just created.
     if (multiSelect) setSelected(prev => new Set(prev).add(id))
     onGroupCreated?.(id)
   }, [ctx, groupName, groupMemberIds, groupCreating, multiSelect, onGroupCreated])
@@ -277,11 +233,6 @@ export function useContactPicker({
     return out
   }, [multiSelect, emailDrafts, outsideChannels, groupList, roster, selected])
 
-  // ── Rows ────────────────────────────────────────────────────────────
-  // One row shape for contacts, groups and outside emails, at the shared row
-  // density and the left-rail selected skin every other picked-row surface uses.
-  // The rail is always drawn and merely uncoloured when unselected, so picking
-  // down a list doesn't shift every row 2px sideways.
   const row = (key: string, avatar: ReactNode, label: string, checked: boolean, onClick: () => void, showCheck: boolean) => (
     <ListItemRow
       key={key}
@@ -407,7 +358,6 @@ export function useContactPicker({
     )
   }
 
-  // ── Chrome ──────────────────────────────────────────────────────────
   const footer = (_p: unknown, nav: StackNav) => {
     const buttons: ReactNode[] = []
     if (mode === 'contacts' && allowCreateGroup) {
@@ -434,7 +384,6 @@ export function useContactPicker({
     return <FooterPill>{buttons}</FooterPill>
   }
 
-  // Create Group is rendered only once it can fire — no dimmed action button.
   const groupCreatable = !!groupName.trim() && groupMemberIds.size > 0
   const groupAction: ReactNode = mode === 'group' && (groupCreatable || groupCreating) && (
         <PillButton
@@ -471,7 +420,7 @@ export function useContactPicker({
         }
       : {}),
     render: () => (
-      <div className="px-1 py-1">
+      <div className="py-1">
         <TextInput
           label="Email"
           value={outEmail}

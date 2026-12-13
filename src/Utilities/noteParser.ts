@@ -45,6 +45,13 @@ export interface ParsedNote {
     providerPe?: string;
     providerPeRaw?: string;
     providerAssessment?: string;
+    providerAlgorithm?: {
+        symptomCode: string;
+        rfSelections: number[];
+        cardEntries: { index: number; selections: number[]; answerIndex: number }[];
+        screenerEntries: ScreenerEntry[];
+        actionEntries: { index: number; status: 'performed' | 'deferred-pending' | 'deferred-continue' | 'deferred-stop' }[];
+    };
     providerPlan?: string;
     providerHistory?: NoteHistory;
     providerUser?: UserTypes | null;
@@ -69,6 +76,7 @@ export interface NoteEncodeOptions {
 
 export interface ProviderNoteEncodeOptions {
     chiefComplaint?: string;
+    algorithm?: { symptomCode: string; algorithmOptions: AlgorithmOptions[]; cardStates: CardState[] };
     hpiNote: string;
     peNote: string;
     peState?: PEState;
@@ -293,6 +301,16 @@ export function parseNoteEncoding(encodedText: string): ParsedNote | null {
             }
             case 'x': {
                 result.providerAssessment = decompressText(value);
+                break;
+            }
+            case 'g': {
+                const dot = value.indexOf('.');
+                const code = dot < 0 ? value : value.substring(0, dot);
+                const options = findAlgorithmByCode(code);
+                if (options?.length) {
+                    const algo = decodeAlgorithmCompact(dot < 0 ? '' : value.substring(dot + 1), options);
+                    result.providerAlgorithm = { symptomCode: code, ...algo };
+                }
                 break;
             }
             case 'n': {
@@ -824,7 +842,7 @@ export function amendMedicBarcode(medicBarcode: string, edits: MedicAmendment): 
     return [...head, ...body].join('|');
 }
 
-const PROVIDER_PREFIXES = new Set(['c', 'h', 'p', 'x', 'n', 'm', 'u', 'i']);
+const PROVIDER_PREFIXES = new Set(['c', 'h', 'p', 'x', 'n', 'm', 'u', 'i', 'g']);
 
 function stripProviderSegments(barcode: string): string {
     const parts = barcode.split('|');
@@ -840,6 +858,12 @@ function appendProviderSegments(parts: string[], options: ProviderNoteEncodeOpti
     if (peEncoded) parts.push(`p${peEncoded}`);
 
     if (options.assessmentNote.trim()) parts.push(`x${compressText(options.assessmentNote.trim())}`);
+
+    const algo = options.algorithm;
+    if (algo?.symptomCode && algo.algorithmOptions.length > 0) {
+        parts.push(`g${algo.symptomCode}.${encodeAlgorithmCompact(algo.algorithmOptions, algo.cardStates)}`);
+    }
+
     if (options.planNote.trim()) parts.push(`n${compressText(options.planNote.trim())}`);
 
     const historyEncoded = encodeHistory(options.history);

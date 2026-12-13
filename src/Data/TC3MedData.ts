@@ -1,6 +1,5 @@
 import type { medListTypes } from './MedData'
 
-/** The 10 common TC3 (Tactical Combat Casualty Care) medications */
 export const tc3MedList: medListTypes[] = [
   {
     icon: 'Ketalar',

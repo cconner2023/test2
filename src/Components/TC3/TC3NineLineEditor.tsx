@@ -10,9 +10,7 @@ interface TC3NineLineEditorProps {
   isOpen: boolean
   line: MedevacLine | null
   data: MedevacRequest
-  /** Set or clear an override on the session (undefined removes). */
   setOverride: Setter
-  /** Notify parent the L3 total grew so it can sync the MASCAL queue. */
   onL3GrowDelta?: (delta: number) => void
   onClose: () => void
 }
@@ -21,9 +19,6 @@ const LINE_NUMBER: Record<MedevacLine, number> = {
   l1: 1, l2: 2, l3: 3, l4: 4, l5: 5, l6: 6, l7: 7, l8: 8, l9: 9,
 }
 
-// TC3's 9-line editor IS the KB 9-line editor — it renders MedevacForm's shared
-// LineEditor against the derived projection. The per-field override setter is
-// adapted into the whole-patch `update` shape LineEditor expects.
 export function TC3NineLineEditor({ isOpen, line, data, setOverride, onL3GrowDelta, onClose }: TC3NineLineEditorProps) {
   const isMobile = useIsMobile()
   const lineNum = line ? LINE_NUMBER[line] : null

@@ -1,13 +1,3 @@
-/**
- * Fetches note content (text templates / order sets / plan tags) for a set of
- * clinics the user is loaned into, so it can be merged into note-writing. RLS
- * permits these reads because the user is in auth_clinic_ids() for each loan.
- *
- * Used only for SUBSCRIBED loan clinics (see useTemplateSubscription) — home
- * content already lives in useAuthStore, so it isn't refetched here. Results are
- * cached per clinic id; the id set rarely changes (only on loan add/remove or a
- * subscription toggle).
- */
 
 import { useEffect, useRef, useState } from 'react'
 import { getClinicNoteContent, type ClinicNoteContent } from '../lib/supervisorService'
@@ -47,7 +37,6 @@ export function useLoanClinicContent(clinicIds: string[]): ClinicNoteContent[] {
         return null
       }),
     ).then(results => {
-      // Ignore a resolution from a stale id set (loans/subscription changed mid-flight).
       if (cancelled || keyRef.current !== key) return
       setContents(results.filter((c): c is ClinicNoteContent => !!c))
     })

@@ -6,13 +6,6 @@ import { ExpandableInput } from '@/Components/primitives/ExpandableInput'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { useMergedNoteContent } from '../../Hooks/useMergedNoteContent'
 
-/**
- * Notes — the DD1380 free-text field, folded into the same section shape as the
- * other card blocks: header · borderless preview card / empty-state add-row · a
- * TC3EditorSurface overlay for editing (rather than the old always-on inline
- * textarea). The overlay hosts the ExpandableInput so text-expander / template
- * behaviour is unchanged; notes autosave live, matching Vitals / MARCH.
- */
 export const NotesPanel = memo(function NotesPanel() {
   const notes = useTC3Store((s) => s.card.notes)
   const setNotes = useTC3Store((s) => s.setNotes)
@@ -24,14 +17,12 @@ export const NotesPanel = memo(function NotesPanel() {
 
   return (
     <div>
-      {/* Section header */}
       <div className="mb-2">
         <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider">
           Notes
         </p>
       </div>
 
-      {/* Section card — tap to open the editor; empty-state add-row otherwise */}
       {populated ? (
         <button
           type="button"
@@ -59,7 +50,6 @@ export const NotesPanel = memo(function NotesPanel() {
         />
       )}
 
-      {/* Edit overlay */}
       <TC3EditorSurface
         isOpen={editing}
         onClose={() => setEditing(false)}

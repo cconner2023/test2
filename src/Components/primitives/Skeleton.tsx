@@ -1,19 +1,5 @@
 import { useState, useEffect, type CSSProperties } from 'react'
 
-/**
- * Skeleton — the first-load treatment for any list, tree, board or canvas that is
- * genuinely empty while its data is fetched. The HUD is reserved for the surface
- * itself (boot, sheet / card puck-morph via Sheet `loading` / PaneCard `loading`)
- * and for a save or mutation in flight (LoadingOverlay). A HUD over a panel's
- * content area while its rows arrive reads as a blocking modal; a skeleton says
- * "this is the shape that is coming" and lets the surrounding chrome stay live.
- *
- * Show ONLY when the region is empty AND fetching (`loading && total === 0`). If
- * cached rows exist (the offline-first common case) render them, no skeleton.
- * Never hold a skeleton up for a minimum time (the old useMinLoadTime pattern):
- * that makes fast loads slower. Every skeleton here self-delays instead, so a
- * cached / fast load that resolves inside `delay` ms never flashes.
- */
 export function Skeleton({ className = '', style }: { className?: string; style?: CSSProperties }) {
   return <div className={`animate-pulse bg-tertiary/10 ${className}`} style={style} />
 }
@@ -30,13 +16,9 @@ function useDelayedShow(delay: number): boolean {
   return show
 }
 
-/** Row shapes. `icon` = rounded-square glyph + two lines + trailing meta (timeline,
- *  history, tree rows). `avatar` = round avatar + two lines (contacts, personnel,
- *  search results). `text` = two lines only (settings-style lists). */
 type SkeletonRowVariant = 'icon' | 'avatar' | 'text'
 
 function SkeletonRow({ variant, index }: { variant: SkeletonRowVariant; index: number }) {
-  // Vary line widths a little so a stack of rows doesn't read as a barcode.
   const primary = ['w-1/2', 'w-2/5', 'w-3/5'][index % 3]
   const secondary = ['w-1/3', 'w-1/4', 'w-2/5'][index % 3]
   return (
@@ -52,7 +34,6 @@ function SkeletonRow({ variant, index }: { variant: SkeletonRowVariant; index: n
   )
 }
 
-/** N placeholder rows. Renders nothing until `delay` ms have passed. */
 export function SkeletonRows({
   count = 3,
   delay = DEFAULT_DELAY,
@@ -63,7 +44,6 @@ export function SkeletonRows({
   count?: number
   delay?: number
   variant?: SkeletonRowVariant
-  /** Hairline dividers between rows (card lists). Off for flat rail trees. */
   divided?: boolean
   className?: string
 }) {
@@ -78,15 +58,12 @@ export function SkeletonRows({
   )
 }
 
-/** Sectioned list placeholder: a small section-label bar above each group of rows,
- *  mirroring the grouped lists (contacts, roster, board columns). */
 export function SkeletonSections({
   sections = [3, 2],
   delay = DEFAULT_DELAY,
   variant = 'icon',
   className = '',
 }: {
-  /** Row count per section. */
   sections?: number[]
   delay?: number
   variant?: SkeletonRowVariant

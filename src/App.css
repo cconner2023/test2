@@ -15,7 +15,7 @@
       --color-themeblue2: rgba(21, 142, 172,1);
       --color-themeblue3: rgba(0,66,92,1);
       --color-themepurple: rgba(120,75,160,1);
-      --color-primary: rgba(30, 30, 35, 1);    /* Near-black for primary color */
+      --color-primary: rgba(30, 30, 35, 1);
       --color-secondary: rgba(70, 70, 80, 1);
       --color-tertiary: rgba(70, 70, 80, 1);
       --color-zone-accent: rgba(0,66,92,1);
@@ -36,9 +36,9 @@
   --color-themeblue2: rgba(21, 142, 172,1);
   --color-themeblue3: rgba(0,66,92,1);
   --color-themepurple: rgba(120,75,160,1);
-  --color-primary: rgba(30, 30, 35, 1);    /* Near-black for primary color */
+  --color-primary: rgba(30, 30, 35, 1);
   --color-secondary: rgba(70, 70, 80, 1);
-  --color-tertiary: rgba(103, 111, 120, 1); /* 4.6:1 vs white — darkened from 132,139,146 which was 3.2:1 */
+  --color-tertiary: rgba(103, 111, 120, 1);
   --color-zone-accent: rgba(0,66,92,1);
   --color-glass-tint: rgba(255, 255, 255, 0.95);
 }
@@ -101,12 +101,11 @@
   --color-themepurple: rgba(143, 63, 113, 1);
   --color-primary: rgba(60, 56, 54, 1);
   --color-secondary: rgba(80, 73, 69, 1);
-  --color-tertiary: rgba(114, 102, 90, 1); /* 4.8:1 vs parchment — darkened from 124,111,100 which was 4.2:1 */
+  --color-tertiary: rgba(114, 102, 90, 1);
   --color-zone-accent: rgba(146, 95, 10, 1);
   --color-glass-tint: rgba(252, 249, 242, 0.95);
 }
 [data-theme="void-dark"] {
-  /* Deep-space indigo. Electric cyan accents. */
   --color-themeredred: rgba(210, 72, 70, 1);
   --color-themered: rgba(188, 100, 89, 1);
   --color-themeyellow: rgba(236, 196, 48, 1);
@@ -128,29 +127,27 @@
   --color-glass-tint: rgba(33, 37, 47, 0.98);
 }
 [data-theme="void-light"] {
-  /* Canvas is neutral light gray. Same cyan accents — clinical and precise. */
   --color-themeredred: rgb(182, 52, 52, 1);
   --color-themered: rgba(165, 82, 72, 1);
   --color-themeyellow: rgba(196, 164, 36, 1);
   --color-themeyellowlow: rgba(196, 164, 36, 0.7);
   --color-themegreen: rgba(36, 164, 104, 1);
-  --color-themewhite: rgba(245, 246, 248, 1);    /* neutral light gray, barely cool */
-  --color-themewhite2: rgba(232, 234, 238, 1);   /* neutral surface */
+  --color-themewhite: rgba(245, 246, 248, 1);
+  --color-themewhite2: rgba(232, 234, 238, 1);
   --color-themewhite3: rgba(245, 246, 248, 1);
-  --color-themegray1: rgba(200, 204, 212, 1);    /* neutral light border */
-  --color-themegray2: rgba(172, 178, 190, 1);    /* neutral mid-gray */
-  --color-themeblue1: rgba(0, 152, 180, 1);      /* cyan in daylight */
-  --color-themeblue2: rgba(0, 110, 148, 1);      /* command blue — primary */
-  --color-themeblue3: rgba(0, 60, 96, 1);        /* deep command anchor */
-  --color-themepurple: rgba(72, 50, 172, 1);     /* tactical violet */
-  --color-primary: rgba(12, 14, 18, 1);          /* near-neutral dark text */
-  --color-secondary: rgba(44, 52, 68, 1);        /* neutral dark-mid */
-  --color-tertiary: rgba(86, 100, 122, 1);       /* 5.0:1 vs light gray — darkened from 100,116,140 which was 4.0:1 */
+  --color-themegray1: rgba(200, 204, 212, 1);
+  --color-themegray2: rgba(172, 178, 190, 1);
+  --color-themeblue1: rgba(0, 152, 180, 1);
+  --color-themeblue2: rgba(0, 110, 148, 1);
+  --color-themeblue3: rgba(0, 60, 96, 1);
+  --color-themepurple: rgba(72, 50, 172, 1);
+  --color-primary: rgba(12, 14, 18, 1);
+  --color-secondary: rgba(44, 52, 68, 1);
+  --color-tertiary: rgba(86, 100, 122, 1);
   --color-zone-accent: rgba(0, 110, 148, 1);
   --color-glass-tint: rgba(245, 246, 248, 0.96);
 }
 [data-theme="slipstream-dark"] {
-  /* Teal-slate dusk. Muted seafoam accent. */
   --color-themeredred: rgba(204, 78, 73, 1);
   --color-themered: rgba(172, 102, 92, 1);
   --color-themeyellow: rgba(218, 188, 72, 1);
@@ -172,29 +169,27 @@
   --color-glass-tint: rgba(26, 40, 44, 0.98);
 }
 [data-theme="slipstream-light"] {
-  /* Canvas is tan aviation paper. Muted teal-sage accent — warm, airy, layered. */
   --color-themeredred: rgb(178, 58, 54, 1);
   --color-themered: rgba(158, 90, 80, 1);
   --color-themeyellow: rgba(192, 160, 40, 1);
   --color-themeyellowlow: rgba(192, 160, 40, 0.7);
   --color-themegreen: rgba(44, 148, 92, 1);
-  --color-themewhite: rgba(248, 246, 240, 1);    /* tan aviation paper */
-  --color-themewhite2: rgba(236, 232, 222, 1);   /* warm tan surface */
+  --color-themewhite: rgba(248, 246, 240, 1);
+  --color-themewhite2: rgba(236, 232, 222, 1);
   --color-themewhite3: rgba(248, 246, 240, 1);
-  --color-themegray1: rgba(200, 196, 182, 1);    /* warm tan border */
-  --color-themegray2: rgba(172, 168, 152, 1);    /* warm tan mid-gray */
-  --color-themeblue1: rgba(76, 132, 120, 1);     /* muted teal in daylight */
-  --color-themeblue2: rgba(48, 100, 88, 1);      /* dusty sage-teal primary */
-  --color-themeblue3: rgba(20, 58, 50, 1);       /* deep anchor */
-  --color-themepurple: rgba(84, 116, 128, 1);    /* dusty blue */
-  --color-primary: rgba(18, 18, 14, 1);          /* warm near-black */
-  --color-secondary: rgba(60, 58, 46, 1);        /* warm dark-mid */
-  --color-tertiary: rgba(92, 86, 68, 1);         /* ~4.8:1 vs tan paper */
+  --color-themegray1: rgba(200, 196, 182, 1);
+  --color-themegray2: rgba(172, 168, 152, 1);
+  --color-themeblue1: rgba(76, 132, 120, 1);
+  --color-themeblue2: rgba(48, 100, 88, 1);
+  --color-themeblue3: rgba(20, 58, 50, 1);
+  --color-themepurple: rgba(84, 116, 128, 1);
+  --color-primary: rgba(18, 18, 14, 1);
+  --color-secondary: rgba(60, 58, 46, 1);
+  --color-tertiary: rgba(92, 86, 68, 1);
   --color-zone-accent: rgba(48, 100, 88, 1);
   --color-glass-tint: rgba(248, 246, 240, 0.96);
 }
 [data-theme="topo-dark"] {
-  /* Olive field-ink. Contour accent on cream text. */
   --color-themeredred: rgba(206, 89, 76, 1);
   --color-themered: rgba(183, 114, 95, 1);
   --color-themeyellow: rgba(220, 188, 76, 1);
@@ -216,29 +211,27 @@
   --color-glass-tint: rgba(33, 39, 29, 0.98);
 }
 [data-theme="topo-light"] {
-  /* Canvas is mil-spec topo paper — warm cream parchment. Olive contour-line accent. */
   --color-themeredred: rgb(176, 56, 48, 1);
   --color-themered: rgba(158, 92, 78, 1);
   --color-themeyellow: rgba(196, 158, 30, 1);
   --color-themeyellowlow: rgba(196, 158, 30, 0.7);
-  --color-themegreen: rgba(70, 132, 70, 1);      /* vegetation overprint */
-  --color-themewhite: rgba(241, 234, 211, 1);    /* cream parchment */
-  --color-themewhite2: rgba(231, 222, 196, 1);   /* darker parchment surface */
+  --color-themegreen: rgba(70, 132, 70, 1);
+  --color-themewhite: rgba(241, 234, 211, 1);
+  --color-themewhite2: rgba(231, 222, 196, 1);
   --color-themewhite3: rgba(241, 234, 211, 1);
-  --color-themegray1: rgba(202, 188, 152, 1);    /* parchment border */
-  --color-themegray2: rgba(174, 158, 122, 1);    /* parchment mid */
-  --color-themeblue1: rgba(132, 120, 56, 1);     /* olive in daylight */
-  --color-themeblue2: rgba(96, 88, 36, 1);       /* olive contour — primary */
-  --color-themeblue3: rgba(58, 52, 18, 1);       /* deep olive anchor */
-  --color-themepurple: rgba(140, 78, 48, 1);     /* elevation sienna */
-  --color-primary: rgba(28, 24, 12, 1);          /* dark sepia text */
-  --color-secondary: rgba(62, 56, 36, 1);        /* dark olive-brown */
-  --color-tertiary: rgba(94, 84, 56, 1);         /* ~4.7:1 vs parchment */
+  --color-themegray1: rgba(202, 188, 152, 1);
+  --color-themegray2: rgba(174, 158, 122, 1);
+  --color-themeblue1: rgba(132, 120, 56, 1);
+  --color-themeblue2: rgba(96, 88, 36, 1);
+  --color-themeblue3: rgba(58, 52, 18, 1);
+  --color-themepurple: rgba(140, 78, 48, 1);
+  --color-primary: rgba(28, 24, 12, 1);
+  --color-secondary: rgba(62, 56, 36, 1);
+  --color-tertiary: rgba(94, 84, 56, 1);
   --color-zone-accent: rgba(96, 88, 36, 1);
   --color-glass-tint: rgba(241, 234, 211, 0.96);
 }
 [data-theme="violet-dark"] {
-  /* Violet-black. Amethyst accent, rose in purple slot. */
   --color-themeredred: rgba(210, 83, 91, 1);
   --color-themered: rgba(185, 112, 120, 1);
   --color-themeyellow: rgba(236, 196, 60, 1);
@@ -260,24 +253,23 @@
   --color-glass-tint: rgba(38, 35, 46, 0.98);
 }
 [data-theme="violet-light"] {
-  /* Canvas is pale lilac paper. Deep violet accent. */
   --color-themeredred: rgb(176, 56, 64, 1);
   --color-themered: rgba(160, 96, 100, 1);
   --color-themeyellow: rgba(200, 160, 30, 1);
   --color-themeyellowlow: rgba(200, 160, 30, 0.7);
   --color-themegreen: rgba(72, 136, 84, 1);
-  --color-themewhite: rgba(250, 247, 253, 1);    /* lilac paper */
-  --color-themewhite2: rgba(240, 235, 248, 1);   /* lilac surface */
+  --color-themewhite: rgba(250, 247, 253, 1);
+  --color-themewhite2: rgba(240, 235, 248, 1);
   --color-themewhite3: rgba(250, 247, 253, 1);
-  --color-themegray1: rgba(214, 204, 230, 1);    /* lilac border */
-  --color-themegray2: rgba(186, 174, 206, 1);    /* lilac mid */
-  --color-themeblue1: rgba(140, 110, 192, 1);    /* lavender in daylight */
-  --color-themeblue2: rgba(100, 60, 160, 1);     /* deep violet — primary */
-  --color-themeblue3: rgba(60, 30, 106, 1);      /* violet anchor */
-  --color-themepurple: rgba(162, 60, 112, 1);    /* rose */
-  --color-primary: rgba(24, 16, 36, 1);          /* violet-black text */
+  --color-themegray1: rgba(214, 204, 230, 1);
+  --color-themegray2: rgba(186, 174, 206, 1);
+  --color-themeblue1: rgba(140, 110, 192, 1);
+  --color-themeblue2: rgba(100, 60, 160, 1);
+  --color-themeblue3: rgba(60, 30, 106, 1);
+  --color-themepurple: rgba(162, 60, 112, 1);
+  --color-primary: rgba(24, 16, 36, 1);
   --color-secondary: rgba(62, 50, 82, 1);
-  --color-tertiary: rgba(98, 86, 118, 1);        /* ~5:1 vs lilac surface */
+  --color-tertiary: rgba(98, 86, 118, 1);
   --color-zone-accent: rgba(100, 60, 160, 1);
   --color-glass-tint: rgba(250, 247, 253, 0.96);
 }
@@ -333,8 +325,6 @@
   --color-zone-accent: var(--color-zone-accent);
 }
 
-/* Safe area: CSS custom properties with env() defaults.
-   JS in main.tsx overrides --sat on iOS 15 standalone where env() returns 0. */
 :root {
   --sat: env(safe-area-inset-top, 0px);
   --vvb: 0px;
@@ -373,7 +363,7 @@ input, textarea, [contenteditable="true"] {
 
 
 .x-scrollbar {
-  scrollbar-width: thin;                 /* Firefox */
+  scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-tertiary) 45%, transparent) transparent;
 }
 .x-scrollbar::-webkit-scrollbar {
@@ -450,7 +440,7 @@ html {
 
 @keyframes expandSearch {
   from {
-    width: 2.75rem; /* Width of search icon */
+    width: 2.75rem;
     max-width: 2.75rem;
     opacity: 0;
     transform: scale(0.8);
@@ -527,20 +517,19 @@ html {
 
 
 .mobile-search-results-overlay {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .mobile-search-results-overlay::-webkit-scrollbar {
-  display: none;  /* Chrome, Safari, Opera */
+  display: none;
 }
 
 
 
-/* Fix for animation on mobile */
 @media (max-width: 767px) {
   .mobile-expanded-search {
-    z-index: 50; /* Ensure it's above other content */
+    z-index: 50;
   }
   
   .animate-expandSearch {
@@ -548,7 +537,6 @@ html {
   }
 }
 
-/* Algorithm trace layer */
 :root {
     --trace-accent: #d4862e;
 }
@@ -566,7 +554,6 @@ html {
 }
 
 
-/* Card appear animation — 0.5s delayed fade in */
 @keyframes cardAppearIn {
     from {
         opacity: 0;
@@ -730,12 +717,10 @@ html {
   }
 }
 
-/* Smooth width transitions */
 .transition-max-width {
   transition: max-width 0.3s ease-out;
 }
 
-/* For mobile search expansion */
 .mobile-expanded-search {
   margin-right: 0 !important;
   padding-left: 1rem;
@@ -757,12 +742,10 @@ html {
   animation: dispoIn 0.5s ease-out forwards;
 }
 
-/* App.css - Add grid animations */
 .grid-column-transition {
   transition: grid-template-columns 300ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* Smooth column appearance */
 .animate-columnAppear {
   animation: columnAppear 300ms ease-out;
 }
@@ -778,25 +761,21 @@ html {
   }
 }
 
-/* Unified grid: allow columns to collapse to 0fr */
 .unified-grid > * {
   overflow: hidden;
   min-width: 0;
 }
 
-/* Mobile swipe navigation container */
 .swipe-nav-container {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
 
-/* Page swipe container: allow vertical scroll but capture horizontal for swipe */
 .page-swipe-container {
   touch-action: pan-y;
   overflow: hidden;
 }
 
-/* Mobile Screen Stack Animations */
 @keyframes slideInFromRight {
   from {
     transform: translateX(100%);
@@ -887,7 +866,6 @@ html {
     animation: slideInRight 0.3s ease-out forwards;
 }
 
-/* Footer button slide animations (subtle, for wizard nav) */
 @keyframes footerBtnFromRight {
     from { opacity: 0; transform: translateX(12px); }
     to { opacity: 1; transform: translateX(0); }
@@ -903,7 +881,6 @@ html {
     animation: footerBtnFromLeft 0.25s ease-out forwards;
 }
 
-/* Import success modal animation */
 @keyframes fadeInScale {
   from {
     opacity: 0;
@@ -915,7 +892,6 @@ html {
   }
 }
 
-/* Liquid glass menu utilities */
 .rounded-inherit {
     border-radius: inherit;
 }
@@ -924,7 +900,6 @@ html {
     transition-duration: 400ms;
 }
 
-/* Liquid glass menu - theme responsive */
 .liquid-glass-menu {
     box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.1);
 }
@@ -938,13 +913,11 @@ html {
     box-shadow: 0 2px 2px -4px rgba(0, 0, 0, 0.4), 0 0 8px rgba(0, 0, 0, 0.2);
 }
 
-/* Liquid glass tint - adapts to theme */
 .liquid-glass-tint {
     background: var(--color-glass-tint);
     transition: opacity 350ms cubic-bezier(0.32, 0.72, 0.35, 1);
 }
 
-/* Liquid glass shine - theme adaptive highlights */
 .liquid-glass-shine {
     box-shadow: inset 1px 1px 1px 0 rgba(255, 255, 255, 0.2);
 }
@@ -959,7 +932,6 @@ html {
                 inset -1px -1px 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-/* Loading screen exit — scale down + fade out */
 @keyframes loadingOut {
   from {
     opacity: 1;
@@ -976,7 +948,6 @@ html {
   pointer-events: none;
 }
 
-/* Gate content fade-in (login screen, app content revealed) */
 @keyframes gateIn {
   from {
     opacity: 0;
@@ -993,7 +964,6 @@ html {
   animation-delay: 0.15s;
 }
 
-/* PIN lock error shake animation */
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
   10%, 50%, 90% { transform: translateX(-6px); }
@@ -1004,7 +974,6 @@ html {
   animation: shake 0.4s ease-in-out;
 }
 
-/* Spring pop-in for send button */
 @keyframes spring-in {
   0%   { transform: scale(0); opacity: 0; }
   60%  { transform: scale(1.15); opacity: 1; }
@@ -1016,8 +985,6 @@ html {
   animation: spring-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-/* UploadRing. The sweep starts at -90deg because the svg is pre-rotated so the arc
-   begins at 12 o'clock; animating transform replaces that rotation. */
 @keyframes upload-sweep {
   from { transform: rotate(-90deg); }
   to   { transform: rotate(270deg); }
@@ -1035,7 +1002,6 @@ html {
   .upload-ping { animation: none; opacity: 0; }
 }
 
-/* Spring expand for input bar */
 @keyframes spring-expand {
   0%   { flex: 1 1 0%; }
   60%  { flex: 1.03 1 0%; }
@@ -1043,40 +1009,29 @@ html {
   100% { flex: 1 1 0%; }
 }
 
-/* Unlayered, so this shorthand beats Tailwind's transition-all on the same
-   element: border/background must be listed here or the focus border snaps. */
 .chat-input-bar {
   transition: flex 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
               border-color 0.3s ease, background-color 0.3s ease;
 }
 
-/* Property dashboard — scroll-to flash highlight */
 @keyframes dashboardFlash {
   0%   { background-color: rgba(21, 142, 172, 0.08); }
   100% { background-color: transparent; }
 }
 
-/* ── Loading — Star of Life stands still and gently pulses (no spin, no glow).
-   DUPLICATED in index.html <style> for the pre-React splash. Keep both in sync. ── */
 @keyframes solPulse {
   0%, 100% { opacity: 0.62; transform: scale(0.99); }
   50%      { opacity: 1;    transform: scale(1.015); }
 }
 
-/* Mark pulses (used everywhere the Star of Life loads).
-   1.2s matches the loading bar's splashPulse so they stay phase-locked. */
 .sol-breathe {
   animation: solPulse 1.2s ease-in-out infinite;
 }
 
-/* Accessibility / battery — hold the mark steady, no motion */
 @media (prefers-reduced-motion: reduce) {
   .sol-breathe { animation: none; opacity: 1; }
 }
 
-/* HUD loader — opacity-only breathe (no scale), shared by the mark + label so
-   they stay phase-locked. */
-/* 1.2s matches solPulse (sol-breathe) so HUD elements breathe in phase. */
 @keyframes hudBreathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 .hud-breathe { animation: hudBreathe 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {

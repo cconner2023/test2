@@ -1,4 +1,3 @@
-// Hooks/useNoteShare.ts — Share a note as a Data Matrix barcode image
 import { useCallback, useState } from 'react';
 import { barcodeSymbols, renderBarcodeSymbol } from '../Utilities/barcodeCodec';
 import { createLogger } from '../Utilities/Logger';
@@ -6,7 +5,6 @@ import { UI_TIMING } from '../Utilities/constants';
 import { emitCopied } from '../lib/copyFeedback';
 import { downloadBlob } from '../Utilities/downloadUtils';
 
-/** Minimal note shape needed for sharing. */
 export interface ShareableNote {
     encodedText: string;
     symptomText?: string;
@@ -19,17 +17,9 @@ const logger = createLogger('NoteShare');
 type ShareStatus = 'idle' | 'generating' | 'sharing' | 'shared' | 'copied' | 'error';
 
 const SHARE_RENDER = { scale: 6, padding: 6, backgroundcolor: 'ffffff' } as const;
-/** White gutter between grid cells — keeps symbols separable for the tile-sweep import. */
 const GRID_GAP = 64;
 const LABEL_HEIGHT = 40;
 
-/**
- * Generates a shareable image containing only the Data Matrix symbol(s)
- * on a white background. Keeping the image barcode-only ensures it can
- * be reliably decoded by ZXing when re-imported via paste or upload.
- * A multi-symbol series is laid out as a labeled grid with wide gutters.
- * Metadata (disposition, date) is sent as plain text alongside the image.
- */
 function generateShareCanvas(note: ShareableNote): HTMLCanvasElement {
     const canvas = document.createElement('canvas');
     try {
@@ -72,7 +62,6 @@ function generateShareCanvas(note: ShareableNote): HTMLCanvasElement {
     return canvas;
 }
 
-/** Build the plain-text description that accompanies the barcode image. */
 function buildShareText(note: ShareableNote): string {
     const parts: string[] = [];
     if (note.symptomText) parts.push(note.symptomText);
@@ -82,9 +71,6 @@ function buildShareText(note: ShareableNote): string {
     return parts.join(' | ');
 }
 
-/**
- * Converts a canvas to a Blob (PNG).
- */
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
     return new Promise((resolve, reject) => {
         canvas.toBlob(
@@ -98,9 +84,6 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
     });
 }
 
-/**
- * Hook: share or copy a saved note as a Data Matrix barcode image.
- */
 export function useNoteShare() {
     const [shareStatus, setShareStatus] = useState<ShareStatus>('idle');
 
@@ -108,7 +91,6 @@ export function useNoteShare() {
         try {
             setShareStatus('generating');
 
-            // Generate the image
             const canvas = generateShareCanvas(note);
             const blob = await canvasToBlob(canvas);
 
@@ -116,7 +98,6 @@ export function useNoteShare() {
             const fileName = `ADTMC-Note-${note.symptomText?.replace(/[^a-zA-Z0-9]/g, '-') || 'note'}.png`;
 
             if (isMobile && navigator.share) {
-                // Mobile: use Web Share API — barcode image + metadata as text
                 setShareStatus('sharing');
                 const file = new File([blob], fileName, { type: 'image/png' });
 
@@ -128,7 +109,6 @@ export function useNoteShare() {
                     });
                     setShareStatus('shared');
                 } else {
-                    // Fallback: share text + encoded string (no file support)
                     await navigator.share({
                         title: `ADTMC Note — ${note.symptomText || 'Note'}`,
                         text: `${shareText}\n\nEncoded: ${note.encodedText}`,
@@ -136,7 +116,6 @@ export function useNoteShare() {
                     setShareStatus('shared');
                 }
             } else {
-                // Desktop: copy image to clipboard
                 setShareStatus('sharing');
                 try {
                     await navigator.clipboard.write([
@@ -146,19 +125,15 @@ export function useNoteShare() {
                         }),
                     ]);
                     setShareStatus('copied');
-                    // Desktop share IS a clipboard write — same confirmation as any copy.
                     emitCopied('Barcode copied');
                 } catch {
-                    // Fallback: download the image
                     downloadBlob(blob, fileName);
                     setShareStatus('shared');
                 }
             }
 
-            // Reset status after delay
             setTimeout(() => setShareStatus('idle'), UI_TIMING.FEEDBACK_DURATION);
         } catch (err: unknown) {
-            // User cancelled share dialog — not an error
             if (err instanceof Error && err.name === 'AbortError') {
                 setShareStatus('idle');
                 return;

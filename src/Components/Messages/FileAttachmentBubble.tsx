@@ -15,25 +15,12 @@ function iconFor(mime: string): LucideIcon {
   return FileIcon
 }
 
-/**
- * Types opened in a tab. The mime is sender-declared and the blob URL is
- * same-origin, so anything that renders as a document (text/html, image/svg+xml,
- * xml) would run as the app; only inert raster/media/pdf/plain text qualify.
- */
 const SAFE_INLINE = /^(image\/(png|jpe?g|gif|webp|heic|heif|avif|bmp)|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+|application\/pdf|text\/plain)$/i
 export const previewable = (mime: string) => SAFE_INLINE.test(mime)
-/** Everything else is materialised as octet-stream so the browser downloads it. */
 const blobType = (mime: string) => (SAFE_INLINE.test(mime) ? mime : 'application/octet-stream')
 
 type Phase = 'idle' | 'loading' | 'ready' | 'gone' | 'error'
 
-/**
- * Received or sent arbitrary file. The card carries one tap: the first fetches and
- * decrypts, the next views. iOS Safari refuses navigator.share and window.open once
- * the user activation from the first tap has been spent on an async download, so the
- * view must hang off a fresh tap. Share, Save and Send in app live in the message's
- * context menu, which prepares its own copy from the ciphertext cache.
- */
 export function FileAttachmentBubble({ content, isOwn }: {
   content: FileContent
   isOwn: boolean

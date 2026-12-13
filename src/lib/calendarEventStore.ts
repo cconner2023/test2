@@ -1,14 +1,3 @@
-/**
- * Calendar event IndexedDB persistence.
- *
- * Stores the materialized calendar event list locally so the calendar
- * renders instantly on mount without waiting for message history replay.
- * This is a projection cache — the Signal Protocol message stream is the
- * source of truth.
- *
- * Database: adtmc-calendar-events
- * Store:    events (keyed by event id)
- */
 
 import { type DBSchema } from 'idb'
 import { createLogger } from '../Utilities/Logger'
@@ -17,7 +6,6 @@ import type { CalendarEvent } from '../Types/CalendarTypes'
 
 const logger = createLogger('CalendarEventStore')
 
-// ---- Schema ----
 
 interface CalendarTombstone {
   id: string
@@ -65,8 +53,6 @@ const { getDb, destroy: destroyDb } = createIdbSingleton<CalendarEventsDB>(
       if (oldVersion < 3) {
         db.createObjectStore('pendingVaultSends', { keyPath: 'id' })
       }
-      // Retired: vault pair-cleans its own 'c'/'d' rows on replay, so a
-      // client-side hard-delete retry queue is no longer needed.
       if (oldVersion < 5) {
         dropLegacyStore(db, 'pendingVaultDeletes')
       }
@@ -74,9 +60,7 @@ const { getDb, destroy: destroyDb } = createIdbSingleton<CalendarEventsDB>(
   },
 )
 
-// ---- Public API ----
 
-/** Load all persisted calendar events. */
 export async function loadCalendarEvents(): Promise<CalendarEvent[]> {
   try {
     const db = await getDb()
@@ -87,7 +71,6 @@ export async function loadCalendarEvents(): Promise<CalendarEvent[]> {
   }
 }
 
-/** Upsert a single event (granular write for middleware). */
 export async function putCalendarEvent(event: CalendarEvent): Promise<void> {
   try {
     const db = await getDb()
@@ -97,7 +80,6 @@ export async function putCalendarEvent(event: CalendarEvent): Promise<void> {
   }
 }
 
-/** Delete a single event by ID (granular write for middleware). */
 export async function deleteCalendarEvent(id: string): Promise<void> {
   try {
     const db = await getDb()
@@ -107,7 +89,6 @@ export async function deleteCalendarEvent(id: string): Promise<void> {
   }
 }
 
-/** Replace the entire persisted event list (bulk hydration / reset). */
 export async function saveCalendarEvents(events: CalendarEvent[]): Promise<void> {
   try {
     const db = await getDb()
@@ -123,7 +104,6 @@ export async function saveCalendarEvents(events: CalendarEvent[]): Promise<void>
   }
 }
 
-/** Clear all persisted events (e.g. on sign-out). */
 export async function clearCalendarEvents(): Promise<void> {
   try {
     const db = await getDb()
@@ -134,13 +114,6 @@ export async function clearCalendarEvents(): Promise<void> {
   }
 }
 
-/**
- * Delete every persisted event belonging to one clinic (membership eviction —
- * a user removed from a cluster gets that cluster's cached events wiped).
- * Tombstones are deliberately PRESERVED, identical to the logout contract, so a
- * still-reachable clinic's vault replay cannot resurrect a deleted event.
- * Returns the number of events removed.
- */
 export async function deleteCalendarEventsForClinic(clinicId: string): Promise<number> {
   try {
     const db = await getDb()
@@ -158,20 +131,11 @@ export async function deleteCalendarEventsForClinic(clinicId: string): Promise<n
   }
 }
 
-/**
- * Destroy the entire database including tombstones — NOT called on logout.
- * Logout uses clearCalendarEvents() to preserve tombstones so vault replay
- * cannot resurrect deleted events on next login.
- * Only valid for full account wipe scenarios where the user is permanently
- * leaving (clinic dissolution, device wipe) and tombstone continuity is moot.
- */
 export async function destroyCalendarEventStore(): Promise<void> {
   await destroyDb()
 }
 
-// ---- Tombstone API ----
 
-/** Record a durable deletion so replayed messages cannot resurrect the event. */
 export async function addCalendarTombstone(eventId: string): Promise<void> {
   try {
     const db = await getDb()
@@ -181,7 +145,6 @@ export async function addCalendarTombstone(eventId: string): Promise<void> {
   }
 }
 
-/** Return true if the event has been tombstoned. */
 export async function isCalendarTombstoned(eventId: string): Promise<boolean> {
   try {
     const db = await getDb()
@@ -192,7 +155,6 @@ export async function isCalendarTombstoned(eventId: string): Promise<boolean> {
   }
 }
 
-/** Load all tombstoned event IDs into a Set for O(1) in-memory lookups. */
 export async function loadCalendarTombstones(): Promise<Set<string>> {
   try {
     const db = await getDb()
@@ -204,9 +166,7 @@ export async function loadCalendarTombstones(): Promise<Set<string>> {
   }
 }
 
-// ---- Pending Vault Send Queue ----
 
-/** Queue a calendar event for vault fan-out retry when connectivity returns. */
 export async function queuePendingVaultSend(
   event: Partial<CalendarEvent> & { id: string },
   extras?: Pick<PendingVaultSend, 'originId' | 'fanTargets' | 'remainingTargets'>,
@@ -219,7 +179,6 @@ export async function queuePendingVaultSend(
   }
 }
 
-/** Load all queued vault sends pending retry. */
 export async function loadPendingVaultSends(): Promise<PendingVaultSend[]> {
   try {
     const db = await getDb()
@@ -245,7 +204,6 @@ export async function patchPendingVaultSend(
   }
 }
 
-/** Remove a successfully sent event from the retry queue. */
 export async function clearPendingVaultSend(id: string, queuedAt?: number): Promise<void> {
   try {
     const db = await getDb()
@@ -262,7 +220,6 @@ export async function clearPendingVaultSend(id: string, queuedAt?: number): Prom
   }
 }
 
-/** Clear all pending vault sends — called on logout alongside clearCalendarEvents(). */
 export async function clearAllPendingVaultSends(): Promise<void> {
   try {
     const db = await getDb()
@@ -272,20 +229,6 @@ export async function clearAllPendingVaultSends(): Promise<void> {
   }
 }
 
-/**
- * Prune tombstones older than maxAgeDays to keep the store bounded.
- *
- * Invariant: maxAgeDays must exceed the longest window in which an
- * unpaired 'c' can remain decryptable in the vault. If a tombstone is
- * pruned while a matching 'c' still lives in the vault inbox, the next
- * drain routes that 'c' unopposed and resurrects the event.
- *
- * Bound: vault 'c' messages become undecryptable once the SPK they were
- * encrypted under ages past retention (90 days). OTP private keys are
- * retained in the blob indefinitely under the current crypto posture, so
- * SPK retention is the effective decryptability ceiling. 180 days gives
- * a 2× safety margin.
- */
 export async function clearExpiredTombstones(maxAgeDays = 180): Promise<void> {
   try {
     const db = await getDb()

@@ -4,8 +4,8 @@ import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3EditorSurface } from './TC3EditorSurface'
 import { DatePickerInput } from '@/Components/primitives/FormInputs'
 import { BloodPressureInput } from '@/Components/DomainInputs'
-import { ActionButton } from '@/Components/primitives/ActionButton'
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import { SectionHeader } from '@/Components/primitives/Section'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
 import { FieldCell } from '@/Components/primitives/FieldCell'
 import { EmptyState } from '@/Components/primitives/EmptyState'
@@ -14,16 +14,12 @@ import { toDateKey } from '../../Utilities/dates'
 
 const AVPU_OPTIONS: AVPU[] = ['A', 'V', 'P', 'U']
 
-/* ── GCS component descriptors ── */
 const EYE_LABELS: Record<number, string>    = { 1: 'None', 2: 'To Pain', 3: 'To Voice', 4: 'Spontaneous' }
 const VERBAL_LABELS: Record<number, string> = { 1: 'None', 2: 'Sounds', 3: 'Words', 4: 'Confused', 5: 'Oriented' }
 const MOTOR_LABELS: Record<number, string>  = { 1: 'None', 2: 'Extension', 3: 'Flexion', 4: 'Withdraws', 5: 'Localizes', 6: 'Obeys' }
 
-/* ── Generic value cell — the shared grid square (label top-left, conversion/hint
-   top-right, value below). Aliased so the many call sites below stay short. ── */
 const VCell = FieldCell
 
-/* ── GCS full-width cell — label + value + wrapping explanation + −/+ ── */
 function GcsCell({ label, value, max, labels, onChange }: {
   label: string
   value: number
@@ -69,7 +65,6 @@ type PulseLocation = typeof PULSE_LOCATION_OPTIONS[number]
 
 const TEMP_ROUTE_OPTIONS = ['oral', 'rectal'] as const
 
-/** Estimated minimum systolic by palpable pulse site (TCCC) */
 const BP_LOCATION_DEFAULTS: Record<PulseLocation, string> = {
   R: '80/p',
   F: '70/p',
@@ -77,13 +72,12 @@ const BP_LOCATION_DEFAULTS: Record<PulseLocation, string> = {
 }
 const BP_AUTO_VALUES = new Set(Object.values(BP_LOCATION_DEFAULTS))
 
-/* ── AVPU ↔ GCS bidirectional mapping ── */
 
 const AVPU_GCS_DEFAULTS: Record<AVPU, { eye: number; verbal: number; motor: number }> = {
-  A: { eye: 4, verbal: 5, motor: 6 }, // 15
-  V: { eye: 3, verbal: 4, motor: 6 }, // 13
-  P: { eye: 2, verbal: 2, motor: 4 }, //  8
-  U: { eye: 1, verbal: 1, motor: 1 }, //  3
+  A: { eye: 4, verbal: 5, motor: 6 },
+  V: { eye: 3, verbal: 4, motor: 6 },
+  P: { eye: 2, verbal: 2, motor: 4 },
+  U: { eye: 1, verbal: 1, motor: 1 },
 }
 
 function gcsToAVPU(total: number): AVPU {
@@ -93,7 +87,6 @@ function gcsToAVPU(total: number): AVPU {
   return 'U'
 }
 
-/* ── Compact LMP chip for the trend grid (weeks/days ago) ── */
 function lmpChip(iso: string): string {
   const d = new Date(iso + 'T00:00:00')
   if (isNaN(d.getTime())) return iso
@@ -104,7 +97,6 @@ function lmpChip(iso: string): string {
   return w > 0 ? `${w}w` : `${days}d`
 }
 
-/* ── Parse systolic from bp field ── */
 function parseSystolic(bp: string): number | null {
   if (!bp) return null
   const sys = bp.split('/')[0]?.trim() ?? ''
@@ -112,15 +104,9 @@ function parseSystolic(bp: string): number | null {
   return isNaN(n) ? null : n
 }
 
-/* ── Signs & Symptoms trend grid — one tappable column per vital set ──
-   Horizontal scroll (newest column at the right, in view by default — scroll
-   left for earlier sets, same scroll feel as the Troops-to-Task timeline).
-   Tapping a column opens that set's editor. */
 function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: string; wt: string; lmp: string }; onSelect: (id: string) => void }) {
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  // Jump to the most-recent column on mount and whenever a set is added —
-  // reuses the Troops-to-Task pattern of setting scrollLeft directly.
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollLeft = el.scrollWidth
@@ -163,7 +149,6 @@ function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: 
     if (key === 'SpO2' || key === 'GCS') {
       return up ? { arrow: '↑', color: 'text-themegreen' } : { arrow: '↓', color: 'text-themeredred' }
     }
-    // SBP, Temp — neutral
     return up ? { arrow: '↑', color: 'text-secondary' } : { arrow: '↓', color: 'text-secondary' }
   }
 
@@ -177,8 +162,6 @@ function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: 
     { key: 'Pain', label: 'Pain' },
   ]
 
-  // Constant casualty rows — graphed alongside the per-set vitals; only shown
-  // once a value is listed. Same value carries across every column (no delta).
   type RenderRow =
     | { kind: 'dyn'; key: RowKey; label: string }
     | { kind: 'bio'; key: string; label: string; value: string }
@@ -196,7 +179,6 @@ function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: 
       style={{ scrollbarWidth: 'none' }}
     >
       <div className="flex min-w-max">
-        {/* Sticky label column */}
         <div className="sticky left-0 z-10 shrink-0 bg-themewhite2 border-r border-tertiary/8">
           <div className="h-7 flex items-center gap-1 px-2.5 text-[9pt] font-medium text-tertiary uppercase tracking-wide bg-tertiary/4">
             <TrendingUp size={10} className="shrink-0" />
@@ -212,7 +194,6 @@ function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: 
           ))}
         </div>
 
-        {/* One tappable column per vital set */}
         {sets.map((vs, ci) => (
           <button
             key={vs.id}
@@ -225,7 +206,6 @@ function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: 
             </div>
             {allRows.map((row, ri) => {
               const border = ri > 0 ? 'border-t border-tertiary/8' : ''
-              // Constant casualty row — same value in every column, no delta.
               if (row.kind === 'bio') {
                 return (
                   <div
@@ -263,7 +243,6 @@ function VitalsTrend({ sets, bio, onSelect }: { sets: TC3VitalSet[]; bio: { ht: 
   )
 }
 
-/* ── Popover preview — AVPU + GCS (linked) + vital fields ── */
 function VitalSetPreviewContent({ id }: { id: string }) {
   const vs = useTC3Store((s) => s.card.vitals.find((v) => v.id === id))
   const updateVitalSet = useTC3Store((s) => s.updateVitalSet)
@@ -281,7 +260,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
     updateVitalSet(id, { [field]: value })
   }
 
-  // AVPU → auto-fill GCS defaults, both stored on this set
   const handleAVPU = (opt: AVPU) => {
     if (avpu === opt) {
       updateVitalSet(id, { avpu: '', gcs: null })
@@ -290,7 +268,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
     updateVitalSet(id, { avpu: opt, gcs: AVPU_GCS_DEFAULTS[opt] })
   }
 
-  // GCS change → auto-update AVPU from total
   const handleGCS = (field: 'eye' | 'verbal' | 'motor', raw: string) => {
     const v = parseInt(raw) || 0
     const next = {
@@ -315,7 +292,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
   const todayIso = toDateKey(new Date())
   const cellInput = 'w-full bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-sm'
 
-  // BMI derived from Ht/Wt (inches + lbs → BMI)
   const bmiVal = ht && wt && !isNaN(htNum) && !isNaN(wtNum) && htNum > 0 ? (wtNum / (htNum * htNum)) * 703 : null
   const bmiCat = bmiVal == null ? null
     : bmiVal < 18.5 ? { label: 'Underweight', color: 'text-themeyellow' }
@@ -323,7 +299,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
     : bmiVal < 30 ? { label: 'Overweight', color: 'text-themeyellow' }
     : { label: 'Obese', color: 'text-themeredred' }
 
-  // LMP hint — weeks/days ago, flag if late
   const lmpInfo = (() => {
     if (!lmp) return null
     const d = new Date(lmp + 'T00:00:00')
@@ -338,13 +313,10 @@ function VitalSetPreviewContent({ id }: { id: string }) {
 
   return (
     <div onClick={(e) => e.stopPropagation()}>
-      {/* Time */}
       <VCell label="Time">
         <input type="text" value={vs.time} onChange={(e) => handleChange('time', e.target.value)} placeholder="HH:MM" className={cellInput} />
       </VCell>
 
-      {/* AVPU — no header; auto-fills GCS. The two-line cell every other chip
-          in the app is now sized against. */}
       <ChipBar layout="fixed" className="border-b border-primary/6">
         {AVPU_OPTIONS.map((opt) => (
           <Chip
@@ -359,7 +331,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         ))}
       </ChipBar>
 
-      {/* GCS — full-width rows so the explanation can wrap */}
       <GcsCell label="Eye"    value={gcs?.eye    ?? 0} max={4} labels={EYE_LABELS}    onChange={(v) => handleGCS('eye',    String(v))} />
       <GcsCell label="Verbal" value={gcs?.verbal ?? 0} max={5} labels={VERBAL_LABELS} onChange={(v) => handleGCS('verbal', String(v))} />
       <GcsCell label="Motor"  value={gcs?.motor  ?? 0} max={6} labels={MOTOR_LABELS}  onChange={(v) => handleGCS('motor',  String(v))} />
@@ -369,7 +340,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         </div>
       )}
 
-      {/* Ht | Wt | BMI — BMI auto-populated from Ht/Wt */}
       <div className="flex items-stretch border-b border-primary/6">
         <VCell bare className="flex-1 min-w-0" label="Ht (in)" hint={htHint}>
           <input type="text" inputMode="decimal" value={ht} onChange={(e) => updateCasualty({ ht: e.target.value })} placeholder="68" className={cellInput} />
@@ -382,7 +352,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         </VCell>
       </div>
 
-      {/* LMP — full width with hint */}
       <div className="flex flex-col border-b border-primary/6">
         <div className="flex items-baseline justify-between gap-2 px-3 pt-2 min-w-0">
           <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest shrink-0">LMP</span>
@@ -391,7 +360,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         <DatePickerInput value={lmp} onChange={(v) => updateCasualty({ lmp: v })} placeholder="Select date" maxDate={todayIso} />
       </div>
 
-      {/* HR | Location */}
       <div className="flex items-stretch border-b border-primary/6">
         <VCell bare className="flex-1 min-w-0" label="HR">
           <input type="text" inputMode="numeric" value={vs.pulse} onChange={(e) => handleChange('pulse', e.target.value)} placeholder="bpm" className={cellInput} />
@@ -418,7 +386,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         </VCell>
       </div>
 
-      {/* BP — full width, shared primitive (bare) */}
       <VCell label="BP (mmHg)" hint={sbp !== null && sbp < 90 ? 'Hypotensive — possible shock' : null} hintClass="text-themeyellow">
         <BloodPressureInput
           bare
@@ -430,7 +397,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         />
       </VCell>
 
-      {/* Temp (°C conversion) | Route */}
       <div className="flex items-stretch border-b border-primary/6">
         <VCell bare className="flex-1 min-w-0" label="Temp (°F)" hint={tempC ? `${tempC}°C` : null}>
           <input type="text" inputMode="decimal" value={vs.temp ?? ''} onChange={(e) => handleChange('temp', e.target.value)} placeholder="98.6" className={cellInput} />
@@ -451,7 +417,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         </VCell>
       </div>
 
-      {/* SpO2 | RR */}
       <div className="flex items-stretch border-b border-primary/6">
         <VCell bare className="flex-1 min-w-0" label="SpO2">
           <input type="text" inputMode="numeric" value={vs.spo2} onChange={(e) => handleChange('spo2', e.target.value)} placeholder="%" className={cellInput} />
@@ -461,7 +426,6 @@ function VitalSetPreviewContent({ id }: { id: string }) {
         </VCell>
       </div>
 
-      {/* Pain — full width */}
       <VCell label="Pain">
         <input type="text" inputMode="numeric" value={vs.painScale} onChange={(e) => handleChange('painScale', e.target.value)} placeholder="0-10" className={cellInput} />
       </VCell>
@@ -505,7 +469,6 @@ export const VitalsForm = memo(function VitalsForm() {
     setEditingId(newSet.id)
   }
 
-  // Clean up empty sets when popover closes
   const handleClose = () => {
     if (editingId) {
       const closing = vitals.find((v) => v.id === editingId)
@@ -526,30 +489,23 @@ export const VitalsForm = memo(function VitalsForm() {
 
   return (
     <div>
-      {/* Section header */}
-      <div className="mb-2">
-        <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider">
-          Signs & Symptoms
-        </p>
-      </div>
+      <SectionHeader
+        action={hasData ? (
+          <SectionMenu items={[{ key: 'add', label: 'Add vital signs', icon: Plus, onAction: handleAddVitals }]} />
+        ) : undefined}
+      >
+        Signs &amp; Symptoms
+      </SectionHeader>
 
-      {/* Section card — tappable trend grid (FAB adds, tapping a column edits).
-          Ht/Wt/LMP are constant casualty rows graphed alongside the per-set vitals. */}
       {!hasData ? (
         <EmptyState
           title="No vital signs recorded"
           action={{ icon: Plus, label: 'Add vital signs', onClick: handleAddVitals }}
         />
       ) : (
-        <div className="relative">
-          <VitalsTrend sets={populatedSets} bio={{ ht, wt, lmp }} onSelect={setEditingId} />
-          <ActionPill shadow="sm" placement="overlay">
-            <ActionButton icon={Plus} label="Add vital signs" onClick={handleAddVitals} />
-          </ActionPill>
-        </div>
+        <VitalsTrend sets={populatedSets} bio={{ ht, wt, lmp }} onSelect={setEditingId} />
       )}
 
-      {/* Popover for editing a vital set (includes AVPU + GCS + vitals) */}
       {editingSet && (
         <TC3EditorSurface
           isOpen={!!editingId}

@@ -1,16 +1,3 @@
-/**
- * MGRSGridLayer — Leaflet GridLayer that draws UTM/MGRS grid lines on canvas tiles.
- *
- * Single-tier interval per zoom (no major/minor split — minor dashed lines were
- * unreadable). Labels are NOT drawn here; the peripheral label overlay
- * (MGRSGridLabels) renders eastings along the top edge and northings along
- * the right edge of the map container.
- *
- *   zoom ≤ 8   → 100 km
- *   zoom 9-11  → 10 km
- *   zoom 12-14 → 1 km
- *   zoom 15+   → 100 m
- */
 import { latLngToUTM, utmToLatLng, utmZone } from './utmProjection'
 import type { ThemeName, ThemeMode } from '../../Utilities/ThemeContext'
 
@@ -62,7 +49,6 @@ export function formatGridLabel(value: number, interval: number): string {
   return `${String(Math.round((value % 100000) / 100)).padStart(3, '0')}`
 }
 
-// Lat/lng graticule interval in decimal degrees, chosen by zoom.
 export function llGridInterval(zoom: number): number {
   if (zoom <= 3) return 10
   if (zoom <= 5) return 5

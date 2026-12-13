@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { downloadDecryptedAttachment } from '../lib/signal/attachmentService'
 
-/**
- * Lazy-load and decrypt an image or audio attachment into an object URL.
- * `gone` is set when the object no longer exists (21-day R2 lifecycle or sender
- * delete), so the caller can say so instead of spinning or showing a dead control.
- */
 export function useDecryptedAttachment(path: string | undefined, key: string | undefined, store: 'r2' | undefined) {
   const [url, setUrl] = useState<string | null>(null)
   const [blob, setBlob] = useState<Blob | null>(null)

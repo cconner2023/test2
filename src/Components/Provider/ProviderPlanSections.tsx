@@ -15,6 +15,7 @@ import type { PlanBlockKey, PlanOrderSet, PlanOrderTags } from '../../Data/User'
 import type { MergedPlanOrderSet } from '../../Hooks/useMergedNoteContent';
 import type { PlanState, PlanBlockState } from '../../Types/PlanTypes';
 import { medTagLabel, medTagSig, effectiveMedQty } from '@/Utilities/medTag';
+import { beginPointerDrag } from '@/Utilities/GestureUtils';
 
 const ALL_BLOCK_KEYS: PlanBlockKey[] = [
   ...PLAN_ORDER_CATEGORIES.filter(k => k !== 'followUp'),
@@ -116,42 +117,47 @@ function SelectedList({ items, onReorder, onRemove, medQty, onMedQtyChange }: {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
 
+  const live = useRef<{ move: (x: number, y: number) => void; end: () => void }>({ move: () => { }, end: () => { } });
+  live.current = {
+    move: (_x, y) => {
+      const ds = dragRef.current;
+      if (!ds) return;
+      const dy = y - ds.startY;
+      setDragOffset(dy);
+      ds.currentIndex = Math.max(0, Math.min(items.length - 1, ds.index + Math.round(dy / ds.itemHeight)));
+    },
+    end: () => {
+      const ds = dragRef.current;
+      if (ds && ds.index !== ds.currentIndex) {
+        const dragged = items[ds.index];
+        const target = items[ds.currentIndex];
+        if (dragged.catKey === target.catKey) {
+          const catItems = items.filter(x => x.catKey === dragged.catKey);
+          const from = catItems.findIndex(x => x.tag === dragged.tag);
+          const to = catItems.findIndex(x => x.tag === target.tag);
+          if (from !== -1 && to !== -1) onReorder(dragged.catKey, from, to);
+        }
+      }
+      dragRef.current = null;
+      setDragIndex(null);
+      setDragOffset(0);
+    },
+  };
+
   const handleDragStart = useCallback((index: number, e: React.PointerEvent) => {
     const row = (e.currentTarget as HTMLElement).closest('[data-selected-row]') as HTMLElement | null;
     if (!row) return;
     dragRef.current = { index, currentIndex: index, startY: e.clientY, itemHeight: row.getBoundingClientRect().height };
     setDragIndex(index);
     setDragOffset(0);
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    beginPointerDrag(e, {
+      onMove: (x, y) => live.current.move(x, y),
+      onEnd: () => live.current.end(),
+    });
   }, []);
 
-  const handleDragMove = useCallback((e: React.PointerEvent) => {
-    const ds = dragRef.current;
-    if (!ds) return;
-    const dy = e.clientY - ds.startY;
-    setDragOffset(dy);
-    ds.currentIndex = Math.max(0, Math.min(items.length - 1, ds.index + Math.round(dy / ds.itemHeight)));
-  }, [items.length]);
-
-  const handleDragEnd = useCallback(() => {
-    const ds = dragRef.current;
-    if (ds && ds.index !== ds.currentIndex) {
-      const dragged = items[ds.index];
-      const target = items[ds.currentIndex];
-      if (dragged.catKey === target.catKey) {
-        const catItems = items.filter(x => x.catKey === dragged.catKey);
-        const from = catItems.findIndex(x => x.tag === dragged.tag);
-        const to = catItems.findIndex(x => x.tag === target.tag);
-        if (from !== -1 && to !== -1) onReorder(dragged.catKey, from, to);
-      }
-    }
-    dragRef.current = null;
-    setDragIndex(null);
-    setDragOffset(0);
-  }, [items, onReorder]);
-
   return (
-    <div onPointerMove={handleDragMove} onPointerUp={handleDragEnd} onPointerCancel={handleDragEnd}>
+    <div>
       {items.map((it, i) => {
         const isDragging = dragIndex === i;
         return (
@@ -261,15 +267,17 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
         </div>
       )}
 
-      <div>
-        <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Available Items</p>
-        <PlanAllBlocksPreview
-          categories={categories}
-          filter={search}
-          onToggleTag={(k, t) => onToggleTag(k as PlanBlockKey, t)}
-          activeTab={null}
-        />
-      </div>
+      {poolCount > 0 && (
+        <div>
+          <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Available Items</p>
+          <PlanAllBlocksPreview
+            categories={categories}
+            filter={search}
+            onToggleTag={(k, t) => onToggleTag(k as PlanBlockKey, t)}
+            activeTab={null}
+          />
+        </div>
+      )}
     </div>
   );
 }

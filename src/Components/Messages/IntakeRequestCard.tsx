@@ -5,7 +5,7 @@ import { useCalendarWrite } from '../../Hooks/useCalendarWrite'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { useMessagingStore } from '../../stores/useMessagingStore'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { intakeAction } from '../../lib/eventIntakeService'
 import { deleteMessagesByOriginId as deleteMessagesByOriginIdFromDb } from '../../lib/signal/messageStore'
 import { formatSignature } from '../../Utilities/NoteFormatter'
@@ -24,9 +24,6 @@ interface IntakeRequestCardProps {
   isOwn: boolean
   avatar?: React.ReactNode
   senderName?: string
-  /** When false, the card is read-only — no Email/Approve/Decline pill. The
-   * dev's AdminDrawer system view sets this: intake actions belong to
-   * supervisors in the clinic system group, not the dev from their drawer. */
   actionable?: boolean
 }
 
@@ -49,17 +46,6 @@ function formatWindow(startIso: string, endIso: string): string {
   return `${dateStr} ${startTime} → ${end.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} ${endTime}`
 }
 
-/**
- * Outside event-intake REQUEST card. Rendered inline in the clinic system
- * group conversation. All supervisors-of-clinic see and can act on the card;
- * the mint/rotate/kill toggle UI in IntakeMintSection stays dev-gated.
- *
- * The request was authored by the intake edge function as a real SYSTEM group
- * message (per-device X3DH) and decrypted by the standard Signal pipeline — so
- * `content` already holds the cleartext detail; the card just renders it. The
- * server only ever stored ciphertext. The header is marked EXTERNAL · UNVERIFIED
- * so an outside-authored card can't be mistaken for a teammate's.
- */
 export function IntakeRequestCard({ message, content, isOwn, avatar, senderName, actionable = true }: IntakeRequestCardProps) {
   const { user, profile, clinicId } = useAuth()
   const { writeEvent } = useCalendarWrite()
@@ -75,8 +61,6 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
     deleteMessagesByOriginIdFromDb(originIds, serverNowIso()).catch(() => {})
   }, [])
 
-  // A real <a href> anchor (built here, applied on the menu item) is the only form
-  // that reliably launches the mail client in the installed shell. See src/lib/mailto.ts.
   const emailHref = useMemo(() => {
     const subject = '[event request] -  Medical Operations Web Application'
     const summary =
@@ -93,11 +77,6 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
     if (!user || !clinicId || !groupId || !messages) return
     setBusy(true)
     try {
-      // v1 lands a minimal event (category='appointment', no room/assignees);
-      // supervisor edits it on the calendar afterwards. The intake_id field on
-      // the event row preserves the linkage for forensics. The requester detail
-      // moves from the (E2E-encrypted) wire message into the clinic-internal
-      // (vault-encrypted) calendar event on explicit supervisor approval.
       const now = serverNowIso()
       const newEvent: CalendarEvent = {
         id: crypto.randomUUID(),
@@ -123,11 +102,7 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
         intake_id: content.intake_id,
       }
       await writeEvent(newEvent)
-      // Visible supervisor reply in the system group thread.
       await messages.sendGroupMessage(groupId, `${content.title} accepted`)
-      // Server stamps status='approved'+event_id, hard-deletes the original
-      // intake-request rows, and fans out SYSTEM-authored intake-delete
-      // envelopes that strip every live client's local state.
       const res = await intakeAction(content.intake_id, 'accepted', newEvent.id)
       if (!res.ok) {
         logger.warn('intake_action accepted failed:', res.error)
@@ -187,11 +162,23 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
               <p className="text-[9pt] font-semibold text-themeblue2 mb-0.5">{senderName}</p>
             )}
 
-            {/* Provenance marker — this card was authored by an outside party over
-                the QR + passphrase, not a verified teammate. */}
-            <div className={`inline-flex items-center gap-1 mb-1 px-1.5 py-0.5 rounded-md text-[8pt] font-semibold tracking-wide uppercase ${badgeCx}`}>
-              <ShieldAlert size={10} />
-              External · Unverified
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[8pt] font-semibold tracking-wide uppercase ${badgeCx}`}>
+                <ShieldAlert size={10} />
+                External · Unverified
+              </span>
+              {actionable && (
+                <SectionMenu
+                  compact
+                  onColor={isOwn}
+                  label="Request actions"
+                  items={[
+                    { key: 'email', label: 'Email requester', icon: Mail, href: busy ? undefined : emailHref, disabled: busy },
+                    { key: 'approve', label: 'Approve and create event', icon: Check, onAction: onApprove, disabled: busy, variant: 'success' },
+                    { key: 'decline', label: 'Decline and remove request', icon: X, onAction: () => setConfirmDecline(true), disabled: busy, destructive: true },
+                  ]}
+                />
+              )}
             </div>
 
             <div className="space-y-1 text-[10pt]">
@@ -219,15 +206,6 @@ export function IntakeRequestCard({ message, content, isOwn, avatar, senderName,
             </div>
           </div>
 
-          {actionable && (
-            <OverlayActionMenu
-              items={[
-                { key: 'email', label: 'Email requester', icon: Mail, href: busy ? undefined : emailHref, variant: busy ? 'disabled' : 'default' },
-                { key: 'approve', label: 'Approve and create event', icon: Check, onAction: onApprove, variant: busy ? 'disabled' : 'success' },
-                { key: 'decline', label: 'Decline and remove request', icon: X, onAction: () => setConfirmDecline(true), variant: busy ? 'disabled' : 'danger' },
-              ]}
-            />
-          )}
         </div>
       </div>
 

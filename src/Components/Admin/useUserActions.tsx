@@ -1,16 +1,3 @@
-/**
- * useUserActions — the ONE source of truth for the admin user context/action
- * menu. Both the Directory tree (AdminDirectory, row ellipsis menu) and the user
- * detail (AdminUserDetail, corner OverlayActionMenu) build their user actions
- * from `buildItems` here, so the two surfaces stay in lockstep by construction
- * ("same things whether from the detail view or the tree").
- *
- * The hook owns every stateful flow the operational actions need — the
- * reset-password popover + confirm, the force-logout confirm, the "no vault
- * yet" guard, and the shared notify toast — and returns them as one `overlays`
- * node the caller drops into its tree. Callers only supply the list-nav
- * actions (View/Edit/Delete) that make sense for their surface.
- */
 
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { KeyRound, LogOut, Mail, MessageSquare, Eye, Pencil, Trash2, Check } from 'lucide-react'
@@ -23,24 +10,20 @@ import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { PasswordInput } from '@/Components/primitives/FormInputs'
+import { ErrorPill } from '@/Components/primitives/ErrorPill'
 import { Z } from '@/Components/primitives/BaseOverlay'
+import { ResetPasswordForm } from './ResetPasswordForm'
 import { UI_TIMING } from '../../Utilities/constants'
 
 const userName = (u: AdminUser | null): string =>
   u ? ([u.first_name, u.last_name].filter(Boolean).join(' ') || u.email || 'user') : 'user'
 
 interface UseUserActionsArgs {
-  /** Excludes the acting admin from their own menu (self-actions are nonsense). */
   currentUserId: string | null
-  /** Open an in-app system conversation (dev-gated by the caller — passed only
-   *  for dev role). Absent ⇒ the Message action is omitted. */
   onOpenConversation?: (userId: string) => void
 }
 
 interface BuildOpts {
-  /** List-nav actions — supply only what the surface needs. The tree passes all
-   *  three; the detail (already showing the user) passes only onDelete. */
   onView?: (user: AdminUser) => void
   onEdit?: (user: AdminUser) => void
   onDelete?: (user: AdminUser) => void
@@ -52,6 +35,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
   const [notify, setNotify] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
   const [resetPwUser, setResetPwUser] = useState<AdminUser | null>(null)
   const [resetPwOpen, setResetPwOpen] = useState(false)
+  const [resetPwError, setResetPwError] = useState<string | null>(null)
   const [vaultMissingUser, setVaultMissingUser] = useState<AdminUser | null>(null)
   const [forceLogoutTarget, setForceLogoutTarget] = useState<AdminUser | null>(null)
   const [forceLogoutProcessing, setForceLogoutProcessing] = useState(false)
@@ -59,12 +43,15 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
 
   const openResetPassword = useCallback((user: AdminUser) => {
     setResetPwUser(user)
+    setResetPwError(null)
     resetPw.reset()
     setResetPwOpen(true)
   }, [resetPw])
 
   const closeResetPassword = useCallback(() => {
     setResetPwOpen(false)
+    setResetPwError(null)
+    resetPw.cancelConfirm()
     resetPw.reset()
   }, [resetPw])
 
@@ -73,10 +60,10 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
     const name = userName(resetPwUser)
     if (result.success) {
       setResetPwOpen(false)
-      setNotify({ type: 'success', message: `Password reset for ${name}.` })
-    } else {
-      setNotify({ type: 'error', message: result.error || `Failed to reset password for ${name}` })
+      setResetPwError(null)
+      return
     }
+    setResetPwError(result.error || `Failed to reset password for ${name}`)
   }, [resetPw, resetPwUser])
 
   const handleForceLogout = useCallback(async () => {
@@ -99,8 +86,6 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
     }
   }, [forceLogoutTarget])
 
-  /** Build the user's context-menu items. Identical Email / Message / Reset /
-   *  Force-logout tail on every surface; View/Edit/Delete gate on `opts`. */
   const buildItems = useCallback((user: AdminUser, opts: BuildOpts = {}): ContextMenuItem[] => {
     if (user.id === currentUserId) return []
     const items: ContextMenuItem[] = []
@@ -120,7 +105,6 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
         label: 'Message user',
         icon: MessageSquare,
         onAction: () => {
-          // No sign-in yet ⇒ no message vault exists to deliver to.
           if (!user.last_active_at) { setVaultMissingUser(user); return }
           onOpenConversation(user.id)
         },
@@ -155,31 +139,32 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
         screens={{
           reset: {
             title: 'Reset password',
-            headerActions: resetPwUser && !resetPw.processing && resetPw.value.length >= 12 ? (
+            headerActions: resetPwUser && !resetPw.processing && resetPw.valid ? (
               <PillButton icon={Check} label="Reset password" accent="success" onClick={() => resetPw.requestConfirm(resetPwUser.id)} />
             ) : undefined,
             render: () => (
-              <PasswordInput
-                value={resetPw.value}
-                onChange={resetPw.setValue}
-                placeholder="New password (min 12 chars)"
-                hint={resetPw.value.length > 0 && resetPw.value.length < 12 ? 'Minimum 12 characters.' : undefined}
-              />
+              <>
+                <ResetPasswordForm value={resetPw.value} onChange={resetPw.setValue} />
+                {resetPwError && (
+                  <div className="pt-2">
+                    <ErrorPill>{resetPwError}</ErrorPill>
+                  </div>
+                )}
+                <ConfirmDialog
+                  visible={!!resetPw.confirmingUserId}
+                  title={`Reset password for ${userName(resetPwUser)}?`}
+                  subtitle="The new password takes effect immediately. The user is not notified."
+                  confirmLabel="Reset"
+                  variant="danger"
+                  processing={resetPw.processing}
+                  onConfirm={handleResetConfirm}
+                  onCancel={resetPw.cancelConfirm}
+                  zIndex={Z.POPOVER + 30}
+                />
+              </>
             ),
           },
         }}
-      />
-
-      <ConfirmDialog
-        visible={!!resetPw.confirmingUserId}
-        title={`Reset password for ${userName(resetPwUser)}?`}
-        subtitle="The new password takes effect immediately. The user is not notified."
-        confirmLabel="Reset"
-        variant="danger"
-        processing={resetPw.processing}
-        onConfirm={handleResetConfirm}
-        onCancel={resetPw.cancelConfirm}
-        zIndex={Z.POPOVER + 30}
       />
 
       <ConfirmDialog

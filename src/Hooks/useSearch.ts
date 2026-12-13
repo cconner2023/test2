@@ -1,3 +1,4 @@
+import { ListTree, Pill, ClipboardList, Brain, Calculator, MessageSquare, Users, CalendarDays, MapPin, Layers, Spline, Square, Warehouse, Package, FileText, type LucideIcon } from 'lucide-react';
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { clusterLabel } from '../Utilities/clusterLabel'
 import { useShallow } from 'zustand/react/shallow'
@@ -29,6 +30,7 @@ import { useSettingsSearchResults } from './search/useSettingsSearchResults'
 import { useFeatureGate } from '../lib/featureGate'
 import { allowsDomain, allowsType, compareBuckets, type SearchDomain } from './search/searchScope'
 import { useShellStore } from '../stores/useShellStore'
+import { useMapSearchStore } from '../stores/useMapSearchStore'
 import { useNavigationStore } from '../stores/useNavigationStore'
 import type { GuidelineType, SearchResultType } from '../Types/CatTypes'
 import type { LocalPropertyItem, LocalPropertyLocation } from '../Types/PropertyTypes'
@@ -49,6 +51,8 @@ export function useSearch() {
     const isMobile = useNavigationStore(s => s.isMobile)
     const shellScope = useShellStore(s => s.cards[s.cards.length - 1]?.searchScope ?? null)
     const scope = isMobile ? shellScope : null
+    const storedFacet = useMapSearchStore(s => s.facet)
+    const mapFacet = scope === 'map' ? storedFacet : null
     const scoped = useCallback(
         (domain: SearchDomain) => (allowsDomain(scope, domain) ? searchInput : ''),
         [scope, searchInput],
@@ -97,14 +101,14 @@ export function useSearch() {
             symptom: NonNullable<typeof catData[0]['contents']>[0],
             guidelineType: GuidelineType,
             resultType: 'training' | 'DDX',
-            defaultIcon: string
+            defaultIcon: LucideIcon
         ) => {
             guidelines?.forEach((guideline, index) => {
                 if (guideline?.text) {
                     items.push({
                         type: resultType,
                         id: guideline.id ?? index,
-                        icon: guideline.icon || defaultIcon,
+                        icon: defaultIcon,
                         text: guideline.text,
                         data: {
                             categoryId: category.id,
@@ -123,7 +127,6 @@ export function useSearch() {
             items.push({
                 type: 'category',
                 id: category.id,
-                icon: category.icon,
                 text: category.text,
                 data: {
                     categoryRef: category,
@@ -137,7 +140,6 @@ export function useSearch() {
                 items.push({
                     type: 'CC',
                     id: symptom.id,
-                    icon: symptom.icon,
                     text: symptom.text,
                     data: {
                         categoryId: category.id,
@@ -147,8 +149,8 @@ export function useSearch() {
                     }
                 })
 
-                addGuidelines(symptom.DDX, category, symptom, 'DDX', 'DDX', 'DDX')
-                addGuidelines(symptom.medcom, category, symptom, 'medcom', 'training', '💊')
+                addGuidelines(symptom.DDX, category, symptom, 'DDX', 'DDX', ListTree)
+                addGuidelines(symptom.medcom, category, symptom, 'medcom', 'training', Pill)
             })
         })
 
@@ -156,7 +158,6 @@ export function useSearch() {
             items.push({
                 type: 'medication',
                 id: index,
-                icon: medication.icon,
                 text: medication.text,
                 data: {
                     medicationData: medication
@@ -190,7 +191,7 @@ export function useSearch() {
                         items.push({
                             type: 'training',
                             id: items.length,
-                            icon: '📋',
+                            icon: ClipboardList,
                             text: task.title,
                             data: {
                                 guidelineType: 'stp-task',
@@ -216,7 +217,7 @@ export function useSearch() {
                 items.push({
                     type: 'screener',
                     id: index,
-                    icon: '🧠',
+                    icon: Brain,
                     text: cat.label,
                     data: { kbCategoryId: cat.id }
                 })
@@ -224,7 +225,7 @@ export function useSearch() {
                 items.push({
                     type: 'calculator',
                     id: index,
-                    icon: '🔢',
+                    icon: Calculator,
                     text: cat.label,
                     data: { kbCategoryId: cat.id }
                 })
@@ -316,7 +317,7 @@ export function useSearch() {
                 out.push({
                     type: 'chat-contact',
                     id: m.id,
-                    icon: '💬',
+                    icon: MessageSquare,
                     text: getDisplayName(m),
                     data: {
                         peerId: m.id,
@@ -336,7 +337,7 @@ export function useSearch() {
                 out.push({
                     type: 'chat-group',
                     id: g.groupId,
-                    icon: '👥',
+                    icon: Users,
                     text: gName,
                     data: {
                         groupId: g.groupId,
@@ -363,7 +364,7 @@ export function useSearch() {
                     out.push({
                         type: 'chat-message',
                         id: `${key}:${msg.id ?? msg.createdAt}`,
-                        icon: isGroup ? '👥' : '💬',
+                        icon: isGroup ? Users : MessageSquare,
                         text,
                         data: {
                             peerId: isGroup ? undefined : key,
@@ -395,7 +396,7 @@ export function useSearch() {
             out.push({
                 type: 'calendar-event',
                 id: event.id,
-                icon: '📅',
+                icon: CalendarDays,
                 text: event.title || '(untitled event)',
                 data: {
                     eventId: event.id,
@@ -409,7 +410,37 @@ export function useSearch() {
 
     const mapResults = useMemo<SearchResultType[]>(() => {
         const q = mapQuery.trim().toLowerCase()
-        if (!q || !isAuthenticated) return []
+        if (!isAuthenticated) return []
+
+        if (mapFacet && mapFacet !== 'pins') return []
+
+        if (mapFacet === 'pins') {
+            const pins: SearchResultType[] = []
+            for (const overlay of overlays) {
+                for (const feature of overlay.features) {
+                    if (feature.type !== 'waypoint' || feature.geometry.length === 0) continue
+                    const label = feature.label?.toLowerCase()
+                    const notes = feature.notes?.toLowerCase()
+                    if (q && !label?.includes(q) && !notes?.includes(q)) continue
+                    pins.push({
+                        type: 'map-feature',
+                        id: `${overlay.id}:${feature.id}`,
+                        icon: MapPin,
+                        text: feature.label || '(pin)',
+                        data: {
+                            overlayId: overlay.id,
+                            overlayName: overlay.name,
+                            featureId: feature.id,
+                            featureSubtitle: overlay.name,
+                        },
+                    })
+                    if (pins.length >= 40) return pins
+                }
+            }
+            return pins
+        }
+
+        if (!q) return []
 
         const out: SearchResultType[] = []
         for (const overlay of overlays) {
@@ -419,7 +450,7 @@ export function useSearch() {
                 out.push({
                     type: 'map-overlay',
                     id: overlay.id,
-                    icon: '🗺️',
+                    icon: Layers,
                     text: overlay.name || '(untitled overlay)',
                     data: {
                         overlayId: overlay.id,
@@ -436,7 +467,7 @@ export function useSearch() {
                 out.push({
                     type: 'map-feature',
                     id: `${overlay.id}:${feature.id}`,
-                    icon: feature.type === 'route' ? '➰' : feature.type === 'area' ? '⬛' : '📍',
+                    icon: feature.type === 'route' ? Spline : feature.type === 'area' ? Square : MapPin,
                     text: feature.label || `(${feature.type})`,
                     data: {
                         overlayId: overlay.id,
@@ -449,7 +480,7 @@ export function useSearch() {
             if (out.length >= 20) break
         }
         return out
-    }, [mapQuery, isAuthenticated, overlays])
+    }, [mapQuery, isAuthenticated, overlays, mapFacet])
 
     const propertyResults = useMemo<SearchResultType[]>(() => {
         const q = propertyQuery.trim().toLowerCase()
@@ -466,7 +497,7 @@ export function useSearch() {
             out.push({
                 type: 'property-zone',
                 id: loc.id,
-                icon: '📦',
+                icon: Warehouse,
                 text: loc.name,
                 data: { zoneId: loc.id },
             })
@@ -495,7 +526,7 @@ export function useSearch() {
             out.push({
                 type: 'property-item',
                 id: item.id,
-                icon: '🔧',
+                icon: Package,
                 text: item.name,
                 data: { itemId: item.id, propertySubtitle: subtitle || undefined },
             })
@@ -519,7 +550,7 @@ export function useSearch() {
             out.push({
                 type: 'da2062',
                 id: r.handReceiptId,
-                icon: '📋',
+                icon: FileText,
                 text: r.recipientLabel,
                 data: { handReceiptId: r.handReceiptId, propertySubtitle: subtitle },
             })

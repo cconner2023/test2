@@ -71,11 +71,7 @@ export interface ChatDetailViewProps {
   conversations: Record<string, DecryptedSignalMessage[]>
   medics: ClinicMedic[]
   sendMessage: (id: string, text: string, threadId?: string) => Promise<boolean>
-  /** `original` skips the 800px downscale (still re-encoded, so metadata is stripped). */
   sendImage: (id: string, file: File, opts?: { original?: boolean; threadId?: string }) => Promise<boolean>
-  /** Send a structured-content message (e.g. a shared object reference). When
-   * supplied, the composer's + button opens an attachment menu (photo + share
-   * event / map). When omitted, + falls back to the direct photo picker. */
   sendStructured?: (id: string, content: MessageContent, originId: string, preview: string, opts?: { threadId?: string }) => Promise<boolean>
   sendVoice?: (id: string, recording: VoiceRecordingResult, opts?: { threadId?: string }) => Promise<boolean>
   editMessage: (id: string, msgId: string, text: string) => void
@@ -96,52 +92,23 @@ export interface ChatDetailViewProps {
   isSelfChat?: boolean
   showForward?: boolean
   emptyText?: string
-  /** Who-this-is card above the first loaded message (main view only). Request
-   *  Accept/Decline never moves here: it stays pinned in the composer slot so it
-   *  is reachable however far the history scrolls. */
   introCard?: ReactNode
   mobileHeader: ReactNode
   desktopHeader?: ReactNode
-  /** The same mobile bar as `mobileHeader`, titled for the thread's root sender
-   *  (a group names itself instead) and with back popping the thread. Omitted ->
-   *  the thread reuses `mobileHeader`. */
   threadHeader?: (ctx: { onBack: () => void; sender: string; avatar: ReactNode }) => ReactNode
-  /** Register a back-interceptor with the owning drawer. When a thread is open
-   * the closer pops the thread (returns true); otherwise it returns false so the
-   * drawer's back proceeds to leave the conversation. Lets the panel/BaseDrawer
-   * back handle thread-close on both mobile and desktop without a separate bar. */
   registerThreadBack?: (closer: (() => boolean) | null) => void
-  /** Hide the image upload entry point (+ button). For surfaces whose send
-   * path doesn't accept attachments — currently the admin system-conversation
-   * view, which v1 routes through `sendSystemMessageToUser` (text only). */
   hideImageUpload?: boolean
-  /** Attach menu offers photo and file only (no shared refs or bundles). */
   mediaOnlyAttach?: boolean
-  /** When false, embedded intake-request cards render read-only (no
-   * Email/Approve/Decline pill). Set by the dev's AdminDrawer system view —
-   * intake actions belong to supervisors in the clinic system group. */
   intakeActionable?: boolean
-  /** Enable emoji reactions (chip row + React menu item). Default true; the
-   *  admin system-conversation view passes false. */
   canReact?: boolean
-  /** True when this conversation is a group — lets a detected-date message
-   * record the right return target for the calendar round-trip. */
   conversationIsGroup?: boolean
-  /** Display name for the conversation, used when returning from calendar. */
   conversationPeerName?: string | null
-  /** When set, scroll to and briefly highlight this message on open (e.g.
-   * returning from a calendar event opened off a detected date). */
   scrollToMessageId?: string | null
-  /** Called once the scroll target has been honored, so the caller can clear it. */
   onScrollConsumed?: () => void
-  /** Replaces the composer with a centered notice. For conversations that can
-   * close for a reason the participant list can't express — currently an
-   * outbound outside-contact channel whose invite expired or was revoked. */
   composerBlockedReason?: string
   children?: ReactNode
 }
 
-// ── Unavailability Banner ─────────────────────────────────────────────────
 
 function UnavailableBanner({ participants, peerName }: { participants: ParticipantStatus[]; peerName?: string }) {
   const unavailable = participants.filter(p => !p.available)
@@ -169,7 +136,6 @@ function UnavailableBanner({ participants, peerName }: { participants: Participa
   )
 }
 
-// ── Chat Detail View (shared between 1:1 and group chats) ─────────────────
 
 export function ChatDetailView({
   conversationId,
@@ -218,11 +184,6 @@ export function ChatDetailView({
   const [text, setText] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  // Anything from the + menu (photo, file, event, map, property, template) waits
-  // above the composer until the user sends, so it can go out with a message.
-  // Uploads start on pick. The source is kept for Retry; the ref mirrors
-  // stagedContent so clearing can delete the object without a side effect inside a
-  // state updater.
   const fileUpload = useUploadTask<StagedContent>()
   const [stagedSource, setStagedSource] = useState<StagedSource | null>(null)
   const [stagedContent, setStagedContentState] = useState<StagedContent | null>(null)
@@ -236,13 +197,9 @@ export function ChatDetailView({
     stagedSourceRef.current = s
     setStagedSource(s)
   }, [])
-  // deleteObject: true when the user removed it (or left the chat) before sending,
-  // so the object goes now rather than at the m/ lifecycle. A cancel that races a
-  // finished PUT still orphans one object; the lifecycle covers that.
   const releaseStaged = useCallback((deleteObject: boolean) => {
     fileUpload.clear()
     const content = stagedContentRef.current
-    // shared_ref carries no object; it resolves against the receiver's vault.
     if (deleteObject && content && content.type !== 'shared_ref') void deleteAttachments([content.path])
     const preview = stagedSourceRef.current?.preview
     if (preview) URL.revokeObjectURL(preview)
@@ -250,8 +207,6 @@ export function ChatDetailView({
     setStagedContent(null)
   }, [fileUpload.clear, setStaged, setStagedContent])
   const [attachOpen, setAttachOpen] = useState(false)
-  // The share menu anchors to this live button ref (not a captured rect) so an iOS
-  // keyboard collapse — the input was focused when + was tapped — re-pins it.
   const attachBtnRef = useRef<HTMLButtonElement>(null)
 
   const [threadClosing, setThreadClosing] = useState(false)
@@ -282,11 +237,8 @@ export function ChatDetailView({
     sendStructured,
   })
 
-  // Lifted-menu affordances mirroring the inline bubble icons: add-to-calendar
-  // (dev-gated) and decode-note. Both act on contextMsg.
   const requestNewCalendarEvent = useNavigationStore(s => s.requestNewCalendarEvent)
   const isDevRole = useAuthStore(s => s.isDevRole)
-  // Open / Add actions for shared-object messages — folded into the lifted menu.
   const sharedActions = useSharedObjectActions()
   const decodeSharedNote = useDecodeSharedNote()
 
@@ -344,7 +296,6 @@ export function ChatDetailView({
     startRecording, stopRecording, cancelRecording,
   } = useVoiceRecorder()
 
-  // Auto-resize textarea to fit content
   useEffect(() => {
     const el = inputRef.current
     if (el) {
@@ -353,15 +304,11 @@ export function ChatDetailView({
     }
   }, [text])
 
-  // Auto-scroll to bottom when messages change
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [activeThreadId ? messages.length : mainViewMessages.length])
 
-  // Scroll to and highlight a specific message — used when returning from a
-  // calendar event that was opened off a detected date. Retries on message
-  // arrival (history may still be loading); consumes only once it lands.
   useEffect(() => {
     if (!scrollToMessageId) return
     const target = messages.find(m => m.id === scrollToMessageId)
@@ -382,13 +329,11 @@ export function ChatDetailView({
     return () => clearTimeout(timer)
   }, [scrollToMessageId, mainViewMessages.length, threadMessages.length, activeThreadId, handleOpenThread, messages, onScrollConsumed])
 
-  // Mark as read + fetch history on open
   useEffect(() => {
     markAsRead(conversationId)
     fetchHistory(conversationId)
   }, [conversationId, markAsRead, fetchHistory])
 
-  // Reset interaction state on conversation change
   useEffect(() => {
     closeForwardPicker()
     setReplyingTo(null)
@@ -453,10 +398,6 @@ export function ChatDetailView({
     },
   }
 
-  // The thread overlay carries its own retitled bar on mobile and sits under the
-  // BaseDrawer header on desktop — both route through the panel's single back
-  // handler. Register a closer so that back pops the thread first (returns true)
-  // and only leaves the conversation when no thread is open.
   useEffect(() => {
     if (!registerThreadBack) return
     registerThreadBack(activeThreadId
@@ -474,8 +415,6 @@ export function ChatDetailView({
   const handleSend = useCallback(async () => {
     const trimmed = text.trim()
     if (sending) return
-    // A staged item that is still uploading (or failed) blocks the send so the
-    // text can't go out ahead of, or without, the item it was written for.
     if (fileUpload.task && !stagedContent) return
     if (!trimmed && !stagedContent) return
     const threadId = composerThreadId
@@ -490,7 +429,6 @@ export function ChatDetailView({
         emitErrorToast('Couldn’t send', sendFailureReason)
         return
       }
-      // Sent: the object now belongs to the message, so release without deleting.
       releaseStaged(false)
       if (!trimmed) {
         setReplyingTo(null)
@@ -515,14 +453,6 @@ export function ChatDetailView({
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
   }, [handleSend])
 
-  // Uploads on pick and stages; handleSend sends via sendStructured, which covers
-  // 1:1, self-note and group.
-  //   file    any type, byte-for-byte (no metadata stripping, by decision).
-  //   image   resized + re-encoded as sendImage does (strips metadata), then the
-  //           same ImageContent sendImage would have built.
-  //   ref     event / map feature / property item: nothing to upload, ready at once.
-  //   bundle  text templates / order sets have no live shared_ref (objectBundle.ts),
-  //           so a frozen note-blocks bundle is packed and uploaded.
   const uploadStaged = useCallback(async (source: StagedSource) => {
     setStagedContent(null)
     const meta = source.kind === 'image' ? { name: 'Photo', size: source.file.size, preview: source.preview }
@@ -565,7 +495,6 @@ export function ChatDetailView({
 
   const clearStaged = useCallback(() => releaseStaged(true), [releaseStaged])
 
-  // Review step confirmed. Without sendStructured (admin system threads) there is no staging path, so the photo sends at once as before.
   const handleEditedImage = useCallback(async (edited: File, original: boolean) => {
     if (sendStructured && userId) {
       stage({ kind: 'image', file: edited, original, preview: URL.createObjectURL(edited) })
@@ -604,21 +533,13 @@ export function ChatDetailView({
     }
   }, [stopRecording, sendVoice, conversationId, composerThreadId, setReplyingTo, sendFailureReason])
 
-  // Swipe-back gestures for mobile navigation
   const mainSwipeBack = useSwipeBack(onBack)
   const threadSwipeBack = useSwipeBack(activeThreadId ? handleCloseThread : undefined)
 
-  // Availability logic
   const unavailableParticipants = participants.filter(p => !p.available)
   const allUnavailable = participants.length > 0 && unavailableParticipants.length === participants.length
 
-  // Fully blocking the composer is only correct for 1:1 chats, where an
-  // unavailable peer means the message has literally nowhere to go. In a GROUP
-  // we never block: the send skips members whose vault isn't provisioned yet and
-  // still delivers to everyone reachable, so keep the composer live and only warn.
   const blockOnUnavailable = allUnavailable && !isSelfChat && !conversationIsGroup
-  // Show the warning banner whenever anyone is unreachable but we're still able
-  // to send (i.e. not fully blocked) — covers "some" in 1:1 and "some or all" in groups.
   const showUnavailableBanner = unavailableParticipants.length > 0 && !blockOnUnavailable
 
   const inputDisabled = sending
@@ -635,7 +556,6 @@ export function ChatDetailView({
     onFile: stageDoc,
   })
 
-  // Text pastes force text/plain: iOS Safari's text/html flavor mangles line breaks.
   const mediaPaste = media.onPaste
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (mediaPaste(e)) return
@@ -679,7 +599,6 @@ export function ChatDetailView({
     return null
   })()
 
-  // ── Input area ──────────────────────────────────────────────────────────
 
   const renderInputArea = () => {
     if (blockedReason) return null
@@ -709,13 +628,7 @@ export function ChatDetailView({
     }
 
     return (
-      // Overlay the composer on top of the conversation (both breakpoints) so
-      // messages scroll under the glass footer; on iOS this also lets the
-      // keyboard float the input up without resizing the message list.
       <div className="absolute inset-x-0 bottom-0 z-10 pb-[max(0rem,var(--sab,0px))]">
-        {/* Frosted footer band on its own layer so it feathers into nothing at
-            the top edge (no hard CSS line) without masking the composer
-            content above it. */}
         <GlassBand edge="bottom" className="inset-0" />
         {showUnavailableBanner && <UnavailableBanner participants={participants} />}
 
@@ -747,7 +660,6 @@ export function ChatDetailView({
           />
 
           {isRecording ? (
-            /* Recording state: cancel | indicator | send */
             <div className="flex items-center gap-2">
               <button
                 onClick={cancelRecording}
@@ -780,7 +692,6 @@ export function ChatDetailView({
               </button>
             </div>
           ) : (
-            /* Normal state: image | input | mic/send */
             <div className="flex items-end gap-2">
               {canUploadImage && (
                 <button
@@ -793,9 +704,6 @@ export function ChatDetailView({
                   <Plus size={18} className="text-tertiary" />
                 </button>
               )}
-              {/* Same shape and focus border as NavTop's desktop search. 22px is half the
-                  one-line height, so a single line is a full pill; rounded-full would
-                  stretch into a stadium once the textarea grows. TrackingBoardPanel mirrors this. */}
               <div className="chat-input-bar relative flex flex-1 items-center rounded-[22px] border border-themeblue3/20 shadow-xs bg-themewhite
                   focus-within:border-themeblue1/40 focus-within:bg-themewhite2 transition-all duration-300">
                 <textarea
@@ -839,7 +747,6 @@ export function ChatDetailView({
     )
   }
 
-  // ── Message list ────────────────────────────────────────────────────────
 
   const renderThreadRoot = (rootMsg: DecryptedSignalMessage) => {
     const isText = !rootMsg.content || rootMsg.content.type === 'text'
@@ -877,10 +784,6 @@ export function ChatDetailView({
   }
 
 
-  // When pinnedRoot is set (thread view), the first message is the thread root.
-  // It takes introCard's slot and reads the same way — avatar, author, and the
-  // message where a contact's cluster line goes — with the thread's attachments
-  // folded under it and the replies below.
   const renderMessageList = (msgs: DecryptedSignalMessage[], emptyLabel: string, showHeaders = false, headerOverride?: ReactNode, pinnedRoot = false) => {
     const rootMsg = pinnedRoot && msgs.length > 0 ? msgs[0] : null
     const listMsgs = pinnedRoot ? msgs.slice(1) : msgs
@@ -888,7 +791,6 @@ export function ChatDetailView({
     const bubbleRow = (msg: DecryptedSignalMessage, idx: number) => {
       const own = msg.senderId === userId
 
-      // Date separator: show when the day changes between messages
       let dateSeparator: ReactNode = null
       const msgDate = new Date(msg.createdAt)
       const prevDate = idx > 0 ? new Date(listMsgs[idx - 1].createdAt) : null
@@ -963,10 +865,6 @@ export function ChatDetailView({
       <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden" onScroll={closeContextMenu}>
         {showHeaders && (
           <div className="sticky top-0 z-10 backdrop-blur-[2px] animate-fadeIn">
-            {/* Blur lives on the sticky element itself — backdrop-filter on a
-                -z-10 descendant of a sticky parent fails to sample on iOS Safari.
-                This layer carries only the masked tint so the COLOR feathers to
-                nothing at the bottom; the 2px blur edge is imperceptible. */}
             <div
               aria-hidden
               className="absolute inset-0 -z-10 bg-themewhite/15"
@@ -1000,7 +898,6 @@ export function ChatDetailView({
     )
   }
 
-  // ── Main view ───────────────────────────────────────────────────────────
 
   const showThread = !!activeThreadId
 
@@ -1020,7 +917,6 @@ export function ChatDetailView({
           onPickBundle={mediaOnlyAttach ? undefined : handleShareBundle}
         />
       )}
-      {/* Zoom/crop review step between picking an image and sending it. */}
       {media.editor}
       {sendFilePicker}
       {contextMenu && contextMsg && (() => {
@@ -1028,7 +924,6 @@ export function ChatDetailView({
         const isMedia = contextMsg.content?.type === 'image' || contextMsg.content?.type === 'voice' || contextMsg.content?.type === 'file'
         const cardType = contextMsg.content?.type
         const isClearableCard = cardType === 'outside_message' || cardType === 'oncall_call' || cardType === 'outside_session'
-        // Dedicated cards render without a chip row, so skip the React action there.
         const isCard = cardType === 'intake_request' || cardType === 'oncall_call' || cardType === 'outside_message' || cardType === 'outside_session'
         const reactionItems: ContextMenuItem[] = reactionsEnabled && !isCard
           ? REACTION_CODES.map(code => ({
@@ -1038,14 +933,9 @@ export function ChatDetailView({
               onAction: () => handleReact(contextMsg, code),
             }))
           : []
-        // Inline-affordance parity: surface add-to-calendar (dev-gated) and
-        // decode-note on the lifted menu when the message text supports them.
         const isTextMsg = !contextMsg.content || contextMsg.content.type === 'text'
         const menuDetectedDate = isTextMsg && isDevRole ? detectFirstDate(contextMsg.plaintext ?? '') : null
         const menuDecoded = isTextMsg ? detectEncodedNote(contextMsg.plaintext ?? '') : null
-        // Shared-object primary actions ride the top of the menu: a live
-        // deep-link opens its object; a frozen bundle Adds into the receiver's
-        // own data (hidden once this device has already ingested it).
         const cardContent = contextMsg.content
         const sharedItems: ContextMenuItem[] = []
         if (cardContent?.type === 'shared_ref') {
@@ -1112,9 +1002,6 @@ export function ChatDetailView({
       })()}
       {!showThread && renderInputArea()}
 
-      {/* Thread overlay. Message -> thread and thread -> message both ride the
-          panel fade primitive: PanelFade on the way in, its own transition
-          constants on the way out (the main list is still mounted underneath). */}
       {showThread && (
         <div
           className="absolute inset-0 z-20 flex flex-col bg-themewhite motion-reduce:!transition-none"
@@ -1123,11 +1010,6 @@ export function ChatDetailView({
             : undefined}
           {...threadSwipeBack}
         >
-          {/* Same conversation bar, retitled "<root sender> · thread" (a group
-              names itself): its back pops the thread and its grab handle still
-              drags the mobile sheet. On desktop the BaseDrawer header sits above
-              this overlay and handles back — both route through the panel's back
-              handler, which pops first. */}
           <PanelFade motionKey={activeThreadId ?? ''} className="flex flex-col min-h-0">
             {renderMessageList(
               threadMessages,

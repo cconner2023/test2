@@ -1,4 +1,3 @@
-/** Medic→outside attachment pointer, carried inside the sealed message text. */
 export interface OutsideAttachment {
   kind: 'image' | 'file'
   path: string

@@ -323,7 +323,7 @@ export const QuestionCard = memo(function QuestionCard({
                                                 {option.text.toUpperCase()}
                                                 {isInitial && card.selectedOptions.length > 0 &&
                                                     optionIndex === 0 && card.answer === option &&
-                                                    <span className="ml-1">✓</span>}
+                                                    <Check size={13} className="ml-1 inline" />}
                                             </span>
                                         </button>
                                     ))}

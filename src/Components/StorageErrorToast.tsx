@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { TopBanner } from './primitives/TopBanner'
 import { onErrorToast, type ErrorToast } from '../lib/errorFeedback'
 
-/** App-root host: shows whatever `emitErrorToast` sends. */
 export const ErrorToastHost: React.FC = () => {
   const [toast, setToast] = useState<ErrorToast | null>(null)
   useEffect(() => onErrorToast(setToast), [])

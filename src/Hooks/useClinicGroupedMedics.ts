@@ -1,14 +1,3 @@
-/**
- * Shared hook for grouping clinic medics into own-clinic and nearby-clinic buckets.
- *
- * Extracted from MessagesPanel.tsx where the identical memo logic was duplicated
- * in both ContactsPanel and ContactsSidebar components.
- *
- * Returns:
- * - ownClinicMedics: medics from the current user's clinic, sorted by lastName
- * - nearbyByClinic: medics from other clinics, grouped by clinicName, each sorted by lastName
- * - nearbyClinicNames: sorted array of nearby clinic names
- */
 import { useMemo } from 'react'
 import { clusterLabel, useClusterDirectoryVersion } from '../Utilities/clusterLabel'
 import { useAuth } from './useAuth'
@@ -24,25 +13,16 @@ export interface ClinicGroupedMedics {
 
 export function useClinicGroupedMedics(medics: ClinicMedic[]): ClinicGroupedMedics {
   const { clinicId, supervisingClinicId } = useAuth()
-  // Pivot on the currently-active operating-as clinic so calendar/messages
-  // "own clinic" reflects the loan when the cluster toggle flips. Visible to
-  // any loaned user (supervisor or not) via SupervisorClinicSwitcher.
   const userClinicId = supervisingClinicId ?? clinicId
 
   const canSplit = !!userClinicId
 
-  // Medics loaned in to the active clinic — `medics` from useClinicMedics only
-  // matches by geographic association (associated_clinic_ids), not by loan,
-  // so soldiers loaned to a surrogate clinic won't show up in `ownClinicMedics`
-  // unless we union them in here.
   const { medics: loanedInMedics } = useClinicLoans(userClinicId)
   const loanedInIds = useMemo(
     () => new Set(loanedInMedics.map(m => m.id)),
     [loanedInMedics],
   )
 
-  // System is a synthetic pseudo-user injected into peerProfiles for name/avatar
-  // resolution. It must never appear in the contact roster.
   const rosterMedics = useMemo(() => medics.filter(m => m.id !== SYSTEM_USER_ID), [medics])
 
   const ownClinicMedics = useMemo(() => {

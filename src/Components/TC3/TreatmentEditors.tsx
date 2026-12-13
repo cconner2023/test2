@@ -10,22 +10,14 @@ import type {
   TourniquetType, TQCategory, DressingType, BodyRegion, TC3Marker,
 } from '../../Types/TC3Types'
 
-/* ── Cell primitives — the VitalsForm popover language ──────────────
-   Bare inputs (no rounded-full / shadow), iOS-zoom-safe (text-base on mobile).
-   Shared so the tourniquet/dressing editors render identically wherever they
-   are hosted — MARCH section overlay OR the body-marker popover. */
 export const cellInput = 'w-full bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-sm'
 
-/** Hosts a vertical stack of cells. Flat — rows divided by hairline borders. */
 export function CellCard({ children }: { children: React.ReactNode }) {
   return <div>{children}</div>
 }
 
-/** One labelled cell — label on top, value below. Carries its own bottom
-    divider; pass `bare` when the parent row owns the divider. */
 export const Cell = FieldCell
 
-/** Location picker — the body diagram is ALWAYS visible (never a blank input). */
 export function LocationCell({ value, marker, onChange, label = 'Location' }: {
   value: string
   marker?: TC3Marker | null
@@ -62,7 +54,6 @@ export function LocationCell({ value, marker, onChange, label = 'Location' }: {
   )
 }
 
-/* ── Constants — single source of truth for treatment option sets ── */
 export const TOURNIQUET_TYPES: TourniquetType[] = ['CAT', 'SOFT-T', 'other']
 export const TQ_CATEGORIES: TQCategory[] = ['Extremity', 'Junctional', 'Truncal']
 export const DRESSING_TYPES: DressingType[] = ['Hemostatic', 'Pressure', 'Other']
@@ -84,7 +75,6 @@ export function TourniquetEditor({ id, showLocation = true }: { id: string; show
       updateMarker(tq.injuryId, { bodyRegion: region, x: center.x, y: center.y })
     } else {
       const markerId = crypto.randomUUID()
-      // Link the tourniquet first so syncMarkerToMarch finds it and updates rather than duplicating
       updateTourniquet(id, { location: label, injuryId: markerId })
       addMarker({
         id: markerId, x: center.x, y: center.y, bodyRegion: region,

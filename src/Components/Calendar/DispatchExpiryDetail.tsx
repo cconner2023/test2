@@ -12,39 +12,9 @@ import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay'
 import { formatDtg } from '../../Utilities/propertyDates'
 
-/**
- * DispatchExpiryDetail — the calendar-side detail for a derived dispatch-expiry
- * entry (see useDispatchCalendarEvents). Those entries are synthesized from the
- * audit-log dispatch fold and never exist in the calendar store, so the normal
- * event detail/edit path can't resolve them; this pane resolves the underlying
- * `dispatch.opened` audit event by id instead and hands it to the SAME shared
- * record surface property uses (useRecordPreview):
- *  - read  → the record review body (exp date, odometer out, operator, TC, note, form)
- *  - edit  → the pre-filled dispatch form (exp date, odometer, operator + TC party
- *            pickers, scan/replace the dispatch form), whose Save commits through
- *            editPmcsEntry → updateAuditEvent.
- * Nothing is forked: editing the exp date here moves the derived calendar entry
- * because the entry is re-derived from the event on the `properties` bump.
- *
- * CHROME follows the calendar's event surfaces, not the property sheets it borrows
- * its body from — this is a calendar entry, so it must not read as a foreign panel:
- *  - read mode  → ellipsis (Edit · Delete) LEFT, Close RIGHT.
- *  - edit mode  → bare Back LEFT (exit edit, no save) + Save · Close RIGHT, the map
- *    FeatureEditor pattern the event form pane and Sheet both use. Delete is NOT
- *    duplicated here; it stays the read-mode ellipsis action.
- * There is no footer: the header owns every verb, and the dispatch form rides in the
- * edit card as a field (attachInBody) rather than a footer action.
- *
- * Hosted by CalendarPanel as a right-pane view (desktop) or inside the mobile
- * dispatch Sheet; it owns its own header row in both, since its read/edit mode is
- * internal. When the underlying event disappears (returned, or deleted) the entry it
- * stood for is gone too, so it closes itself.
- */
 
 interface DispatchExpiryDetailProps {
-  /** The `dispatch.opened` audit event the derived calendar entry stands for. */
   dispatchId: string
-  /** The vehicle location the dispatch is on (the derived entry's room_id). */
   subjectId: string
   clinicId: string
   onClose: () => void
@@ -59,18 +29,11 @@ export function DispatchExpiryDetail({
   const [event, setEvent] = useState<AuditEvent | null>(null)
   const [vehicleName, setVehicleName] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  // The record the edit form is bound to — a SNAPSHOT taken when Edit is pressed,
-  // so each press re-seeds the shared form (its seeding effect keys on the event
-  // identity) and an abandoned edit doesn't linger in the fields. Null = read mode.
   const [editTarget, setEditTarget] = useState<AuditEvent | null>(null)
   const propGen = useInvalidation('properties')
-  // The load effect closes the pane when the event is gone; keep onClose out of
-  // its dep list so a new parent callback identity can't re-run the fetch.
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
-  // The same subject-audit read every property history surface uses, narrowed to
-  // the one dispatch event this derived entry stands for.
   const { events: dispatchEvents, loading: auditLoading } = useSubjectAudit(subjectId, clinicId, {
     filter: DISPATCH_EVENT_TYPES,
   })
@@ -79,8 +42,6 @@ export function DispatchExpiryDetail({
     if (auditLoading) { setLoading(true); return }
     setLoading(false)
     const found = dispatchEvents.find((e) => e.id === dispatchId) ?? null
-    // No event = the dispatch was returned or deleted, so the derived calendar
-    // entry this pane opened from no longer exists.
     if (!found) { closeRef.current(); return }
     setEvent(found)
   }, [dispatchId, dispatchEvents, auditLoading])
@@ -100,9 +61,6 @@ export function DispatchExpiryDetail({
     return typeof exp === 'string' && exp ? `exp ${formatDtg(exp)}` : ''
   }, [event])
 
-  // The shared record surface, fed the live event in read mode and the snapshot while
-  // editing, so its Delete is reachable from the read-mode ellipsis too. Its footer
-  // slots go UNUSED — this pane's header owns Save, Edit and Delete.
   const record = useRecordPreview({
     event: editTarget ?? event,
     onClose: () => setEditTarget(null),
@@ -116,8 +74,6 @@ export function DispatchExpiryDetail({
 
   const editing = !!editTarget
 
-  // Read-mode ellipsis — the same two verbs the property record surface puts in its
-  // footer, as the menu items the calendar puts behind an ellipsis.
   const menuItems = event ? [
     { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => setEditTarget({ ...event }) },
     { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: record.requestDelete },
@@ -152,14 +108,10 @@ export function DispatchExpiryDetail({
         }
       />
 
-      {/* The edit form is a bare divide-y field stack (its inputs own their own
-          padding); the read body brings its own card padding. */}
       <div className={`flex-1 min-h-0 overflow-y-auto ${editing ? 'py-1' : ''}`}>
         {record.body}
       </div>
 
-      {/* Delete confirm — a descendant of the host surface, so it stacks above a
-          mobile Sheet via OverlayStackContext without explicit z plumbing. */}
       {record.confirm}
 
       <LoadingOverlay visible={loading || record.saving} className="rounded-xl" />

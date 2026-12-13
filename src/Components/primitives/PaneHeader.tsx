@@ -3,20 +3,12 @@ import { ChevronLeft } from 'lucide-react'
 import { TOUCH_HIT } from '@/Components/primitives/HeaderPill'
 
 interface PaneHeaderProps {
-    /** Primary label. Omit (with no eyebrow/subtitle) for a title-less row — an
-     *  edit mode whose body input owns the name, e.g. the map FeatureEditor. */
     title?: ReactNode
-    /** Above the title: a breadcrumb node, or a string rendered as dense caption text. */
     eyebrow?: ReactNode
-    /** Below the title, same caption treatment as a string eyebrow. */
     subtitle?: ReactNode
-    /** Renders a leading ChevronLeft that pops one layer. Omit for a root pane. */
     onBack?: () => void
     backLabel?: string
-    /** Between the back button and the title — a menu trigger or a lone action. */
     leading?: ReactNode
-    /** Right edge. Pass a `<HeaderPill>`; PaneHeader does not wrap it, so the
-     *  pill's own multi-child detection keeps working. */
     actions?: ReactNode
     className?: string
 }

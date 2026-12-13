@@ -156,7 +156,8 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
                         <EmptyState
                             variant="surface"
                             icon={<TextCursorInput className="w-6 h-6" />}
-                            title="No text templates exist yet. Tap to add one"
+                            title="No text templates"
+                            subtitle="Tap to add one"
                             onTap={startNew}
                             className="w-full py-16"
                         />
@@ -186,7 +187,7 @@ export const TextTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost } = 
                         title: viewing?.abbr ?? '',
                         headerLeft: <OverlayHeaderMenu items={viewing ? itemActions(viewing, false) : []} align="left" />,
                         render: () => viewing ? (
-                            <div className="px-4 pb-4 space-y-2">
+                            <div className="pb-4 space-y-2">
                                 <p className="text-sm text-primary whitespace-pre-wrap break-words rounded-xl bg-themewhite2 px-3 py-2.5">
                                     {expansionPreview(viewing)}
                                 </p>

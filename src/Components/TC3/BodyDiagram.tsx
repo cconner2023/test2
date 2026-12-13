@@ -22,7 +22,6 @@ import {
 import { ampCuts, cutForMarker } from './tc3Amputation'
 import { toLocalISOString } from '../../Utilities/dates'
 
-/* ── Constants ────────────────────────────────────────────────────────────── */
 
 const TYPE_ICON: Record<string, LucideIcon> = {
   injury: Crosshair,
@@ -32,27 +31,12 @@ const TYPE_ICON: Record<string, LucideIcon> = {
   fluid: Droplet,
 }
 
-/* ── Helpers ──────────────────────────────────────────────────────────────── */
 
 function nowISO16(): string {
   return toLocalISOString(new Date())
 }
 
-/* ── BodyDiagram ─────────────────────────────────────────────────────────── */
 
-/**
- * The figure IS the entry path for everything placed on a casualty — injuries,
- * treatments, IV/IO access, medications, fluids and blood products. There is no
- * interventions list any more.
- *
- * A tap on the body opens a context menu at the tap: type first (injury ·
- * treatment · intervention · medication · fluid/blood), then the specific item
- * one level in, where AnchoredMenu's own Back chevron already lets the medic step
- * back out to the type list. Picking an item places the pin and opens its detail
- * editor; the editor's leading chevron re-opens that same menu on the existing
- * pin, with the current item ticked — so what was placed there is always
- * changeable, not just removable.
- */
 interface BodyDiagramProps {
   editingMarkerId?: string | null
   onEditMarker?: (id: string | null) => void
@@ -69,19 +53,13 @@ export const BodyDiagram = memo(function BodyDiagram({
   const updateMarker = useTC3Store((s) => s.updateMarker)
   const removeMarker = useTC3Store((s) => s.removeMarker)
 
-  // Internal state fallback when not lifted
   const [internalEditing, setInternalEditing] = useState<string | null>(null)
   const editing = editingMarkerId !== undefined ? editingMarkerId : internalEditing
   const setEditing = onEditMarker ?? setInternalEditing
 
   const diagramRef = useRef<HTMLDivElement>(null)
-  // Where the pin (or the tap that will become one) sits on screen — the anchor
-  // the type/item menu opens from, kept so the editor's Back chevron can re-open
-  // the menu over the pin it belongs to.
   const anchorRef = useRef<DOMRect | null>(null)
 
-  // Open menu: `markerId` set = re-pick what an existing pin holds; unset = place
-  // a new pin at x/y.
   const [menu, setMenu] = useState<{ x: number; y: number; rect: DOMRect; markerId?: string } | null>(null)
 
   const editedMarker = editing ? markers.find(m => m.id === editing) ?? null : null
@@ -108,10 +86,6 @@ export const BodyDiagram = memo(function BodyDiagram({
     setEditing(null)
   }, [setEditing])
 
-  // Back out of the detail into the menu that placed it, anchored on the pin.
-  // The editor closes from HERE rather than through the surface's own
-  // close-then-act path: that one nulls the edited marker before the action runs,
-  // which would leave nothing to re-open the menu on.
   const handleBack = useCallback(() => {
     if (!editedMarker) return
     const rect = anchorRef.current
@@ -121,13 +95,6 @@ export const BodyDiagram = memo(function BodyDiagram({
     setEditing(null)
   }, [editedMarker, setEditing])
 
-  /**
-   * A fluid or blood product is given THROUGH an access, so the intervention pin
-   * is its placement: the product lands on the IV/IO nearest the tap, stacked
-   * above it, and carries that line's route. Tapping for a product when no line
-   * is in yet places the IV too — that is what actually happened, and both pins
-   * stay removable on their own.
-   */
   const resolveAccess = useCallback((x: number, y: number): { access: TC3Marker; created: TC3Marker | null } => {
     const cuts = ampCuts(markers)
     const lines = markers.filter(m => m.kind === 'intervention' && !cutForMarker(m, cuts))
@@ -194,16 +161,12 @@ export const BodyDiagram = memo(function BodyDiagram({
 
     return MARKER_TYPES.flatMap((group) => {
       const items = itemsForGroup(group.key, region)
-      // A type with nothing valid here (a tourniquet on the chest) is left out
-      // rather than shown dead.
       if (items.length === 0) return []
       return [{
         key: group.key,
         label: group.label,
         icon: TYPE_ICON[group.key],
         selected: currentGroup === group.key,
-        // Treatment rows lead with their MARCH letter, so one level reads as the
-        // card's own M · A · R · H order instead of needing a letter level.
         submenu: items.map((item) => ({
           key: item.id,
           label: [item.letter, item.label, item.sub].filter(Boolean).join(' · '),
@@ -239,7 +202,6 @@ export const BodyDiagram = memo(function BodyDiagram({
         />
       </div>
 
-      {/* First tap — type, then the specific item one level in (Back chevron). */}
       <AnchoredMenu
         isOpen={!!menu}
         anchorRect={menu?.rect ?? null}
@@ -249,7 +211,6 @@ export const BodyDiagram = memo(function BodyDiagram({
         onClose={() => setMenu(null)}
       />
 
-      {/* Marker editor — Sheet (mobile) / docked right pane (desktop) */}
       <TC3EditorSurface
         isOpen={!!editedMarker}
         onClose={handleDone}

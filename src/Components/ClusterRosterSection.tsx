@@ -1,32 +1,11 @@
-/**
- * ClusterRosterSection.tsx
- *
- * THE cluster roster surface — one card of sub-unit groups, where the group
- * header IS the sub-unit: tap it to rename or delete.
- *
- * SUPERSEDES SubClusterManager. That component managed sub-units in a card of
- * its own, which meant the roster rendered group headers while the thing that
- * creates/renames/deletes those very groups sat in a separate section below it
- * — the "sub-clusters and then a roster feels separated" complaint.
- *
- * Generic over the member type so both consumers share one surface:
- *   - Admin (AdminClinicDetail) — AdminUser rows via UserRow, dev-scoped RPCs.
- *   - Settings (ClinicPanel)    — ClinicMedic rows, own-clinic supervisor RPCs.
- *
- * Grouping is render-only, NOT an access boundary. See Utilities/subCluster.ts.
- * Per USR: no count indicators, no collapse, section cards carry no border,
- * and adds go through the ActionPill/ActionButton primitive — not a bespoke
- * circular button in the section header.
- */
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Trash2, Layers, MoreHorizontal } from 'lucide-react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Check, Trash2, Layers } from 'lucide-react'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { CardGroupBand } from '@/Components/primitives/Section'
@@ -35,10 +14,8 @@ import { HQ_BUCKET } from '../Utilities/subCluster'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import type { SubCluster } from '../lib/subClusterService'
 
-/** Group id for the headerless list used when a cluster defines no sub-units. */
 export const BARE_GROUP = '__bare__'
 
-/** A bucket appended after the structural groups — loans, pending, etc. */
 export interface ExtraRosterGroup<T> {
   id: string
   name: string
@@ -50,40 +27,25 @@ interface Group<T> {
   name: string
   items: T[]
   bare?: boolean
-  /** Non-null only for real sub-units — gates tap-to-edit on the header. */
   subUnit: SubCluster | null
 }
 
 interface ClusterRosterSectionProps<T> {
-  /** Section label. */
   title?: string
-  /** Sub-units of THIS cluster. Empty ⇒ one headerless list, no manage UI. */
   subUnits: SubCluster[]
-  /** Members whose home is this cluster. */
   members: T[]
   subUnitIdOf: (member: T) => string | null | undefined
-  /** Buckets appended after HQ / Unassigned. Memoize at the call site. */
   extraGroups?: ExtraRosterGroup<T>[]
-  /** groupId lets a caller vary the row (loan chips, per-bucket subtitle). */
   renderItem: (member: T, groupId: string) => ReactNode
-  /** All three required to enable management — omit any and the roster is
-   *  read-only (headers stop being tappable, no "New sub-unit" action). */
   onCreateSubUnit?: (name: string) => Promise<boolean>
   onRenameSubUnit?: (id: string, name: string) => Promise<boolean>
   onDeleteSubUnit?: (id: string) => Promise<boolean>
-  /** Extra menu entries beyond "New sub-unit" (e.g. Add member / Create user). */
   addActions?: ContextMenuItem[]
-  /** Wrapper for each group's rows — e.g. 'divide-y divide-tertiary/10'. */
   itemsClassName?: string
-  /** Card overrides (radius, padding). Card is borderless by default. */
   cardClassName?: string
-  /** Rendered inside the card, after the groups. */
   children?: ReactNode
-  /** Roster still fetching. With no members yet the card shows skeleton rows in
-   *  place of the groups, so the bare "No members assigned" line never flashes. */
   loading?: boolean
   emptyText?: string
-  /** Section wrapper spacing. Default 'mt-4'; a gap-laid parent passes ''. */
   className?: string
 }
 
@@ -105,8 +67,6 @@ export function ClusterRosterSection<T>({
   emptyText = 'No members assigned',
   className = 'mt-4',
 }: ClusterRosterSectionProps<T>) {
-  const pillRef = useRef<HTMLDivElement | null>(null)
-  const [menuRect, setMenuRect] = useState<DOMRect | null>(null)
   const [pane, setPane] = useState<{ mode: 'add' } | { mode: 'edit'; sc: SubCluster } | null>(null)
   const [pendingDelete, setPendingDelete] = useState<SubCluster | null>(null)
   const [draft, setDraft] = useState('')
@@ -114,13 +74,6 @@ export function ClusterRosterSection<T>({
 
   const canManage = !!(onCreateSubUnit && onRenameSubUnit && onDeleteSubUnit)
 
-  /**
-   * Named sub-units in fetch order — rendered EVEN WHEN EMPTY, because the
-   * division is structural and the header is the only place to rename or
-   * delete it. HQ / Unassigned only when it holds members. With no sub-units
-   * the roster is bare: a lone "HQ / Unassigned" header over the whole cluster
-   * is noise. Extras land last.
-   */
   const groups = useMemo<Group<T>[]>(() => {
     const out: Group<T>[] = []
     if (subUnits.length === 0) {
@@ -148,7 +101,6 @@ export function ClusterRosterSection<T>({
     return out
   }, [subUnits, members, subUnitIdOf, extraGroups])
 
-  // ── Sub-unit mutations ──────────────────────────────────────────────
   const saveAdd = async () => {
     const name = draft.trim()
     if (!name || busy || !onCreateSubUnit) return
@@ -178,7 +130,7 @@ export function ClusterRosterSection<T>({
   }
 
   const nameField = (onSave: () => void) => (
-    <div className="px-4 py-3">
+    <div className="py-3">
       <TextInput
         value={draft}
         onChange={setDraft}
@@ -190,11 +142,9 @@ export function ClusterRosterSection<T>({
 
   const openAdd = useCallback(() => {
     setDraft('')
-    setMenuRect(null)
     setPane({ mode: 'add' })
   }, [])
 
-  /** Tap a sub-unit header to rename/delete it — the header IS the sub-unit. */
   const openEdit = useCallback((sc: SubCluster) => {
     setDraft(sc.name)
     setPane({ mode: 'edit', sc })
@@ -243,33 +193,21 @@ export function ClusterRosterSection<T>({
     },
   }
 
-  /** Everything the section can add, behind one ellipsis. Caller actions are
-   *  wrapped so picking one dismisses the menu before it runs. */
   const menuItems = useMemo<ContextMenuItem[]>(() => {
     const items: ContextMenuItem[] = []
     if (canManage) items.push({ key: 'sub-unit', label: 'New sub-unit', icon: Layers, onAction: openAdd })
-    for (const a of addActions ?? []) {
-      items.push({ ...a, onAction: () => { setMenuRect(null); a.onAction?.() } })
-    }
+    for (const a of addActions ?? []) items.push(a)
     return items
   }, [canManage, addActions, openAdd])
 
   return (
     <section className={className}>
-      <div className="pb-2">
-        <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">{title}</p>
+      <div className="pb-2 flex items-center justify-between gap-2">
+        <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest truncate">{title}</p>
+        <SectionMenu items={menuItems} label={`${title} actions`} />
       </div>
 
-      {/* The pill rides the card's top edge, so it must be a SIBLING of the
-          card under this relative wrapper — the card's overflow-hidden would
-          otherwise clip the pill's negative translate (see ActionPill docs). */}
-      <div className="relative">
-        {/* `@container/roster` lets a caller's itemsClassName wrap rows into
-            columns by the card's own width (ClinicPanel at desktop width). */}
-        <div className={`relative @container/roster ${cardClassName}`}>
-          {/* NOTE: no blanket empty state. A cluster with sub-units but no
-              members must still render its group headers — they're the only
-              manage surface. */}
+      <div className={`relative @container/roster ${cardClassName}`}>
           {loading && members.length === 0 ? <SkeletonRows count={4} variant="text" /> : groups.map((g, idx) => {
             const rows = (
               <div className={itemsClassName}>
@@ -296,32 +234,7 @@ export function ClusterRosterSection<T>({
             )
           })}
           {children}
-        </div>
-
-        {/* ONE ellipsis, never a row of action buttons — everything the
-            section can add lives in its context menu. */}
-        {menuItems.length > 0 && (
-          <ActionPill
-            ref={pillRef}
-            shadow="sm"
-            placement="overlay"
-          >
-            <ActionButton
-              icon={MoreHorizontal}
-              label={`${title} actions`}
-              onClick={() => setMenuRect(pillRef.current?.getBoundingClientRect() ?? null)}
-            />
-          </ActionPill>
-        )}
       </div>
-
-      <AnchoredMenu
-        isOpen={!!menuRect}
-        anchorRect={menuRect}
-        layout="list"
-        items={menuItems}
-        onClose={() => setMenuRect(null)}
-      />
 
       <PaneStack
         isOpen={!!pane}

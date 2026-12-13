@@ -3,6 +3,7 @@ import { Check, Eraser } from 'lucide-react'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
+import { beginPointerDrag } from '@/Utilities/GestureUtils'
 
 interface SignaturePadProps {
   isOpen: boolean
@@ -74,33 +75,34 @@ export function SignaturePad({
     observerRef.current = obs
   }, [markInk, sizeCanvas])
 
-  const pos = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  const pos = (clientX: number, clientY: number) => {
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return { x: 0, y: 0 }
+    return { x: clientX - rect.left, y: clientY - rect.top }
   }
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const ctx = canvasRef.current?.getContext('2d')
     if (!ctx) return
-    e.currentTarget.setPointerCapture(e.pointerId)
     ctx.strokeStyle = getComputedStyle(e.currentTarget).getPropertyValue('--color-primary').trim() || 'currentColor'
     drawing.current = true
-    const { x, y } = pos(e)
+    const { x, y } = pos(e.clientX, e.clientY)
     ctx.beginPath()
     ctx.moveTo(x, y)
-  }, [])
-
-  const onPointerMove = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawing.current) return
-    const ctx = canvasRef.current?.getContext('2d')
-    if (!ctx) return
-    const { x, y } = pos(e)
-    ctx.lineTo(x, y)
-    ctx.stroke()
-    if (!inkRef.current) markInk(true)
+    beginPointerDrag(e, {
+      onMove: (cx, cy) => {
+        if (!drawing.current) return
+        const c = canvasRef.current?.getContext('2d')
+        if (!c) return
+        const p = pos(cx, cy)
+        c.lineTo(p.x, p.y)
+        c.stroke()
+        if (!inkRef.current) markInk(true)
+      },
+      onEnd: () => { drawing.current = false },
+      onCancel: () => { drawing.current = false },
+    })
   }, [markInk])
-
-  const endStroke = useCallback(() => { drawing.current = false }, [])
 
   const clear = useCallback(() => {
     const canvas = canvasRef.current
@@ -137,10 +139,6 @@ export function SignaturePad({
           ref={attachCanvas}
           className="block w-full h-44 touch-none cursor-crosshair"
           onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={endStroke}
-          onPointerLeave={endStroke}
-          onPointerCancel={endStroke}
         />
         <div className="pointer-events-none absolute left-4 right-4 bottom-6 border-b border-dashed border-tertiary/30" />
         {hasInk && (

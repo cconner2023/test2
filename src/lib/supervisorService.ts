@@ -12,7 +12,6 @@ import type { Json } from '../Types/database.types.generated'
 
 const logger = createLogger('SupervisorService')
 
-// ─── Types ─────────────────────────────────────────────────────────────────
 
 export interface SupervisorClinic {
   id: string
@@ -41,7 +40,6 @@ interface ClinicRow {
   encryption_key: string | null
 }
 
-// ─── Get My Clinics ────────────────────────────────────────────────────────
 
 export async function getSupervisorClinics(): Promise<ServiceResult<{ clinics: SupervisorClinic[] }>> {
   try {
@@ -68,7 +66,6 @@ export async function getSupervisorClinics(): Promise<ServiceResult<{ clinics: S
   }
 }
 
-// ─── Update Clinic ─────────────────────────────────────────────────────────
 
 export async function updateSupervisorClinic(
   clinicId: string,
@@ -101,16 +98,11 @@ export async function updateSupervisorClinic(
   }
 }
 
-// ─── List Clinic Members ───────────────────────────────────────────────────
 
-// Child-clinic roster read (ChildClinicRosterSheet), uncached and re-issued on
-// every sheet open. Short-TTL module cache + inflight dedup; add/remove-member
-// busts the entry so the roster reflects the supervisor's own change immediately.
 const CLINIC_MEMBERS_TTL_MS = 60_000
 const clinicMembersCache = new Map<string, { at: number; members: ClinicMember[] }>()
 const clinicMembersInflight = new Map<string, Promise<ServiceResult<{ members: ClinicMember[] }>>>()
 
-/** Drop a clinic's cached member roster after a membership mutation. */
 function bustClinicMembers(clinicId: string): void {
   clinicMembersCache.delete(clinicId)
   clinicMembersInflight.delete(clinicId)
@@ -145,7 +137,6 @@ export async function listClinicMembers(
   return p
 }
 
-// ─── Add Member ────────────────────────────────────────────────────────────
 
 export async function addClinicMember(
   clinicId: string,
@@ -166,7 +157,6 @@ export async function addClinicMember(
   }
 }
 
-// ─── Remove Member ─────────────────────────────────────────────────────────
 
 export async function removeClinicMember(
   clinicId: string,
@@ -187,7 +177,6 @@ export async function removeClinicMember(
   }
 }
 
-// ─── Find User by Email ────────────────────────────────────────────────────
 
 export interface UserLookupResult {
   found: boolean
@@ -215,7 +204,6 @@ export async function findUserByEmail(
   }
 }
 
-// ─── Create User ───────────────────────────────────────────────────────────
 
 export async function createClinicUser(userData: {
   clinicId: string
@@ -260,7 +248,6 @@ export async function createClinicUser(userData: {
   }
 }
 
-// ─── Reset Member Password ────────────────────────────────────────────────
 
 export async function supervisorResetUserPassword(
   userId: string,
@@ -283,14 +270,7 @@ export async function supervisorResetUserPassword(
   }
 }
 
-// ─── Update Member Login Email ────────────────────────────────────────────
 
-/**
- * Change a clinic member's login email. Supervisor surface — the server
- * (supervisor_update_user_email) gates on caller-supervises-target's-clinic,
- * mirroring supervisor_reset_password. Email lives in auth.users + identities,
- * not profiles, so the RPC updates both and preserves the confirmed state.
- */
 export async function supervisorUpdateUserEmail(
   userId: string,
   email: string,
@@ -312,7 +292,6 @@ export async function supervisorUpdateUserEmail(
   }
 }
 
-// ─── Disassociate Clinic ──────────────────────────────────────────────────
 
 export async function disassociateClinic(
   clinicId: string,
@@ -332,7 +311,6 @@ export async function disassociateClinic(
   }
 }
 
-// ─── Get Clinic Encryption Key ─────────────────────────────────────────────
 
 export async function getClinicEncryptionKey(
   clinicId: string
@@ -349,7 +327,6 @@ export async function getClinicEncryptionKey(
   }
 }
 
-// ─── Get Clinic Details (UICs + decrypted location) ───────────────────────
 
 export interface ClinicDetails {
   name: string | null
@@ -359,17 +336,10 @@ export interface ClinicDetails {
   associatedClinicIds: string[]
 }
 
-// SupervisorDrawer calls getClinicDetails for the home clinic AND every nearby/
-// associated clinic on each open (ClinicPanel + MapOverlayPanel repeat it), so a
-// single open fans out into N single-row clinics GETs, re-issued on every reopen.
-// A short-TTL module cache (mirrors useLoanClinicContent's Map) dedups the fan-out
-// within a session and across quick reopens; supervisor edits bust the entry so a
-// self-edit reads fresh. Cross-supervisor edits converge within the TTL.
 const CLINIC_DETAILS_TTL_MS = 60_000
 const clinicDetailsCache = new Map<string, { at: number; data: ClinicDetails }>()
 const clinicDetailsInflight = new Map<string, Promise<ClinicDetails>>()
 
-/** Drop a clinic's cached details after a mutation so the next read is fresh. */
 export function bustClinicDetails(clinicId: string): void {
   clinicDetailsCache.delete(clinicId)
   clinicDetailsInflight.delete(clinicId)
@@ -409,8 +379,6 @@ export async function getClinicDetails(
         location_id: (data as { location_id?: string | null }).location_id ?? null,
         associatedClinicIds: data.associated_clinic_ids ?? [],
       }
-      // Only cache a real row — leave the empty/error fallback uncached so a
-      // transient failure retries on the next read.
       clinicDetailsCache.set(clinicId, { at: Date.now(), data: details })
       return details
     } catch {
@@ -423,7 +391,6 @@ export async function getClinicDetails(
   return p
 }
 
-// ─── Update Clinic Location ID (dedicated RPC) ─────────────────────────────
 
 export async function updateSupervisorClinicLocationId(
   clinicId: string,
@@ -444,7 +411,6 @@ export async function updateSupervisorClinicLocationId(
 }
 
 
-// ─── Co-located clusters (same canonical location, not yet associated) ──────
 
 export interface ColocatedClinic {
   clinicId: string
@@ -453,12 +419,6 @@ export interface ColocatedClinic {
   memberCount: number
 }
 
-/**
- * Clusters that share this cluster's canonical location_id but are NOT already
- * associated (nor the cluster itself). Powers the post-move "suggest a nearby
- * cluster" banner. Read-only discovery — associating still goes through the
- * invite-code exchange (co-location is not consent).
- */
 export async function listColocatedClinics(
   clinicId: string,
 ): Promise<ServiceResult<{ clinics: ColocatedClinic[] }>> {
@@ -488,7 +448,6 @@ export async function listColocatedClinics(
 }
 
 
-// ─── Update Clinic Calendar Category Colors (dedicated RPC) ────────────────
 
 export async function updateSupervisorClinicCalendarColors(
   clinicId: string,
@@ -507,7 +466,6 @@ export async function updateSupervisorClinicCalendarColors(
   }
 }
 
-// ─── Get Member Profile (for inline editing) ─────────────────────────────
 
 export interface MemberProfileData {
   firstName: string | null
@@ -518,7 +476,6 @@ export interface MemberProfileData {
   rank: string | null
   uic: string | null
   roles: string[]
-  /** Login email — joined from auth.users by the RPC (not stored on profiles). */
   email?: string | null
   homeClinicId?: string | null
   homeClinicName?: string | null
@@ -568,7 +525,6 @@ export async function getMemberProfile(
   }
 }
 
-// ─── Update Member Profile ────────────────────────────────────────────────
 
 export async function updateMemberProfile(
   userId: string,
@@ -621,19 +577,7 @@ export async function setMemberRoles(
   }
 }
 
-// ─── Loan / Transfer / Remove Soldier ─────────────────────────────────────
-//
-// Three supervisor actions on a single soldier. Authorization on the server is
-// either (a) supervisor of the relevant clinic, or (b) possession of the target
-// clinic's invite code — mirroring how clinic-to-clinic association works.
-//
-// The migration adds three RPCs; this file defines the client contract.
 
-/**
- * Loan a soldier to another clinic (sets `surrogate_clinic_id`).
- * Auth: supervisor of the soldier's home clinic, plus a valid invite code for
- * the target clinic (skipped server-side if the caller already supervises it).
- */
 export async function loanSoldierToClinic(
   userId: string,
   targetClinicCode: string,
@@ -651,12 +595,6 @@ export async function loanSoldierToClinic(
   }
 }
 
-/**
- * Loan a soldier to a clinic that already has an accepted association with
- * the soldier's home clinic. Bypasses the invite-code requirement since the
- * two clinics are already linked. Use this for the multi-select Loans UI
- * when adding from the associated-clinics list.
- */
 export async function loanSoldierToAssociatedClinic(
   userId: string,
   targetClinicId: string,
@@ -674,11 +612,6 @@ export async function loanSoldierToAssociatedClinic(
   }
 }
 
-/**
- * Transfer a soldier to another clinic (moves `clinic_id`, clears any surrogate).
- * Auth: supervisor of the soldier's home clinic, plus a valid invite code for
- * the target clinic.
- */
 export async function transferSoldierToClinic(
   userId: string,
   targetClinicCode: string,
@@ -696,10 +629,6 @@ export async function transferSoldierToClinic(
   }
 }
 
-/**
- * Recall a soldier from a single loan-target clinic. Auth: supervisor of either
- * the soldier's home clinic or the loan-target clinic (server-resolved).
- */
 export async function endLoanFromClinic(
   userId: string,
   clinicId: string,
@@ -717,11 +646,6 @@ export async function endLoanFromClinic(
   }
 }
 
-/**
- * Recall a soldier from every active loan in one call. Auth: supervisor of
- * the soldier's home clinic (loan-side callers should use endLoanFromClinic
- * per-clinic).
- */
 export async function endAllLoans(
   userId: string,
 ): Promise<ServiceResult> {
@@ -737,13 +661,6 @@ export async function endAllLoans(
   }
 }
 
-/**
- * Context-aware removal:
- *  - soldier loaned out from caller's clinic → clears surrogate (recall).
- *  - soldier loaned into caller's clinic    → clears surrogate (end loan).
- *  - soldier in caller's clinic, no loan    → clears `clinic_id` (eject).
- * Server resolves which side the caller is on.
- */
 export async function removeSoldierFromClinic(
   userId: string,
 ): Promise<ServiceResult> {
@@ -759,14 +676,12 @@ export async function removeSoldierFromClinic(
   }
 }
 
-// ─── Get Clinic Note Content ──────────────────────────────────────────────
 
 export interface ClinicNoteContent {
   textExpanders: TextExpander[]
   planOrderTags: PlanOrderTags | null
   planInstructionTags: string[]
   planOrderSets: PlanOrderSet[]
-  /** Clinic display name — used to label provenance when merging multiple clinics. */
   clinicName?: string
 }
 
@@ -795,7 +710,6 @@ export async function getClinicNoteContent(
   }
 }
 
-// ─── Update Clinic Note Content ───────────────────────────────────────────
 
 export async function updateClinicNoteContent(
   clinicId: string,

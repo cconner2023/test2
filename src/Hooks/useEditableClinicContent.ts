@@ -1,13 +1,3 @@
-/**
- * Per-cluster editor for clinic-scoped note content (text expanders, plan tags,
- * order sets). Supervisors with surrogate clinics can edit content for any
- * cluster they're attached to — this hook abstracts whether the target is the
- * home clinic (cached in useAuthStore) or a surrogate (fetched on demand).
- *
- * Home writes also patch useAuthStore so the rest of the app picks them up.
- * Surrogate writes stay local — the editing user's runtime caches remain
- * pinned to their home clinic.
- */
 
 import { useState, useEffect, useCallback } from 'react'
 import { useAuthStore } from '../stores/useAuthStore'

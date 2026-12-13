@@ -1,9 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 
-/**
- * Shared mount/unmount animation + mobile drag-to-dismiss logic
- * used by PickerInput, DatePickerInput, ConfirmDialog, and MultiPickerInput.
- */
 export function useOverlay(visible: boolean, onCloseComplete?: () => void) {
   const [mounted, setMounted] = useState(false)
   const [open, setOpen] = useState(false)

@@ -22,18 +22,14 @@ export default function PasswordResetOverlay() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  // Per-session dismiss. The pending flag is PERSISTED, so dismissing only defers
-  // — the overlay re-appears on the next app open until the user actually resets.
   const [dismissed, setDismissed] = useState(false)
 
-  // Reset transient field + dismiss state whenever a fresh recovery flow opens.
   useEffect(() => {
     if (isPasswordRecovery) {
       setPassword(''); setConfirm(''); setError(null); setSuccess(false); setDismissed(false)
     }
   }, [isPasswordRecovery])
 
-  // Min-length floor only; same-as-previous is allowed (key + email is the proof).
   const isValid = password.length >= 12 && password === confirm
 
   const handleSubmit = async () => {
@@ -58,18 +54,12 @@ export default function PasswordResetOverlay() {
         await vaultKeyP
       }
 
-      // Re-derive the backup key from the new password (mirrors SetPasswordScreen).
       await deriveAndStoreBackupKey(password, user.id)
       if (useAuthStore.getState().deviceRole === 'primary') {
         createBackup(user.id).catch(() => {})
       }
     }
 
-    // Offline verification reads a locally stored hash that only signIn and
-    // PasswordLockScreen ever wrote, so without this the device keeps accepting
-    // the OLD password offline and rejecting the new one. Clearing the PIN lock
-    // matters for the same reason: its only escape is a password check against
-    // that hash.
     await storePasswordHash(password).catch(() => {})
     clearPinPermanentLock()
     resetLockout()
@@ -78,18 +68,12 @@ export default function PasswordResetOverlay() {
     setSuccess(true)
     setPassword(''); setConfirm('')
     useAuthStore.getState().refreshProfile()
-    // Keep the recovery flag set through the success view so the (recovery-
-    // suppressed) acknowledgment gate doesn't pop over it; clear both — the
-    // persisted flag and the in-memory state — once it auto-closes.
     setTimeout(() => {
       setSuccess(false)
       setPasswordRecovery(false)
     }, 1600)
   }
 
-  // Behind a lock this overlay is invisible anyway, and its success timer would
-  // clear the recovery flag out from under RecoveryPasswordSetScreen, which owns
-  // that case. See LockGate.
   const isOpen = ((isPasswordRecovery && !dismissed) || success) && !!user && !lockActive
 
   return (

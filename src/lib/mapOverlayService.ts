@@ -1,10 +1,3 @@
-/**
- * Map overlay service — local read helpers.
- *
- * Overlays propagate over the clinic Signal vault now (see useMapOverlayWrite
- * / useMapOverlayVault); the offline sync queue is no longer used. This file
- * keeps the read helpers UI components already depend on.
- */
 
 import { getLocalMapOverlays, getLocalMapOverlay } from './offlineDb'
 import type { LocalMapOverlay } from '../Types/MapOverlayTypes'

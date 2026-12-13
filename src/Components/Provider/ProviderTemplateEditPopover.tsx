@@ -126,7 +126,7 @@ export function useProviderTemplateEditorScreens({
     const planLineCount = planText.trim() ? planText.split('\n').filter(l => l.trim()).length : 0;
 
     const peNavRef = useRef<StackNav | null>(null);
-    const { screens: pePaneScreens, reorder: reorderPe } = usePEPaneScreens({
+    const { screens: pePaneScreens, reorder: reorderPe, toggleSystem: togglePeSystem } = usePEPaneScreens({
         peState,
         selectedBlockKeys: peBlockKeys,
         onPeStateChange: setPeState,
@@ -198,14 +198,13 @@ export function useProviderTemplateEditorScreens({
                     <PECenter
                         selectedBlockKeys={peBlockKeys}
                         items={peState?.items ?? {}}
-                        onOpenSelector={() => nav.push('tmpl-s-pe')}
+                        onToggleSystem={togglePeSystem}
                         onOpenBlock={(blockKey) => nav.push('tmpl-s-pe-block', { blockKey })}
                         onReorder={reorderPe}
                     />
                 );
             },
         },
-        'tmpl-s-pe': { ...pePaneScreens['tmpl-s-pe'], maxWidth: 560 },
         'tmpl-s-pe-block': { ...pePaneScreens['tmpl-s-pe-block'], maxWidth: 560 },
         plan: {
             ...planPaneScreens['s-plan'],

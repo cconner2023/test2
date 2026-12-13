@@ -14,19 +14,11 @@ import { useMessagesContext } from '../../Hooks/MessagesContext'
 
 export interface FeedbackDetailProps {
   feedback: FeedbackRow
-  /** Return to the list / close the detail pane after delete. */
   onClose: () => void
-  /** Dev-only — opens the full system-conversation thread with the feedback author. */
   onOpenConversation?: (peerId: string) => void
-  /** Publish header actions (ellipsis extras) so the drawer renders them. */
   onHeaderActions?: (node: ReactNode | null) => void
 }
 
-/**
- * Feedback detail — the user-feedback read-out (rating + free-text sections),
- * rendered in the admin drawer's detail pane / Sheet. Actions (Email author,
- * Message author, Delete) live in the header ellipsis.
- */
 export function FeedbackDetail({ feedback, onClose, onOpenConversation, onHeaderActions }: FeedbackDetailProps) {
   const gen = useInvalidation('users')
   const [email, setEmail] = useState<string | null>(null)
@@ -36,7 +28,6 @@ export function FeedbackDetail({ feedback, onClose, onOpenConversation, onHeader
   const [imageUrls, setImageUrls] = useState<string[]>([])
   const messagesCtx = useMessagesContext()
 
-  // Decrypt attached images (dev-only via bucket RLS) into object URLs for display.
   useEffect(() => {
     const attachments = feedback.attachments
     if (!attachments?.length) { setImageUrls([]); return }
@@ -120,7 +111,7 @@ export function FeedbackDetail({ feedback, onClose, onOpenConversation, onHeader
     <div className={processing ? 'opacity-50 pointer-events-none' : undefined}>
       {error && <div className="pb-3"><ErrorDisplay message={error} /></div>}
 
-      <div className="rounded-2xl bg-themewhite2 px-4 py-3 space-y-3">
+      <div className="py-3 space-y-3">
         <p className="text-sm font-medium text-primary">{feedback.display_name || 'Anonymous'}</p>
 
         {stars && (

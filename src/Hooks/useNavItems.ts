@@ -40,8 +40,6 @@ export function useNavItems(): UseNavItemsReturn {
   }), [isAuthenticated, isSupervisorRole, isDevRole])
 
   const gatedItems = useMemo(
-    // Beta items are dev-role only until released (drop `stage` to release); a
-    // `gate` hands the decision to featureGate (pilot clusters).
     () => menuData.filter(item => accessChecks[item.access ?? 'public'] && (
       item.stage !== 'beta'
       || (item.gate ? canSeeFeature(item.gate, { isDevRole, clinicId: supervisingClinicId ?? clinicId }) : isDevRole)

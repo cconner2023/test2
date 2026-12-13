@@ -1,14 +1,3 @@
-/**
- * MBTiles import — main-thread orchestrator.
- *
- * Drives src/workers/mbtilesImport.worker.ts: spawns the worker, posts the
- * file's ArrayBuffer, receives streamed tile messages, writes each blob to
- * the importedBasemapTiles IDB store, persists meta on completion, and
- * registers a TileSource so the user can immediately switch the basemap.
- *
- * Cancellable: the returned controller supports abort() which terminates
- * the worker and rolls back partial state.
- */
 
 import { getDb, type ImportedBasemapMeta } from '../offlineDb'
 import { mimeForFormat, type MbtilesWorkerMessage, type MBTilesMeta } from './mbtilesShared'
@@ -47,8 +36,6 @@ export function importMBTiles(
 
     const db = await getDb()
 
-    // Worker construction — Vite resolves the URL at build time so this
-    // bundles correctly under both dev and production PWA builds.
     worker = new Worker(new URL('../../workers/mbtilesImport.worker.ts', import.meta.url), {
       type: 'module',
     })
@@ -65,7 +52,6 @@ export function importMBTiles(
       const cleanup = () => { worker?.terminate(); worker = null }
 
       const rollback = async () => {
-        // Best-effort purge of partially-written tiles.
         try {
           const tx = db.transaction('importedBasemapTiles', 'readwrite')
           let cur = await tx.store.openCursor()
@@ -74,7 +60,7 @@ export function importMBTiles(
             cur = await cur.continue()
           }
           await tx.done
-        } catch { /* swallow */ }
+        } catch { }
       }
 
       worker!.onerror = async (e) => {
@@ -176,11 +162,6 @@ export function importMBTiles(
   }
 }
 
-/**
- * Construct a TileSource for an imported basemap. The url() is a placeholder
- * (renderer prefers getBlob), but kept truthy so any code path that accesses
- * it doesn't throw.
- */
 export function buildImportedSource(meta: ImportedBasemapMeta): TileSource {
   return {
     id: meta.sourceId,
@@ -198,7 +179,6 @@ export function buildImportedSource(meta: ImportedBasemapMeta): TileSource {
     maxZoom: meta.maxZoom,
     cacheZoomMin: meta.minZoom,
     cacheZoomMax: meta.maxZoom,
-    // Imported basemaps already live in IDB — bulk-cache flow is a no-op.
     policy: { allowBulkCache: false },
     category: meta.format === 'mbtiles' ? 'imagery' : 'topo',
     description: meta.format === 'mbtiles' ? 'Imported MBTiles map' : 'Imported map',
@@ -206,7 +186,6 @@ export function buildImportedSource(meta: ImportedBasemapMeta): TileSource {
   }
 }
 
-/** Read-only metadata access for UI lists + boot-time registration. */
 export async function listImportedBasemaps(): Promise<ImportedBasemapMeta[]> {
   try {
     const db = await getDb()
@@ -214,16 +193,12 @@ export async function listImportedBasemaps(): Promise<ImportedBasemapMeta[]> {
   } catch { return [] }
 }
 
-/** Register every persisted imported basemap. Called once on map open so
- *  the user finds their imported sources in the basemap selector. */
 export async function registerAllImportedBasemaps(): Promise<void> {
   for (const meta of await listImportedBasemaps()) {
     registerTileSource(buildImportedSource(meta))
   }
 }
 
-/** Remove an imported basemap entirely — its meta and every tile blob.
- *  The TileSource lingers in TILE_SOURCES until next reload (low cost). */
 export async function deleteImportedBasemap(sourceId: string): Promise<void> {
   try {
     const db = await getDb()
@@ -236,5 +211,5 @@ export async function deleteImportedBasemap(sourceId: string): Promise<void> {
       cur = await cur.continue()
     }
     await tx.done
-  } catch { /* idempotent */ }
+  } catch { }
 }

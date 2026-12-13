@@ -1,14 +1,9 @@
-// Unit tests for peCodec v8 encode/decode roundtrips
-// Tests encodePEState / decodePEState / renderPEStateToText directly from PEState.
 
 import { describe, it, expect } from 'vitest';
 import { encodePEState, decodePEState, renderPEStateToText, peStateHasContent } from '../peCodec';
 import { MASTER_BLOCK_LIBRARY, getBlocksForFocusedExam } from '../../Data/PhysicalExamData';
 import type { PEState, PEItemState } from '../../Types/PETypes';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeState(overrides: Partial<PEState> = {}): PEState {
     return {
@@ -23,13 +18,11 @@ function makeState(overrides: Partial<PEState> = {}): PEState {
     };
 }
 
-/** Encode then decode back to PEState. */
 function roundtrip(state: PEState, symptomCode = 'A-1'): PEState | null {
     const encoded = encodePEState(state, symptomCode);
     return decodePEState(encoded, symptomCode);
 }
 
-/** Build default "all normal" item for a block key. */
 function normalItem(blockKey: string): PEItemState {
     const block = MASTER_BLOCK_LIBRARY[blockKey];
     return {
@@ -40,14 +33,10 @@ function normalItem(blockKey: string): PEItemState {
     };
 }
 
-/** Get canonical block keys for a focused exam. */
 function canonicalKeys(cat: PEState['categoryLetter'], code: string): string[] {
     return getBlocksForFocusedExam(cat, code).blocks.map(b => b.key);
 }
 
-// ---------------------------------------------------------------------------
-// 1. Format detection
-// ---------------------------------------------------------------------------
 
 describe('v9 format detection', () => {
     it('encoded string starts with "9:" for any category', () => {
@@ -65,9 +54,6 @@ describe('v9 format detection', () => {
 
 });
 
-// ---------------------------------------------------------------------------
-// 2. All normal → empty PE body
-// ---------------------------------------------------------------------------
 
 describe('All normal encoding', () => {
     it('all-normal examined exam writes an explicit marker per block', () => {
@@ -78,7 +64,6 @@ describe('All normal encoding', () => {
         const state = makeState({ items });
         const encoded = encodePEState(state, 'A-1');
         const sections = encoded.split('~');
-        // v9: examined-normal blocks are recorded, so the body is NOT empty.
         expect(sections[1]).not.toBe('');
     });
 
@@ -97,8 +82,6 @@ describe('All normal encoding', () => {
     });
 
     it('empty (nothing examined) state decodes to no materialized blocks', () => {
-        // v9 core fix: a barcode carrying no examined systems must NOT invent
-        // "all normal" blocks — the decoded note stays in sync with the live note.
         const state = makeState();
         const decoded = roundtrip(state)!;
         expect(decoded).not.toBeNull();
@@ -106,8 +89,6 @@ describe('All normal encoding', () => {
     });
 
     it('not-examined template systems are omitted on decode', () => {
-        // gen examined-normal, cv examined-abnormal, pulm present in the template
-        // but never examined → must not come back as Normal.
         const state = makeState({
             mode: 'template',
             blockKeys: ['gen', 'cv', 'pulm'],
@@ -119,7 +100,6 @@ describe('All normal encoding', () => {
                     selectedAbnormals: ['tachycardia'],
                     findings: '',
                 },
-                // pulm intentionally absent — not examined
             },
         });
         const decoded = roundtrip(state)!;
@@ -129,9 +109,6 @@ describe('All normal encoding', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 3. Vitals roundtrip
-// ---------------------------------------------------------------------------
 
 describe('Vitals roundtrip', () => {
     it('preserves all vital sign fields', () => {
@@ -157,9 +134,6 @@ describe('Vitals roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 4. Category letter and laterality
-// ---------------------------------------------------------------------------
 
 describe('Category and laterality roundtrip', () => {
     it('preserves category letter', () => {
@@ -193,9 +167,6 @@ describe('Category and laterality roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 5. Abnormal items
-// ---------------------------------------------------------------------------
 
 describe('Abnormal item roundtrip', () => {
     it('single abnormal on gen block preserved', () => {
@@ -250,9 +221,6 @@ describe('Abnormal item roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 6. Free text
-// ---------------------------------------------------------------------------
 
 describe('Free text roundtrip', () => {
     it('block-level free text preserved', () => {
@@ -287,9 +255,6 @@ describe('Free text roundtrip', () => {
 
 });
 
-// ---------------------------------------------------------------------------
-// 7. Additional findings
-// ---------------------------------------------------------------------------
 
 describe('Additional findings roundtrip', () => {
     it('additional field preserved', () => {
@@ -304,13 +269,9 @@ describe('Additional findings roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 8. Partial exam
-// ---------------------------------------------------------------------------
 
 describe('Partial exam roundtrip', () => {
     it('block with only baseline findings assessed uses partial syntax', () => {
-        // gen has 8 findings total, 3 baseline. Set only baseline + one abnormal.
         const state = makeState({
             items: {
                 gen: {
@@ -322,7 +283,6 @@ describe('Partial exam roundtrip', () => {
             },
         });
         const encoded = encodePEState(state, 'A-1');
-        // Should contain [ ] partial syntax since only 3 of 8 findings assessed
         expect(encoded).toMatch(/\[.*?\]/);
 
         const decoded = decodePEState(encoded, 'A-1')!;
@@ -331,14 +291,10 @@ describe('Partial exam roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 9. Block reorder
-// ---------------------------------------------------------------------------
 
 describe('Block reorder roundtrip', () => {
     it('custom blockOrder preserved via !{indices} prefix', () => {
         const keys = canonicalKeys('A', 'A-1');
-        // Reverse first 4 blocks
         const reordered = [keys[3], keys[2], keys[1], keys[0], ...keys.slice(4)];
         const state = makeState({ blockOrder: reordered });
         const encoded = encodePEState(state, 'A-1');
@@ -349,9 +305,6 @@ describe('Block reorder roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 10. Template mode
-// ---------------------------------------------------------------------------
 
 describe('Template mode roundtrip', () => {
     it('preserves template mode with block keys', () => {
@@ -393,9 +346,6 @@ describe('Template mode roundtrip', () => {
     });
 });
 
-// ---------------------------------------------------------------------------
-// 11. Size comparison
-// ---------------------------------------------------------------------------
 
 describe('v9 size efficiency', () => {
     it('all-normal exam stays far shorter than its rendered text', () => {
@@ -405,15 +355,10 @@ describe('v9 size efficiency', () => {
 
         const state = makeState({ items });
         const encoded = encodePEState(state, 'A-1');
-        // v9 records a compact "{idx}:" marker per examined-normal block — much
-        // smaller than the full rendered exam text, even if no longer empty.
         expect(encoded.length).toBeLessThan(renderPEStateToText(state).length);
     });
 });
 
-// ---------------------------------------------------------------------------
-// 12. renderPEStateToText
-// ---------------------------------------------------------------------------
 
 describe('renderPEStateToText', () => {
     it('renders normal block with normal text', () => {

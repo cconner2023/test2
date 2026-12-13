@@ -12,7 +12,6 @@ export function StackBody({ screenKey, dir, children }: { screenKey: string; dir
     apply()
     const ro = new ResizeObserver(apply)
     ro.observe(inner)
-    // Slide + fade the new screen's content in from the nav direction.
     inner.animate(
       [
         { opacity: 0, transform: `translateX(${dir * 14}px)` },

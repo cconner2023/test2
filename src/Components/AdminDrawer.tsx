@@ -1,14 +1,19 @@
 import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { X, Plus, Settings, Inbox, Network, MapPin, MessageCircleQuestion, UserPlus, Building2, type LucideIcon } from 'lucide-react'
+import { X, Plus, Inbox, Network, MapPin, MessageCircleQuestion, UserPlus, Building2, type LucideIcon, User } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { PaneCard } from '@/Components/primitives/PaneCard'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, type PaneHost } from '@/Components/primitives/paneHost'
-import { MobileSearchPill } from '@/Components/primitives/MobileSearchPill'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
+import { useStack } from '@/Components/primitives/useStack'
+import { StackSheet, StackBodyPad, paneFooter } from '@/Components/primitives/PaneStack'
+import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
+import { StackNavContext, type StackNav, type StackScreen } from '@/Components/stackNav'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { useSwipeBack } from '../Hooks/useSwipeBack'
@@ -38,7 +43,6 @@ import { AdminSystemConversationView } from './Admin/AdminSystemConversationView
 import { RequestDetail } from './Admin/RequestDetail'
 import { FeedbackDetail } from './Admin/FeedbackDetail'
 import { SuggestionDetail } from './Admin/SuggestionDetail'
-import { AdminMobileSheet } from './Admin/AdminMobileSheet'
 import { AdminPeopleTable, AdminPeopleFilterPanel, RailGroupLabel, EMPTY_PEOPLE_FILTER, type PeopleFilter } from './Admin/AdminPeopleTable'
 import type { AdminUser, AdminClinic, AdminLocation } from '../lib/adminService'
 import type { AccountRequest } from '../lib/accountRequestService'
@@ -49,57 +53,40 @@ import type { SearchResultType } from '../Types/CatTypes'
 const logger = createLogger('AdminSystemInbox')
 
 
-type Section = 'directory' | 'inbox' | 'locations' | 'votes'
+type Section = 'directory' | 'inbox'
 
 const SECTIONS: { id: Section; title: string; icon: LucideIcon; search?: string }[] = [
     { id: 'directory', title: 'Directory', icon: Network, search: 'Search clusters and users...' },
     { id: 'inbox', title: 'Inbox', icon: Inbox, search: 'Search inbox...' },
-    { id: 'locations', title: 'Locations', icon: MapPin, search: 'Search locations...' },
-    { id: 'votes', title: 'Votes', icon: MessageCircleQuestion },
 ]
 
-type Detail =
-    | { kind: 'user'; user: AdminUser | null; edit?: boolean; prefillClinicId?: string | null }
-    | { kind: 'clinic'; clinic: AdminClinic | null; edit?: boolean; prefill?: ClusterCreatePrefill | null }
-    | { kind: 'location'; location: AdminLocation | null }
-    | { kind: 'request'; request: AccountRequest }
-    | { kind: 'feedback'; feedback: FeedbackRow }
-    | { kind: 'suggestion'; suggestion: FeatureVoteSuggestion }
-    | { kind: 'thread'; peerId: string }
+type UserParams = { user: AdminUser | null; edit?: boolean; prefillClinicId?: string | null }
+type ClinicParams = { clinic: AdminClinic | null; edit?: boolean; prefill?: ClusterCreatePrefill | null }
+type LocationParams = { location: AdminLocation | null }
 
-const TRAIL_MAX = 3
+type Root =
+    | { key: 'user'; params: UserParams }
+    | { key: 'clinic'; params: ClinicParams }
+    | { key: 'location'; params: LocationParams }
+    | { key: 'request'; params: { request: AccountRequest } }
+    | { key: 'feedback'; params: { feedback: FeedbackRow } }
+    | { key: 'suggestion'; params: { suggestion: FeatureVoteSuggestion } }
+    | { key: 'locations'; params?: undefined }
+    | { key: 'votes'; params?: undefined }
 
 const DETAIL_W = 420
 
-function detailKey(d: Detail): string {
-    switch (d.kind) {
-        case 'user': return `user:${d.user?.id ?? 'new'}`
-        case 'clinic': return `clinic:${d.clinic?.id ?? 'new'}`
-        case 'location': return `location:${d.location?.id ?? 'new'}`
-        case 'request': return `req-${d.request.id}`
-        case 'feedback': return `fb-${d.feedback.id}`
-        case 'suggestion': return `sug-${d.suggestion.id}`
-        case 'thread': return `sys-${d.peerId}`
+function rootIdent(r: Root): string {
+    switch (r.key) {
+        case 'user': return `user:${r.params.user?.id ?? 'new'}`
+        case 'clinic': return `clinic:${r.params.clinic?.id ?? 'new'}`
+        case 'location': return `location:${r.params.location?.id ?? 'new'}`
+        case 'request': return `req-${r.params.request.id}`
+        case 'feedback': return `fb-${r.params.feedback.id}`
+        case 'suggestion': return `sug-${r.params.suggestion.id}`
+        default: return r.key
     }
 }
-
-function detailTitle(d: Detail, peerName: (id: string) => string): string {
-    switch (d.kind) {
-        case 'user': return d.user ? [d.user.first_name, d.user.last_name].filter(Boolean).join(' ') || 'User' : 'New user'
-        case 'clinic': return d.clinic?.name || 'New cluster'
-        case 'location': return d.location?.display_name || 'New location'
-        case 'request':
-            return d.request.request_type === 'support' ? 'Support request'
-                : 'Approve request'
-        case 'feedback': return 'User feedback'
-        case 'suggestion': return 'Feature suggestion'
-        case 'thread': return peerName(d.peerId)
-    }
-}
-
-const paneKey = (d: Detail) => detailKey(d) + ((d.kind === 'user' || d.kind === 'clinic') && d.edit ? ':edit' : '')
-
-const settled = (d: Detail): Detail => (d.kind === 'user' || d.kind === 'clinic' ? { ...d, edit: false } : d)
 
 function userFromRequest(id: string, r: AccountRequest, roles: string[], clinicId: string | null): AdminUser {
     return {
@@ -125,19 +112,19 @@ function userFromRequest(id: string, r: AccountRequest, roles: string[], clinicI
     }
 }
 
-async function resolveTarget(target: AdminDrawerTarget): Promise<Detail | null> {
+async function resolveTarget(target: AdminDrawerTarget): Promise<Root | null> {
     switch (target.kind) {
         case 'user': {
             const user = (await listAllUsers()).find(u => u.id === target.id)
-            return user ? { kind: 'user', user } : null
+            return user ? { key: 'user', params: { user } } : null
         }
         case 'clinic': {
             const clinic = (await listClinics()).find(c => c.id === target.id)
-            return clinic ? { kind: 'clinic', clinic } : null
+            return clinic ? { key: 'clinic', params: { clinic } } : null
         }
         case 'location': {
             const location = (await listLocations()).find(l => l.id === target.id)
-            return location ? { kind: 'location', location } : null
+            return location ? { key: 'location', params: { location } } : null
         }
     }
 }
@@ -185,18 +172,19 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
 
     const [section, setSection] = useState<Section>('directory')
     const [queries, setQueries] = useState<Partial<Record<Section, string>>>({})
-    const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
-    const [detail, setDetail] = useState<Detail | null>(null)
-    const [trail, setTrail] = useState<Detail[]>([])
-    const [headerActions, setHeaderActions] = useState<ReactNode>(null)
+    const [root, setRoot] = useState<Root | null>(null)
+    const [threadPeer, setThreadPeer] = useState<string | null>(null)
+    const [actions, setActions] = useState<Record<string, ReactNode>>({})
+    const [threadActions, setThreadActions] = useState<ReactNode>(null)
+    const [patched, setPatched] = useState<Record<string, AdminUser | AdminClinic | AdminLocation>>({})
+    const navRef = useRef<StackNav | null>(null)
+    const setterCache = useRef(new Map<string, (node: ReactNode) => void>())
     const [dirty, setDirty] = useState(false)
     const [confirmDiscard, setConfirmDiscard] = useState(false)
     const pendingNav = useRef<(() => void) | null>(null)
     const [scopeClinicId, setScopeClinicId] = useState<string | null>(null)
     const [peopleFilter, setPeopleFilter] = useState<PeopleFilter>(EMPTY_PEOPLE_FILTER)
     const [addMenuRect, setAddMenuRect] = useState<DOMRect | null>(null)
-    const [gearOpen, setGearOpen] = useState(false)
-    const gearAnchorRef = useRef<HTMLDivElement>(null)
     const [nestedPaneStore] = useState(createPaneHostStore)
     const [detailCovered, setDetailCovered] = useState(false)
     const nestedPaneHost = useMemo<PaneHost>(() => ({
@@ -218,75 +206,93 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         setConfirmDiscard(true)
     }, [dirty])
 
-    const show = useCallback((next: Detail | null, lateral = false) => {
-        if (!lateral) setTrail([])
-        else if (detail && (!next || detailKey(next) !== detailKey(detail))) setTrail(t => [...t, settled(detail)].slice(-TRAIL_MAX))
-        setDetail(next)
+    const clearDetail = useCallback(() => {
+        setRoot(null)
+        setThreadPeer(null)
+        setActions({})
+        setPatched({})
         setDirty(false)
-    }, [detail])
+    }, [])
 
-    const open = useCallback((next: Detail) => guard(() => show(next)), [guard, show])
-    const hop = useCallback((next: Detail) => guard(() => show(next, true)), [guard, show])
+    const applyRoot = useCallback((next: Root) => {
+        if (root?.key === next.key) {
+            navRef.current?.reset()
+            navRef.current?.replace(next.key, next.params)
+        }
+        setRoot(next)
+        setActions({})
+        setPatched({})
+        setDirty(false)
+    }, [root])
+
+    const open = useCallback((next: Root) => guard(() => applyRoot(next)), [guard, applyRoot])
+
+    const hop = useCallback((next: Root) => guard(() => {
+        navRef.current?.push(next.key, next.params)
+        setDirty(false)
+    }), [guard])
 
     const pop = useCallback(() => {
-        setDetail(trail[trail.length - 1] ?? null)
-        setTrail(t => t.slice(0, -1))
-        setDirty(false)
-    }, [trail])
+        if ((navRef.current?.depth ?? 1) > 1) {
+            navRef.current?.pop()
+            setDirty(false)
+        } else clearDetail()
+    }, [clearDetail])
     const back = useCallback(() => guard(pop), [guard, pop])
-    const dismiss = useCallback(() => guard(() => show(null)), [guard, show])
-    const toCrumb = useCallback((i: number) => guard(() => {
-        setDetail(trail[i])
-        setTrail(trail.slice(0, i))
-        setDirty(false)
-    }), [guard, trail])
+    const dismiss = useCallback(() => guard(clearDetail), [guard, clearDetail])
+
+    const live = useCallback(<T extends { id: string }>(e: T | null): T | null =>
+        (e ? ((patched[e.id] as T | undefined) ?? e) : null), [patched])
+    const onPatched = useCallback((e: AdminUser | AdminClinic | AdminLocation) =>
+        setPatched(m => ({ ...m, [e.id]: e })), [])
+    const actionSetter = useCallback((id: string) => {
+        let fn = setterCache.current.get(id)
+        if (!fn) {
+            fn = (node: ReactNode) => setActions(m => ({ ...m, [id]: node }))
+            setterCache.current.set(id, fn)
+        }
+        return fn
+    }, [])
 
     const switchSection = useCallback((id: string) => guard(() => {
         setSection(id as Section)
-        if (!SECTIONS.find(s => s.id === id)?.search) setMobileSearchOpen(false)
-        show(null)
-    }), [guard, show])
+        clearDetail()
+    }), [guard, clearDetail])
 
     const handleClose = useCallback(() => guard(() => {
-        show(null)
+        clearDetail()
         setSection('directory')
         setQueries({})
-        setMobileSearchOpen(false)
         setScopeClinicId(null)
         setPeopleFilter(EMPTY_PEOPLE_FILTER)
         onClose()
-    }), [guard, show, onClose])
+    }), [guard, clearDetail, onClose])
 
-    const openTargetRef = useRef<(target: AdminDrawerTarget, next: Detail) => void>(() => {})
+    const openTargetRef = useRef<(next: Root) => void>(() => {})
     useEffect(() => {
-        openTargetRef.current = (target, next) => guard(() => {
-            setSection(target.kind === 'location' ? 'locations' : 'directory')
+        openTargetRef.current = (next) => {
+            setSection('directory')
             setScopeClinicId(null)
-            show(next)
-        })
-    }, [guard, show])
+            open(next)
+        }
+    }, [open])
 
     useEffect(() => {
         if (!isVisible || !adminDrawerTarget) return
         const target = adminDrawerTarget
         clearAdminDrawerTarget()
         if (!isDevRole) return
-        void resolveTarget(target).then(next => { if (next) openTargetRef.current(target, next) })
+        void resolveTarget(target).then(next => { if (next) openTargetRef.current(next) })
     }, [isVisible, isDevRole, adminDrawerTarget, clearAdminDrawerTarget])
 
-    useEscBackout(!isMobile && !!detail && !detailCovered, back)
-    const isMobileThread = isMobile && detail?.kind === 'thread'
-    const swipeHandlers = useSwipeBack(isMobileThread ? back : undefined, isMobileThread)
-
-    const patchUser = useCallback((u: AdminUser) =>
-        setDetail(d => (d?.kind === 'user' && d.user?.id === u.id ? { ...d, user: u } : d)), [])
-    const patchClinic = useCallback((c: AdminClinic) =>
-        setDetail(d => (d?.kind === 'clinic' && d.clinic?.id === c.id ? { ...d, clinic: c } : d)), [])
-    const patchLocation = useCallback((l: AdminLocation) =>
-        setDetail(d => (d?.kind === 'location' && d.location?.id === l.id ? { ...d, location: l } : d)), [])
+    const closeThread = useCallback(() => setThreadPeer(null), [])
+    useEscBackout(!isMobile && !!root && !threadPeer && !detailCovered, back)
+    useEscBackout(!isMobile && !!threadPeer && !detailCovered, closeThread)
+    const isMobileThread = isMobile && !!threadPeer
+    const swipeHandlers = useSwipeBack(isMobileThread ? closeThread : undefined, isMobileThread)
 
     const onUserCreated = useCallback((u: AdminUser) => {
-        setDetail({ kind: 'user', user: u })
+        navRef.current?.replace('user', { user: u })
         setDirty(false)
         invalidate('users')
     }, [])
@@ -295,14 +301,14 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         invalidate('clinics')
         const clinic = (await listClinics()).find(c => c.id === id)
         setDirty(false)
-        if (clinic) setDetail({ kind: 'clinic', clinic })
+        if (clinic) navRef.current?.replace('clinic', { clinic })
         else pop()
     }, [pop])
 
     const onLocationCreated = useCallback(async (id: string) => {
         const location = (await listLocations()).find(l => l.id === id)
         setDirty(false)
-        if (location) setDetail({ kind: 'location', location })
+        if (location) navRef.current?.replace('location', { location })
         else pop()
     }, [pop])
 
@@ -311,89 +317,161 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         request: AccountRequest,
         configured: { roles: string[]; clinicId: string | null; warnings: string[] },
     ) => {
-        show({ kind: 'user', user: userFromRequest(userId, request, configured.roles, configured.clinicId), edit: configured.warnings.length > 0 })
+        navRef.current?.replace('user', {
+            user: userFromRequest(userId, request, configured.roles, configured.clinicId),
+            edit: configured.warnings.length > 0,
+        })
+        setDirty(false)
         invalidate('requests', 'users')
-    }, [show])
+    }, [])
 
-    const hopToThread = useCallback((peerId: string) => hop({ kind: 'thread', peerId }), [hop])
-    const openThread = isDevRole ? hopToThread : undefined
+    const openThreadCb = useCallback((peerId: string) => guard(() => setThreadPeer(peerId)), [guard])
+    const openThread = isDevRole ? openThreadCb : undefined
     const peerName = (id: string) => (peerProfiles[id] ? getDisplayName(peerProfiles[id]) : 'System thread')
 
-    const renderDetail = (d: Detail) => {
-        const host = { onHeaderActions: setHeaderActions }
-        switch (d.kind) {
-            case 'user':
-                return (
-                    <AdminUserDetail
-                        {...host}
-                        user={d.user}
-                        startEditing={d.edit}
-                        prefillClinicId={d.prefillClinicId}
-                        onUserUpdated={patchUser}
-                        onCreated={onUserCreated}
-                        onSelectClinic={clinic => hop({ kind: 'clinic', clinic })}
-                        onDirtyChange={setDirty}
-                        onDeleted={pop}
-                        onOpenConversation={openThread}
-                    />
-                )
-            case 'clinic':
-                return (
-                    <AdminClinicDetail
-                        {...host}
-                        clinic={d.clinic}
-                        startEditing={d.edit}
-                        createPrefill={d.prefill}
-                        onClinicUpdated={patchClinic}
-                        onSelectUser={user => hop({ kind: 'user', user })}
-                        onSelectClinic={clinic => hop({ kind: 'clinic', clinic })}
-                        onSelectRequest={request => hop({ kind: 'request', request })}
-                        onCreateRelatedCluster={prefill => hop({ kind: 'clinic', clinic: null, prefill })}
-                        onCreateUserInCluster={clinicId => hop({ kind: 'user', user: null, prefillClinicId: clinicId })}
-                        onCreated={onClinicCreated}
-                        onDirtyChange={setDirty}
-                        onDeleted={pop}
-                    />
-                )
-            case 'location':
-                return (
-                    <AdminLocationDetail
-                        {...host}
-                        location={d.location}
-                        onLocationUpdated={patchLocation}
-                        onSelectClinic={clinic => hop({ kind: 'clinic', clinic })}
-                        onCreated={onLocationCreated}
-                        onDirtyChange={setDirty}
-                        onArchived={pop}
-                    />
-                )
-            case 'request':
-                return <RequestDetail {...host} request={d.request} onApproved={onRequestApproved} onClose={pop} />
-            case 'feedback':
-                return <FeedbackDetail {...host} feedback={d.feedback} onClose={pop} onOpenConversation={openThread} />
-            case 'suggestion':
-                return <SuggestionDetail {...host} suggestion={d.suggestion} onClose={pop} />
-            case 'thread':
-                return <AdminSystemConversationView {...host} peerId={d.peerId} onBack={isMobile ? back : undefined} onDeleted={pop} />
-        }
+    const pad = (node: ReactNode) => <div className="pt-1 pb-8">{node}</div>
+
+    const screens: Record<string, StackScreen> = {
+        user: {
+            title: (p: UserParams) => {
+                const u = live(p.user)
+                return u ? [u.first_name, u.last_name].filter(Boolean).join(' ') || 'User' : 'New user'
+            },
+            headerActions: (p: UserParams) => actions[`user:${p.user?.id ?? 'new'}`],
+            render: (p: UserParams) => pad(
+                <AdminUserDetail
+                    onHeaderActions={actionSetter(`user:${p.user?.id ?? 'new'}`)}
+                    user={live(p.user)}
+                    startEditing={p.edit}
+                    prefillClinicId={p.prefillClinicId}
+                    onUserUpdated={onPatched}
+                    onCreated={onUserCreated}
+                    onSelectClinic={clinic => hop({ key: 'clinic', params: { clinic } })}
+                    onDirtyChange={setDirty}
+                    onDeleted={pop}
+                    onOpenConversation={openThread}
+                />,
+            ),
+        },
+        clinic: {
+            title: (p: ClinicParams) => live(p.clinic)?.name || 'New cluster',
+            headerActions: (p: ClinicParams) => actions[`clinic:${p.clinic?.id ?? 'new'}`],
+            render: (p: ClinicParams) => pad(
+                <AdminClinicDetail
+                    onHeaderActions={actionSetter(`clinic:${p.clinic?.id ?? 'new'}`)}
+                    clinic={live(p.clinic)}
+                    startEditing={p.edit}
+                    createPrefill={p.prefill}
+                    onClinicUpdated={onPatched}
+                    onSelectUser={user => hop({ key: 'user', params: { user } })}
+                    onEditUser={user => hop({ key: 'user', params: { user, edit: true } })}
+                    onSelectClinic={clinic => hop({ key: 'clinic', params: { clinic } })}
+                    onSelectRequest={request => hop({ key: 'request', params: { request } })}
+                    onCreateRelatedCluster={prefill => hop({ key: 'clinic', params: { clinic: null, prefill } })}
+                    onCreateUserInCluster={clinicId => hop({ key: 'user', params: { user: null, prefillClinicId: clinicId } })}
+                    onCreated={onClinicCreated}
+                    onDirtyChange={setDirty}
+                    onDeleted={pop}
+                />,
+            ),
+        },
+        location: {
+            title: (p: LocationParams) => live(p.location)?.display_name || 'New location',
+            headerActions: (p: LocationParams) => actions[`location:${p.location?.id ?? 'new'}`],
+            render: (p: LocationParams) => pad(
+                <AdminLocationDetail
+                    onHeaderActions={actionSetter(`location:${p.location?.id ?? 'new'}`)}
+                    location={live(p.location)}
+                    onLocationUpdated={onPatched}
+                    onSelectClinic={clinic => hop({ key: 'clinic', params: { clinic } })}
+                    onCreated={onLocationCreated}
+                    onDirtyChange={setDirty}
+                    onArchived={pop}
+                />,
+            ),
+        },
+        request: {
+            title: (p: { request: AccountRequest }) =>
+                p.request.request_type === 'support' ? 'Support request' : 'Approve request',
+            headerActions: (p: { request: AccountRequest }) => actions[`req-${p.request.id}`],
+            render: (p: { request: AccountRequest }) => pad(
+                <RequestDetail
+                    onHeaderActions={actionSetter(`req-${p.request.id}`)}
+                    request={p.request}
+                    onApproved={onRequestApproved}
+                    onClose={pop}
+                />,
+            ),
+        },
+        feedback: {
+            title: 'User feedback',
+            headerActions: (p: { feedback: FeedbackRow }) => actions[`fb-${p.feedback.id}`],
+            render: (p: { feedback: FeedbackRow }) => pad(
+                <FeedbackDetail
+                    onHeaderActions={actionSetter(`fb-${p.feedback.id}`)}
+                    feedback={p.feedback}
+                    onClose={pop}
+                    onOpenConversation={openThread}
+                />,
+            ),
+        },
+        suggestion: {
+            title: 'Feature suggestion',
+            headerActions: (p: { suggestion: FeatureVoteSuggestion }) => actions[`sug-${p.suggestion.id}`],
+            render: (p: { suggestion: FeatureVoteSuggestion }) => pad(
+                <SuggestionDetail
+                    onHeaderActions={actionSetter(`sug-${p.suggestion.id}`)}
+                    suggestion={p.suggestion}
+                    onClose={pop}
+                />,
+            ),
+        },
+        locations: {
+            title: 'Locations',
+            searchPlaceholder: 'Search by post, country, or code...',
+            headerActions: (_p: unknown, nav: StackNav) => (
+                <HeaderPill>
+                    <PillButton icon={Plus} label="New location" onClick={() => nav.push('location', { location: null })} />
+                </HeaderPill>
+            ),
+            render: (_p: unknown, nav: StackNav, filter: string) => (
+                <AdminLocationsList
+                    searchQuery={filter}
+                    onSelect={location => nav.push('location', { location })}
+                    onCreate={() => nav.push('location', { location: null })}
+                />
+            ),
+        },
+        votes: {
+            title: 'Feature votes',
+            render: () => pad(<AdminFeatureVotesSection />),
+        },
     }
+
+    const stack = useStack({ isOpen: !!root, initial: root ?? { key: '__none' }, screens, navRef })
+    const heldStack = useHeldWhileOpen(!!root, { ...stack, onBack: stack.onBack ? back : undefined })
+    const stackBody = (
+        <StackNavContext.Provider value={heldStack.nav}>
+            <LayeredStackBody frames={heldStack.frames} searchPlaceholder={heldStack.searchPlaceholder} />
+        </StackNavContext.Provider>
+    )
 
     const query = queries[section] ?? ''
     const setQuery = (q: string) => setQueries(prev => ({ ...prev, [section]: q }))
-    const activeKey = detail ? detailKey(detail) : null
+    const activeKey = threadPeer ? `sys-${threadPeer}` : root ? rootIdent(root) : null
 
     const goDirectory = () => {
         if (section === 'directory') setScopeClinicId(null)
-        else guard(() => { setSection('directory'); setScopeClinicId(null); show(null) })
+        else guard(() => { setSection('directory'); setScopeClinicId(null); clearDetail() })
     }
     const scopeToCluster = (clinic: AdminClinic) => guard(() => {
         setScopeClinicId(clinic.id)
-        show({ kind: 'clinic', clinic })
+        applyRoot({ key: 'clinic', params: { clinic } })
     })
 
-    const listQuery = isMobile ? query : ''
+    const listQuery = ''
     const searchQ = query.trim().toLowerCase()
-    const searchSection = section === 'directory' || section === 'locations' ? section : null
+    const searchSection = section === 'directory' ? section : null
     const searchActive = !isMobile && isVisible && isDevRole && !!searchSection && searchQ.length > 0
     const listsGen = useInvalidation('users', 'clinics', 'locations')
     const [lists, setLists] = useState<AdminLists>(EMPTY_LISTS)
@@ -410,13 +488,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const searchHits = useMemo<AdminHit[]>(() => {
         if (!searchActive) return []
         const out: AdminHit[] = []
-        if (searchSection === 'locations') {
-            for (const location of lists.locations) {
-                if (out.length >= MAX_HITS) return out
-                if (locationMatches(location, searchQ)) out.push({ kind: 'location', location })
-            }
-            return out
-        }
         for (const user of lists.users) {
             if (out.length >= MAX_HITS) return out
             if (userMatches(user, searchQ)) out.push({ kind: 'user', user })
@@ -427,8 +498,12 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             const locName = (clinic.location_id ? locationName.get(clinic.location_id) : null) ?? ''
             if (clinic.name.toLowerCase().includes(searchQ) || locName.toLowerCase().includes(searchQ)) out.push({ kind: 'clinic', clinic })
         }
+        for (const location of lists.locations) {
+            if (out.length >= MAX_HITS) return out
+            if (locationMatches(location, searchQ)) out.push({ kind: 'location', location })
+        }
         return out
-    }, [searchActive, searchSection, lists, searchQ])
+    }, [searchActive, lists, searchQ])
 
     const searchResults = useMemo<SearchResultType[]>(() => {
         const locationName = new Map(lists.locations.map(l => [l.id, l.display_name]))
@@ -438,7 +513,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                     return {
                         type: 'admin-user' as const,
                         id: `adm:user:${h.user.id}`,
-                        icon: '👤',
+                        icon: User,
                         text: fullName(h.user),
                         data: { adminId: h.user.id, subtitle: [h.user.rank, h.user.clinic_name].filter(Boolean).join(' · ') || undefined },
                     }
@@ -446,7 +521,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                     return {
                         type: 'admin-clinic' as const,
                         id: `adm:clinic:${h.clinic.id}`,
-                        icon: '🏥',
+                        icon: Building2,
                         text: h.clinic.name,
                         data: {
                             adminId: h.clinic.id,
@@ -457,7 +532,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                     return {
                         type: 'admin-location' as const,
                         id: `adm:location:${h.location.id}`,
-                        icon: '📍',
+                        icon: MapPin,
                         text: h.location.display_name,
                         data: { adminId: h.location.id, subtitle: [h.location.installation, h.location.command].filter(Boolean).join(' · ') || undefined },
                     }
@@ -465,11 +540,14 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         })
     }, [searchHits, lists.locations])
 
+    const activeClinicId = root?.key === 'clinic' ? root.params.clinic?.id ?? null : null
+    const activeUserId = root?.key === 'user' ? root.params.user?.id ?? null : null
+
     const openHit = (h: AdminHit) => {
         switch (h.kind) {
-            case 'user': return open({ kind: 'user', user: h.user })
+            case 'user': return open({ key: 'user', params: { user: h.user } })
             case 'clinic': return scopeToCluster(h.clinic)
-            case 'location': return open({ kind: 'location', location: h.location })
+            case 'location': return open({ key: 'location', params: { location: h.location } })
         }
     }
 
@@ -479,14 +557,14 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                 return (
                     <AdminDirectory
                         searchQuery={listQuery}
-                        activeClinicId={detail?.kind === 'clinic' ? detail.clinic?.id : null}
-                        activeUserId={detail?.kind === 'user' ? detail.user?.id : null}
-                        onSelectClinic={clinic => open({ kind: 'clinic', clinic })}
-                        onSelectUser={user => open({ kind: 'user', user })}
-                        onEditClinic={clinic => open({ kind: 'clinic', clinic, edit: true })}
-                        onEditUser={user => open({ kind: 'user', user, edit: true })}
-                        onChatUser={isDevRole ? user => open({ kind: 'thread', peerId: user.id }) : undefined}
-                        onCreateClinic={() => open({ kind: 'clinic', clinic: null })}
+                        activeClinicId={activeClinicId}
+                        activeUserId={activeUserId}
+                        onSelectClinic={clinic => open({ key: 'clinic', params: { clinic } })}
+                        onSelectUser={user => open({ key: 'user', params: { user } })}
+                        onEditClinic={clinic => open({ key: 'clinic', params: { clinic, edit: true } })}
+                        onEditUser={user => open({ key: 'user', params: { user, edit: true } })}
+                        onChatUser={openThread ? user => openThread(user.id) : undefined}
+                        onCreateClinic={() => open({ key: 'clinic', params: { clinic: null } })}
                     />
                 )
             case 'inbox':
@@ -496,23 +574,12 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                         threads={threads}
                         searchQuery={query}
                         activeKey={activeKey}
-                        onOpenRequest={request => open({ kind: 'request', request })}
-                        onOpenFeedback={feedback => open({ kind: 'feedback', feedback })}
-                        onOpenSuggestion={suggestion => open({ kind: 'suggestion', suggestion })}
-                        onOpenThread={peerId => open({ kind: 'thread', peerId })}
+                        onOpenRequest={request => open({ key: 'request', params: { request } })}
+                        onOpenFeedback={feedback => open({ key: 'feedback', params: { feedback } })}
+                        onOpenSuggestion={suggestion => open({ key: 'suggestion', params: { suggestion } })}
+                        onOpenThread={peerId => openThreadCb(peerId)}
                     />
                 )
-            case 'locations':
-                return (
-                    <AdminLocationsList
-                        searchQuery={listQuery}
-                        activeId={detail?.kind === 'location' ? detail.location?.id : null}
-                        onSelect={location => open({ kind: 'location', location })}
-                        onCreate={() => open({ kind: 'location', location: null })}
-                    />
-                )
-            case 'votes':
-                return <AdminFeatureVotesSection />
         }
     }
 
@@ -523,12 +590,11 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         section === 'directory' ? <AddFab
             label="Add new"
             items={[
-                { key: 'user', label: 'New User', onAction: () => open({ kind: 'user', user: null }) },
-                { key: 'clinic', label: 'New Cluster', onAction: () => open({ kind: 'clinic', clinic: null }) },
+                { key: 'user', label: 'New User', onAction: () => open({ key: 'user', params: { user: null } }) },
+                { key: 'clinic', label: 'New Cluster', onAction: () => open({ key: 'clinic', params: { clinic: null } }) },
             ]}
             className="absolute right-4"
         />
-        : section === 'locations' ? <AddFab label="New location" onClick={() => open({ kind: 'location', location: null })} className="absolute right-4" />
         : null
 
     const island = (
@@ -555,37 +621,29 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const listPane = (
         <div className="relative h-full flex flex-col">
             <div className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain pb-24 ${isMobile ? 'pt-[var(--drawer-header-h,3.5rem)]' : ''}`}>{renderList()}</div>
-            {!(isMobile && detail) && island}
+            {!(isMobile && (root || threadPeer)) && island}
         </div>
     )
 
-    const shownDetail = useHeldWhileOpen(!!detail, detail)
-    const title = shownDetail ? detailTitle(shownDetail, peerName) : ''
-    const crumbs = trail.length > 0 ? (
-        <span className="flex items-center gap-1 min-w-0 overflow-hidden">
-            {trail.map((entry, i) => (
-                <span key={i} className="flex items-center gap-1 min-w-0 shrink">
-                    <button
-                        type="button"
-                        onClick={() => toCrumb(i)}
-                        className="truncate max-w-[120px] hover:text-primary active:scale-95 transition-transform"
-                    >
-                        {detailTitle(entry, peerName)}
-                    </button>
-                    <span aria-hidden className="shrink-0 text-tertiary/50">›</span>
-                </span>
-            ))}
-        </span>
-    ) : undefined
+    const threadView = threadPeer ? (
+        <AdminSystemConversationView
+            onHeaderActions={setThreadActions}
+            peerId={threadPeer}
+            onBack={isMobile ? closeThread : undefined}
+            onDeleted={closeThread}
+        />
+    ) : null
 
-    const desktopAdd = isMobile ? null
-        : section === 'directory' ? <PillButton icon={Plus} onClick={e => setAddMenuRect(e.currentTarget.getBoundingClientRect())} label="Add new" />
-        : section === 'locations' ? <PillButton icon={Plus} onClick={() => open({ kind: 'location', location: null })} label="New location" />
-        : null
+    const desktopAdd = isMobile || section !== 'directory' ? null
+        : <PillButton icon={Plus} onClick={e => setAddMenuRect(e.currentTarget.getBoundingClientRect())} label="Add new" />
 
-    const mobileSearchable = isMobile && !!searchPlaceholder
+    const panelMenu: ContextMenuItem[] = [
+        { key: 'locations', label: 'Locations', icon: MapPin, onAction: () => open({ key: 'locations' }) },
+        { key: 'votes', label: 'Feature votes', icon: MessageCircleQuestion, onAction: () => open({ key: 'votes' }) },
+    ]
+
     const header = isMobileThread
-        ? { title, showBack: true, onBack: back, rightContent: headerActions }
+        ? { title: peerName(threadPeer!), showBack: true, onBack: closeThread, rightContent: threadActions }
         : {
             title: 'Admin Panel',
             search: {
@@ -605,32 +663,10 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                     />
                 ) : undefined,
             },
-            rightContentFill: mobileSearchable && mobileSearchOpen,
-            rightContent: mobileSearchable ? (
-                <>
-                    <MobileSearchPill
-                        value={query}
-                        onChange={setQuery}
-                        open={mobileSearchOpen}
-                        onOpen={() => setMobileSearchOpen(true)}
-                        onClose={() => { setMobileSearchOpen(false); setQuery('') }}
-                        placeholder={section === 'directory' ? 'Search people...' : searchPlaceholder}
-                        label="Search admin panel"
-                    />
-                    {!mobileSearchOpen && (
-                        <HeaderPill>
-                            <PillButton icon={X} onClick={handleClose} label="Close" />
-                        </HeaderPill>
-                    )}
-                </>
-            ) : (
+            rightContent: (
                 <HeaderPill>
                     {desktopAdd}
-                    {!isMobile && (
-                        <div ref={gearAnchorRef}>
-                            <PillButton icon={Settings} onClick={() => setGearOpen(true)} label="Locations and feature votes" />
-                        </div>
-                    )}
+                    <HeaderMenuPill items={panelMenu} label="Locations and feature votes" />
                     <PillButton icon={X} onClick={handleClose} label="Close" />
                 </HeaderPill>
             ),
@@ -660,7 +696,6 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                 {navRow('directory', section === 'directory' && !scopeClinicId, goDirectory)}
                 {navRow('inbox', section === 'inbox', () => switchSection('inbox'),
                     inboxNeedsAttention ? <span className="w-2 h-2 rounded-full bg-themeredred shrink-0" aria-label="Needs attention" /> : undefined)}
-                {(section === 'locations' || section === 'votes') && navRow(section, true, () => {})}
                 {section === 'directory' && (
                     <>
                         <AdminPeopleFilterPanel value={peopleFilter} onChange={setPeopleFilter} />
@@ -670,11 +705,11 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                             searchQuery=""
                             activeClinicId={scopeClinicId}
                             onSelectClinic={scopeToCluster}
-                            onSelectUser={user => open({ kind: 'user', user })}
-                            onEditClinic={clinic => open({ kind: 'clinic', clinic, edit: true })}
-                            onEditUser={user => open({ kind: 'user', user, edit: true })}
-                            onChatUser={isDevRole ? user => open({ kind: 'thread', peerId: user.id }) : undefined}
-                            onCreateClinic={() => open({ kind: 'clinic', clinic: null })}
+                            onSelectUser={user => open({ key: 'user', params: { user } })}
+                            onEditClinic={clinic => open({ key: 'clinic', params: { clinic, edit: true } })}
+                            onEditUser={user => open({ key: 'user', params: { user, edit: true } })}
+                            onChatUser={openThread ? user => openThread(user.id) : undefined}
+                            onCreateClinic={() => open({ key: 'clinic', params: { clinic: null } })}
                         />
                     </>
                 )}
@@ -687,32 +722,43 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             searchQuery={listQuery}
             filter={peopleFilter}
             scopeClinicId={scopeClinicId}
-            activeUserId={detail?.kind === 'user' ? detail.user?.id ?? null : null}
-            onSelectUser={user => open({ kind: 'user', user })}
+            activeUserId={activeUserId}
+            onSelectUser={user => open({ key: 'user', params: { user } })}
+            onEditUser={user => open({ key: 'user', params: { user, edit: true } })}
+            onChatUser={openThread ? user => openThread(user.id) : undefined}
         />
     ) : (
         <div className="h-full overflow-y-auto overscroll-y-contain pt-2 pb-6">{renderList()}</div>
     )
 
-    const detailCard = !isMobile && shownDetail && (
+    const detailPane = !isMobile && (
         <>
             <PaneCard
-                isOpen={!!detail}
+                isOpen={!!root}
                 onClose={dismiss}
-                title={title}
-                eyebrow={crumbs}
-                onBack={trail.length > 0 ? back : undefined}
-                rightContent={headerActions}
+                title={heldStack.title ?? ''}
+                onBack={heldStack.onBack}
+                leading={heldStack.headerLeft}
+                rightContent={heldStack.headerActions}
+                footer={paneFooter(heldStack)}
                 width={DETAIL_W}
-                fill={shownDetail.kind === 'thread'}
+                closeOnEsc={false}
+                hidden={detailCovered || !!threadPeer}
+            >
+                <PaneHostContext.Provider value={nestedPaneHost}><StackBodyPad>{stackBody}</StackBodyPad></PaneHostContext.Provider>
+            </PaneCard>
+            <PaneCard
+                isOpen={!!threadPeer}
+                onClose={closeThread}
+                title={threadPeer ? peerName(threadPeer) : ''}
+                onBack={closeThread}
+                rightContent={threadActions}
+                width={DETAIL_W}
+                fill
                 closeOnEsc={false}
                 hidden={detailCovered}
             >
-                <PaneHostContext.Provider value={nestedPaneHost}>
-                    {shownDetail.kind === 'thread'
-                        ? <div key={paneKey(shownDetail)} className="h-full">{renderDetail(shownDetail)}</div>
-                        : <div key={paneKey(shownDetail)} className="px-4 pt-1 pb-6">{renderDetail(shownDetail)}</div>}
-                </PaneHostContext.Provider>
+                <div className="h-full">{threadView}</div>
             </PaneCard>
             <HostedPaneCard
                 store={nestedPaneStore}
@@ -739,13 +785,13 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                         {rail}
                         <div className="relative flex-1 min-w-0 bg-themewhite">
                             {main}
-                            {detailCard}
+                            {detailPane}
                         </div>
                     </div>
-                ) : detail?.kind === 'thread' ? (
+                ) : threadPeer ? (
                     <ContentWrapper slideDirection="left" swipeHandlers={swipeHandlers}>
-                        <div key={paneKey(detail)} className="h-full pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
-                            {renderDetail(detail)}
+                        <div key={threadPeer} className="h-full pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
+                            {threadView}
                         </div>
                     </ContentWrapper>
                 ) : listPane}
@@ -757,47 +803,24 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                         layout="list"
                         align="right"
                         items={[
-                            { key: 'user', label: 'New user', icon: UserPlus, onAction: () => open({ kind: 'user', user: null, prefillClinicId: scopeClinicId }) },
-                            { key: 'clinic', label: 'New cluster', icon: Building2, onAction: () => open({ kind: 'clinic', clinic: null }) },
+                            { key: 'user', label: 'New user', icon: UserPlus, onAction: () => open({ key: 'user', params: { user: null, prefillClinicId: scopeClinicId } }) },
+                            { key: 'clinic', label: 'New cluster', icon: Building2, onAction: () => open({ key: 'clinic', params: { clinic: null } }) },
                         ]}
                         onClose={() => setAddMenuRect(null)}
                     />
                 )}
-
-                {gearOpen && (
-                    <AnchoredMenu
-                        isOpen
-                        anchorRect={null}
-                        anchorRef={gearAnchorRef}
-                        layout="list"
-                        align="right"
-                        items={[
-                            { key: 'locations', label: 'Locations', icon: MapPin, onAction: () => switchSection('locations') },
-                            { key: 'votes', label: 'Feature votes', icon: MessageCircleQuestion, onAction: () => switchSection('votes') },
-                        ]}
-                        onClose={() => setGearOpen(false)}
-                    />
-                )}
             </BaseDrawer>
 
-            {isMobile && (
-                <AdminMobileSheet
-                    isOpen={!!detail && !isMobileThread}
-                    screenId={detail && !isMobileThread ? detailKey(detail) : null}
-                    title={title}
-                    titleNode={
-                        <div className="min-w-0">
-                            {crumbs && <div className="text-[9pt] text-tertiary mb-0.5">{crumbs}</div>}
-                            <div className="truncate text-[13pt] font-semibold text-primary leading-tight">{title}</div>
-                        </div>
-                    }
-                    actions={headerActions}
+            {isMobile && !isMobileThread && (
+                <StackSheet
+                    stack={heldStack}
+                    isOpen={!!root}
                     onClose={dismiss}
+                    maxHeight={88}
+                    zIndex={1200}
                 >
-                    {shownDetail && shownDetail.kind !== 'thread' && (
-                        <div key={paneKey(shownDetail)} className="px-4 pt-1 pb-8">{renderDetail(shownDetail)}</div>
-                    )}
-                </AdminMobileSheet>
+                    {stackBody}
+                </StackSheet>
             )}
 
             <ConfirmDialog

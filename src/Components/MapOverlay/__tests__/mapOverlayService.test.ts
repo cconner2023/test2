@@ -1,16 +1,7 @@
-/**
- * Tests for mapOverlayService — read helpers only.
- *
- * Overlays are propagated via the clinic Signal vault now (see
- * useMapOverlayWrite / useMapOverlayVault) so saveOverlay / deleteOverlay
- * are no longer exposed by this module. The write/vault flow is covered by
- * its own hook tests.
- */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { LocalMapOverlay } from '../../../Types/MapOverlayTypes'
 
-// ── Mock offlineDb ──────────────────────────────────────────
 const mockGetLocalMapOverlays = vi.fn()
 const mockGetLocalMapOverlay = vi.fn()
 

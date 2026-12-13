@@ -9,9 +9,6 @@ interface BottomIslandProps {
   activeId?: string | null
   onSelect?: (id: string) => void
   children?: ReactNode
-  /** Island extension — a control at the far end of the rail, inside the same
-   *  shell past a hairline, that is NOT a slider stop: a drag along the track can
-   *  never reach it. See AddFab tone="island" tray={false}. */
   trail?: ReactNode
   fab?: ReactNode
   z?: string

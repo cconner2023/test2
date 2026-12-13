@@ -44,23 +44,16 @@ interface EventDetailPanelProps {
   onClose: () => void
   onEdit: (id: string) => void
   onDelete: (id: string) => void
-  /** Enter move-mode for this event (drop to month grid, next day tap relocates). Surfaced from CalendarPanel. */
   onMove?: (id: string) => void
-  /** Tap-to-cycle status writer — wired in CalendarPanel. Renders the header status pill for any event when provided. */
   onStatusChange?: (id: string, next: EventStatus) => void
   assignedNames?: AssignedPerson[]
   linkedPropertyItems?: LinkedPropertyItem[]
-  /** Active clinic overlays — used to resolve names + coords for linked_overlays / linked_features. */
   overlayOptions?: {
     id: string
     name: string
     center?: [number, number]
     features?: { id: string; label: string; type: 'waypoint' | 'route' | 'area'; lat?: number; lng?: number }[]
   }[]
-  /** Rendered inside the mobile event Sheet (mirrors the map feature editor):
-   *  the SHEET owns the header (title + ellipsis + close) so it survives the
-   *  detail↔edit swap unchanged, content sits flat on the sheet background (no
-   *  nested SectionCard), and the Sheet owns the scroll. */
   inSheet?: boolean
 }
 
@@ -85,7 +78,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
   const [exportingConop, setExportingConop] = useState(false)
   const editable = isEventEditable(event, isSupervisor)
 
-  // Linked geometry for the CONOP map snapshot (deduped union of all links).
   const conopGeometry = useMemo(
     () => gatherLinkedGeometry(event, overlaysCache),
     [event, overlaysCache],
@@ -147,11 +139,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
     canvas.toBlob(blob => { if (blob) void copyImage(blob, 'Barcode copied') }, 'image/png')
   }
 
-  // Header actions collapsed into a single ellipsis menu (Close stays a pill).
-  // Built from the SHARED event-menu builder so the detail panel offers the SAME
-  // actions as CalendarPanel's lifted-row peek (status strip · Edit · Move ·
-  // Share to chat · Add to phone calendar · CONOP PDF · Cancel appointment ·
-  // Delete), gated by this surface's capabilities.
   const statusReactions = buildEventStatusReactions(
     event,
     editable && onStatusChange ? (status) => onStatusChange(event.id, status) : undefined,
@@ -166,17 +153,10 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
   })
   const hasMenu = moreItems.length > 0 || statusReactions.length > 0
 
-  // inSheet = hosted by a surface that owns the header (mobile Sheet, desktop
-  // floating card in CalendarPanel): flat body, no own header. Without it the panel
-  // keeps the standalone SectionCard + header chrome.
   const Wrapper = (inSheet ? 'div' : SectionCard) as ElementType
 
   return (
     <div className={inSheet ? '' : 'flex flex-col h-full'}>
-      {/* Header only on the desktop pane. Inside the mobile Sheet the Sheet's own
-          header row carries the title + ellipsis + close, in detail AND in edit,
-          so the chrome doesn't reshape when the body swaps to the form; the
-          ellipsis menu is built in CalendarPanel from the same shared builders. */}
       {!inSheet && (
         <PaneHeader
           title={event.title}
@@ -196,7 +176,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
       )}
 
       <div className={`${inSheet ? '' : 'flex-1 overflow-y-auto'} ${isMobile ? 'px-4 py-4 space-y-4' : 'px-3 py-3 space-y-3'}`}>
-        {/* Event read-out */}
         <div className="space-y-3">
           <Wrapper className="divide-y divide-themeblue3/10">
             <div className={rowPad}>
@@ -237,9 +216,7 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
               const cachedOverlay = (id: string) => overlaysCache.find(o => o.id === id)
               type Row = {
                 key: string; name: string; lat?: number; lng?: number; onClick: () => void
-                /** Overlay backing the offline tile cache. */
                 overlayId: string
-                /** Full-geometry features to draw on the preview — resolved from the overlays cache. */
                 features: OverlayFeature[]
               }
               const rows: Row[] = []
@@ -258,8 +235,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
               for (const f of featureAnchors) {
                 const o = overlayFor(f.overlay_id)
                 const feat = o?.features?.find(x => x.id === f.feature_id)
-                // Resolve FULL geometry from the cache — overlayOptions carries only the slim
-                // {id,label,type,lat,lng} projection, which can't drive the map preview.
                 const cachedFeat = cachedOverlay(f.overlay_id)?.features.find(x => x.id === f.feature_id)
                 rows.push({
                   key: `feat-${f.overlay_id}-${f.feature_id}`,
@@ -312,7 +287,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
               </div>
             )}
 
-            {/* Equipment */}
             {linkedPropertyItems.length > 0 && (
               <div className={rowPad}>
                 <SectionHeader>Equipment</SectionHeader>
@@ -332,7 +306,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
               </div>
             )}
 
-            {/* 9-line MEDEVAC */}
             {event.medevac_data && (
               <div className={rowPad}>
                 <div className="flex items-center justify-between">
@@ -360,7 +333,6 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
                   {medevacToText(event.medevac_data)}
                 </p>
 
-                {/* Data Matrix */}
                 <div className="mt-3">
                   <div className="flex items-center justify-between">
                     <SectionHeader>Data Matrix</SectionHeader>
@@ -417,7 +389,6 @@ interface LinkedLocationRowProps {
   lat?: number
   lng?: number
   onClick: () => void
-  /** Tailwind text-size class for the primary name line (matches surrounding content). */
   txt: string
 }
 

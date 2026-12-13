@@ -1,3 +1,4 @@
+import { IdCard } from 'lucide-react';
 import { useMemo } from 'react'
 import { useAuth } from '../useAuth'
 import { useFeatureGate } from '../../lib/featureGate'
@@ -22,7 +23,7 @@ export function useTrackingSearchResults(query: string): SearchResultType[] {
       out.push({
         type: 'tracking-entry',
         id: `trk:${e.id}`,
-        icon: '🗂️',
+        icon: IdCard,
         text: e.brnLabel,
         data: { trackingEntryId: e.id, subtitle: placeLabel(net, e) },
       })

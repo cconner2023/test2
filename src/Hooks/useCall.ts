@@ -1,16 +1,3 @@
-/**
- * useCall — Orchestration hook for WebRTC calls (audio & video).
- *
- * Mounted once via CallProvider. Manages the full call lifecycle:
- * signaling, WebRTC setup, media playback, and cleanup.
- *
- * Signaling rides the SIGNAL MESSAGE TRANSPORT (message_type='call-signal'),
- * not an open Realtime side-channel. The Signal session is the authorization
- * gate — a call can only be placed to a peer we can establish a session with.
- * Outgoing signals go via useMessagesContext().sendCallSignal; incoming signals
- * arrive (decrypted) on the callSignalBus, fed by useSignalMessages.decryptRow.
- * Media (DTLS-SRTP) is unchanged.
- */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuth } from './useAuth'
@@ -43,7 +30,6 @@ export function useCall(): CallActions {
   const userId = user?.id ?? null
 
   const messages = useMessagesContext()
-  // Stable ref to the send fn so callbacks/subscriptions don't re-bind on every render.
   const sendCallSignalRef = useRef(messages?.sendCallSignal ?? null)
   useEffect(() => {
     sendCallSignalRef.current = messages?.sendCallSignal ?? null
@@ -52,22 +38,18 @@ export function useCall(): CallActions {
   const webrtcRef = useRef<WebRTCService | null>(null)
   const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingOfferRef = useRef<IncomingCallSignal | null>(null)
-  /** The active call's id — scopes incoming signals; stale-call signals are ignored. */
   const activeCallIdRef = useRef<string | null>(null)
-  /** The peer userId we address outgoing signals to. */
   const peerIdRef = useRef<string | null>(null)
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
 
-  // Keep a stable ref to profile display name for outgoing calls
   const profile = useAuthStore((s) => s.profile)
   const callerNameRef = useRef('')
   useEffect(() => {
     callerNameRef.current = [profile.rank, profile.lastName].filter(Boolean).join(' ') || profile.firstName || 'Unknown'
   }, [profile.rank, profile.lastName, profile.firstName])
 
-  // Ensure we have a persistent audio element for remote playback
   useEffect(() => {
     if (!remoteAudioRef.current) {
       remoteAudioRef.current = new Audio()
@@ -80,7 +62,6 @@ export function useCall(): CallActions {
     }
   }, [])
 
-  // ── Outgoing signal helper ────────────────────────────────────────────────
 
   const emit = useCallback((peerId: string, body: CallSignalBody) => {
     const send = sendCallSignalRef.current
@@ -91,7 +72,6 @@ export function useCall(): CallActions {
     send(peerId, body).catch((err) => logger.warn('Call signal send failed:', err))
   }, [])
 
-  // ── Cleanup helper ──────────────────────────────────────────────────────
 
   const cleanupCall = useCallback(() => {
     if (ringTimeoutRef.current) {
@@ -110,7 +90,6 @@ export function useCall(): CallActions {
     setRemoteStream(null)
   }, [])
 
-  // ── WebRTC init helper ──────────────────────────────────────────────────
 
   const initWebRTC = useCallback(async (video: boolean) => {
     const svc = createWebRTCService()
@@ -142,7 +121,6 @@ export function useCall(): CallActions {
     return svc
   }, [cleanupCall, emit])
 
-  // ── Incoming signal subscription (always on when authenticated) ───────────
 
   useEffect(() => {
     if (!userId) return
@@ -150,14 +128,12 @@ export function useCall(): CallActions {
     const unsub = onCallSignal((sig) => {
       const store = useCallStore.getState()
 
-      // A fresh offer = an incoming call.
       if (sig.k === 'offer') {
         if (store.status !== 'idle') {
           logger.warn('Ignoring incoming call — already in a call')
           return
         }
 
-        // Bring up the ringing UI for this offer.
         const ring = () => {
           activeCallIdRef.current = sig.callId
           peerIdRef.current = sig.senderId
@@ -167,7 +143,6 @@ export function useCall(): CallActions {
             displayName: sig.callerName ?? 'Unknown',
           }, sig.mode ?? 'audio')
 
-          // Auto-decline after timeout
           ringTimeoutRef.current = setTimeout(() => {
             const current = useCallStore.getState()
             if (current.status === 'ringing' && current.direction === 'incoming') {
@@ -178,11 +153,6 @@ export function useCall(): CallActions {
           }, RING_TIMEOUT_MS)
         }
 
-        // Soft block: when the user has silenced incoming calls we auto-decline
-        // so the caller drops into the voicemail path ('Call declined' is a
-        // voicemail reason). Clinic on-call presence is a HARD override — while
-        // on-call you always ring. The roster lookup is a fresh read; the device
-        // is online (the offer just arrived over the network).
         const allowCalls = useAuthStore.getState().profile.allowCalls !== false
         if (allowCalls) {
           logger.info('Incoming call from', sig.callerName)
@@ -204,7 +174,6 @@ export function useCall(): CallActions {
         return
       }
 
-      // Everything else must match the active call (ignore stale/replayed rows).
       if (!activeCallIdRef.current || sig.callId !== activeCallIdRef.current) return
 
       switch (sig.k) {
@@ -243,7 +212,6 @@ export function useCall(): CallActions {
     return unsub
   }, [userId, cleanupCall, emit])
 
-  // ── Sync mute / video state to WebRTC ─────────────────────────────────────
 
   const isMuted = useCallStore((s) => s.isMuted)
   useEffect(() => {
@@ -255,7 +223,6 @@ export function useCall(): CallActions {
     webrtcRef.current?.setVideoEnabled(!isVideoOff)
   }, [isVideoOff])
 
-  // ── Actions ─────────────────────────────────────────────────────────────
 
   const startCallInternal = useCallback((peer: CallPeer, mode: CallMode) => {
     if (!userId) return
@@ -276,13 +243,11 @@ export function useCall(): CallActions {
 
     store.startRinging('outgoing', peer, mode)
 
-    // Init WebRTC, create offer, send to peer over the Signal session.
     initWebRTC(video).then(async (svc) => {
       const offer = await svc.createOffer()
       emit(peer.userId, { callId, k: 'offer', sdp: offer, mode, callerName: callerNameRef.current })
       logger.info('Outgoing call started to', peer.displayName)
 
-      // Ring timeout
       ringTimeoutRef.current = setTimeout(() => {
         const current = useCallStore.getState()
         if (current.status === 'ringing' && current.direction === 'outgoing') {
@@ -322,7 +287,6 @@ export function useCall(): CallActions {
 
     useCallStore.getState().setConnecting()
 
-    // peerIdRef + activeCallIdRef were set when the offer arrived.
     initWebRTC(video).then(async (svc) => {
       const answer = await svc.handleOffer(offerSdp)
       emit(offer.senderId, { callId: offer.callId, k: 'answer', sdp: answer })

@@ -7,17 +7,13 @@ import type { DecryptedSignalMessage } from '../../lib/signal/transportTypes'
 interface RecipientPickerProps {
   isOpen: boolean
   onClose: () => void
-  /** Fires when a contact is tapped. Caller owns the action (open / forward). */
   onSelect: (medic: ClinicMedic) => void
   title?: string
   searchPlaceholder?: string
   emptyText?: string
-  /** Prepend a self row (self-notes). */
   includeSelf?: boolean
   selfLabel?: string
-  /** Recipient ids to omit (e.g. current conversation peer). */
   excludeIds?: string[]
-  /** When set, contacts with an existing conversation sort first. */
   conversations?: Record<string, DecryptedSignalMessage[]>
   zIndex?: number
 }

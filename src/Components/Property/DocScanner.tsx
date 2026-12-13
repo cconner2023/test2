@@ -8,6 +8,7 @@ import {
   assembleScanPdf, type Quad, type ScanFilter, type RasterImage,
 } from '../../lib/docScan'
 import { openCamera, closeCamera } from '../../lib/vision/camera'
+import { beginPointerDrag } from '../../Utilities/GestureUtils'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import type { StackNav } from '@/Components/stackNav'
 import { FooterPill } from '@/Components/primitives/FooterPill'
@@ -21,11 +22,8 @@ const logger = createLogger('DocScanner')
 interface DocScannerProps {
   isOpen: boolean
   onClose: () => void
-  /** Receives the finished multi-page PDF File (then the host closes the scanner). */
   onComplete: (file: File) => void
-  /** Form being scanned (e.g. "5988E", "dispatch form") — seeds the title placeholder. */
   formLabel?: string
-  /** Scopes the overlay to the property drawer (matches the host PMCS/Dispatch overlay). */
 }
 
 interface Page {
@@ -33,18 +31,17 @@ interface Page {
   src: RasterImage
   quad: Quad
   filter: ScanFilter
-  /** Rendered (warped + filtered) JPEG data URL — the page that goes into the PDF. */
   thumb: string
 }
 
 interface Draft {
-  id?: string // set when re-editing an existing page
+  id?: string
   src: RasterImage
-  srcUrl: string // source as a data URL for display in the crop view
+  srcUrl: string
   quad: Quad
   filter: ScanFilter
-  warped?: HTMLCanvasElement // full-res de-skewed page (unfiltered)
-  previewBase?: HTMLCanvasElement // downscaled unfiltered page for fast live filtering
+  warped?: HTMLCanvasElement
+  previewBase?: HTMLCanvasElement
 }
 
 const FILTERS: { key: ScanFilter; label: string; icon: typeof Wand2 }[] = [
@@ -66,12 +63,8 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
   const [error, setError] = useState<string | null>(null)
 
   const libraryInputRef = useRef<HTMLInputElement>(null)
-  // The live nav, for the async/handler-driven steps below. OverlayStack resets
-  // its own stack to 'review' whenever isOpen flips, so the data reset here only
-  // clears the captured pages/draft.
   const navRef = useRef<StackNav | null>(null)
 
-  // Reset captured data when the scanner closes (stack position is OverlayStack's).
   useEffect(() => {
     if (!isOpen) {
       setPages([]); setDraft(null)
@@ -96,13 +89,10 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
 
   const onInputChange = (ev: React.ChangeEvent<HTMLInputElement>) => {
     const f = ev.target.files?.[0]
-    ev.target.value = '' // allow re-picking the same file
+    ev.target.value = ''
     if (f) void loadFile(f)
   }
 
-  // CAMERA → CROP: a frame captured from the live preview enters the same
-  // detect-quad → crop pipeline a picked photo does. `replace` swaps camera for
-  // crop so the crop step's back returns to review, not the live camera.
   const onCapture = useCallback((canvas: HTMLCanvasElement) => {
     const src: RasterImage = { canvas, width: canvas.width, height: canvas.height }
     const quad = detectDocumentQuad(src)
@@ -115,7 +105,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
     navRef.current?.pop()
   }, [])
 
-  // Re-open a saved page back into the crop step (keeps its source/quad/filter).
   const editPage = (p: Page) => {
     setDraft({ id: p.id, src: p.src, srcUrl: p.src.canvas.toDataURL('image/jpeg', 0.85), quad: p.quad, filter: p.filter })
     navRef.current?.push('crop')
@@ -123,8 +112,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
 
   const deletePage = (id: string) => setPages((prev) => prev.filter((p) => p.id !== id))
 
-  // CROP → ENHANCE: de-skew the quad to a flat page, then build a downscaled base
-  // for fast live filter preview.
   const toEnhance = () => {
     if (!draft) return
     const { w, h } = outputSizeForQuad(draft.src, draft.quad)
@@ -134,7 +121,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
     navRef.current?.push('enhance')
   }
 
-  // ENHANCE → REVIEW: render the final warped + filtered page and upsert it.
   const commitPage = () => {
     if (!draft?.warped) return
     const final = document.createElement('canvas')
@@ -168,10 +154,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
     }
   }
 
-  // Four screens, mirroring Adobe Scan — the stack owns navigation + the back
-  // chevron; each screen's chrome (title/footer/rightFooter) reads live component
-  // state, so capture/advance options sit LEFT and the success/confirm (Save /
-  // Next / Add) sits RIGHT, matching the PMCS/dispatch footer convention.
   const screens = {
     review: {
       title: 'Scan',
@@ -203,12 +185,10 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
     },
     camera: {
       title: 'Camera',
-      // Back (→ review) is the default pop; camera teardown rides CameraView unmount.
       render: () => <CameraView onCapture={onCapture} onError={onCameraError} />,
     },
     crop: {
       title: 'Crop',
-      // Back drops the in-flight draft before returning to review.
       onBack: (nav: StackNav) => { setDraft(null); nav.pop() },
       footer: (
         <FooterPill>
@@ -224,7 +204,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
     },
     enhance: {
       title: 'Enhance',
-      // Back (→ crop) keeps the draft, so the default pop is right.
       rightFooter: (
         <FooterPill side="right">
           <PillButton icon={Check} iconSize={16} accent="success" onClick={commitPage} label={draft?.id ? 'Done' : 'Add page'} />
@@ -247,7 +226,6 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
   )
 }
 
-// ── Review ────────────────────────────────────────────────────────────────────
 
 function ReviewView({
   pages, title, onTitle, placeholder, error, onEdit, onDelete,
@@ -262,7 +240,6 @@ function ReviewView({
 }) {
   return (
     <div className="p-3">
-      {/* Title */}
       <div className="mb-3 bg-themewhite2 rounded-xl overflow-hidden">
         <TextInput value={title} onChange={onTitle} placeholder={placeholder} />
       </div>
@@ -306,16 +283,7 @@ function ReviewView({
   )
 }
 
-// ── Camera ──────────────────────────────────────────────────────────────────--
 
-/**
- * CameraView — a live getUserMedia preview with a shutter. This is the real
- * camera (not an `<input capture>` that desktop browsers downgrade to a file
- * picker); it works on the iOS Safari PWA floor and the desktop webcam alike,
- * reusing the shared vision/camera helpers. The shutter grabs the current frame
- * to a canvas and hands it up; the parent runs it through the crop pipeline. The
- * dark capture area fills the white card edge-to-edge (the card is overflow-hidden).
- */
 function CameraView({ onCapture, onError }: {
   onCapture: (canvas: HTMLCanvasElement) => void
   onError: () => void
@@ -360,7 +328,6 @@ function CameraView({ onCapture, onError }: {
   return (
     <div className="relative w-full h-[52dvh] bg-black">
       <video ref={videoRef} className="absolute inset-0 w-full h-full object-contain" playsInline muted />
-      {/* Shutter */}
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-center pb-5 pt-4">
         <button
           type="button"
@@ -374,7 +341,6 @@ function CameraView({ onCapture, onError }: {
   )
 }
 
-// ── Crop ──────────────────────────────────────────────────────────────────────
 
 function CropView({ draft, onQuad }: {
   draft: Draft
@@ -383,41 +349,40 @@ function CropView({ draft, onQuad }: {
   const wrapRef = useRef<HTMLDivElement>(null)
   const dragIdx = useRef<number>(-1)
 
+  const live = useRef({ move: (_cx: number, _cy: number) => {} })
+  live.current = {
+    move: (cx, cy) => {
+      if (dragIdx.current < 0 || !wrapRef.current) return
+      const r = wrapRef.current.getBoundingClientRect()
+      const x = Math.min(1, Math.max(0, (cx - r.left) / r.width))
+      const y = Math.min(1, Math.max(0, (cy - r.top) / r.height))
+      const next = draft.quad.map((p, i) => (i === dragIdx.current ? { x, y } : p)) as Quad
+      onQuad(next)
+    },
+  }
+
   const onPointerDown = (idx: number) => (e: React.PointerEvent) => {
     e.preventDefault()
     dragIdx.current = idx
-    ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+    beginPointerDrag(e, {
+      onMove: (x, y) => live.current.move(x, y),
+      onEnd: () => { dragIdx.current = -1 },
+      onCancel: () => { dragIdx.current = -1 },
+    })
   }
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (dragIdx.current < 0 || !wrapRef.current) return
-    const r = wrapRef.current.getBoundingClientRect()
-    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
-    const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
-    const next = draft.quad.map((p, i) => (i === dragIdx.current ? { x, y } : p)) as Quad
-    onQuad(next)
-  }
-  const onPointerUp = () => { dragIdx.current = -1 }
 
   const points = draft.quad.map((p) => `${p.x},${p.y}`).join(' ')
 
   return (
     <div className="p-3 flex flex-col items-center">
-      {/* The <img> is the sizer (intrinsic ratio, capped by max-w/max-h so it's
-          never distorted); the overlay + handles sit absolutely over it, and the
-          wrapper's bounding rect == the image rect so normalised coords map 1:1. */}
       <div
         ref={wrapRef}
         className="relative inline-block select-none touch-none"
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerUp}
       >
         <img src={draft.srcUrl} alt="Captured page" className="block max-w-full rounded-lg pointer-events-none" style={{ maxHeight: '50dvh' }} draggable={false} />
-        {/* Quad outline */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1 1" preserveAspectRatio="none">
           <polygon points={points} fill="rgba(99,179,237,0.12)" stroke="#63b3ed" strokeWidth={2} vectorEffect="non-scaling-stroke" />
         </svg>
-        {/* Corner handles */}
         {draft.quad.map((p, i) => (
           <div
             key={i}
@@ -433,12 +398,10 @@ function CropView({ draft, onQuad }: {
   )
 }
 
-// ── Enhance ─────────────────────────────────────────────────────────────────--
 
 function EnhanceView({ draft, onFilter }: { draft: Draft; onFilter: (f: ScanFilter) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
-  // Live preview — draw the unfiltered downscaled base then apply the filter.
   useEffect(() => {
     const base = draft.previewBase
     const el = canvasRef.current
@@ -456,7 +419,6 @@ function EnhanceView({ draft, onFilter }: { draft: Draft; onFilter: (f: ScanFilt
         <canvas ref={canvasRef} className="block" style={{ maxWidth: '100%', maxHeight: '42dvh', width: 'auto', height: 'auto' }} />
       </div>
 
-      {/* Filter chips */}
       <div className="flex items-center gap-2 mt-3">
         {FILTERS.map(({ key, label, icon: Icon }) => {
           const active = draft.filter === key
@@ -479,7 +441,6 @@ function EnhanceView({ draft, onFilter }: { draft: Draft; onFilter: (f: ScanFilt
   )
 }
 
-/** Downscale a canvas so its long edge ≤ `maxLong` (for fast live filtering). */
 function downscale(src: HTMLCanvasElement, maxLong: number): HTMLCanvasElement {
   const long = Math.max(src.width, src.height)
   const scale = long > maxLong ? maxLong / long : 1

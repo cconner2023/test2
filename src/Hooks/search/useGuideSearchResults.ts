@@ -1,3 +1,4 @@
+import { BookOpenText } from 'lucide-react';
 import { useMemo } from 'react';
 import { useAuth } from '@/Hooks/useAuth';
 import { UserGuide, type GuideSection } from '@/Data/UserGuide';
@@ -23,7 +24,7 @@ export function useGuideSearchResults(query: string): SearchResultType[] {
             results.push({
                 type: 'guide-section',
                 id: `guide:${sectionId}`,
-                icon: '📘',
+                icon: BookOpenText,
                 text,
                 data: { guideSectionId: sectionId, subtitle },
             });

@@ -9,19 +9,15 @@ import type { ReceiptItem } from '../../Hooks/useHandReceipts'
 
 interface PropertySearchOverlayProps {
   isVisible: boolean
-  /** Current query — typed into the header's SearchInput. */
   value: string
   items: LocalPropertyItem[]
   locations: LocalPropertyLocation[]
   holders?: Map<string, HolderInfo>
   onSelectItem: (item: LocalPropertyItem) => void
   onOpenLocation: (loc: LocalPropertyLocation) => void
-  /** DA 2062 hand receipts folded into the results (dev-gated). A receipt matches
-   *  by recipient OR by any of its items (name / serial / nsn). */
   receipts?: HandReceipt[]
   receiptItemsById?: Map<string, ReceiptItem>
   showReceipts?: boolean
-  /** Tap an item inside a receipt group — surfaces it on the map + opens its detail. */
   onSelectReceiptItem?: (item: ReceiptItem) => void
 }
 
@@ -73,9 +69,6 @@ export function PropertySearchOverlay({
     if (!isSearching) return []
     return items
       .filter((i) => {
-        // Off-the-books rows never surface. Abstract authorized "targets" (tracked, no
-        // location) have no physical item to route to, so skip them too — but real physical
-        // stock DOES surface even when it's a sub-component parented under a LIN.
         if (i.deleted_at || i.turned_in_at) return false
         if (isLinContainer(i)) return false
         if (isAuthTarget(i)) return false
@@ -161,8 +154,6 @@ export function PropertySearchOverlay({
               {itemResults.map((item) => {
                 const exp = expiryStatus(item.expiry_date ?? null)
                 const meta: { text: string; className?: string }[] = []
-                // Serial number leads — it's the primary physical identifier for a
-                // serialized item, and the same `S/N …` form the sign-out rows use.
                 if (item.serial_number) meta.push({ text: `S/N ${item.serial_number}`, className: 'text-primary font-medium' })
                 if (item.nsn) meta.push({ text: `Material/NSN ${item.nsn}` })
                 if (item.lin) meta.push({ text: `LIN ${item.lin}` })

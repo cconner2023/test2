@@ -28,7 +28,6 @@ interface PlanAllBlocksPreviewProps {
   activeTab: string | null;
 }
 
-// ── Category picker (portaled menu) ──
 
 export function CategoryPicker({ value, categories, onChange, variant = 'pill' }: {
   value: string | null;
@@ -47,7 +46,6 @@ export function CategoryPicker({ value, categories, onChange, variant = 'pill' }
 
   const open = () => setAnchorRect(triggerRef.current?.getBoundingClientRect() ?? null);
 
-  // Each category keeps its colored chip via `node`; selection drives the row highlight.
   const items: ContextMenuItem[] = [
     ...(!iconMode ? [{
       key: '__all__',
@@ -108,7 +106,6 @@ export function CategoryPicker({ value, categories, onChange, variant = 'pill' }
   );
 }
 
-// ── Main preview ──
 
 export const PlanAllBlocksPreview: React.FC<PlanAllBlocksPreviewProps> = ({
   categories,
@@ -120,7 +117,6 @@ export const PlanAllBlocksPreview: React.FC<PlanAllBlocksPreviewProps> = ({
 
   const hasAnyTags = categories.some(c => c.tags.length > 0);
 
-  // Grouped: category order preserved (meds first per CATEGORY_META order), alpha within each group
   const groupedItems = useMemo(() => {
     const result: { catKey: string; tag: string }[] = [];
     for (const cat of categories) {

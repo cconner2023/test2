@@ -1,19 +1,4 @@
 /// <reference lib="webworker" />
-/**
- * Geo-PDF rasterization worker (Phase 3.2a).
- *
- * Pipeline:
- *   1. Receive PDF ArrayBuffer + user-supplied bounds + zoom range.
- *   2. Render the requested page to an OffscreenCanvas at renderScale.
- *   3. For each zoom in [minZoom..maxZoom], compute the XYZ tile range
- *      covering the bbox; for each tile, linearly map the tile's
- *      lat/lng corners to source-canvas pixel coords and drawImage that
- *      sub-rect into a 256×256 OffscreenCanvas, encode PNG, post back.
- *
- * v1 limitation (documented in palace drawer): linear interpolation in
- * lat/lng. Exact for Web-Mercator-projected sources; small drift at AO
- * scales for UTM. True reprojection is a follow-up.
- */
 
 import * as pdfjsLib from 'pdfjs-dist'
 import {
@@ -27,7 +12,6 @@ import type { GeoPdfImportOptions, GeoPdfWorkerMessage } from '../lib/mapImporte
 
 declare const self: DedicatedWorkerGlobalScope
 
-// Resolve pdf.js's worker via a URL relative to the bundled mjs.
 ;(pdfjsLib as unknown as { GlobalWorkerOptions: { workerSrc: string } }).GlobalWorkerOptions.workerSrc =
   new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
 
@@ -52,7 +36,6 @@ self.addEventListener('message', async (event: MessageEvent<InitMessage>) => {
     const sourceWidth = Math.ceil(viewport.width)
     const sourceHeight = Math.ceil(viewport.height)
 
-    // Hard sanity cap to avoid OOM on absurd PDFs.
     if (sourceWidth * sourceHeight > 64 * 1024 * 1024) {
       post({ kind: 'error', message: 'PDF render output exceeds memory limit (try a lower renderScale)' })
       return
@@ -66,12 +49,9 @@ self.addEventListener('message', async (event: MessageEvent<InitMessage>) => {
     }
     await page.render({ canvasContext: sourceCtx as unknown as CanvasRenderingContext2D, viewport, canvas: sourceCanvas as unknown as HTMLCanvasElement }).promise
 
-    // Choose maxZoom such that no tile pixel upscales beyond source resolution.
     const maxZoom = Math.min(maxZoomCap, pickMaxZoom(bounds, sourceWidth, sourceHeight, maxZoomCap))
-    // Two zoom levels below maxZoom keeps overview tiles useful at low pan-out.
     const minZoom = Math.max(0, maxZoom - 4)
 
-    // Pre-count for progress reporting.
     let totalTiles = 0
     for (let z = minZoom; z <= maxZoom; z++) {
       const r = bboxToTileRange(bounds, z)
@@ -97,19 +77,14 @@ self.addEventListener('message', async (event: MessageEvent<InitMessage>) => {
       const range = bboxToTileRange(bounds, z)
       for (let tx = range.xMin; tx <= range.xMax; tx++) {
         for (let ty = range.yMin; ty <= range.yMax; ty++) {
-          // Tile corners in lat/lng.
           const tlCorner = tileToLngLat(z, tx, ty)
           const brCorner = tileToLngLat(z, tx + 1, ty + 1)
-          // Linear-in-lat/lng map onto source canvas pixels (v1 simplification).
           const srcX = ((tlCorner.lng - west) / lngSpan) * sourceWidth
           const srcY = ((north - tlCorner.lat) / latSpan) * sourceHeight
           const srcW = ((brCorner.lng - tlCorner.lng) / lngSpan) * sourceWidth
           const srcH = ((tlCorner.lat - brCorner.lat) / latSpan) * sourceHeight
 
           tileCtx.clearRect(0, 0, 256, 256)
-          // drawImage clamps to source bounds; out-of-frame portions render
-          // transparent which is the desired behavior for tiles past the
-          // PDF's edge (they'll show as gaps instead of garbage).
           tileCtx.drawImage(
             sourceCanvas,
             srcX, srcY, srcW, srcH,
@@ -125,7 +100,6 @@ self.addEventListener('message', async (event: MessageEvent<InitMessage>) => {
       }
     }
 
-    // void the helper imports the typechecker can otherwise flag as unused
     void lngToTileX
     void latToTileY
 

@@ -21,14 +21,12 @@ const PANEL_HIDE_TRANSITION = `${PANEL_TRANSITION}, visibility 0s linear ${PANEL
 const BACK_FOLLOW = 0.2
 const BACK_FOLLOW_MAX = 48
 
-/** Nudge a panel with a back-swipe; px = raw drag, 0 to settle. */
 export function followPanel(el: HTMLElement | null | undefined, px: number, dragging: boolean) {
   if (!el) return
   el.style.transition = dragging ? 'none' : PANEL_TRANSITION
   el.style.transform = `translateX(${Math.min(Math.max(px, 0) * BACK_FOLLOW, BACK_FOLLOW_MAX)}px)`
 }
 
-/** Stacked-panel crossfade props for panel `i` of a level stack. */
 export function panelMotion(i: number, active: number) {
   const isActive = i === active
   const style: CSSProperties = {

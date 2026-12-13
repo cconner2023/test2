@@ -1,8 +1,3 @@
-/**
- * Horizontally scrollable underlined tab list — text labels, the active one
- * bold with a themeblue3 underline. Tapping a tab scrolls it into view.
- * Used by the Tracking Board category bar and the search dropdown scopes.
- */
 export function UnderlineTabs<T extends string>({
     tabs,
     value,
@@ -20,8 +15,6 @@ export function UnderlineTabs<T extends string>({
         <div
             role="tablist"
             aria-label={ariaLabel}
-            // touch-pan-xy: overrides the global `* { touch-action: pan-y }` (App.css),
-            // which otherwise blocks horizontal swipes on the strip and its tabs.
             className={`touch-pan-xy flex gap-5 px-1 overflow-x-auto ${className}`}
             style={{ scrollbarWidth: 'none' }}
         >

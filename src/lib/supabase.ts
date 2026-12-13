@@ -15,10 +15,6 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 const isBrowser = typeof window !== 'undefined'
 
-/**
- * True when running as an installed PWA (standalone/fullscreen display mode).
- * Browser tabs and sandboxed PWAs that don't match standalone get session-scoped auth.
- */
 export const isPWA = isBrowser && (
   window.matchMedia('(display-mode: standalone)').matches ||
   window.matchMedia('(display-mode: fullscreen)').matches ||
@@ -30,11 +26,8 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
-    // All modes: use AES-256-GCM encrypted IDB store for session tokens.
-    // Browser tab cleanup is handled by sessionCleanup.ts (pagehide listener).
     storage: encryptedStorageAdapter,
   },
-  // Clock-skew-proof expiry + no false revocation on intercepted refreshes.
   global: { fetch: authFetch },
 })
 

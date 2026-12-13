@@ -94,7 +94,8 @@ export const ProviderTemplatesPanel = ({ cardHost }: { cardHost?: CardMorphHost 
                     <EmptyState
                         variant="surface"
                         icon={<LayoutTemplate className="w-6 h-6" />}
-                        title="No note templates exist yet. Tap to add one"
+                        title="No note templates"
+                        subtitle="Tap to add one"
                         onTap={startNew}
                         className="w-full py-16"
                     />

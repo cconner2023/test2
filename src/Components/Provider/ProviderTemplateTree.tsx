@@ -53,11 +53,8 @@ export function ProviderTemplateTree({
       <EmptyState
         variant="surface"
         icon={<LayoutTemplate className="w-6 h-6" />}
-        title={narrowed
-          ? 'No matches'
-          : onNew
-            ? 'No note templates exist yet. Tap to add one'
-            : 'No note templates exist yet'}
+        title={narrowed ? 'No matches' : 'No note templates'}
+        subtitle={!narrowed && onNew ? 'Tap to add one' : undefined}
         onTap={narrowed ? undefined : onNew}
         className="w-full py-10"
       />

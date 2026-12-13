@@ -6,7 +6,6 @@ import type { CalendarEvent, EventStatus } from '../../Types/CalendarTypes'
 import { MissionEventBar } from './MissionEventBar'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
-// ─── Gantt constants ────────────────────────────────────────────────────────
 
 const HOUR_WIDTH = 76
 const EVENT_HEIGHT = 44
@@ -18,9 +17,8 @@ const BODY_PAD_BOTTOM = 8
 const DEFAULT_START = 6
 const DEFAULT_END = 22
 
-// ─── Multi-day constants ─────────────────────────────────────────────────────
 
-const DAY_WIDTH = (DEFAULT_END - DEFAULT_START) * HOUR_WIDTH   // 16h × 76px = 1216px
+const DAY_WIDTH = (DEFAULT_END - DEFAULT_START) * HOUR_WIDTH
 const DAYS_BUFFER = 7
 const LOAD_THRESHOLD = 2
 
@@ -45,7 +43,6 @@ function generateDays(center: Date, before: number, after: number): DaySlot[] {
   return days
 }
 
-/** Lane assignment using absolute timestamps — events on different days at same clock time don't collide. */
 function assignLanesAbs(events: CalendarEvent[]): number[] {
   const sorted = [...events]
     .map((e, i) => ({ e, i }))
@@ -63,7 +60,6 @@ function assignLanesAbs(events: CalendarEvent[]): number[] {
   return result
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 export function timeToHour(iso: string): number {
   const [h, m] = iso.slice(11, 16).split(':').map(Number)
@@ -85,7 +81,6 @@ export function offsetDate(base: Date, days: number): Date {
   return d
 }
 
-// ─── Status context menu items ────────────────────────────────────────────────
 
 const STATUS_TRIGGER_ICON: Record<EventStatus, LucideIcon> = {
   pending: CircleDashed,
@@ -104,7 +99,6 @@ export function statusMenuItems(event: CalendarEvent, onStatusChange: (status: E
   return [{ key: 'status', label: 'Status', icon: STATUS_TRIGGER_ICON[event.status], submenu }]
 }
 
-// ─── Status helpers ───────────────────────────────────────────────────────────
 
 export const STATUS_META: Record<string, { label: string; pill: string } | null> = {
   pending:     null,
@@ -113,7 +107,6 @@ export const STATUS_META: Record<string, { label: string; pill: string } | null>
   cancelled:   { label: 'Cancelled',  pill: 'text-themeredred bg-themeredred/10' },
 }
 
-// ─── Gantt body ───────────────────────────────────────────────────────────────
 
 interface GanttBodyProps {
   scrollRef: RefObject<HTMLDivElement | null>
@@ -153,7 +146,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
   const currentHour = now.getHours() + now.getMinutes() / 60
   const nowLeft = todayIndex >= 0 ? todayIndex * DAY_WIDTH + (currentHour - DEFAULT_START) * HOUR_WIDTH : -1
 
-  // Initial scroll + scroll-position correction after buffer regeneration
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -177,7 +169,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days])
 
-  // External navigation: scroll gantt when selectedDate changes from outside
   useEffect(() => {
     if (!initialScrollDone.current) return
     const key = toDateKey(selectedDate)
@@ -196,7 +187,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate])
 
-  // Scroll listener: track visible date + extend buffer near edges
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -210,7 +200,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
         lastReportedKeyRef.current = key
         onDateChange?.(day.date)
       }
-      // Extend buffer near right edge
       if (dayIndex > daysRef.current.length - 1 - LOAD_THRESHOLD) {
         setDays(prev => {
           const last = prev[prev.length - 1]
@@ -220,7 +209,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
           return [...prev, ...extra]
         })
       }
-      // Regenerate buffer near left edge
       if (dayIndex < LOAD_THRESHOLD) {
         const targetDay = daysRef.current[dayIndex]
         pendingScrollDateRef.current = targetDay.date
@@ -236,7 +224,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
     <div ref={scrollRef} className="overflow-x-auto overflow-y-hidden" style={{ touchAction: 'pan-x' }}>
       <div className="relative select-none" style={{ width: totalWidth, height: totalHeight }}>
 
-        {/* Hour grid lines */}
         {days.map((_, di) =>
           hourMarks.map(h => (
             <div
@@ -247,7 +234,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
           ))
         )}
 
-        {/* Day separator lines */}
         {days.map((_, di) => di > 0 && (
           <div
             key={`dsep-${di}`}
@@ -256,7 +242,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
           />
         ))}
 
-        {/* Axis: date label + hour marks per day */}
         {days.map((day, di) => (
           <div
             key={`axis-${di}`}
@@ -276,7 +261,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
           </div>
         ))}
 
-        {/* Now line */}
         {nowLeft >= 0 && (
           <div
             className="absolute top-0 bottom-0 w-px bg-themeredred/60 z-20 pointer-events-none"
@@ -284,7 +268,6 @@ export function GanttBody({ scrollRef, events, userId, onEventClick, onEventCont
           />
         )}
 
-        {/* Events */}
         {visibleEvents.map((event, i) => {
           const eventDayKey = event.start_time.slice(0, 10)
           const dayIndex = days.findIndex(d => d.dateKey === eventDayKey)

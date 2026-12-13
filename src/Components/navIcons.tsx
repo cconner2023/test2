@@ -1,7 +1,6 @@
 import type { NavigationStore } from '../stores/useNavigationStore'
 import { Upload, GraduationCap, Package, Settings, HelpCircle, UserCog, Radio, Map as MapIcon, CalendarDays, MessageSquare, Crosshair, Plus, createLucideIcon, type LucideIcon } from 'lucide-react'
 
-/** lucide v1 `playing-cards-fan` — not in our 0.562 build. */
 export const PlayingCardsFan = createLucideIcon('playing-cards-fan', [
   ['path', { d: 'M12.65 7.65a2 2 0 012.629-1.046l5.51 2.374a2 2 0 011.046 2.628l-3.957 9.184a2 2 0 01-2.628 1.046l-5.51-2.374a2 2 0 01-1.046-2.628z', key: 'a' }],
   ['path', { d: 'M18 7.777V4a2 2 0 00-2-2h-6a2 2 0 00-2 2v10a2 2 0 001.137 1.805', key: 'b' }],
@@ -29,12 +28,8 @@ export function NavIcon({ action, size, className = 'text-primary' }: { action: 
   return <Icon size={size} className={className} />
 }
 
-/** Reached from NavTop on desktop (import field, messages), so the desktop
- *  menu and rail skip them. */
 export const DESKTOP_HIDDEN_ACTIONS = new Set(['import', 'messages'])
 
-/** Open flag and closer per drawer-backed nav action, for the rail's active
- *  state and click-the-open-tool-to-close. */
 export const NAV_OPEN_STATE: Record<string, [keyof NavigationStore, (n: NavigationStore) => void]> = {
   knowledgebase: ['showKnowledgeBase', (n) => n.setShowKnowledgeBase(false)],
   provider: ['showProviderDrawer', (n) => n.setShowProviderDrawer(false)],

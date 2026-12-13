@@ -2,16 +2,6 @@ import { useRef, useCallback } from 'react';
 import { GESTURE_THRESHOLDS, isInteractiveTarget, applyDirectionLock } from '../Utilities/GestureUtils';
 import type { DragState } from '../Utilities/GestureUtils';
 
-/**
- * Horizontal page-swipe hook for mobile wizard/carousel navigation.
- *
- * Shares direction-lock + interactive-target helpers with useSwipeBack,
- * but triggers page navigation (left/right) instead of a back action.
- *
- * @param onSwipeLeft  Called when the user swipes left (next page)
- * @param onSwipeRight Called when the user swipes right (previous page)
- * @param enabled      Gate to disable the gesture (e.g. desktop)
- */
 export function usePageSwipe(
     onSwipeLeft: () => void,
     onSwipeRight: () => void,
@@ -45,7 +35,6 @@ export function usePageSwipe(
 
         const swipeDx = d.lastX - d.startX;
 
-        // Swipe left (negative dx) -> next page; swipe right (positive dx) -> previous page
         if (swipeDx < -GESTURE_THRESHOLDS.PAGE_SWIPE_THRESHOLD) {
             onSwipeLeft();
         } else if (swipeDx > GESTURE_THRESHOLDS.PAGE_SWIPE_THRESHOLD) {

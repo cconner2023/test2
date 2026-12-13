@@ -1,16 +1,3 @@
-/**
- * Training completions service — offline-first CRUD for read and test completions.
- *
- * Follows the same patterns as notesService.ts:
- *   1. All writes go to IndexedDB first (immediate, always available)
- *   2. Writes are queued for Supabase sync via the sync queue
- *   3. When online, an immediate sync to Supabase is attempted
- *   4. On reconnect, the sync service reconciles local vs. server state
- *
- * Two completion types:
- *   - 'read': self-reported by the medic (scrolled to bottom / clicked "Mark Complete")
- *   - 'test': evaluated by a supervisor (GO/NO_GO per performance step)
- */
 
 import {
   getLocalTrainingCompletions,
@@ -25,28 +12,13 @@ import {
 import type { CompletionType, CompletionResult } from '../Types/database.types'
 import type { StepResult } from '../Types/SupervisorTestTypes'
 import { createLogger } from '../Utilities/Logger'
-import { succeed, fail, type ServiceResult } from './result'
+import { succeed, fail, getErrorMessage, type ServiceResult } from './result'
 import { emitAudit, deleteAuditEvent, loadAuditBySubject } from './auditService'
 import { useAuthStore } from '../stores/useAuthStore'
 import { parseFoldRowId, foldRowId } from './trainingFold'
 import { aliasTrainingItemId } from '../Data/trainingItemAlias'
 import type { AuditEventType } from './auditTypes'
 
-/**
- * Emit a training lifecycle event into the unified audit_log. The event IS the
- * completion — the fold is the only source of current state — so a failure here
- * is a lost grade, not a lost shadow copy, and it is reported rather than
- * swallowed. Every caller propagates it so the UI can drop its optimistic row
- * instead of showing a completion that no store holds.
- *
- * subject = the soldier; clinic = the ACTIVE clinic (own clinic for self-report,
- * the supervised cluster when toggled into one); actor = the authed user, which
- * is also the sync-queue owner.
- *
- * training_item_id rides in the (encrypted) payload, not the spine: the fold
- * groups by (subject, training_item_id) client-side after decrypt; it is never
- * a SQL filter. result/step_results/supervisor_notes are the sensitive tail.
- */
 async function emitTrainingEvent(
   eventType: AuditEventType,
   subjectUserId: string,
@@ -54,18 +26,8 @@ async function emitTrainingEvent(
   payload: Record<string, unknown>,
   occurredAt: string,
 ): Promise<ServiceResult<{ eventId: string }>> {
-  // The ACTIVE clinic, not the home one. A supervisor toggled into a loaned
-  // cluster grades that cluster's roster, so the event belongs to it — and the
-  // supervisor fold reads `supervisingClinicId ?? clinicId`, so stamping the
-  // home id here wrote every loaned-in grade to a clinic nothing reads back.
-  // It also sealed the payload with the wrong clinic key, leaving the event
-  // undecryptable by the cluster whose soldier it is about.
   const { clinicId, supervisingClinicId } = useAuthStore.getState()
   const activeClinicId = supervisingClinicId ?? clinicId
-  // Both of these used to `return` silently, which is what made a graded walk
-  // look like a dead button: the caller still handed the UI an optimistic row,
-  // and the next refold — reading a store nothing had been written to — took it
-  // straight back off the screen with nothing logged anywhere.
   if (!activeClinicId) return fail('No active clinic — sign in again before grading.')
   if (actorUserId === 'guest') return fail('Not signed in — training cannot be recorded.')
 
@@ -82,23 +44,13 @@ async function emitTrainingEvent(
     },
     actorUserId,
   )
-  // emitAudit swallows its own errors and reports them as null. A deferred row
-  // is NOT one of them: it is written locally, folds from its held plaintext,
-  // and the sync flush seals it later — the write succeeded, it just has not
-  // left the device.
   if (!row) return fail('Could not record the training event. Try again.')
-  // The event id is the read's identity in the fold — one row per rep — so it
-  // has to come back out rather than being dropped on the floor here.
   return succeed({ eventId: row.id })
 }
 
 const logger = createLogger('TrainingService')
 
-// ============================================================
-// Public Types
-// ============================================================
 
-/** UI-friendly representation of a training completion. */
 export interface TrainingCompletionUI {
   id: string
   userId: string
@@ -116,11 +68,7 @@ export interface TrainingCompletionUI {
   syncStatus: TrainingCompletionSyncStatus
 }
 
-// ============================================================
-// Conversion Functions
-// ============================================================
 
-/** Row shape shared by Supabase query results and Realtime payloads. */
 export interface TrainingCompletionRow {
   [key: string]: unknown
   id: string
@@ -138,7 +86,6 @@ export interface TrainingCompletionRow {
   updated_at: string
 }
 
-/** Map a snake_case Supabase/Realtime row to the camelCase UI type. */
 export function mapRowToTrainingCompletionUI(row: TrainingCompletionRow): TrainingCompletionUI {
   return {
     id: row.id,
@@ -158,7 +105,6 @@ export function mapRowToTrainingCompletionUI(row: TrainingCompletionRow): Traini
   }
 }
 
-/** Convert a LocalTrainingCompletion (IndexedDB) to UI format. */
 export function localToUI(local: LocalTrainingCompletion): TrainingCompletionUI {
   return {
     id: local.id,
@@ -179,12 +125,6 @@ export function localToUI(local: LocalTrainingCompletion): TrainingCompletionUI 
 }
 
 
-/**
- * Build a fold-shaped TrainingCompletionUI for optimistic return from a write.
- * Under event-sourcing there is no server row — the id matches what the fold
- * produces (`fold:user:item:type`) so optimistic state lines up with the next
- * refold and the delete path can re-derive (user, item, type).
- */
 function foldStub(
   userId: string,
   trainingItemId: string,
@@ -196,9 +136,6 @@ function foldStub(
     stepResults?: StepResult[] | null
     supervisorNotes?: string | null
     dueDate?: string | null
-    /** The emitted event's id. REQUIRED for a read: without it every rep stubs
-     *  to the same id, and an optimistic re-read would key-collide with the row
-     *  already on screen instead of landing beside it. */
     eventId?: string
   } = {},
 ): TrainingCompletionUI {
@@ -221,24 +158,12 @@ function foldStub(
   }
 }
 
-// ============================================================
-// CRUD Operations (event-sourced — emit to audit_log, no training_completions)
-// ============================================================
 
-/**
- * Local IDB training completions (legacy store). Retained only for the rare
- * code path that still reads it directly; the UI sources from the event fold.
- */
 export async function getCompletions(userId: string): Promise<TrainingCompletionUI[]> {
   const locals = await getLocalTrainingCompletions(userId)
   return locals.map(localToUI)
 }
 
-/**
- * Enrich folded completions with their calendar link (origin id) from the link
- * projection, so the UI's calendar-cascade delete and "open linked event" still
- * work under event-sourcing (the fold itself carries no calendar origin).
- */
 export async function enrichCalendarLinks(
   rows: TrainingCompletionUI[],
 ): Promise<TrainingCompletionUI[]> {
@@ -250,19 +175,11 @@ export async function enrichCalendarLinks(
   )
 }
 
-/**
- * Emit a completion.voided event for a (user, item, type) that has no backing
- * training_completions row (event-sourced delete). Actor = the authed user.
- */
 export async function voidTrainingCompletion(
   subjectUserId: string,
   trainingItemId: string,
   completionType: string,
   actorUserId: string,
-  /** The one read to retire. Omitted for the replacing types, and omitted
-   *  deliberately by the calendar cascade, where every read of the item goes.
-   *  A void without it stays a whole-type void — which is also what every
-   *  tombstone written before reads stacked has to keep meaning. */
   eventId?: string,
 ): Promise<ServiceResult<{ eventId: string }>> {
   return emitTrainingEvent(
@@ -278,14 +195,6 @@ export async function voidTrainingCompletion(
   )
 }
 
-/**
- * Create a read completion (medic self-reports completing a training task).
- * Writes to IndexedDB immediately and queues for sync.
- *
- * Every call is a NEW record, including a repeat of a task already read. That is
- * the point: a task carries a doctrine refresh interval, so the reps are a
- * series and the newest one is what currency is measured from. See trainingFold.
- */
 export async function createReadCompletion(
   trainingItemId: string,
   userId: string
@@ -300,10 +209,6 @@ export async function createReadCompletion(
   })
 }
 
-/**
- * Create a test completion (supervisor evaluates a medic).
- * The supervisor writes a completion record for the medic's user_id.
- */
 export async function createTestCompletion(params: {
   medicUserId: string
   trainingItemId: string
@@ -333,7 +238,6 @@ export async function createTestCompletion(params: {
   })
 }
 
-/** Which raw event types feed a given completion type in the fold. */
 function contributesTo(
   eventType: string,
   payloadCompletionType: string | undefined,
@@ -343,39 +247,20 @@ function contributesTo(
     case 'read.recorded': return completionType === 'read'
     case 'test.graded': return completionType === 'test'
     case 'assignment.created': return completionType === 'assignment'
-    // An assignment that was worked off BECOMES a read or a test, so the event
-    // that produced this completion may carry a different name than the type.
     case 'assignment.completed':
       return (payloadCompletionType === 'test' ? 'test' : 'read') === completionType
     default: return false
   }
 }
 
-/**
- * Hard-delete the raw events that produced one folded completion.
- *
- * Matching happens AFTER decrypt: training_item_id rides in the encrypted
- * payload, never the spine, so there is no server-side predicate for it — the
- * rows must be pulled, decrypted, and filtered here. Aliased the same way the
- * fold aliases, or a historical STP-numbered event would not match the ICTL
- * task the caller is deleting.
- *
- * Every event for that (subject, item, type) goes, not just the latest: a
- * re-grade appends rather than replaces, so leaving the earlier ones behind
- * would resurrect a superseded grade the moment the newest row is removed.
- */
 async function purgeTrainingEventRows(
   subjectUserId: string,
   trainingItemId: string,
   completionType: string,
   actorUserId: string,
-  /** Purge exactly this event and nothing else. Set when one read of a task is
-   *  being deleted — the other reps are separate records and stay on the log. */
   eventId?: string,
 ): Promise<number> {
-  const { clinicId, supervisingClinicId } = useAuthStore.getState()
-  const activeClinicId = supervisingClinicId ?? clinicId
-  const events = await loadAuditBySubject(subjectUserId, activeClinicId ?? '')
+  const events = await loadAuditBySubject(subjectUserId)
   let purged = 0
   for (const e of events) {
     if (e.domain !== 'training') continue
@@ -389,68 +274,39 @@ async function purgeTrainingEventRows(
   return purged
 }
 
-/**
- * Delete a training completion. Tombstone THEN purge, in that order:
- *
- *  - completion.voided is emitted first and is never deleted (the widened
- *    audit_log_delete allow-list deliberately omits it). It is the durable
- *    suppressor — any copy of a graded row that escapes the purge, on a peer
- *    device's cache or a queue that had not drained, stays retired forever.
- *  - the raw rows are then hard-deleted so they also stop appearing on the RAW
- *    surfaces, which read events rather than the fold and so never saw the void.
- *
- * The purge is best-effort by design: it can only reach rows this device can
- * pull, and a peer's local cache is not one of them. That is precisely what the
- * tombstone covers, which is why it is emitted first rather than instead.
- *
- * `completionId` is a fold id (`fold:user:item:type`); non-fold ids are a no-op.
- */
 export async function deleteCompletion(
   completionId: string,
   userId: string,
-): Promise<ServiceResult> {
+): Promise<ServiceResult<{ purged: number; purgeError?: string }>> {
   const parsed = parseFoldRowId(completionId)
   if (!parsed) return fail(`Unresolvable completion id ${completionId}`)
-  // Nothing after this point is conditional on the void — drop the link and
-  // purge only once the tombstone that justifies them exists.
   const voided = await voidTrainingCompletion(
     parsed.userId, parsed.trainingItemId, parsed.completionType, userId,
     parsed.eventId ?? undefined,
   )
   if (!voided.success) return voided
-  // The calendar link is keyed (user, item, type) and cannot name one rep, so
-  // deleting ONE read leaves it alone: the other reps of that task are still
-  // live records, and dropping the link would cut the cascade that retires them
-  // when the calendar event goes. A stranded link is a no-op — the cascade
-  // voids a row that is not there — while a missing one loses real work.
   if (!parsed.eventId) {
     await deleteTrainingCalendarLink(parsed.userId, parsed.trainingItemId, parsed.completionType)
   }
+  let purged = 0
+  let purgeError: string | undefined
   try {
-    await purgeTrainingEventRows(
+    purged = await purgeTrainingEventRows(
       parsed.userId, parsed.trainingItemId, parsed.completionType, userId,
       parsed.eventId ?? undefined,
     )
   } catch (err) {
-    // The void already landed, so the completion is gone from every fold —
-    // a failed purge leaves raw rows visible, not a resurrected completion.
-    logger.warn('Training event purge failed (completion still voided):', err)
+    purgeError = getErrorMessage(err, String(err))
+    logger.warn(`Training event purge failed for ${completionId} (completion still voided): ${purgeError}`)
   }
-  return succeed()
+  if (!purgeError && purged === 0) {
+    logger.warn(`Training event purge matched no row for ${completionId} (completion still voided)`)
+  }
+  return purgeError ? succeed({ purged, purgeError }) : succeed({ purged })
 }
 
-// Server reader functions (fetchCompletionsFromServer / fetchSupervisorTestHistory
-// / fetchClinicTestHistory / fetchClinicAssignments) were removed with the
-// training_completions table — all reads now come from the audit_log event fold.
 
-// ============================================================
-// Assignment Operations
-// ============================================================
 
-/**
- * Create a training assignment (supervisor assigns homework to a medic).
- * Uses completion_type='assignment' with a due_date and no result yet.
- */
 export async function createAssignment(params: {
   medicUserId: string
   trainingItemId: string
@@ -478,23 +334,6 @@ export async function createAssignment(params: {
   })
 }
 
-/**
- * Edit a pending assignment's due date or notes.
- *
- * There is no UPDATE path to take. audit_log's update policy is scoped to
- * pmcs.clear / fault.opened / fault.corrected, so a training row cannot be
- * rewritten server-side, and rewriting one would be the wrong shape anyway —
- * the log is the record, not a cache of it.
- *
- * What makes this an edit rather than a duplicate is the FOLD: it keys on
- * (subject, training_item, type) and takes the latest seq, so a second
- * assignment.created for the same pair REPLACES the row rather than adding one.
- * The supervisor sees one assignment with a new due date; the spine keeps both
- * events, which is the history the edit is accountable to.
- *
- * The calendar link is keyed on (user, item, 'assignment') too, so it survives
- * untouched — an edited assignment stays attached to the event it was born from.
- */
 export async function updateAssignment(params: {
   medicUserId: string
   trainingItemId: string
@@ -511,10 +350,6 @@ export async function updateAssignment(params: {
   }, new Date().toISOString())
 }
 
-/**
- * Complete a training assignment — mutates the record from 'assignment' to 'read' or 'test'.
- * Uses UPDATE by id (not upsert) because the completion_type changes.
- */
 export async function completeAssignment(params: {
   completionId: string
   medicUserId: string
@@ -527,7 +362,6 @@ export async function completeAssignment(params: {
   const { completionId, medicUserId, completionType, result, stepResults, supervisorNotes, supervisorId } = params
   const now = new Date().toISOString()
 
-  // completionId is the assignment's fold id (`fold:user:item:assignment`).
   const parsed = parseFoldRowId(completionId)
   const trainingItemId = parsed?.trainingItemId
   if (!trainingItemId) {
@@ -542,13 +376,8 @@ export async function completeAssignment(params: {
     supervisor_notes: supervisorNotes ?? null,
     supervisor_id: supervisorId,
   }, now)
-  // Bail BEFORE moving the calendar link. The link follows the assignment into
-  // its read/test key, so rotating it against an event that was never recorded
-  // would orphan the link on a completion the fold does not produce.
   if (!emitted.success) return emitted
 
-  // The assignment row becomes a read/test under the fold — move any calendar
-  // link from the assignment key to the new completion-type key.
   const existingLink = await getTrainingCalendarLink(medicUserId, trainingItemId, 'assignment')
   if (existingLink) {
     await setTrainingCalendarLink(medicUserId, trainingItemId, completionType, existingLink.origin_id)
@@ -560,19 +389,11 @@ export async function completeAssignment(params: {
       supervisorId,
       stepResults: stepResults ?? null,
       supervisorNotes: supervisorNotes ?? null,
-      // A worked-off assignment BECOMES a read, and a read is keyed by the event
-      // that made it — so the stub has to carry the same id the refold will
-      // produce, or the optimistic row is replaced by a second one beside it.
       eventId: emitted.eventId,
     }),
   })
 }
 
-/**
- * Link an assignment (its logical completion) to the calendar event it was born
- * from. Called after the calendar event is created and we have the originId.
- * completionId is the assignment's fold id.
- */
 export async function updateAssignmentCalendarOriginId(
   completionId: string,
   _userId: string,
@@ -583,12 +404,6 @@ export async function updateAssignmentCalendarOriginId(
   await setTrainingCalendarLink(parsed.userId, parsed.trainingItemId, parsed.completionType, calendarOriginId)
 }
 
-/**
- * Re-link when a calendar event's originId rotates (every edit mints a fresh
- * originId via the Signal fan-out ratchet). Now a pure projection update — the
- * link is mutable on purpose and is NOT an event (rotating it on every edit
- * would otherwise flood the append-only log).
- */
 export async function relinkCompletionsByOriginId(
   oldOriginId: string,
   newOriginId: string,
@@ -597,11 +412,6 @@ export async function relinkCompletionsByOriginId(
   await relinkTrainingCalendarOrigin(oldOriginId, newOriginId)
 }
 
-/**
- * Cascade a calendar delete into training: void every completion linked to the
- * event's originId and drop the links. Used by the calendar delete gate.
- * Idempotent: no-op if no match.
- */
 export async function deleteCompletionsByCalendarOriginId(
   calendarOriginId: string,
   userId: string
@@ -609,9 +419,6 @@ export async function deleteCompletionsByCalendarOriginId(
   const links = await getTrainingCalendarLinksByOrigin(calendarOriginId)
   for (const l of links) {
     const voided = await voidTrainingCompletion(l.user_id, l.training_item_id, l.completion_type, userId)
-    // Keep the link when the void is refused. Dropping it would strand a live
-    // completion with no route back to the event, and the cascade could never
-    // find it again to retry.
     if (!voided.success) {
       logger.warn(`Calendar cascade: void refused for ${l.training_item_id} (${voided.error})`)
       continue

@@ -12,19 +12,10 @@ interface ActionButtonProps {
   onClick?: () => void
   variant?: ActionButtonVariant
   iconSize?: number
-  /** When set, renders a real `<a href>` instead of a `<button>` — the only form
-   *  that reliably launches the OS handler for non-http schemes (`mailto:`/`tel:`)
-   *  in the installed PWA shell. See src/lib/mailto.ts. `onClick` still fires (e.g.
-   *  to close a menu) without blocking native navigation. Ignored when disabled. */
   href?: string
   external?: boolean
 }
 
-/**
- * `success` is blue, not green — it names the active-toggle state, not a commit.
- * Roughly a dozen toggles depend on it, so it can't be repointed. A commit takes
- * `confirm`, which matches `PillButton` accent="success".
- */
 const STYLES: Record<ActionButtonVariant, string> = {
   default:  'bg-themeblue2/8 text-primary active:scale-95',
   danger:   'bg-themeredred/8 text-themeredred active:scale-95',

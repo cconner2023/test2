@@ -3,11 +3,6 @@ import { useCalendarStore } from '../stores/useCalendarStore'
 import { isFeatureLinked } from '../lib/eventLinks'
 import type { CalendarEvent } from '../Types/CalendarTypes'
 
-/**
- * Inverse lookup: every CalendarEvent linked to a specific OverlayFeature,
- * either explicitly via linked_features OR implicitly via a parent-overlay
- * link in linked_overlays. Sorted by start_time ascending.
- */
 export function useFeatureLinkedEvents(
   overlayId: string | null | undefined,
   featureId: string | null | undefined,

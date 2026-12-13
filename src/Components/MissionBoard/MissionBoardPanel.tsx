@@ -40,8 +40,7 @@ import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { useRowDensity, type RowDensity } from '@/Components/primitives/rowDensity'
 import { SavedNoteRow } from '../SavedNoteRow'
-import { ActionButton } from '@/Components/primitives/ActionButton'
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard'
@@ -52,9 +51,6 @@ const NOTES_PREVIEW_LIMIT = 3
 const EVENT_CLONE_W = 300
 const EVENT_CLONE_H = 60
 
-/** Re-center a fixed EVENT_CLONE_W×H box on the press point and clamp to the
- *  viewport, so a pressed week bar lifts as a tidy clone card. Mirrors CalendarPanel's
- *  compactAnchorRect / generic-EventClone approach. */
 function compactAnchorRect(r: DOMRect, w: number, h: number): DOMRect {
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -63,8 +59,6 @@ function compactAnchorRect(r: DOMRect, w: number, h: number): DOMRect {
   return { x: left, y: top, left, top, width: w, height: h, right: left + w, bottom: top + h, toJSON() {} } as DOMRect
 }
 
-/** Generic lifted-row clone for a mission event — category stripe + title +
- *  time. */
 function MissionEventClone({ event, stripe }: { event: CalendarEvent; stripe: string }) {
   const time = event.all_day
     ? 'All day'
@@ -80,7 +74,6 @@ function MissionEventClone({ event, stripe }: { event: CalendarEvent; stripe: st
   )
 }
 
-// ── Messages widget ──────────────────────────────────────────────────────────
 
 type ConvEntry = {
   key: string
@@ -91,7 +84,6 @@ type ConvEntry = {
   group?: GroupInfo
 }
 
-/** Presentational conversation row — reused both inline and as the lifted clone. */
 function ConvRowContent({ entry, lastText, unread, isPinned }: {
   entry: ConvEntry
   lastText?: string
@@ -122,7 +114,6 @@ function ConvRowContent({ entry, lastText, unread, isPinned }: {
   )
 }
 
-/** Pressable wrapper — long-press (mobile) / right-click (desktop) lifts the row. */
 function ConvRow({ children, onTap, onOpenMenu }: {
   children: ReactNode
   onTap: () => void
@@ -147,8 +138,6 @@ function ConvRow({ children, onTap, onOpenMenu }: {
     <div
       ref={rowRef}
       className={`cursor-pointer select-none transition-opacity duration-100 ${isPressing ? 'opacity-60' : ''}`}
-      // iOS Safari: suppress the native long-press callout/selection that fires a
-      // touchcancel and kills the long-press timer. touch-action keeps scroll.
       style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', touchAction: 'manipulation' }}
       onClick={handleClick}
       onContextMenu={(e) => { e.preventDefault(); if (rowRef.current) onOpenMenu(rowRef.current.getBoundingClientRect()) }}
@@ -185,8 +174,6 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
     const medicMap = new Map(medics.map(m => [m.id, m]))
     for (const [key, msgs] of Object.entries(conversations)) {
       if (groups[key]?.systemType) continue
-      // Thread replies count as activity (bump the row), even though they stay
-      // hidden in the main message view. See conversationActivity.ts.
       const lastMsg = lastActivityMessage(msgs)
       if (!lastMsg) continue
       const lastTime = lastMsg.createdAt
@@ -237,12 +224,7 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   }
 
   return (
-    <div className="divide-y divide-themeblue3/8 relative">
-      {action && (
-        <ActionPill shadow="sm" placement="overlay">
-          <ActionButton icon={action.icon} label={action.label} onClick={action.onClick} />
-        </ActionPill>
-      )}
+    <div className="divide-y divide-themeblue3/8">
       {displayed.map(entry => {
         const msgs = conversations[entry.key]
         const lastMsg = lastActivityMessage(msgs)
@@ -309,13 +291,11 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   )
 }
 
-// ── My Notes widget ──────────────────────────────────────────────────────────
 
 function SavedNoteRowContent({ note, density }: { note: SavedNote; density: RowDensity }) {
   return <SavedNoteRow note={note} density={density} className="px-3 py-3 active:bg-themeblue2/5" />
 }
 
-/** Device-local My Notes — same entries as the side nav list, newest first. */
 function SavedNotesWidget() {
   const authUserId = useAuthStore(s => s.user?.id ?? null)
   const notes = useSavedNotesStore(s => s.notes)
@@ -407,7 +387,7 @@ interface MissionBoardPanelProps {
 
 export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps) {
   const { isAuthenticated, clinicId } = useAuth()
-  useCalendarSync() // hydrate events from IDB on home mount, not only when the Calendar drawer opens
+  useCalendarSync()
   useClinicCategoryColorsSync(clinicId)
   const { resolve: resolveCategoryColor } = useCategoryColors()
   const setShowCalendarDrawer = useNavigationStore(s => s.setShowCalendarDrawer)
@@ -417,6 +397,7 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
   const setShowMapOverlayDrawer = useNavigationStore(s => s.setShowMapOverlayDrawer)
   const setShowMessagesDrawer = useNavigationStore(s => s.setShowMessagesDrawer)
   const setShowPropertyDrawer = useNavigationStore(s => s.setShowPropertyDrawer)
+  const openTrackingCheckIn = useNavigationStore(s => s.openTrackingCheckIn)
   const showPropertyWidget = useFeatureGate('propertyAccountability')
   const showTrackingWidget = useFeatureGate('trackingBoard')
   const allEvents = useCalendarStore(s => s.events)
@@ -433,8 +414,6 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
   const [selectedDate, setSelectedDate] = useState(() => new Date())
   const [eventMenu, setEventMenu] = useState<{ event: CalendarEvent; rect: DOMRect } | null>(null)
 
-  // Shared press bucket for the inline event surfaces (week bars).
-  // Only one press is active at a time, so one ref per surface is enough.
   const weekPressRef = useRef<MenuPressState | null>(null)
 
   const openEventMenu = useCallback((event: CalendarEvent, rect: DOMRect) => {
@@ -464,12 +443,6 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     return () => { cancelled = true }
   }, [clinicId])
 
-  // Week-view swipe: attach native pointer listeners that detect a horizontal
-  // week-paging swipe. The ColumnA carousel stands down for the whole board via
-  // its `data-gesture-zone` wrapper (GestureUtils.isGestureZoneStart); the
-  // locked-move stopPropagation is belt-and-braces. Do NOT swallow the bare
-  // pointerdown — on iOS that stacks with the event button's menuPress touchstart
-  // stopPropagation and kills taps while the long-press timer still fires.
   useEffect(() => {
     const el = weekViewElRef.current
     if (!el) return
@@ -504,7 +477,7 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
       el.removeEventListener('pointerup', onPointerUp)
       el.removeEventListener('pointercancel', onPointerCancel)
     }
-  }, [weekViewMounted]) // re-run when week-view widget mounts/unmounts
+  }, [weekViewMounted])
 
   const dateKey = toDateKey(selectedDate)
   const isToday = dateKey === toDateKey(new Date())
@@ -540,8 +513,6 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     (overviewWidgets ?? DEFAULT_WIDGETS)
       .map(id => (id as string) === 'gantt' || (id as string) === 'kanban' ? 'week-view' : id)
       .filter((id): id is OverviewWidgetId => (VALID_IDS as string[]).includes(id))
-      // Property widget rides the propertyAccountability staged rollout — hide it
-      // where the gate is off even if a stored profile still lists it.
       .filter(id => id !== 'property' || showPropertyWidget)
       .filter(id => id !== 'tracking' || showTrackingWidget)
   )).sort((a, b) => (b === 'week-view' ? 1 : 0) - (a === 'week-view' ? 1 : 0))
@@ -563,16 +534,6 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     tiles.push({ id, full: false }, { id: pending.splice(partnerIdx, 1)[0], full: false })
   }
 
-  const renderActionOverlay = (id: OverviewWidgetId) => {
-    const action = widgetAction(id)
-    if (!action) return null
-    return (
-      <ActionPill shadow="sm" placement="overlay">
-        <ActionButton icon={action.icon} label={action.label} onClick={action.onClick} />
-      </ActionPill>
-    )
-  }
-
   const renderWidget = (id: OverviewWidgetId) => {
     switch (id) {
       case 'map-overlay':
@@ -583,7 +544,6 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
               overlayId={missionOverlayId}
               onClick={() => setShowMapOverlayDrawer(true, missionOverlayId)}
             />
-            {renderActionOverlay(id)}
           </div>
         )
 
@@ -604,13 +564,8 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
           if (startCol === -1) continue
           weekEvents.push({ event: e, startCol: startCol + 1, span: endCol - startCol + 1 })
         }
-        // Greedy lane-pack ALL events first. A lane spans the full week, so events
-        // on different days (non-overlapping columns) share a lane — Mon/Wed/Fri
-        // singletons collapse into one row. Then cap to WEEK_PREVIEW_LIMIT *lanes*,
-        // not events, so later-week days aren't starved by earlier-day stacking.
         const totalWeekEvents = weekEvents.length
 
-        // Spatial order for greedy lane packing.
         weekEvents.sort((a, b) =>
           a.startCol - b.startCol ||
           b.span - a.span ||
@@ -711,13 +666,12 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
             ) : (
               <EmptyState title="No events this week" bordered={false} />
             )}
-            {renderActionOverlay(id)}
           </div>
         )
       }
 
       case 'property':
-        return <PropertyWidget key="property" action={widgetAction(id)} />
+        return <PropertyWidget key="property" />
 
       case 'messages':
         return <MessagesWidget key="messages" action={widgetAction(id)} />
@@ -733,29 +687,6 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     }
   }
 
-  const tileHeader = (id: OverviewWidgetId) => (
-    <div className="flex items-center h-[34px] px-3 border-b border-themeblue3/8">
-      <span className="text-[9pt] font-semibold text-primary uppercase tracking-wider">{OVERVIEW_WIDGET_META[id].label}</span>
-    </div>
-  )
-
-  const dateNavRow = (
-    <div className="flex items-center gap-0.5 h-[34px] px-2 border-b border-themeblue3/8">
-      <button className="p-1 rounded active:bg-themeblue2/10 text-tertiary" onClick={() => navigate(-1)}>
-        <ChevronLeft size={13} />
-      </button>
-      <button
-        className="text-[10pt] font-medium text-primary py-0.5 px-1 rounded active:bg-themeblue2/10 whitespace-nowrap"
-        onClick={() => openCalendarOnDate(selectedDate)}
-      >
-        {isToday ? 'Today' : formatShortDayLabel(selectedDate)}
-      </button>
-      <button className="p-1 rounded active:bg-themeblue2/10 text-tertiary" onClick={() => navigate(1)}>
-        <ChevronRight size={13} />
-      </button>
-    </div>
-  )
-
   const widgetAction = (id: OverviewWidgetId): WidgetActionDescriptor | null => {
     switch (id) {
       case 'week-view':
@@ -766,17 +697,52 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
         return { icon: MapIcon, label: 'Open Map', onClick: () => setShowMapOverlayDrawer(true, missionOverlayId) }
       case 'property':
         return { icon: Package, label: 'Open Property', onClick: () => setShowPropertyDrawer(true) }
+      case 'tracking':
+        return { icon: Plus, label: 'Check in', onClick: openTrackingCheckIn }
       default:
         return null
     }
   }
+
+  const widgetMenuItems = (id: OverviewWidgetId): ContextMenuItem[] => {
+    const action = widgetAction(id)
+    if (!action) return []
+    return [{ key: id, label: action.label, icon: action.icon, onAction: action.onClick }]
+  }
+
+  const tileHeader = (id: OverviewWidgetId) => (
+    <div className="flex items-center justify-between gap-2 h-[34px] px-3 border-b border-themeblue3/8">
+      <span className="text-[9pt] font-semibold text-primary uppercase tracking-wider truncate">{OVERVIEW_WIDGET_META[id].label}</span>
+      <SectionMenu compact items={widgetMenuItems(id)} />
+    </div>
+  )
+
+  const dateNavRow = (
+    <div className="flex items-center gap-0.5 h-[34px] px-2 border-b border-themeblue3/8">
+      <span className="flex-1 min-w-0 flex items-center gap-0.5">
+        <button className="p-1 rounded active:bg-themeblue2/10 text-tertiary" onClick={() => navigate(-1)}>
+          <ChevronLeft size={13} />
+        </button>
+        <button
+          className="text-[10pt] font-medium text-primary py-0.5 px-1 rounded active:bg-themeblue2/10 whitespace-nowrap"
+          onClick={() => openCalendarOnDate(selectedDate)}
+        >
+          {isToday ? 'Today' : formatShortDayLabel(selectedDate)}
+        </button>
+        <button className="p-1 rounded active:bg-themeblue2/10 text-tertiary" onClick={() => navigate(1)}>
+          <ChevronRight size={13} />
+        </button>
+      </span>
+      <SectionMenu compact items={widgetMenuItems('week-view')} />
+    </div>
+  )
 
   return (
     <div className="w-full max-w-5xl mx-auto">
       {widgets.length === 0 ? (
         <GradientBorderCard>
           <div className="flex items-center justify-center h-[80px]">
-            <span className="text-[10pt] text-secondary">No widgets selected</span>
+            <span className="text-[10pt] text-tertiary">No widgets selected</span>
           </div>
         </GradientBorderCard>
       ) : (

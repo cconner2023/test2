@@ -1,7 +1,6 @@
 import { useRef, useCallback, useState } from 'react'
 
 interface UseLongPressOptions {
-  /** Duration in ms before long-press fires (default 500). */
   delay?: number
 }
 
@@ -13,17 +12,6 @@ interface LongPressHandlers {
   onTouchCancel: () => void
 }
 
-/**
- * Returns touch handlers that fire `onLongPress(x, y)` after holding
- * for `delay` ms without moving beyond a small threshold.
- *
- * `isPressing` is true from touchstart until the timer fires or the
- * gesture is cancelled — use it to show a visual "charging" state.
- *
- * Movement beyond 10px cancels the long-press timer.
- * The caller is responsible for calling `e.preventDefault()` on the
- * native `contextmenu` event to suppress the browser default.
- */
 export function useLongPress(
   onLongPress: (x: number, y: number) => void,
   options?: UseLongPressOptions,
@@ -84,7 +72,6 @@ export function useLongPress(
   return { isPressing, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel }
 }
 
-/** Whether the last long-press already fired (use to skip tap). */
 export function useLongPressFired(): React.MutableRefObject<boolean> {
   const ref = useRef(false)
   return ref

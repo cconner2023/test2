@@ -17,12 +17,7 @@ const EMPTY_VITALS: Record<string, string> = {
 export interface VitalSignsCalculatorProps {
     value?: Record<string, string>
     onChange?: (next: Record<string, string>) => void
-    /** When provided, the LMP cell becomes a button that calls this instead of expanding the calendar inline.
-     *  Use when the host owns sequencing (e.g. swapping content in a parent overlay). */
     onRequestLmpPicker?: () => void
-    /** Show only the fields that carry a unit conversion (Temp, Ht, Wt, LMP, derived BMI).
-     *  Drops the bedside vitals (HR, RR, BP, SpO₂) — used for the KB conversion tool.
-     *  Also puts a unit ChipBar on each convertible value row. */
     conversionOnly?: boolean
 }
 
@@ -39,8 +34,6 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
         }
     }, [isControlled, value, onChange])
 
-    // Unit selection for the conversion fields. Toggling converts the entered
-    // value into the newly-selected unit; the hint then shows the other unit.
     const [tempUnit, setTempUnit] = useState<'F' | 'C'>('F')
     const [htUnit, setHtUnit] = useState<'in' | 'cm'>('in')
     const [wtUnit, setWtUnit] = useState<'lbs' | 'kg'>('lbs')
@@ -86,13 +79,11 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
     const wtRaw = parseFloat(vitals.wt)
     const tempRaw = parseFloat(vitals.temp)
 
-    // Canonical values (inches / lbs / °F) for category + BMI math, regardless of entry unit
     const htIn = isNaN(htRaw) ? NaN : (htUnit === 'in' ? htRaw : htRaw / 2.54)
     const wtLbs = isNaN(wtRaw) ? NaN : (wtUnit === 'lbs' ? wtRaw : wtRaw / 0.453592)
     const tempF = isNaN(tempRaw) ? NaN : (tempUnit === 'F' ? tempRaw : tempRaw * 9 / 5 + 32)
 
     const htFtIn = vitals.ht && !isNaN(htIn) ? `${Math.floor(htIn / 12)}' ${(htIn % 12).toFixed(0)}"` : null
-    // Hints show the *other* unit from the one being entered
     const htAlt = vitals.ht && !isNaN(htIn)
         ? (htUnit === 'in' ? `${(htIn * 2.54).toFixed(1)}cm` : `${htIn.toFixed(1)}in`)
         : null
@@ -147,8 +138,6 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
         : { label: 'Obese', color: 'text-themeredred' }
         : null
 
-    /** Unit selector for a convertible value — sits on the value row, not in the
-     *  header, because it acts on the number rather than on the title. */
     const unitBar = (a: string, b: string, active: string, onToggle: () => void) => (
         <ChipBar className="shrink-0">
             {[a, b].map(u => (
@@ -159,22 +148,18 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
         </ChipBar>
     )
 
-    /** Value row: input takes the slack, unit chips (when converting) sit right. */
     const valueRow = (input: ReactNode, units?: ReactNode) => (
         units
             ? <div className="flex items-center gap-2 min-w-0">{input}{units}</div>
             : input
     )
 
-    // ── Build cell descriptors so every field renders through one grid cell ──
     interface Cell {
         key: string
         label: string
         hint?: { text: string; color?: string } | null
         input: ReactNode
-        /** Optional content rendered below the value row. */
         extra?: ReactNode
-        /** Extra classes applied to the cell wrapper. */
         cellClass?: string
     }
 
@@ -286,7 +271,6 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
     ]
 
     if (bmiInfo && bmiCategory) {
-        // BMI is derived from Ht/Wt — slot it in just above LMP (the trailing date cell)
         cells.splice(cells.length - 1, 0, {
             key: 'bmi', label: 'BMI',
             hint: { text: bmiCategory.label, color: bmiCategory.color },

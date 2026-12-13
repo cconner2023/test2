@@ -29,24 +29,13 @@ import { createLogger } from '../../Utilities/Logger'
 const logger = createLogger('RecordPreview')
 
 interface RecordPreviewCoreProps {
-  /** The record to preview — null closes the overlay. */
   event: AuditEvent | null
   onClose: () => void
-  /** Caller-supplied one-liner (each surface keeps its own phrasing). */
   label: string
-  /** Optional meta line under the label (readings / exp date) — renders as
-   *  "{detail} · {date}" in the summary card, matching the host list row. */
   detail?: string
   Icon: LucideIcon
-  /** Icon chip classes (bg + text), matching the host list row. */
   tint: string
-  /** Which mode to open in — a lifted-row menu routes straight to 'edit' or
-   *  'delete' (confirm), skipping the view→footer hop. Defaults to 'view'. */
   initialAction?: 'view' | 'edit' | 'delete'
-  /** Render the attach/replace trigger as a ROW INSIDE the edit form instead of a
-   *  footer action. For hosts with no footer — a pane whose header owns Save and
-   *  whose Delete lives in the read-mode ellipsis (the calendar dispatch detail),
-   *  where the document is just another field of the record being edited. */
   attachInBody?: boolean
 }
 
@@ -56,36 +45,16 @@ interface RecordPreviewProps extends RecordPreviewCoreProps {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-/**
- * Headless core — all the view/edit/delete state + handlers, returning the body,
- * footer and the delete ConfirmDialog as ready-to-place nodes. Consumed two ways:
- *  - the standalone `RecordPreview` overlay below (timeline + lifted-row menus), and
- *  - an OverlayStack `record` drill-down screen (PMCS / Dispatch history → detail),
- *    where the host spreads {body, footer, confirm} into the screen descriptor.
- * Keeping it headless means the morph-stack screen and the standalone overlay share
- * one implementation instead of forking. The ConfirmDialog stays an INTERRUPT —
- * placed inside the host overlay's children it auto-stacks above via
- * OverlayStackContext (the z-stacking sibling of the morph stack).
- */
 export function useRecordPreview({ event, onClose, label, detail, Icon, tint, initialAction = 'view', attachInBody }: RecordPreviewCoreProps) {
   const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editText, setEditText] = useState('')
   const [busy, setBusy] = useState(false)
-  // Save-only in-flight flag (distinct from `busy`, which also covers delete and
-  // doc-open). Drives the overlay HUD morph on save; delete stays modal-only.
   const [saving, setSaving] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
 
-  // Structured-edit form fields (PMCS check / dispatch open / dispatch close). One
-  // flat set of fields, shared across the three kinds — each form renders only the
-  // subset it owns. Seeded from the event payload when a record opens.
   const [mileage, setMileage] = useState('')
   const [fuelLevel, setFuelLevel] = useState<number | null>(null)
-  // Operator / mechanic / TC are PARTIES (cluster member or off-roster entity), the
-  // same shape the PMCS + dispatch intakes collect. The payload only ever stored the
-  // display name, so a recorded name re-hydrates to its roster member when it still
-  // matches one and to an external party otherwise.
   const [operator, setOperator] = useState<Party | null>(null)
   const [mechanic, setMechanic] = useState<Party | null>(null)
   const [expDate, setExpDate] = useState('')
@@ -94,8 +63,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
   const [returnDate, setReturnDate] = useState('')
   const [odoIn, setOdoIn] = useState('')
   const [note, setNote] = useState('')
-  // 5988E / dispatch-form edits — `docRemoved` detaches the existing doc; a picked
-  // `newDocFile` replaces it (uploaded on Save, so a cancelled edit leaves no orphan).
   const [docRemoved, setDocRemoved] = useState(false)
   const [newDocFile, setNewDocFile] = useState<File | null>(null)
   const [docError, setDocError] = useState<string | null>(null)
@@ -108,35 +75,23 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
   const editable = event?.eventType === 'fault.opened' || event?.eventType === 'fault.corrected'
   const doc = docOf(event)
 
-  // Which intake form (if any) this record opens directly into for editing. The
-  // other event types keep the read-only view → edit/delete shape below.
   const formKind: 'pmcs' | 'dispatch-open' | 'dispatch-close' | null =
     event?.eventType === 'pmcs.clear' ? 'pmcs'
       : event?.eventType === 'dispatch.opened' ? 'dispatch-open'
         : event?.eventType === 'dispatch.closed' ? 'dispatch-close'
           : null
-  // PMCS readings (mileage + fuel) are vehicle-only; a vehicle is a `location` subject.
   const isVehicle = event?.subjectType === 'location'
 
   const members = useRosterParties()
-  // The seeding effect reads the roster through a ref, NOT as a dependency: the roster
-  // arrives asynchronously, and a mid-edit load must not re-seed the form and discard
-  // typed values. A name that matches no member re-hydrates as an external party.
   const membersRef = useRef(members)
   membersRef.current = members
 
-  // Seed every field each time a record opens. A lifted-row menu can route straight
-  // to edit/delete via initialAction; the legacy text-edit mode is honored only for
-  // the free-text fault rows (the structured forms always open editable).
   useEffect(() => {
     if (!event) return
     const p = event.payload ?? {}
     const et = event.eventType
     const isForm = et === 'pmcs.clear' || et === 'dispatch.opened' || et === 'dispatch.closed'
     const canEditText = et === 'fault.opened' || et === 'fault.corrected'
-    // A form-carrying record opens in the REVIEW card by default; only an explicit
-    // initialAction='edit' (a lifted-row Edit) jumps straight into its form. Legacy
-    // fault rows still honor edit for their free-text field.
     const party = (name: string): Party | null => {
       if (!name) return null
       const m = membersRef.current.find((x) => x.displayName === name)
@@ -165,7 +120,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
   const saveEdit = async () => {
     if (!event || busy) return
     const text = editText.trim()
-    // An empty fault description is meaningless — just back out.
     if (event.eventType === 'fault.opened' && !text) { setMode('view'); return }
     setBusy(true)
     const payload = event.eventType === 'fault.opened'
@@ -176,19 +130,12 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     onClose()
   }
 
-  // Required-field gate per form (mirrors each intake's submit gate). PMCS vehicle
-  // checks need mileage + fuel; a dispatch needs an exp date; a return defaults to
-  // its recorded date so it's always saveable.
   const canSave =
     formKind === 'pmcs' ? (!isVehicle || (mileage.trim() !== '' && fuelLevel != null))
       : formKind === 'dispatch-open' ? expDate.trim() !== ''
         : formKind === 'dispatch-close' ? (returnDate.trim() !== '' || str(event?.payload?.returned_at) !== '')
           : false
 
-  // Commit a structured edit — rebuild the FULL payload from the edited fields,
-  // carrying through the keys this form doesn't expose (recorded faults; the
-  // dispatch→opened linkage) so the fold still resolves. editPmcsEntry →
-  // updateAuditEvent preserves occurred_at, so the recorded date never moves.
   const saveForm = async () => {
     if (!event || busy || !canSave) return
     setBusy(true)
@@ -196,12 +143,8 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     setDocError(null)
     try {
 
-    // Resolve the attachment: a freshly picked file uploads now (encrypted, same
-    // pipeline as the intake); else keep the existing doc unless it was removed.
     let resolvedDoc: PmcsDoc | undefined
     if (newDocFile) {
-      // The replaced doc's object is kept: the event's earlier version in the audit
-      // history still points at it, and the server cannot see audit payloads to tell.
       const uploaded = await uploadRecordDoc(userId, newDocFile)
       if (!uploaded) { setDocError(DOC_UPLOAD_ERROR); setBusy(false); return }
       resolvedDoc = uploaded
@@ -211,8 +154,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
 
     const orig = event.payload ?? {}
     const payload: Record<string, unknown> = {}
-    // Parties persist as their display name only (no PHI, no profile id) — the same
-    // shape the intakes write, so the fold and the read-out stay unchanged.
     const operatorName = partyLabel(operator).trim()
     const mechanicName = partyLabel(mechanic).trim()
     const tcName = partyLabel(tc).trim()
@@ -223,8 +164,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
       if (operatorName) payload.operator = operatorName
       if (mechanicName) payload.mechanic = mechanicName
       if (resolvedDoc) payload.doc = resolvedDoc
-      // Faults are owned by the check that found/corrected them — carry them through
-      // untouched (this form edits readings + 5988E only).
       if (Array.isArray(orig.faultsOpened) && orig.faultsOpened.length) payload.faultsOpened = orig.faultsOpened
       if (Array.isArray(orig.faultsCorrected) && orig.faultsCorrected.length) payload.faultsCorrected = orig.faultsCorrected
     } else if (formKind === 'dispatch-open') {
@@ -236,7 +175,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
       if (note.trim()) payload.note = note.trim()
       if (resolvedDoc) payload.doc = resolvedDoc
     } else if (formKind === 'dispatch-close') {
-      // Preserve the link back to the dispatch.opened this return closes.
       if (typeof orig.dispatches === 'string') payload.dispatches = orig.dispatches
       payload.returned_at = returnDate || str(orig.returned_at)
       const miles = parseInt(odoIn, 10)
@@ -261,7 +199,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     onClose()
   }
 
-  // Decrypt + open an attached 5988E / dispatch form in a new tab.
   const openDoc = async () => {
     if (!doc || busy) return
     setBusy(true)
@@ -274,11 +211,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
-  // ── Structured-edit form body (PMCS / dispatch) ─────────────────────────────
-  // The attached 5988E / dispatch-form chip — mirrors the intake: an attached doc
-  // shows its name (+ tap-to-View when it's the kept original) and an X to detach.
-  // The attach/replace TRIGGER lives in the footer (the familiar Scan action) and
-  // opens the DocScanner; a captured/picked file replaces the doc on Save.
   const docName = newDocFile?.name ?? (doc && !docRemoved ? (doc.name || 'Document') : null)
   const docViewable = !newDocFile && !!doc && !docRemoved
   const removeDoc = () => { if (newDocFile) setNewDocFile(null); else setDocRemoved(true) }
@@ -310,9 +242,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
             />
           </>
         )}
-        {/* Field-for-field the dispatch intake (DispatchSheet): the same date picker,
-            the same numeric odometer, and the SAME PartyPicker for operator + TC —
-            editing a record must not degrade its fields to bare text boxes. */}
         {formKind === 'dispatch-open' && (
           <>
             <DatePickerInput value={expDate} onChange={setExpDate} placeholder="Dispatch expires" />
@@ -360,7 +289,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
         )}
       </div>
       {docError && <p className="px-4 pt-1 pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
-      {/* Nested capture overlay — auto-stacks above this card via OverlayStackContext. */}
       <DocScanner
         isOpen={scannerOpen}
         onClose={() => setScannerOpen(false)}
@@ -372,12 +300,8 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
 
   let body: ReactNode
   if (formKind && mode === 'edit') {
-    // Editing a form-carrying record — its pre-filled intake form.
     body = formBody
   } else if (formKind) {
-    // Default: the shared rich REVIEW card (summary + readings/faults info section +
-    // Open 5988E/dispatch-form button), identical to the Custody-roster detail. Edit
-    // (footer) flips to the form above.
     body = event ? (
       <div className="pb-3">
         <RecordReviewBody event={event} />
@@ -409,9 +333,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
       </div>
     )
   } else {
-    // The shared "historical record" card — same summary card the Custody roster
-    // (PropertyRecordDetail) shows, so a tapped history row drills into ONE
-    // consistent card across every surface. Edit/Delete live in the footer.
     body = (
       <div className="pb-3">
         {event && <RecordSummaryCard Icon={Icon} tint={tint} label={label} detail={detail} occurredAt={event.occurredAt} />}
@@ -434,10 +355,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     )
   }
 
-  // Footer. The structured forms mirror the intake's split: secondary actions in the
-  // footer (Scan/Replace the doc + Delete), the success Save in the HEADER pill row —
-  // same primitives the Record/Dispatch intake uses. Other rows keep the legacy left
-  // pill (Edit when free-text + Delete) in view mode only.
   const footer = formKind && mode === 'edit' ? (
     <FooterPill>
       {!attachInBody && (
@@ -451,7 +368,6 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
       <ActionButton icon={Trash2} label="Delete" variant="danger" onClick={() => setConfirmOpen(true)} />
     </FooterPill>
   ) : formKind ? (
-    // Review mode for a form-carrying record: Edit flips into the form, Delete removes.
     <FooterPill>
       <ActionButton icon={Pencil} label="Edit" variant="default" onClick={() => setMode('edit')} />
       <ActionButton icon={Trash2} label="Delete" variant="danger" onClick={() => setConfirmOpen(true)} />
@@ -465,16 +381,10 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     </FooterPill>
   ) : undefined
 
-  // Header action — the familiar success PillButton (mirrors "Record PMCS" / "Dispatch"
-  // / "Return"), present only once the required fields are set. Only while editing a form.
   const headerAction = formKind && mode === 'edit' && canSave && !busy ? (
     <PillButton icon={Check} iconSize={18} accent="success" onClick={saveForm} label="Save" />
   ) : undefined
 
-  // Canonical destructive-confirm primitive. Placed INSIDE the host overlay's
-  // children so OverlayStackContext floors it above this (already-nested) record
-  // card — no explicit zIndex needed. An INTERRUPT (parent must stay visible), so
-  // it z-stacks rather than morphs.
   const confirm = (
     <ConfirmDialog
       visible={confirmOpen}
@@ -488,16 +398,10 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     />
   )
 
-  // Overlay title for the structured-edit forms — what the record is and when, since
-  // the review body no longer repeats either. Null for the other rows, which carry
-  // their label in the summary card instead.
   const title = !formKind || !event
     ? null
     : `${formKind === 'pmcs' ? 'PMCS' : formKind === 'dispatch-close' ? 'Return' : 'Dispatch'} ${formatDtg(event.occurredAt)}`
 
-  // `body`/`footer`/`headerAction`/`confirm` are the ready-made parts; the raw actions
-  // below let a host that owns its own header (Delete in the read-mode ellipsis — the
-  // calendar pane convention) drive the same surface without a footer.
   return {
     isOpen, title, body, footer, headerAction, confirm, saving,
     mode,
@@ -580,19 +484,10 @@ export function RecordPreview({ containerRef, ...props }: RecordPreviewProps) {
   return host ? createPortal(card, host) : card
 }
 
-/**
- * RecordSummaryCard — the canonical "one historical record" row: an icon chip +
- * label + "{detail} · {date}" meta line, flat on its host surface. Shared by the
- * record drill-down step (useRecordPreview, PMCS/Dispatch/timeline) AND the
- * Custody-roster pane detail (PropertyRecordDetail) so a tapped record looks
- * identical everywhere.
- */
 export function RecordSummaryCard({ Icon, tint, label, detail, occurredAt }: {
   Icon: LucideIcon
-  /** Icon chip classes (bg + text). */
   tint: string
   label: string
-  /** Optional meta prefix (readings / exp date) before the date. */
   detail?: string
   occurredAt: string
 }) {
@@ -610,8 +505,6 @@ export function RecordSummaryCard({ Icon, tint, label, detail, occurredAt }: {
   )
 }
 
-/** The structured readings the summary line collapses — one label/value row each,
- *  built from the record's payload per kind (PMCS readings / dispatch open / close). */
 function infoRows(event: AuditEvent): { label: string; value: string }[] {
   const p = event.payload ?? {}
   const rows: { label: string; value: string }[] = []
@@ -647,20 +540,6 @@ function infoRows(event: AuditEvent): { label: string; value: string }[] {
   return rows
 }
 
-/**
- * RecordReviewBody — the canonical READ view of a PMCS / dispatch record: an
- * "information" section listing every reading (plus the PMCS faults this check found
- * / corrected), and the attached 5988E / dispatch form as an openable button. Shared
- * by BOTH the record-preview overlay (PMCS/Dispatch history + item/vehicle timeline
- * via useRecordPreview) AND the Custody-roster pane detail (PropertyRecordDetail) so
- * a reviewed record looks identical everywhere. Emits a flat section stack — the host
- * card/sheet owns the surface and the scrolling container.
- *
- * There is deliberately NO summary card here: every value it carried (label, the
- * readings meta line, the date) is either an information row below or the host
- * surface's own title — an overlay title / pane header. One record, one statement of
- * each fact.
- */
 export function RecordReviewBody({ event }: { event: AuditEvent }) {
   const [busy, setBusy] = useState(false)
   const doc = docOf(event)
@@ -669,7 +548,6 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
   const faultsOpened = useMemo(() => (event.eventType === 'pmcs.clear' ? pmcsOpened(event) : []), [event])
   const faultsCorrected = useMemo(() => (event.eventType === 'pmcs.clear' ? pmcsCorrected(event) : []), [event])
 
-  // Decrypt + open an attached 5988E / dispatch form in a new tab.
   const openDoc = async () => {
     if (!doc || busy) return
     setBusy(true)
@@ -684,8 +562,6 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
 
   return (
     <>
-      {/* Information — the readings the roster line collapses, one row each, plus the
-          PMCS faults this check found / corrected (red for a new fault). */}
       {(rows.length > 0 || faultsOpened.length > 0 || faultsCorrected.length > 0) && (
         <div>
           <div className="px-4 pt-3">

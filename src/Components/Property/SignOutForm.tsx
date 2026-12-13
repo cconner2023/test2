@@ -19,18 +19,12 @@ import { isLinContainer } from '../../Utilities/propertyAuthorized'
 import type { HolderInfo } from '../../Types/PropertyTypes'
 
 export interface SignOutFormHandle {
-  /** Submit from the host header Check pill (calendar/property form pattern).
-   *  No-ops when the form isn't valid yet. */
   submit: () => void
 }
 
 interface SignOutFormProps {
-  /** Close the hosting surface (detail sheet / right pane / Settings sheet).
-   *  Called when the user closes the generated 2062 preview. */
   onClose: () => void
-  /** Reports save-in-flight so the host surface can gate with the HUD loader. */
   onSavingChange?: (saving: boolean) => void
-  /** Host card/sheet the 2062 preview morphs into. */
   cardHost?: CardMorphHost
 }
 
@@ -47,15 +41,9 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
 
   const stackNav = useContext(StackNavContext)
 
-  // The party this receipt signs to — a cluster member (id → current_holder_id) or a
-  // free-text outside-cluster entity (name only). The shared PartyPicker owns the pick.
   const [recipient, setRecipient] = useState<Party | null>(null)
   const [notes, setNotes] = useState('')
-  // "Real" sign-out (item physically leaves → relocate to the member's zone) vs. a
-  // sign-over / sign-for (custody only, location unchanged — the default). Member-zone
-  // only exists for internal recipients, so this is meaningless in external mode.
   const [moveToZone, setMoveToZone] = useState(false)
-  // itemId → quantity to sign out (>= 1, capped at the item's on-hand count).
   const [quantities, setQuantities] = useState<Map<string, number>>(new Map())
   const [busy, setBusy] = useState(false)
   const [showSignature, setShowSignature] = useState(false)
@@ -69,9 +57,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
     [store.locations],
   )
 
-  // Only top-level items are signable (components ride their parent). Turned-in items
-  // have left the books, so they're never signable. LIN containers are pure hand-receipt
-  // headers, not property we hold — you sign out the actual equipment, never the LIN.
   const signableItems = useMemo(
     () => store.items.filter((i) => !i.parent_item_id && !i.turned_in_at && !isLinContainer(i)),
     [store.items],
@@ -86,8 +71,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
     })
   }, [])
 
-  // Step a selected item's quantity within [1, max on-hand]. Selecting happens
-  // via toggleItem; this only adjusts an already-picked item.
   const setItemQty = useCallback((id: string, qty: number, max: number) => {
     const clamped = Math.max(1, Math.min(qty, Math.max(1, max)))
     setQuantities((prev) => {
@@ -102,8 +85,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
     if (!recipient) return null
     return recipient.kind === 'member' ? recipient.displayName : recipient.name
   }, [recipient])
-  // Member-zone relocation only exists for internal recipients; an external party has
-  // no zone, so the "move to zone" row hides in external mode.
   const isExternal = recipient?.kind === 'external'
 
   const itemsLabel = useMemo(() => {
@@ -122,8 +103,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       stackNav.pushScreen({
         title: 'Items',
         searchPlaceholder: 'Search items…',
-        // FooterPill, not HeaderPill: HeaderPill renders no pill at all on desktop,
-        // which left this action a bare glyph on the scrim.
         rightFooter: (_p, nav) => (
           <FooterPill side="right">
             <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={nav.pop} />
@@ -158,7 +137,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       toHolderId: recipient.kind === 'member' ? recipient.id : null,
       externalName: recipient.kind === 'external' ? recipient.name : null,
       notes: notes.trim() || null,
-      // Relocate to the recipient's member-zone only on a "real" internal sign-out.
       moveToZone: recipient.kind === 'member' && moveToZone,
     })
     if (!handReceiptId) {
@@ -166,7 +144,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       return
     }
 
-    // Build + offer the DA 2062 for the receipt just written.
     const fromHolder: HolderInfo = {
       id: 'self',
       rank: profile.rank ?? null,
@@ -187,13 +164,13 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           }
         : { id: 'external', rank: null, firstName: null, lastName: null, displayName: recipient.name }
 
-    // Carry the chosen quantity into the 2062 QTY column (defaults to on-hand 1).
     const items = chosen.map((i) => ({
       name: i.name,
       nomenclature: i.nomenclature,
       nsn: i.nsn,
       serial_number: i.serial_number,
       quantity: quantities.get(i.id) ?? 1,
+      unit_of_issue: i.unit_of_issue,
     }))
     const now = new Date()
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
@@ -203,21 +180,17 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       toHolder,
       handReceiptNumber: `HR-${handReceiptId.slice(0, 8).toUpperCase()}`,
       date: now.toLocaleDateString(),
-      // Recipient acknowledgement, stamped vertically in QUANTITY column B.
       signature: { printedName: toHolder.displayName, date: ymd, image: signatureImage },
     })
     setBusy(false)
   }, [canSubmit, recipient, signableItems, quantities, store, notes, moveToZone, profile, exportDA2062])
 
-  // Host header Check pill opens the signature pad (no-ops until valid); the
-  // recipient signs to acknowledge, which both confirms and stamps the 2062.
   const requestSubmit = useCallback(() => {
     if (canSubmit) setShowSignature(true)
   }, [canSubmit])
   useImperativeHandle(ref, () => ({ submit: requestSubmit }), [requestSubmit])
 
   useEffect(() => { onSavingChange?.(busy) }, [busy, onSavingChange])
-  // Clear the host's HUD flag on unmount so closing mid-flight never strands it.
   useEffect(() => () => onSavingChange?.(false), [onSavingChange])
 
   return (
@@ -233,7 +206,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       />
 
       <div className="pb-8">
-        {/* Recipient — shared PartyPicker (cluster member or outside-cluster entity). */}
         <PartyPicker
           members={store.clinicMembers}
           value={recipient}
@@ -243,7 +215,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           externalPlaceholder="Recipient outside cluster…"
         />
 
-        {/* Items — PickerInput-shaped row (custom multi-select with search). */}
         <div className="block border-b border-primary/6 last:border-b-0">
           <button
             type="button"
@@ -257,9 +228,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           </button>
         </div>
 
-        {/* Sign-out kind — toggle a "real" sign-out (item leaves → relocate to the
-            member's zone) vs. a sign-over (custody only). Internal-only: an external
-            recipient has no member-zone, so the row is hidden in external mode. */}
         {!isExternal && (
           <button
             type="button"
@@ -274,7 +242,6 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           </button>
         )}
 
-        {/* Notes — standard TextInput primitive (last row drops its border). */}
         <TextInput value={notes} onChange={setNotes} placeholder="Notes (optional)" />
       </div>
 

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { X, Plus } from 'lucide-react'
+import { X, Plus, Shield } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
@@ -112,7 +112,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         () => rosterHits.map(m => ({
             type: 'roster-member' as const,
             id: `ros:${m.id}`,
-            icon: '🎖️',
+            icon: Shield,
             text: getDisplayName(m),
             data: { memberId: m.id, subtitle: m.credential ?? undefined },
         })),
@@ -132,6 +132,8 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
     const visibleGroups = groupOrder
         .map(g => ({ ...g, medics: groupBuckets.get(g.id)! }))
         .filter(g => g.medics.length > 0)
+
+    const allPersonnelSelected = personnelFilter.length === 0
 
     const renderMedicRow = (medic: ClinicMedic) => {
         const isSelected = personnelFilter.includes(medic.id)
@@ -153,16 +155,12 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                 <p className="text-[9pt] font-semibold text-secondary uppercase tracking-wider">Filter Personnel</p>
             </div>
 
-            <button
-                className={`w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:scale-95 ${
-                    personnelFilter.length === 0
-                        ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3'
-                        : 'hover:bg-secondary/5'
-                }`}
+            <PersonnelRow
+                name="All Personnel"
+                selected={allPersonnelSelected}
                 onClick={clearPersonnelFilter}
-            >
-                <span className="text-[10pt] font-medium text-primary truncate flex-1">All Personnel</span>
-            </button>
+                trailing={allPersonnelSelected ? <SelectedCheck /> : undefined}
+            />
 
             {!grouped && <div>{railMedics.map(renderMedicRow)}</div>}
 
@@ -177,6 +175,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                             expanded={!collapsed}
                             onToggle={() => toggleGroupCollapse(group.id)}
                             onSelect={() => togglePersonnelGroup(ids)}
+                            selected={allSelected}
                             trailing={allSelected ? <SelectedCheck /> : undefined}
                         />
                         {!collapsed && group.medics.map(renderMedicRow)}

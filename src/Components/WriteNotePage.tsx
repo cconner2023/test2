@@ -284,7 +284,7 @@ export const WriteNotePage = ({
         }
     }, [restore, draft, peNote, symptomCode, setSelectedBlockKeys, peState, selectedBlockKeys, algoPeSeed, setPeState, setPeNote, planSeedText, planNote, setPlanNote, orderTags, instructionTags]);
 
-    const { screens: pePaneScreens, reorder: reorderPe } = usePEPaneScreens({
+    const { screens: pePaneScreens, reorder: reorderPe, toggleSystem: togglePeSystem } = usePEPaneScreens({
         peState,
         selectedBlockKeys,
         onPeStateChange: setPeState,
@@ -475,7 +475,7 @@ export const WriteNotePage = ({
                                     selectedBlockKeys={selectedBlockKeys}
                                     items={peState?.items ?? {}}
                                     vitals={peState?.vitals ?? {}}
-                                    onOpenSelector={() => openPane({ key: 's-pe' })}
+                                    onToggleSystem={togglePeSystem}
                                     onOpenBlock={(blockKey) => openPane({ key: 's-pe-block', params: { blockKey } })}
                                     onOpenVitals={() => openPane({ key: 's-pe-vitals' })}
                                     onReorder={reorderPe}
@@ -571,7 +571,7 @@ export const WriteNotePage = ({
                 />
                 {!isMobile && (
                     <StackPane stack={paneStack} isOpen={paneVisible} onClose={closePane}>
-                        <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
+                        {paneStack.body('')}
                     </StackPane>
                 )}
                 {!isMobile && <NoteExportPane flow={exportFlow} />}
@@ -605,7 +605,7 @@ export const WriteNotePage = ({
         </PaneSurface>
         {isMobile && paneStack.hasScreen && (
             <StackSheet stack={paneStack} isOpen={paneVisible} onClose={closePane} maxHeight={80}>
-                <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
+                {paneStack.body('')}
             </StackSheet>
         )}
         {isMobile && <NoteExportPane flow={exportFlow} />}

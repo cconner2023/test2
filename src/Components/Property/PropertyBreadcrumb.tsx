@@ -1,20 +1,9 @@
-/** PropertyBreadcrumb — the single "one level up" parent crumb shown above the
- *  current entity's title in a property detail header. Normalized to mirror the
- *  Admin drawer header breadcrumb: at most two levels (parent → current), where
- *  the current entity is the title and this crumb is its immediate parent.
- *
- *  The crumb recomputes from the current selection ("replenishes"), so tapping
- *  it walks the hierarchy up one level at a time — there is no separate back
- *  chevron (the left-side ⋯ menu mirrors the map overlays instead). */
 import type { LocalPropertyLocation } from '../../Types/PropertyTypes'
 
 interface PropertyBreadcrumbProps {
-  /** The location one level above the current entity. null → clinic root. */
   parentId: string | null
   locations: LocalPropertyLocation[]
-  /** Root crumb label (clinic / cluster name), shown when parentId is null. */
   rootLabel: string
-  /** Navigate up to this parent. null → root (reset zoom). */
   onNavigate: (locationId: string | null) => void
   className?: string
 }

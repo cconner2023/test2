@@ -1,22 +1,3 @@
-/**
- * Encrypted attachment service.
- *
- * Bytes are encrypted client-side with AES-256-GCM before upload; the key travels
- * inside the Signal-encrypted message (or the owning record), so storage only ever
- * holds ciphertext.
- *
- * Two stores:
- *   r2     Cloudflare R2 via presigned URLs from the attachment-sign edge function.
- *          Object keys are m/<hex> (message, 21-day lifecycle) and p/<hex> (permanent).
- *   legacy Supabase Storage bucket message-attachments, path {userId}/{uuid}.enc.
- *          A ref without store:'r2' is legacy and must keep decrypting until the
- *          bucket is retired; no new writes go there once callers pass a class.
- *
- * Blob format: IV (12 bytes) || GCM ciphertext. For m/ and v/ objects the GCM
- * plaintext is padded: [u32 BE realLen][bytes][zeros] up to the next size bucket
- * (Signal's scheme), so stored size leaks only a coarse bucket. Padding is decided
- * by the key prefix on both sides, so the ref needs no padding flag.
- */
 
 import { createLogger } from '../../Utilities/Logger'
 import { bytesToBase64, base64ToBytes } from '../base64Utils'
@@ -30,39 +11,27 @@ const logger = createLogger('Attachments')
 
 const LEGACY_BUCKET = 'message-attachments'
 
-/** Plaintext caps. attachment-sign enforces the same limits on the padded size. */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
 export type AttachmentClass = 'm' | 'p'
 export type AttachmentStore = 'r2'
 
-/** attachment-sign failure reasons, plus 'network' for a failed R2 transfer. */
 export type AttachmentFailure = 'quota' | 'size' | 'forbidden' | 'not_found' | 'error' | 'network'
 
 export interface UploadResult {
-  /** Object key (r2) or storage path (legacy). */
   path: string
-  /** Base64-encoded AES-256-GCM key for the recipient to decrypt. */
   key: string
-  /** Absent for legacy Supabase uploads. */
   store?: AttachmentStore
-  /** Plaintext byte length. */
   size: number
 }
 
 export interface UploadOptions {
-  /** Omit for the legacy Supabase path. */
   class?: AttachmentClass
-  /** p only: the table whose *_ref column will point at this key, so the nightly sweep
-   *  can delete it once nothing does. Omit for objects referenced from encrypted payloads. */
   refTable?: 'profiles' | 'property_locations' | 'property_items'
-  /** r2 only: fraction (0..1) of the ciphertext PUT sent. Not called during encrypt/sign. */
   onProgress?: (fraction: number) => void
-  /** Aborting resolves err('aborted'). An abort after the PUT finished does not undo it. */
   signal?: AbortSignal
 }
 
-/** User-facing text for an attachmentService failure reason. */
 export function attachmentFailureMessage(reason: string): string {
   switch (reason) {
     case 'quota': return 'Attachment storage is full for now. Try again later or send a smaller file.'
@@ -73,7 +42,6 @@ export function attachmentFailureMessage(reason: string): string {
   }
 }
 
-// ---- attachment-sign ----
 
 type SignResponse<T> = ({ ok: true } & T) | { ok: false; reason: AttachmentFailure }
 
@@ -87,7 +55,6 @@ async function sign<T>(body: Record<string, unknown>): Promise<Result<T, Attachm
   return ok(data as T)
 }
 
-/** Delete R2 objects the caller owns. Legacy paths are ignored. */
 export async function deleteAttachments(keys: string[]): Promise<Result<string[], AttachmentFailure>> {
   const r2Keys = keys.filter(k => /^[mp]\//.test(k))
   if (r2Keys.length === 0) return ok([])
@@ -97,15 +64,7 @@ export async function deleteAttachments(keys: string[]): Promise<Result<string[]
   return ok(res.data.deleted)
 }
 
-// ---- Upload (encrypt + store) ----
 
-/**
- * XHR rather than fetch: fetch has no upload progress, and streaming request bodies
- * (the only fetch route to it) are unsupported on iOS Safari. Body length must equal
- * the signed Content-Length exactly or R2 rejects it; the browser sets that header
- * itself, so it is skipped here along with any other forbidden name.
- * Resolves the HTTP status, 0 on a network error, or 'aborted'.
- */
 function putWithProgress(
   url: string,
   headers: Record<string, string>,
@@ -135,10 +94,6 @@ function putWithProgress(
   })
 }
 
-/**
- * Encrypt a blob and upload it. With opts.class the bytes go to R2; without it,
- * to the legacy Supabase bucket (kept only until every caller passes a class).
- */
 export async function uploadEncryptedAttachment(
   userId: string,
   blob: Blob,
@@ -165,7 +120,6 @@ export async function uploadEncryptedAttachment(
       return ok({ path: fileName, key: keyBase64, size: plainBytes.byteLength })
     }
 
-    // m/ is padded; the server picks the key, so pad by class rather than key prefix here.
     const combined = await aesGcmEncrypt(key, opts.class === 'm' ? padAttachment(plainBytes) : plainBytes)
 
     const put = await sign<{ key: string; url: string; headers: Record<string, string> }>({
@@ -195,14 +149,12 @@ export async function uploadEncryptedAttachment(
   }
 }
 
-// ---- Download (fetch + decrypt) ----
 
 export async function attachmentIsLocal(path: string, store?: AttachmentStore): Promise<boolean> {
   if (store !== 'r2') return false
   return hasCachedCiphertext(cacheKeyFor(path))
 }
 
-/** Fetch the stored ciphertext for one object, cache first. */
 async function fetchCiphertext(path: string, store?: AttachmentStore): Promise<Result<Uint8Array, string>> {
   const cacheKey = cacheKeyFor(path)
   const cached = await getCachedCiphertext(cacheKey)
@@ -229,11 +181,6 @@ async function fetchRemote(path: string, store?: AttachmentStore): Promise<Resul
   return ok(new Uint8Array(await data.arrayBuffer()))
 }
 
-/**
- * Download an attachment and decrypt it. `store` comes from the ref; absent means
- * legacy Supabase. 'not_found' covers expired (21-day lifecycle) and deleted objects;
- * callers render that as "No longer available".
- */
 export async function downloadDecryptedAttachment(
   path: string,
   keyBase64: string,

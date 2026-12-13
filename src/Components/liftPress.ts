@@ -10,8 +10,6 @@ export interface LiftPressState {
   fired: boolean
 }
 
-/** Strip inter-row separators so a cloned single row reads clean on its white
- *  card (e.g. `border-t border-tertiary/8`, `border-b border-primary/6`). */
 export function liftSnapshot(el: HTMLElement): LiftSnapshot {
   return {
     rect: el.getBoundingClientRect(),
@@ -48,7 +46,6 @@ export function liftPressHandlers(
     onTouchEnd: () => {
       if (!ref.current) return
       clearTimeout(ref.current.timer)
-      // Keep `fired` readable for the click that immediately follows, then clear.
       if (ref.current.fired) setTimeout(() => { ref.current = null }, 50)
       else ref.current = null
     },

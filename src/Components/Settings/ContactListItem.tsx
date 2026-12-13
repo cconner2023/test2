@@ -32,7 +32,7 @@ export function ContactListItem({ medic, lastMessage, unreadCount, onClick, onMo
         <>
           <p className="text-sm font-medium text-primary truncate">{getDisplayName(medic)}</p>
           {unavailable ? (
-            <p className="text-[9pt] text-thememuted">{UNAVAILABLE_LABELS[unavailableReason ?? 'no_device']}</p>
+            <p className="text-[9pt] text-tertiary">{UNAVAILABLE_LABELS[unavailableReason ?? 'no_device']}</p>
           ) : (
             <>
               {medic.credential && (

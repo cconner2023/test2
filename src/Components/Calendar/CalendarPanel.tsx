@@ -23,6 +23,7 @@ import { Sheet } from '@/Components/primitives/Sheet'
 import { useStack } from '@/Components/primitives/useStack'
 import { StackNavContext } from '../stackNav'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
+import { StackBodyPad } from '@/Components/primitives/PaneStack'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { CalendarCSVImport } from './CalendarCSVImportDrawer'
@@ -1126,7 +1127,9 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
 }
             {isMobileFormView && (
               <StackNavContext.Provider value={formStack.nav}>
-                <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
+                <StackBodyPad surface="sheet">
+                  <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
+                </StackBodyPad>
               </StackNavContext.Provider>
             )}
           </Sheet>
@@ -1179,7 +1182,9 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
               <>
                 <LoadingOverlay visible={isFormPending || isWriting} />
                 <StackNavContext.Provider value={formStack.nav}>
-                  <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
+                  <StackBodyPad>
+                    <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
+                  </StackBodyPad>
                 </StackNavContext.Provider>
               </>
             ) : panelView === 'detail' && selectedEvent ? (

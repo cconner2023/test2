@@ -3,15 +3,13 @@ import { ScanLine, Check, RotateCcw, Camera, ImagePlus } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
+import { FooterActions } from '@/Components/primitives/FooterActions'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ScanFrame, ScanSweepLine, ScanStatusPill } from '@/Components/primitives/ScanFrame'
 import type { ReactNode } from 'react'
 import type { BarcodePartProgress } from '../Hooks/useBarcodeImport'
 
-/** Entry / scan / staged-image / decoding stages — a decoded note opens in ImportedNoteDrawer.
- *  Same PaneSurface as the decoded note (PaneCard desktop / fit Sheet mobile);
- *  stage actions fold into the close pill, and X backs out of the stage. */
 interface ImportResultPopoverProps {
-  /** Entry stage: paste an encoded note, or start a scan / pick an image. */
   entry?: {
     isOpen: boolean
     text: string
@@ -20,32 +18,22 @@ interface ImportResultPopoverProps {
     onClose: () => void
     error?: string
   }
-  /** Staged image waiting for user confirmation */
   stagedImage: { file: File; url: string } | null
-  /** Camera scan in progress */
   isScanning: boolean
   scanRequested: boolean
   videoRef: React.RefObject<HTMLVideoElement | null>
-  /** Multi-symbol series in progress (null when none) */
   partProgress?: BarcodePartProgress | null
-  /** Drop the series in progress and start collecting a different note */
   onResetParts?: () => void
-  /** Image is being decoded by ZXing */
   isDecodingImage: boolean
-  /** Unused since the PaneSurface move; kept for call-site compatibility. */
   anchorRect?: DOMRect | null
-  /** Callbacks */
   onConfirmImage: () => void
   onDismissImage: () => void
   onStopScan: () => void
-  /** Open the camera (entry stage; partial series: collect the missing symbols) */
   onScanRest?: () => void
-  /** Stage an image (entry stage; partial series: parts already found are kept) */
   onAddImage?: (file: File) => void
   onClose: () => void
 }
 
-/** One bar per symbol in the series; filled = received. */
 function PartStrip({ progress, onDark }: { progress: BarcodePartProgress; onDark?: boolean }) {
   return (
     <div className="flex gap-1">
@@ -59,7 +47,6 @@ function PartStrip({ progress, onDark }: { progress: BarcodePartProgress; onDark
   )
 }
 
-// ── Main popover ────────────────────────────────────────────────────────────
 
 export function ImportResultPopover({
   entry,
@@ -78,17 +65,15 @@ export function ImportResultPopover({
   onClose,
 }: ImportResultPopoverProps) {
   const fileRef = useRef<HTMLInputElement>(null)
-  // Determine visibility + content
   const showScan = scanRequested || isScanning
-  // An image decode found only part of a series — stay open so the rest can be added.
   const showPartial = !!partProgress && !stagedImage && !showScan && !isDecodingImage
   const showEntry = !!entry?.isOpen && !stagedImage && !showScan && !isDecodingImage && !showPartial
   const isVisible = !!(stagedImage || showScan || isDecodingImage || showPartial || showEntry)
 
-  // Build the stage: title, body, close-pill actions, and what X does.
   let title = 'Import note'
   let actions: ReactNode = null
   let content: ReactNode = null
+  let footerItems: ContextMenuItem[] = []
   let dismiss = onClose
 
   if (stagedImage) {
@@ -137,7 +122,7 @@ export function ImportResultPopover({
       </div>
     )
     if (partProgress?.otherSet && onResetParts) {
-      actions = <PillButton icon={RotateCcw} iconSize={18} onClick={onResetParts} label="Start over" />
+      footerItems = [{ key: 'reset', label: 'Start over', icon: RotateCcw, onAction: onResetParts }]
     }
   } else if (isDecodingImage) {
     title = 'Decode image'
@@ -163,12 +148,10 @@ export function ImportResultPopover({
         </div>
       </div>
     )
-    actions = (
-      <>
-        {onScanRest && <PillButton icon={Camera} iconSize={18} onClick={onScanRest} label="Scan rest" />}
-        {onAddImage && <PillButton icon={ImagePlus} iconSize={18} onClick={() => fileRef.current?.click()} label="Add image" />}
-      </>
-    )
+    footerItems = [
+      ...(onScanRest ? [{ key: 'scan-rest', label: 'Scan rest', icon: Camera, onAction: onScanRest }] : []),
+      ...(onAddImage ? [{ key: 'add-image', label: 'Add image', icon: ImagePlus, onAction: () => fileRef.current?.click() }] : []),
+    ]
   } else if (showEntry && entry) {
     title = 'Import note'
     dismiss = entry.onClose
@@ -185,12 +168,11 @@ export function ImportResultPopover({
     )
     actions = hasText
       ? <PillButton icon={Check} iconSize={18} accent="success" onClick={entry.onSubmit} label="Decode" />
-      : (
-        <>
-          {onScanRest && <PillButton icon={Camera} iconSize={18} onClick={onScanRest} label="Scan barcode" />}
-          {onAddImage && <PillButton icon={ImagePlus} iconSize={18} onClick={() => fileRef.current?.click()} label="Upload image" />}
-        </>
-      )
+      : null
+    footerItems = [
+      ...(onScanRest ? [{ key: 'scan', label: 'Scan barcode', icon: Camera, onAction: onScanRest }] : []),
+      ...(onAddImage ? [{ key: 'upload', label: 'Upload image', icon: ImagePlus, onAction: () => fileRef.current?.click() }] : []),
+    ]
   }
 
   return (
@@ -213,6 +195,7 @@ export function ImportResultPopover({
       onClose={dismiss}
       title={title}
       actions={actions}
+      footer={footerItems.length > 0 ? <FooterActions items={footerItems} /> : undefined}
       desktopZIndex={70}
     >
       {content}

@@ -1,10 +1,3 @@
-/**
- * Clinic device Signal Protocol key management.
- *
- * Mirrors keyManager.ts but uses clinicKeyStore for persistence.
- * Each browser/PWA instance gets its own clinic device identity
- * (deviceId = 'clinic-{userId}-{personalDeviceId}').
- */
 
 import { createLogger } from '../../Utilities/Logger'
 import { base64ToUint8 } from '../../Utilities/textCodec'
@@ -29,20 +22,16 @@ import type {
 
 const logger = createLogger('ClinicKeyManager')
 
-// ---- In-Memory Cache ----
 
 let cachedClinicIdentity: StoredLocalIdentity | null = null
 
-// Re-export primitives that are part of this module's public API.
 export { importDhPublicKey, importSigningPublicKey }
 
-// ---- Clinic Device ID ----
 
 export function makeClinicDeviceId(userId: string, personalDeviceId: string): string {
   return `clinic-${userId}-${personalDeviceId}`
 }
 
-// ---- Identity Key Management ----
 
 export async function getClinicLocalIdentity(): Promise<StoredLocalIdentity | null> {
   if (cachedClinicIdentity) return cachedClinicIdentity
@@ -54,10 +43,6 @@ export async function getClinicLocalIdentity(): Promise<StoredLocalIdentity | nu
   return stored
 }
 
-/**
- * Ensure clinic device identity exists. Each browser instance gets
- * a deterministic clinic device ID derived from the user's personal device ID.
- */
 export async function ensureClinicDeviceIdentity(
   userId: string,
   _clinicId: string,
@@ -67,7 +52,6 @@ export async function ensureClinicDeviceIdentity(
 
   const existing = await getClinicLocalIdentity()
   if (existing) {
-    // Ensure deviceId matches (user may have switched clinics)
     if (existing.deviceId !== clinicDeviceId) {
       logger.info('Clinic device ID mismatch — regenerating identity')
     } else {
@@ -106,7 +90,6 @@ export async function ensureClinicDeviceIdentity(
   return identity
 }
 
-// ---- Pre-Key Management ----
 
 export async function generateClinicPreKeys(
   count: number = SIGNAL.PREKEY_BATCH_SIZE
@@ -160,7 +143,6 @@ export async function getClinicPreKeyCount(): Promise<number> {
   return ids.length
 }
 
-// ---- Signed Pre-Key Management ----
 
 export async function generateClinicSignedPreKey(keyId?: number): Promise<StoredSignedPreKey> {
   const identity = cachedClinicIdentity
@@ -191,7 +173,6 @@ export async function generateClinicSignedPreKey(keyId?: number): Promise<Stored
   return spk
 }
 
-// ---- Public Key Bundle ----
 
 export async function assembleClinicBundle(
   clinicId: string,
@@ -243,7 +224,6 @@ export async function assembleClinicBundle(
   }
 }
 
-// ---- Peer Identity Management ----
 
 export async function storeClinicPeerIdentity(
   userId: string,
@@ -295,11 +275,9 @@ export async function getClinicPeerIdentity(
   return store.loadPeerIdentity(identityKey)
 }
 
-// ---- Key Agreement (ECDH) ----
 
 export { performDh as performClinicDh } from './keyPrimitives'
 
-// ---- Cleanup ----
 
 export function clearClinicIdentityCache(): void {
   cachedClinicIdentity = null

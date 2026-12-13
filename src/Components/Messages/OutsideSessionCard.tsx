@@ -12,16 +12,6 @@ interface Props {
   onLongPress?: (x: number, y: number, rect?: DOMRect, html?: string) => void
 }
 
-/**
- * Durable cluster-side card for an OUTSIDE-SESSION reply lane. Shows the outside
- * party + live status, the reply history (fanned to every clinic member — see
- * send_outside_session_reply), and, while active, a composer to text the open
- * tab back. Sealing happens client-side in outsideSessionService (outsideSeal),
- * so the server never sees the reply plaintext destined for the outside tab.
- *
- * Ring-back (the call-side reply) lands in slice 5. No-PHI applies to the
- * composer — operational vocabulary only.
- */
 export function OutsideSessionCard({ content, messageId, onLongPress }: Props) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -55,7 +45,7 @@ export function OutsideSessionCard({ content, messageId, onLongPress }: Props) {
       setError(res.error ?? 'Could not send — the outside party may have disconnected.')
       return
     }
-    setText('') // the bubble appears via the reply-sent fanout fold
+    setText('')
   }, [text, sending, content.session_id, content.outside_pub])
 
   return (
@@ -70,7 +60,6 @@ export function OutsideSessionCard({ content, messageId, onLongPress }: Props) {
         onTouchEnd={longPress.onTouchEnd}
         onTouchCancel={longPress.onTouchCancel}
       >
-        {/* Header: outside party + live status */}
         <div className="px-3.5 py-2 border-b border-current/10 flex items-center gap-2">
           {active ? (
             <span className="relative flex h-2 w-2 shrink-0">
@@ -88,7 +77,6 @@ export function OutsideSessionCard({ content, messageId, onLongPress }: Props) {
           </span>
         </div>
 
-        {/* Reply history */}
         {replies.length > 0 && (
           <div className="px-3.5 py-2 space-y-2">
             {replies.map((r) => (
@@ -100,7 +88,6 @@ export function OutsideSessionCard({ content, messageId, onLongPress }: Props) {
           </div>
         )}
 
-        {/* Composer (active only) */}
         {active ? (
           <div className="border-t border-current/10">
             <div className="flex items-center justify-end px-2.5 pt-2">

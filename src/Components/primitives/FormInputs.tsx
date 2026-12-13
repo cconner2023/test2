@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useCallback, useContext, useSyncExternalStore, Fragment, type ReactNode } from 'react'
 import { ArrowUpDown, CalendarDays, Eye, EyeOff, ChevronDown, Check, ChevronLeft, ChevronRight, Keyboard, Minus, Plus } from 'lucide-react'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { AnchoredMenu, PopoverHeader } from '@/Components/primitives/AnchoredMenu'
@@ -76,6 +76,7 @@ export const TextInput = ({
   inputClassName,
   ariaLabel,
   autoFocus,
+  disabled = false,
 }: {
   label?: string
   value: string
@@ -96,6 +97,7 @@ export const TextInput = ({
   inputClassName?: string
   ariaLabel?: string
   autoFocus?: boolean
+  disabled?: boolean
 }) => {
   const input = (
     <input
@@ -107,6 +109,7 @@ export const TextInput = ({
       onBlur={onBlur}
       onKeyDown={onKeyDown}
       autoFocus={autoFocus}
+      disabled={disabled}
       autoComplete={autoComplete}
       name={name}
       placeholder={placeholder ?? label}
@@ -283,7 +286,15 @@ export const TextArea = ({
   )
 }
 
-type PickerOption = string | { value: string; label: string }
+type PickerOption = string | {
+  value: string
+  label: string
+  sublabel?: ReactNode
+  eyebrow?: ReactNode
+  hint?: string
+  group?: string
+  keywords?: string
+}
 
 function getOptionValue(opt: PickerOption): string {
   return typeof opt === 'string' ? opt : opt.value
@@ -293,7 +304,19 @@ function getOptionLabel(opt: PickerOption): string {
   return typeof opt === 'string' ? opt : opt.label
 }
 
-const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, emptyText }: {
+function getOptionHaystack(opt: PickerOption): string {
+  return typeof opt === 'string' ? opt : `${opt.label} ${opt.keywords ?? ''}`
+}
+
+function getOptionGroup(opt?: PickerOption): string | undefined {
+  return opt && typeof opt !== 'string' ? opt.group : undefined
+}
+
+function getOptionHint(opt?: PickerOption): string | undefined {
+  return opt && typeof opt !== 'string' ? opt.hint : undefined
+}
+
+const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, emptyText, onClear }: {
   options: readonly PickerOption[]
   isSelected: (val: string) => boolean
   onSelect: (opt: PickerOption) => void
@@ -301,31 +324,52 @@ const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, 
   multi?: boolean
   leading?: ReactNode
   emptyText?: string
+  onClear?: () => void
 }) => (
   <div className="max-h-60 overflow-y-auto">
     {leading}
+    {onClear && (
+      <button
+        type="button"
+        onClick={onClear}
+        className="w-full text-left px-4 py-2.5 text-[10pt] text-tertiary border-b border-primary/6 hover:bg-primary/5 active:bg-primary/10 transition-colors"
+      >
+        Clear selection
+      </button>
+    )}
     {options.length === 0 && emptyText ? (
       <p className="px-4 py-3 text-sm text-tertiary">{emptyText}</p>
     ) : (
       <div className="py-1" role="listbox" aria-label={ariaLabel} aria-multiselectable={multi || undefined}>
-        {options.map((opt) => {
+        {options.map((opt, i) => {
           const optVal = getOptionValue(opt)
           const optLbl = getOptionLabel(opt)
           const selected = isSelected(optVal)
+          const parts = typeof opt === 'string' ? null : opt
+          const group = parts?.group
+          const newGroup = !!group && group !== getOptionGroup(options[i - 1])
           return (
-            <button
-              key={optVal}
-              type="button"
-              role="option"
-              aria-selected={selected}
-              onClick={() => onSelect(opt)}
-              className={`w-full text-left px-4 py-2 text-sm hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between ${
-                selected ? 'text-themeblue2 font-medium' : 'text-primary'
-              }`}
-            >
-              {optLbl}
-              {selected && <Check size={16} className="shrink-0 text-themeblue2" />}
-            </button>
+            <Fragment key={optVal}>
+              {newGroup && (
+                <div className="px-4 pt-2 pb-1 text-[8pt] uppercase tracking-widest text-tertiary">{group}</div>
+              )}
+              <button
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => onSelect(opt)}
+                className={`w-full text-left px-4 py-2 text-sm hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between gap-2 ${
+                  selected ? 'text-themeblue2 font-medium' : 'text-primary'
+                }`}
+              >
+                <span className="flex-1 min-w-0">
+                  {parts?.eyebrow && <span className="block text-[8pt] text-tertiary/70 mb-0.5">{parts.eyebrow}</span>}
+                  <span className="block truncate">{optLbl}</span>
+                  {parts?.sublabel && <span className="block text-[9pt] text-tertiary mt-0.5">{parts.sublabel}</span>}
+                </span>
+                {selected && <Check size={16} className="shrink-0 text-themeblue2" />}
+              </button>
+            </Fragment>
           )
         })}
       </div>
@@ -333,16 +377,17 @@ const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, 
   </div>
 )
 
-const SearchablePickerList = ({ options, value, onSelect, placeholder }: {
+const SearchablePickerList = ({ options, value, onSelect, placeholder, onClear }: {
   options: readonly PickerOption[]
   value: string
   onSelect: (opt: PickerOption) => void
   placeholder?: string
+  onClear?: () => void
 }) => {
   const isMobile = useIsMobile()
   const [q, setQ] = useState('')
   const filtered = q.trim()
-    ? options.filter((o) => getOptionLabel(o).toLowerCase().includes(q.trim().toLowerCase()))
+    ? options.filter((o) => getOptionHaystack(o).toLowerCase().includes(q.trim().toLowerCase()))
     : options
   return (
     <PickerRows
@@ -351,6 +396,7 @@ const SearchablePickerList = ({ options, value, onSelect, placeholder }: {
       onSelect={onSelect}
       ariaLabel={placeholder}
       emptyText="No matches"
+      onClear={onClear}
       leading={
         <div className="border-b border-primary/6 px-4 py-2.5">
           <input
@@ -379,6 +425,7 @@ interface PickerSource<S> {
 interface SingleSelectSource extends PickerSource<string> {
   getHeader: () => ReactNode
   getSearchable: () => boolean
+  getClearable: () => boolean
 }
 
 type MultiSelectSource = PickerSource<string[]>
@@ -392,14 +439,16 @@ function SelectScreen({ source, onPicked }: {
   const placeholder = useSyncExternalStore(source.subscribe, source.getPlaceholder)
   const header = useSyncExternalStore(source.subscribe, source.getHeader)
   const searchable = useSyncExternalStore(source.subscribe, source.getSearchable)
+  const clearable = useSyncExternalStore(source.subscribe, source.getClearable)
   const onSelect = (opt: PickerOption) => { source.select(opt); onPicked() }
+  const onClear = clearable && value ? () => { source.select(''); onPicked() } : undefined
   return (
     <>
       {header && <div className="border-b border-primary/6">{header}</div>}
       {searchable ? (
-        <SearchablePickerList options={options} value={value} onSelect={onSelect} placeholder={placeholder} />
+        <SearchablePickerList options={options} value={value} onSelect={onSelect} placeholder={placeholder} onClear={onClear} />
       ) : (
-        <PickerRows options={options} isSelected={(v) => v === value} onSelect={onSelect} ariaLabel={placeholder} />
+        <PickerRows options={options} isSelected={(v) => v === value} onSelect={onSelect} ariaLabel={placeholder} onClear={onClear} />
       )}
     </>
   )
@@ -414,6 +463,8 @@ export const PickerInput = ({
   label,
   header,
   searchable = false,
+  pane = false,
+  clearable = false,
 }: {
   value: string
   onChange: (val: string) => void
@@ -423,19 +474,22 @@ export const PickerInput = ({
   label?: string
   header?: ReactNode
   searchable?: boolean
+  pane?: boolean
+  clearable?: boolean
 }) => {
   const stackNav = useContext(StackNavContext)
-  const { trailingInset } = useRowDensity()
+  const { isMobile, trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const asMenu = !header
+  const asMenu = !header && !pane
 
   const displayValue = options.find((o) => getOptionValue(o) === value)
   const displayLabel = displayValue ? getOptionLabel(displayValue) : ''
+  const displayHint = displayValue ? getOptionHint(displayValue) : undefined
 
-  const live = useRef({ value, options, placeholder, header, searchable, onChange })
-  live.current = { value, options, placeholder, header, searchable, onChange }
+  const live = useRef({ value, options, placeholder, header, searchable, clearable, onChange })
+  live.current = { value, options, placeholder, header, searchable, clearable, onChange }
   const subs = useRef(new Set<() => void>()).current
   const source = useRef<SingleSelectSource>({
     get: () => live.current.value,
@@ -443,11 +497,12 @@ export const PickerInput = ({
     getPlaceholder: () => live.current.placeholder,
     getHeader: () => live.current.header,
     getSearchable: () => live.current.searchable,
+    getClearable: () => live.current.clearable,
     select: (opt) => live.current.onChange(getOptionValue(opt)),
     subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn) } },
   }).current
 
-  useEffect(() => { subs.forEach(fn => fn()) }, [value, options, placeholder, header, searchable, subs])
+  useEffect(() => { subs.forEach(fn => fn()) }, [value, options, placeholder, header, searchable, clearable, subs])
 
   const menuItems: ContextMenuItem[] = asMenu && !searchable
     ? options.map((opt) => {
@@ -492,12 +547,15 @@ export const PickerInput = ({
           onClick={open}
           aria-haspopup={asMenu ? 'listbox' : undefined}
           aria-expanded={asMenu ? visible : undefined}
-          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm
+          className={`w-full bg-transparent ${isMobile ? 'pl-4 py-3' : 'pl-3 py-2.5'} ${trailingInset} text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        value ? 'text-primary' : 'text-tertiary'
                      }`}
         >
-          <span className="truncate">{displayLabel || placeholder || label || 'Select...'}</span>
+          <span className="flex-1 min-w-0 flex items-center gap-2">
+            <span className="truncate">{displayLabel || placeholder || label || 'Select...'}</span>
+            {displayHint && <span className="shrink-0 text-tertiary text-[10pt]">{displayHint}</span>}
+          </span>
           <ChevronDown size={16} className="shrink-0 text-tertiary" />
         </button>
         {required && !value && (
@@ -1319,7 +1377,7 @@ export const MultiPickerInput = ({
   label?: string
 }) => {
   const stackNav = useContext(StackNavContext)
-  const { trailingInset } = useRowDensity()
+  const { isMobile, trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
 

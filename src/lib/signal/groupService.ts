@@ -1,8 +1,3 @@
-/**
- * Group messaging CRUD via Supabase RPCs.
- *
- * All functions return Result<T> and never throw.
- */
 
 import { supabase } from '../supabase'
 import { callRpc, type Result } from '../result'
@@ -16,8 +11,6 @@ export async function createGroup(params: {
   name: string
   memberIds: string[]
 }): Promise<Result<{ groupId: string; name: string }>> {
-  // Create with plaintext to obtain the server-assigned groupId, then immediately
-  // overwrite with the per-group encrypted name so plaintext is transient in the DB.
   const result = await callRpc<{ groupId: string; name: string }>(
     () => supabase.rpc('create_message_group', {
       p_name: params.name,
@@ -30,9 +23,6 @@ export async function createGroup(params: {
 
   const { groupId } = result.data
 
-  // Generate and persist a random group secret so name encryption is not
-  // derivable from the public groupId. Distribution to other members will
-  // piggyback on sender key distribution (future integration work).
   const secret = generateGroupSecret()
   await setGroupSecret(groupId, secret)
 
@@ -96,7 +86,6 @@ export async function removeGroupMember(groupId: string, userId: string): Promis
   )
 }
 
-/** Promote a member to primary (DB role 'admin'). Caller must be a primary. */
 export async function promoteGroupMember(groupId: string, userId: string): Promise<Result<void>> {
   return callRpc(
     () => supabase.rpc('promote_group_member', { p_group_id: groupId, p_user_id: userId }),
@@ -104,7 +93,6 @@ export async function promoteGroupMember(groupId: string, userId: string): Promi
   )
 }
 
-/** Demote a primary back to member. Refuses to demote the last primary. */
 export async function demoteGroupMember(groupId: string, userId: string): Promise<Result<void>> {
   return callRpc(
     () => supabase.rpc('demote_group_member', { p_group_id: groupId, p_user_id: userId }),
@@ -112,7 +100,6 @@ export async function demoteGroupMember(groupId: string, userId: string): Promis
   )
 }
 
-/** Purge the entire group — deletes its messages and the group itself. Primary only. */
 export async function purgeGroup(groupId: string): Promise<Result<void>> {
   return callRpc(
     () => supabase.rpc('purge_message_group', { p_group_id: groupId }),

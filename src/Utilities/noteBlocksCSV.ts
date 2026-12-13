@@ -1,37 +1,3 @@
-/**
- * CSV import/export for app content — the human-authorable counterpart to the
- * frozen `.json` bundle (objectBundle.ts). Mirrors PropertyCSV.ts: flat header +
- * rows, a downloadable starter template, and a forgiving parser.
- *
- * THREE kinds (selected by NoteBlocksCSVKind), two write destinations:
- *   - 'templates'        TextExpander[]        → note-blocks bundle → ingest
- *   - 'orderSets'        PlanOrderSet[] + tags  → note-blocks bundle → ingest
- *   - 'providerTemplates ProviderNoteTemplate[] → profile (personal only)
- * This module owns ONLY parse/serialize; the write (+ dedup + scope) lives in
- * useNoteBlocksCsvImport. Output previews are a single unified row shape so the
- * import drawer can render any kind without branching.
- *
- * THE "NATIVE-LANGUAGE READ" (Text Template Body cell): plain text mapping onto
- * TemplateNode[]:
- *   [Field]                → fill-in variable        (StepNode)
- *   [Field: a | b | c]     → dropdown, 1st = default (ChoiceNode); *b* marks default
- *   [?Field: a | b | c]    → no-insert choice: routes a linked branch but its value
- *                            is NOT typed into the note (ChoiceNode.noInsert)
- *   IF Field = value:      → conditional block, indented body lines (linked branch)
- *   IF [Field: a | b] = b: → inline gate (defines the choice inline; not inserted)
- *
- * ORDER SETS + LOOSE TAGS: the order-set sheet carries the whole plan library. A
- * row with a Name is an order set (its tags join the library too); a row with a
- * BLANK Name is a tag-library row — its cells add tags without creating a set. So
- * one sheet round-trips sets, tags that belong to no set, and a single tag.
- *
- * PORTABLE REFERENCES: provider templates name their plan order set (not its id)
- * and their PE blocks by label. Ids are resolved against the importer's own world
- * at parse time (see CsvParseCtx).
- *
- * NO PHI: app content is operational text only — the same reason it may travel as
- * a frozen value / plaintext file at all.
- */
 
 import type { TextExpander, PlanOrderSet, PlanOrderTags, PlanBlockKey, ProviderNoteTemplate } from '../Data/User'
 import { PLAN_ORDER_CATEGORIES } from '../Data/User'
@@ -45,15 +11,11 @@ import { toDateKey } from './dates'
 
 export type NoteBlocksCSVKind = 'templates' | 'orderSets' | 'providerTemplates'
 
-/** Name→id lookups the parser uses to resolve portable references. */
 export interface CsvParseCtx {
-  /** Plan order set name (lowercased) → id, for provider templates. */
   orderSetIdByName?: Map<string, string>
 }
 
-// ── Low-level CSV (shares the shape of PropertyCSV's helpers) ────────────────
 
-/** Split text into logical CSV rows, respecting quoted newlines. */
 function splitCSVLines(text: string): string[] {
   const lines: string[] = []
   let current = ''
@@ -75,7 +37,6 @@ function splitCSVLines(text: string): string[] {
   return lines
 }
 
-/** Parse one CSV row into fields, unwrapping quotes + doubled quotes. */
 function parseCSVRow(line: string): string[] {
   const fields: string[] = []
   let current = ''
@@ -107,7 +68,6 @@ function buildRow(fields: string[], headerCount: number): string {
   return padded.map(csvCell).join(',')
 }
 
-// ── Template body markup ←→ TemplateNode[] ───────────────────────────────────
 
 const IF_RE = /^IF\s+(.+?)\s*=\s*(.+?)\s*:\s*$/i
 
@@ -133,8 +93,6 @@ function matchIf(line: string): IfMatch | null {
 
 function parseChoiceMarker(inner: string): { label: string; options?: string[]; defaultValue?: string; noInsert?: boolean } {
   const colon = inner.indexOf(':')
-  // A leading '?' on the label marks a no-insert choice: it routes a linked
-  // branch but its value is never typed into the note (e.g. [?System: ENT | MSK]).
   const stripQ = (s: string): { label: string; noInsert: boolean } => {
     const t = s.trim()
     return t.startsWith('?') ? { label: t.slice(1).trim(), noInsert: true } : { label: t, noInsert: false }
@@ -277,12 +235,10 @@ function expanderToBody(e: TextExpander): string {
   return e.expansion ?? ''
 }
 
-// ── PE block label ↔ key (provider templates store top-level block keys) ─────
 
 const PE_LABEL_TO_KEY = new Map(MASTER_BLOCKS.map(b => [b.label.toLowerCase(), b.key]))
 const PE_KEY_TO_LABEL = new Map(MASTER_BLOCKS.map(b => [b.key, b.label]))
 
-// ── Column schemas ───────────────────────────────────────────────────────────
 
 const TEMPLATE_HEADERS = ['Abbr', 'Body'] as const
 
@@ -301,15 +257,12 @@ const PROVIDER_HEADERS = [
   'Assessment Shortcuts', 'Assessment Text', 'Plan Order Set', 'Plan Shortcuts', 'Plan Text',
 ] as const
 
-// ── Export ───────────────────────────────────────────────────────────────────
 
 export function exportTemplatesCSV(expanders: TextExpander[]): void {
   const rows = expanders.map(e => buildRow([e.abbr, expanderToBody(e)], TEMPLATE_HEADERS.length))
   download([TEMPLATE_HEADERS.join(','), ...rows], 'text-templates')
 }
 
-/** Order sets plus any library tags not already carried by an exported set (one
- *  blank-Name row). Pass only tags to export loose tags — e.g. a single tag. */
 export function exportPlanCSV({ orderSets = [], orderTags, instructionTags = [], base = 'order-sets' }: {
   orderSets?: PlanOrderSet[]
   orderTags?: Partial<PlanOrderTags>
@@ -353,7 +306,6 @@ function download(lines: string[], base: string): void {
   downloadCSVString(lines.join('\r\n'), `${base}-${toDateKey(new Date())}.csv`)
 }
 
-// ── Starter templates ─────────────────────────────────────────────────────────
 
 export function downloadNoteBlocksTemplate(kind: NoteBlocksCSVKind): void {
   if (kind === 'templates') {
@@ -367,7 +319,6 @@ export function downloadNoteBlocksTemplate(kind: NoteBlocksCSVKind): void {
     download([
       ORDER_SET_HEADERS.join(','),
       buildRow(['URI', 'Acetaminophen 1000mg; Ibuprofen 800mg', '', '', '', 'RTC if worsening', 'Rest, fluids'], ORDER_SET_HEADERS.length),
-      // Blank Name = tags only (no order set).
       buildRow(['', 'Naproxen 500mg', 'CBC', 'Chest X-ray', 'PT', '', ''], ORDER_SET_HEADERS.length),
     ], 'order-sets-import')
   } else {
@@ -378,21 +329,16 @@ export function downloadNoteBlocksTemplate(kind: NoteBlocksCSVKind): void {
   }
 }
 
-// ── Parse ──────────────────────────────────────────────────────────────────────
 
-/** Unified preview row — every kind reduces to this for the import drawer. */
 export interface CsvPreviewRow {
   primary: string
   secondary: string
-  /** Render a marker icon (e.g. interactive template). */
   flag?: boolean
 }
 
 export interface NoteBlocksCsvParse {
   kind: NoteBlocksCSVKind
-  /** Bundle payload for 'templates' / 'orderSets'. */
   data?: NoteBlocksData
-  /** Payload for 'providerTemplates'. */
   providerTemplates?: ProviderNoteTemplate[]
   errors: string[]
   warnings: string[]
@@ -432,7 +378,6 @@ function parseText(text: string, kind: NoteBlocksCSVKind, ctx: CsvParseCtx): Not
   const warnings: string[] = []
   if (lines.length === 0) return { kind, errors: ['File is empty'], warnings, previews: [] }
 
-  // Wrong sheet (or not a CSV at all): refuse rather than guess at the columns.
   const headerNorm = parseCSVRow(lines[0]).map(f => f.trim().toLowerCase())
   if (!HEADER_HINTS[kind](headerNorm)) {
     return { kind, errors: [WRONG_FILE[kind]], warnings, previews: [] }
@@ -523,7 +468,6 @@ function parseOrderSetRows(kind: NoteBlocksCSVKind, dataLines: string[], errors:
     })
 
     if (!name) {
-      // Tag-library row: tags only, no set.
       if (count) previews.push({ primary: 'Tags', secondary: `${count} tag${count === 1 ? '' : 's'}` })
       continue
     }

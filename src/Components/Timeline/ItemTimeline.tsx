@@ -20,29 +20,17 @@ export interface ItemTimelineHandle {
 }
 
 interface ItemTimelineProps {
-  /** The audit subject this timeline is about — a property item, or a property
-   *  location (a kind='vehicle' zone with its own 5988 paper trail). */
   subjectId: string
-  /** Subject's clinic — scopes the server read + payload decryption. */
   clinicId: string
-  /** For resolving location ids in move events to names. */
   locations: LocalPropertyLocation[]
-  /** For resolving holder ids in assign/transfer events to names. */
   holders: Map<string, HolderInfo>
   title?: string
-  /** Render nothing when there are no events — so a blank
-   *  subject (e.g. a vehicle zone with no 5988 trail yet) reads as "nothing here"
-   *  rather than an empty "No history yet" card. */
   hideWhenEmpty?: boolean
   hideRow?: boolean
-  /** Browse history by morphing the host's detail card (desktop) / bottom sheet
-   *  (mobile) instead of opening a floating overlay. */
   cardHost?: CardMorphHost
   zIndex?: number
 }
 
-/** Head events the undo dispatcher can reverse. Custody/turn-in have their own
- *  flows; merge/delete are terminal; an item.edited needs the before/after map. */
 function isUndoableHead(e: AuditEvent): boolean {
   switch (e.eventType) {
     case 'item.moved':
@@ -68,8 +56,6 @@ export const ItemTimeline = forwardRef<ItemTimelineHandle, ItemTimelineProps>(fu
   const undoLastEvent = usePropertyStore((s) => s.undoLastEvent)
   const { events, loading } = useSubjectAudit(subjectId, clinicId)
 
-  // The browse surface is scoped to one subject: a re-pointed sheet (mobile swaps
-  // the item under a mounted detail) must not keep another item's history open.
   useEffect(() => { setOpen(false); setPreviewEvent(null) }, [subjectId])
 
   const locName = (id: unknown) =>
@@ -77,8 +63,6 @@ export const ItemTimeline = forwardRef<ItemTimelineHandle, ItemTimelineProps>(fu
   const holderName = (id: unknown) =>
     typeof id === 'string' ? (holders.get(id)?.displayName ?? 'someone') : 'no one'
 
-  // Fold open faults (bundled pmcs.clear payloads + any legacy fault events): a row
-  // that holds a still-open fault gets the red "unresolved" accent.
   const ctx = {
     locName,
     holderName,

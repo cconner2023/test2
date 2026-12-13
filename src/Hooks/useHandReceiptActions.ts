@@ -13,25 +13,15 @@ import type { HandReceipt, HolderInfo } from '../Types/PropertyTypes'
 import type { DA2062Params } from '../Utilities/DA2062Export'
 import type { ReceiptItem } from './useHandReceipts'
 
-/** Short, human date for the reprinted 2062's header. */
 function formatReceiptDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-/**
- * Assemble the DA 2062 params to REPRINT an existing hand receipt — items resolved
- * from itemsById, the "from" holder from membersById, the "to" holder from the
- * receipt's recipient label. Exported so a surface can reprint into its OWN object-
- * view surface (e.g. PropertyPanel's right pane / detail sheet) without pulling in
- * the full mutate-actions hook.
- */
 export function buildReprint2062Params(
   r: HandReceipt,
   itemsById: Map<string, ReceiptItem>,
   membersById: Map<string, HolderInfo>,
 ): DA2062Params {
-  // Carry each row's signed-out count (quantity_delta) into the reprinted QTY
-  // column so a reprint matches the original 2062. Absent → 1.
   const items = r.entries
     .map((e) => {
       const it = itemsById.get(e.item_id)
@@ -62,30 +52,17 @@ export function buildReprint2062Params(
     toHolder,
     handReceiptNumber: `HR-${r.handReceiptId.slice(0, 8).toUpperCase()}`,
     date: formatReceiptDate(r.recordedAt),
-    // Reprint shows the recipient acknowledgement block (name + date); the drawn
-    // signature image isn't persisted yet (see "save to drafts" follow-up).
     signature: { printedName: r.recipientLabel, date: ymd },
   }
 }
 
 interface HandReceiptActionsOpts {
   clinicId?: string | null
-  /** id → lean item row (for assembling the reprinted 2062). */
   itemsById: Map<string, ReceiptItem>
-  /** id → member info (the "from" holder on a reprint). */
   membersById: Map<string, HolderInfo>
-  /** Re-pull the receipt list after a successful sign-in. */
   refetch: () => void
 }
 
-/**
- * Shared DA 2062 hand-receipt mutate actions — reprint, sign-in, add/remove item,
- * delete — used by the property Custody surface (CustodyPanel) so the lifecycle
- * logic lives in one place. Sign-in goes through the propertyService
- * directly (not the store) so it works from surfaces that may open without the
- * property store initialised. Confirm the sign-in via a ConfirmDialog wired to
- * `pendingSignIn` / `confirmSignIn`.
- */
 export function useHandReceiptActions({ clinicId, itemsById, membersById, refetch }: HandReceiptActionsOpts) {
   const { exportDA2062, da2062Preview, downloadDA2062, clearDA2062Preview } = useDA2062Export()
   const [pendingSignIn, setPendingSignIn] = useState<HandReceipt | null>(null)
@@ -98,9 +75,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     [itemsById, membersById, exportDA2062],
   )
 
-  // ── Edit / delete the 2062 (USR: "consider it an edited signal message") ──
-  // All go through the propertyService directly (like sign-in) + invalidate +
-  // refetch, so they work from a surface opened without the property store.
   const [pendingDelete, setPendingDelete] = useState<HandReceipt | null>(null)
 
   const afterMutate = useCallback(() => {
@@ -108,7 +82,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     refetch()
   }, [refetch])
 
-  /** Remove one item from a receipt (and sign it back in). */
   const removeItem = useCallback(
     async (handReceiptId: string, itemId: string) => {
       const userId = useAuthStore.getState().user?.id
@@ -121,7 +94,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     [clinicId, afterMutate],
   )
 
-  // Confirm the item-removal via `pendingRemove` / `confirmRemove`.
   const [pendingRemove, setPendingRemove] = useState<{ handReceiptId: string; itemId: string } | null>(null)
 
   const confirmRemove = useCallback(() => {
@@ -130,8 +102,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     if (r) removeItem(r.handReceiptId, r.itemId)
   }, [pendingRemove, removeItem])
 
-  /** Re-size one item's line on the receipt (the 2062's QTY column). Serialized
-   *  items reject service-side — they sign out as a single unit. */
   const setItemQuantity = useCallback(
     async (handReceiptId: string, itemId: string, qty: number) => {
       const userId = useAuthStore.getState().user?.id
@@ -144,7 +114,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     [clinicId, afterMutate],
   )
 
-  /** Add items to an existing receipt. */
   const addItems = useCallback(
     async (handReceiptId: string, itemIds: string[]) => {
       const userId = useAuthStore.getState().user?.id
@@ -157,7 +126,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     [clinicId, afterMutate],
   )
 
-  /** Delete the whole receipt (confirm via `pendingDelete` / `confirmDelete`). */
   const confirmDelete = useCallback(async () => {
     const r = pendingDelete
     setPendingDelete(null)
@@ -170,8 +138,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     if (result.success) afterMutate()
   }, [pendingDelete, clinicId, afterMutate])
 
-  // `toLocationId` re-places the returned items at the chosen zone (the sign-in
-  // picker's pick); undefined → leave each item's location as-is.
   const confirmSignIn = useCallback(async (toLocationId?: string | null) => {
     const r = pendingSignIn
     if (!r || !clinicId) {
@@ -205,7 +171,6 @@ export function useHandReceiptActions({ clinicId, itemsById, membersById, refetc
     pendingSignIn,
     setPendingSignIn,
     confirmSignIn,
-    // edit / delete
     removeItem,
     pendingRemove,
     setPendingRemove,

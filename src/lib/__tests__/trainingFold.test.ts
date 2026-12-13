@@ -1,13 +1,3 @@
-/**
- * Tests for the training fold's two halves: the state projection
- * (foldTrainingState) and the void suppression the RAW surfaces read
- * (voidedTrainingEventIds / liveTrainingEvents).
- *
- * The pairing is the point. A re-grade leaves ONE folded record and TWO graded
- * events, so the weekly activity graph and the record list legitimately disagree
- * — but a DELETED record must leave neither, on every device, whether or not the
- * best-effort purge reached the rows.
- */
 
 import { describe, it, expect } from 'vitest'
 import { foldTrainingState, liveTrainingEvents, voidedTrainingEventIds } from '../trainingFold'
@@ -69,8 +59,6 @@ describe('voidedTrainingEventIds', () => {
   })
 
   it('retires EVERY grade of the item on a typed void, superseded ones included', () => {
-    // Matches purgeTrainingEventRows: deleting the record deletes the series
-    // behind it, or the newest row's removal would resurrect an older grade.
     const events = [graded('g1'), graded('g2'), voided('v1', 'test')]
     const ids = voidedTrainingEventIds(events)
     expect([...ids].sort()).toEqual(['g1', 'g2'])

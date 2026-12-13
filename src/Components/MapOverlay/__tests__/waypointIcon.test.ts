@@ -1,6 +1,3 @@
-/**
- * Tests for WaypointIcon SVG string generator used by Leaflet divIcon.
- */
 
 import { describe, it, expect } from 'vitest'
 import { waypointIconSvg } from '../WaypointIcon'

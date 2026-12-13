@@ -11,7 +11,6 @@ import { toDateKey, toLocalISOString } from '../Utilities/dates'
 export { toDateKey, toLocalISOString, militaryToHHMM, hhmmToMilitary } from '../Utilities/dates'
 export type { LinkedFeatureRef, StructuredLocation } from './MissionTypes'
 
-/** Tracking Board record (hidden from every calendar surface). */
 export const isTrackingEvent = (e: Pick<CalendarEvent, 'tracking_data'>): boolean => !!e.tracking_data
 
 export interface CalendarEvent {
@@ -20,7 +19,6 @@ export interface CalendarEvent {
   title: string
   description: string | null
   category: EventCategory
-  /** Per-event color override (swatch id). Absent/null = use the clinic category default. */
   color?: CategorySwatchId | null
   status: EventStatus
   start_time: string
@@ -32,75 +30,27 @@ export interface CalendarEvent {
   report_time: string | null
   assigned_to: string[]
   property_item_ids: string[]
-  /** Stable reference to a structural property zone (property_locations.id). Resolved client-side. */
   room_id?: string | null
-  /** Structured geo-binding — links to a map overlay and optionally a primary waypoint. Drives presence/share. */
   structured_location?: StructuredLocation | null
-  /**
-   * Free-form N:N links to whole overlays (independent of structured_location).
-   * Implies linkage to every feature inside the overlay. See src/lib/eventLinks.ts.
-   */
   linked_overlays?: string[] | null
-  /**
-   * Free-form N:N links to individual features. overlay_id stored alongside so
-   * feature resolution does not require scanning every overlay. A feature link
-   * does NOT imply the parent overlay is fully linked — surface as "partial".
-   */
   linked_features?: LinkedFeatureRef[] | null
   created_by: string
   created_at: string
   updated_at: string
-  /** Origin ID of the latest broadcast message — used for hard-delete on update/delete. */
   originId?: string
-  /**
-   * Clinics this event is distributed to = {clinic_id} ∪ each assignee's
-   * [home, ...active loans]. Computed at send time (useCalendarVault
-   * resolveTargetClinics) and stamped on the event so a single source drives
-   * cross-cluster fan-out, the clinic-vault snapshot retain filter, and the
-   * calendar visibility filter. Absent on legacy events → treated as
-   * [clinic_id] (single-clinic, pre-cross-cluster behavior).
-   */
   target_clinic_ids?: string[]
-  /**
-   * Intra-clinic sub-cluster (platoon/squad) this event belongs to. null/absent =
-   * HQ / common (always visible to every sub-cluster). Render-only grouping value
-   * — NOT a tombstone/delete class, so it rides the existing clinic-vault snapshot
-   * with no version bump. See v2/supervisor sub-cluster drawer.
-   */
   sub_cluster_id?: string | null
-  /** Last-known field positions for mission participants — keyed by user_id. Updated via location publisher; rides the normal event edit fan-out. */
   field_positions?: Record<string, FieldPosition> | null
-  /** 9-line MEDEVAC request data — present when category is 'medevac' or when a mission event includes a MEDEVAC request. */
   medevac_data?: MedevacRequest | null
-  /**
-   * Outside event-intake linkage. Present when this event was created via the
-   * intake card's Approve action. Persisted for forensic traceability back to
-   * event_intake_requests. Rides the Signal vault fanout like any other event field.
-   */
   intake_id?: string
-  /**
-   * Set when this event was auto-logged from a completed clinical algorithm
-   * (WriteNote "log to calendar"). Holds the algorithm id so supervisor surfaces
-   * can roll up encounters per soldier. Presence of this field marks the event as
-   * an encounter record. Operational vocabulary only (algorithm id) — never PHI.
-   */
   encounter_algorithm_id?: string | null
-  /**
-   * Tracking Board entry. Present → this event is a hidden patient-tracking
-   * record, never shown on the calendar (useCalendarStore keeps it in
-   * `tracking`, not `events`). DELIBERATE PHI EXCEPTION: carries the full BRN +
-   * free-text comments, E2E only — see Types/TrackingTypes.ts.
-   */
   tracking_data?: TrackingData | null
 }
 
-/** A single user's last-known field position, stored on a CalendarEvent. */
 export interface FieldPosition {
   lat: number
   lng: number
-  /** MGRS at 1m precision — pre-computed on device to avoid server-side geo logic. */
   mgrs: string
-  /** ISO timestamp of the fix. Used to compute staleness on render. */
   timestamp: string
 }
 
@@ -108,7 +58,6 @@ export interface EventFormData {
   title: string
   description: string
   category: EventCategory
-  /** Per-event color override (swatch id). null = use the clinic category default. */
   color: CategorySwatchId | null
   status: EventStatus
   start_time: string
@@ -119,27 +68,13 @@ export interface EventFormData {
   report_time: string
   assigned_to: string[]
   property_item_ids: string[]
-  /** Selected property zone id (property_locations.id). Empty string = no zone. */
   room_id?: string | null
-  /** Overlay link set from the overlay picker — undefined means no overlay selected. */
   structured_location?: StructuredLocation | null
-  /** Additional N:N overlay links (form mirror of CalendarEvent.linked_overlays). */
   linked_overlays?: string[] | null
-  /** Per-feature N:N links (form mirror of CalendarEvent.linked_features). */
   linked_features?: LinkedFeatureRef[] | null
-  /** 9-line MEDEVAC request — populated when category is 'medevac'. */
   medevac_data?: MedevacRequest | null
-  /**
-   * Target clinic for new events. Optional: only set on the create path when
-   * the user has a surrogate (loan) and chose a clinic via the picker. On the
-   * edit path we don't carry it (clinic_id is immutable on existing events).
-   */
   clinic_id?: string | null
-  /** Intra-clinic sub-cluster (platoon/squad) the event belongs to. null/'' = HQ /
-   *  common (visible to every sub-unit). Defaults to the author's squad on create;
-   *  the author may override via the Sub-unit picker. Render-only. */
   sub_cluster_id?: string | null
-  /** ADTMC algorithm id (e.g. "A-1") when this event is an algorithm encounter/training. */
   encounter_algorithm_id?: string | null
 }
 
@@ -166,21 +101,9 @@ export const CATEGORY_BG_MAP: Record<EventCategory, string> = {
 }
 
 export function getCategoryMeta(category: EventCategory) {
-  // Fallback to 'other' so any legacy/unknown category (e.g. retired 'task', 'huddle', 'templated') renders neutrally.
   return EVENT_CATEGORIES.find(c => c.value === category) ?? EVENT_CATEGORIES.find(c => c.value === 'other')!
 }
 
-/**
- * Per-category calendar color palette. One quiet default ('blue') plus four opt-in
- * accents. Tokens are theme CSS-var-backed Tailwind classes (defined in App.css for
- * every theme) so swatches recolor automatically with the active theme. Class strings
- * are written LITERALLY so Tailwind's JIT keeps them. All usage is background-only.
- *
- * Layers resolve a swatch: per-event override (CalendarEvent.color) > clinic
- * category default > 'blue'. See src/Hooks/useCategoryColors.ts (resolver),
- * useClinicCategoryColorsSync (clinic default → store), CategoryColorSettings
- * (supervisor editor), and the per-event picker in EventForm.
- */
 export type CategorySwatchId = 'blue' | 'green' | 'amber' | 'red' | 'purple'
 
 export const DEFAULT_SWATCH: CategorySwatchId = 'blue'
@@ -188,11 +111,8 @@ export const DEFAULT_SWATCH: CategorySwatchId = 'blue'
 export interface CategorySwatch {
   id: CategorySwatchId
   label: string
-  /** Tinted dot / soft fill — replaces the legacy `EVENT_CATEGORIES.color`. */
   dot: string
-  /** Solid stripe / bar fill — replaces the legacy `EVENT_CATEGORIES.solidColor`. */
   solid: string
-  /** Card background (tint + border + safe text) — replaces `CATEGORY_BG_MAP`. */
   bg: string
 }
 
@@ -206,7 +126,6 @@ export const CATEGORY_SWATCHES: Record<CategorySwatchId, CategorySwatch> = {
 
 export const CATEGORY_SWATCH_IDS: CategorySwatchId[] = ['blue', 'green', 'amber', 'red', 'purple']
 
-/** Map of category → clinic/personal-chosen swatch. Partial — absent = fall back. */
 export type CategoryColorMap = Partial<Record<EventCategory, CategorySwatchId>>
 
 export function isEventEditable(_event: Pick<CalendarEvent, 'category'>, _isSupervisor: boolean): boolean {
@@ -219,7 +138,6 @@ export function createEmptyFormData(forDateKey?: string): EventFormData {
   start.setMinutes(0, 0, 0)
   start.setHours(start.getHours() + 1)
 
-  // If a specific date is requested and it differs from today, pin to 08:00–09:00 on that date
   if (forDateKey && forDateKey !== toDateKey(now)) {
     const [y, m, d] = forDateKey.split('-').map(Number)
     start.setFullYear(y, m - 1, d)
@@ -277,14 +195,12 @@ export function eventToFormData(event: CalendarEvent): EventFormData {
   }
 }
 
-/** 30-min military options: "0000", "0030", … "2330" */
 export const MILITARY_TIME_OPTIONS: readonly string[] = Array.from({ length: 48 }, (_, i) => {
   const h = String(Math.floor(i / 2)).padStart(2, '0')
   const m = i % 2 === 0 ? '00' : '30'
   return `${h}${m}`
 })
 
-/** "Mon, Mar 22" — short weekday + short month + day, en-US. */
 export function formatShortDayLabel(d: Date): string {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 }

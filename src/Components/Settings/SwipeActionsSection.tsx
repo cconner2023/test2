@@ -1,7 +1,7 @@
 import { Reply, Forward, Ban, MoreHorizontal, Trash2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Section, SectionCard } from '@/Components/primitives/Section'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useUserProfile } from '../../Hooks/useUserProfile'
 import {
@@ -86,17 +86,16 @@ function DirectionRow<B extends string>({ dir, label, side, value, pool, display
     }))
 
   return (
-    <div className="relative">
-      <SectionCard className="p-3">
-        <div className="mb-2.5 min-w-0">
+    <SectionCard className="p-3">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0">
           <p className="text-sm font-medium text-primary">{label}</p>
           <p className="text-[9pt] text-tertiary">{d.label}</p>
         </div>
-        <ExampleRow d={d} side={side} />
-      </SectionCard>
-
-      <OverlayActionMenu items={items} />
-    </div>
+        <SectionMenu items={items} label={`${label} binding`} />
+      </div>
+      <ExampleRow d={d} side={side} />
+    </SectionCard>
   )
 }
 

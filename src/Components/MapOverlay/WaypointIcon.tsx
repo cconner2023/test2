@@ -20,12 +20,6 @@ function normalize(type: string | undefined): WaypointType {
   return (KNOWN_TYPES as string[]).includes(type ?? '') ? (type as WaypointType) : 'circle';
 }
 
-/**
- * Feature colours reach this markup from imported GPX/KML files and from overlays
- * other clinic members sync, and the markup is injected as HTML (L.divIcon,
- * dangerouslySetInnerHTML). Anything that isn't a plain hex, rgb(a) or theme var()
- * becomes the default, so a crafted colour can't close the style attribute.
- */
 const SAFE_COLOR = /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]{1,64}\)|rgba?\(\s*[\d.]+%?(\s*,\s*[\d.]+%?){2,3}\s*\))$/i;
 export function safeCssColor(color: unknown): string {
   return typeof color === 'string' && SAFE_COLOR.test(color.trim()) ? color.trim() : 'var(--color-themeblue2)';

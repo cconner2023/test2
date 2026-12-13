@@ -4,6 +4,7 @@ import { Trash2, Headset, Play, MessageSquare, ChevronRight, ChevronDown, Pin, C
 import { useSpring, animated } from '@react-spring/web'
 import { MobilePageHeader, ConversationTitlePill, ConversationActionsReserve } from '@/Components/primitives/MobilePageHeader'
 import { CardMorphSheet } from '@/Components/primitives/CardMorphSheet'
+import { EmptyState } from '@/Components/primitives/EmptyState'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 import { ConversationIntroCard } from '../Messages/ConversationIntroCard'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
@@ -1253,10 +1254,12 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
   } else {
     mainContent = (
       <div className="hidden md:flex items-center justify-center h-full">
-        <div className="text-center">
-          <MessageSquare className="w-10 h-10 text-tertiary mx-auto mb-3" />
-          <p className="text-sm text-tertiary">Message nearby medical assets</p>
-        </div>
+        <EmptyState
+          variant="surface"
+          icon={<MessageSquare className="w-6 h-6" />}
+          title="No conversation selected"
+          subtitle="Select a conversation to message nearby medical assets."
+        />
       </div>
     )
   }
@@ -1343,7 +1346,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
               ? <PillButton icon={Send} iconSize={18} accent="success" label="Open" onClick={handleOpenOutbound} />
               : undefined,
             render: () => (
-              <div className="px-1 py-1">
+              <div className="py-1">
                 <TextInput
                   label="Email"
                   value={outEmail}

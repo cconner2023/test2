@@ -5,17 +5,6 @@ import { renderConopMapSnapshot } from './mapSnapshot'
 import { generateConopPdf, type ConopData } from './generateConopPdf'
 import { downloadPdfBytes } from '../../Utilities/downloadUtils'
 
-/**
- * Collect every overlay feature the event links — structured_location,
- * linked_overlays (whole overlays), and linked_features (single features) — into
- * one deduped list for the CONOP map snapshot.
- * Full geometry comes from the overlays cache. `overlayId` is the primary overlay
- * whose cached tiles back the offline render. "Whatever is linked": a lone feature
- * → tight zoom; a whole overlay → overlay-extent zoom (the snapshot fits bbox to
- * this union). `overlayIds` tracks every overlay that contributed a feature so the
- * snapshot can pull cached tiles from all of them (avoids blank basemap where the
- * geometry spans overlays).
- */
 export function gatherLinkedGeometry(
   event: CalendarEvent,
   overlays: LocalMapOverlay[],
@@ -52,19 +41,11 @@ export function gatherLinkedGeometry(
 
 export interface ExportEventConopArgs {
   event: CalendarEvent
-  /** Resolved display names of the event's assignees. */
   assignedNames: string[]
-  /** Full overlays cache (geometry source for the snapshot). */
   overlays: LocalMapOverlay[]
-  /** Pre-resolved tile theme — getTileTheme(themeName, theme) at the call site. */
   tileTheme: TileTheme
 }
 
-/**
- * Render the event's linked geometry to a themed basemap snapshot (when any) and
- * emit a CONOP PDF download. Shared by EventDetailPanel and CalendarPanel's
- * lifted-row menu so both surfaces produce an identical export.
- */
 export async function exportEventConop({
   event,
   assignedNames,

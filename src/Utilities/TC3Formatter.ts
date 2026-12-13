@@ -1,5 +1,3 @@
-// Utilities/TC3Formatter.ts
-// Pure formatting functions for generating readable note text from TC3 Card state.
 
 import type { BodyRegion, TC3Card, MedCategory } from '../Types/TC3Types'
 import type { UserTypes } from '../Data/User'
@@ -222,12 +220,10 @@ function formatFirstResponder(card: TC3Card): string {
   return lines.join('\n')
 }
 
-/** Format a MIST handoff report for verbal/radio pre-hospital transfer. */
 export function formatMISTReport(card: TC3Card): string {
   const lines: string[] = ['MIST REPORT', '-----------']
   const nums = markerNumbers(card)
 
-  // M — Mechanism
   const mTypes = card.mechanism.types.length > 0 ? [...card.mechanism.types] : []
   let mLine = mTypes.length > 0 ? mTypes.join(', ') : 'Unknown'
   if (card.mechanism.types.includes('Other') && card.mechanism.otherDescription) {
@@ -235,7 +231,6 @@ export function formatMISTReport(card: TC3Card): string {
   }
   lines.push(`M - MECHANISM: ${mLine}`)
 
-  // I — Injuries
   const injuryLines: string[] = []
   card.markers.filter(m => m.kind === 'injury').forEach(m => {
     injuryLines.push(`${tag(nums.get(m.id))}${markerLabel(m)} (${regionOf(m)})`)
@@ -250,7 +245,6 @@ export function formatMISTReport(card: TC3Card): string {
     lines.push('I - INJURIES: None documented')
   }
 
-  // S — Signs & Symptoms (latest vital set)
   const vs = card.vitals.length > 0 ? card.vitals[card.vitals.length - 1] : null
   if (vs) {
     const sParts: string[] = []
@@ -271,7 +265,6 @@ export function formatMISTReport(card: TC3Card): string {
     lines.push('S - SIGNS: Not assessed')
   }
 
-  // T — Treatment
   const tLines: string[] = []
   const mh = card.march.massiveHemorrhage
   mh.tourniquets.forEach(tq => {
@@ -311,7 +304,6 @@ export function formatMISTReport(card: TC3Card): string {
   return lines.join('\n')
 }
 
-/** Assemble the full TC3 card into a plain text note. */
 export function formatTC3Note(card: TC3Card, profile?: UserTypes): string {
   const sections: string[] = []
   const nums = markerNumbers(card)

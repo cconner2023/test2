@@ -47,14 +47,13 @@ export async function subscribeToPush(): Promise<ServiceResult> {
 
     if (!token) return fail('Failed to get FCM token')
 
-    // If re-subscribing and the token changed, remove the stale DB row first
     const previousToken = getStoredFcmToken()
     if (previousToken && previousToken !== token) {
       try {
         await supabase.rpc('remove_push_subscription', {
           p_fcm_token: previousToken,
         })
-      } catch { /* best-effort cleanup of stale token */ }
+      } catch { }
     }
 
     const { error } = await supabase.rpc('save_push_subscription', {
@@ -70,13 +69,8 @@ export async function subscribeToPush(): Promise<ServiceResult> {
   }
 }
 
-/**
- * Re-sync the FCM token on login. Calls getToken() to handle
- * automatic token refresh (expired tokens get rotated by Firebase).
- */
 export async function resyncPushSubscription(): Promise<void> {
   try {
-    // Notification permission must be granted — if not, there's nothing to resync.
     if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') return
 
     const storedToken = getStoredFcmToken()
@@ -91,17 +85,13 @@ export async function resyncPushSubscription(): Promise<void> {
       })
       if (freshToken) {
         if (storedToken && freshToken !== storedToken) {
-          // Token rotated — remove the stale DB row before saving the new one
-          // to prevent orphaned subscriptions from accumulating.
           try {
             await supabase.rpc('remove_push_subscription', {
               p_fcm_token: storedToken,
             })
-          } catch { /* best-effort cleanup of rotated token */ }
+          } catch { }
           localStorage.setItem(FCM_TOKEN_KEY, freshToken)
         } else if (!storedToken) {
-          // Token was missing from localStorage (e.g. wiped by session cleanup on iOS).
-          // Firebase still holds the valid device token — recover it.
           localStorage.setItem(FCM_TOKEN_KEY, freshToken)
         }
         tokenToSave = freshToken
@@ -114,18 +104,11 @@ export async function resyncPushSubscription(): Promise<void> {
       p_fcm_token: tokenToSave,
     })
   } catch {
-    // Best-effort — don't block login if sync fails
   }
 }
 
 const FCM_MIGRATED_KEY = 'adtmc_fcm_migrated'
 
-/**
- * One-time migration: if the browser has an old Web Push subscription
- * (from the pre-FCM era) but no FCM token in localStorage, automatically
- * re-subscribe via Firebase and clean up the old subscription.
- * Returns true if migration occurred (caller should refresh state).
- */
 export async function migrateOldSubscription(): Promise<boolean> {
   try {
     if (localStorage.getItem(FCM_MIGRATED_KEY)) return false
@@ -134,7 +117,6 @@ export async function migrateOldSubscription(): Promise<boolean> {
       return false
     }
 
-    // Check for an old PushManager subscription
     const registration = await navigator.serviceWorker.getRegistration()
     if (!registration) return false
     const oldSub = await registration.pushManager.getSubscription()
@@ -143,14 +125,11 @@ export async function migrateOldSubscription(): Promise<boolean> {
       return false
     }
 
-    // Notification permission is already granted (old sub exists)
     const messaging = await getFirebaseMessaging()
     if (!messaging || !VAPID_KEY) return false
 
-    // Unsubscribe the old Web Push subscription
     await oldSub.unsubscribe().catch(() => {})
 
-    // Get a fresh FCM token
     const swReg = await navigator.serviceWorker.ready
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY,

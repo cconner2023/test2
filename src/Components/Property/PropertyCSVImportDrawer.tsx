@@ -3,6 +3,7 @@ import { Upload, AlertTriangle, CheckCircle2, X, Plus, Download } from 'lucide-r
 import { useShallow } from 'zustand/react/shallow'
 import { Section } from '@/Components/primitives/Section'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { openMenuOrRun, type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { PickerInput, DatePickerInput } from '@/Components/primitives/FormInputs'
 import { LoadingSpinner } from '@/Components/primitives/LoadingSpinner'
 import { EmptyState } from '@/Components/primitives/EmptyState'
@@ -19,42 +20,22 @@ import type { ItemType, UnitOfIssue, LocalPropertyItem } from '../../Types/Prope
 import { ROOT_LOCATION_NAME } from '../../Types/PropertyTypes'
 
 interface PropertyCSVImportProps {
-  /** Bulk manual-entry mode: skip the CSV `pick` step and open straight into the
-   *  editable table with one blank row (the "Add multiple items" flow). CSV is still
-   *  reachable from the header ellipsis. Default false = the classic CSV-import flow. */
   bulk?: boolean
-  /** Bulk mode only — the zone this bulk-add was launched from (New Item form's
-   *  defaultLocationId). Rows default their Location to this zone's name so a batch lands
-   *  in the targeted zone; still editable per row. applyImport resolves the name → id. */
   defaultLocationId?: string | null
-  /** Bulk-EDIT mode — seed the grid from these EXISTING items (zone "Edit items"). Each row
-   *  carries its item id, so editing a field updates that item in place (reconcile matches by
-   *  id, never forks a duplicate). Presence of a non-empty array = edit mode. */
   editItems?: LocalPropertyItem[]
-  /** Close the host surface (right pane / detail sheet). */
   onClose: () => void
-  /** Reports whether the host's header check should show — true only when there's a valid,
-   *  reviewed import ready to commit. Lets the host drive apply from the standard header check. */
   onReadyChange?: (ready: boolean) => void
-  /** Reports whether the review table is showing — the host shows its back `<` + actions ellipsis
-   *  only then (in the pick step there's no document to go back from or act on). */
   onInPreviewChange?: (inPreview: boolean) => void
 }
 
 export interface PropertyCSVImportHandle {
-  /** Commit the reviewed import. Drives the host header's check (mirrors PropertyItemForm.submit). */
   apply: () => void
-  /** Header back `<`: from the review table → document pick; from pick → close the surface. */
   back: () => void
-  /** Open the header actions ellipsis (Replace file / Download template). */
   openMenu: () => void
 }
 
 type Step = 'pick' | 'preview' | 'importing' | 'done'
 
-/** A parsed row plus a stable client id so an edit / delete / add-row survives re-render
- *  without index-key churn. EditableRow extends ParsedRow, so reconcileImport consumes it
- *  as-is and plan.creates holds these same references (used for the per-row status dot). */
 type EditableRow = ParsedRow & { _rid: string }
 
 const ITEM_TYPE_OPTIONS: { value: ItemType; label: string }[] = [
@@ -73,8 +54,6 @@ const UNIT_OF_ISSUE_OPTIONS: { value: UnitOfIssue; label: string }[] = [
 const ITEM_TYPE_PICKER = [{ value: '', label: 'Consumable' }, ...ITEM_TYPE_OPTIONS]
 const UNIT_PICKER = [{ value: '', label: 'EA' }, ...UNIT_OF_ISSUE_OPTIONS]
 
-// Mobile stays 16px (iOS won't zoom on focus); desktop drops to the 10pt grid floor to
-// match the header + add-row. The `!` beats the global `input{font-size:16px !important}`.
 const CELL_INPUT =
   'w-full bg-transparent text-base md:!text-[10pt] text-primary placeholder:text-tertiary focus:outline-none px-2 py-2 rounded-lg focus:bg-themeblue3/5'
 
@@ -88,7 +67,6 @@ function blankRow(location = ''): EditableRow {
   }
 }
 
-/** Parse an integer field, floored at 0; blank / NaN → null. */
 function numOrNull(v: string): number | null {
   const t = v.trim()
   if (t === '') return null
@@ -96,15 +74,6 @@ function numOrNull(v: string): number | null {
   return Number.isNaN(n) ? null : Math.max(0, n)
 }
 
-/** Surfaceless CSV-import wizard body. Hosted in the Property right pane (desktop)
- *  / detail sheet (mobile) by PropertyPanel — the same surfaces zone/item/sign-out
- *  use. The host owns the header, its Close, and (via the apply() handle) the header check.
- *
- *  Flow: pick a CSV → review it in a scrollable EDITABLE table (every field inline, mirrors
- *  item creation, so any row can be fixed, removed, or hand-added before commit) → the host
- *  header check commits. The reconcile diff recomputes live as rows change. Commit runs through
- *  usePropertyStore.applyImport, which batches the writes (coalesced vault fan-out + one state
- *  update). See reconcileImport for the additive-or-merge semantics. */
 export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSVImportProps>(
   function PropertyCSVImport({ bulk = false, defaultLocationId = null, editItems, onClose, onReadyChange, onInPreviewChange }, ref) {
   const { items, locations, clinicId, applyImport } = usePropertyStore(
@@ -116,9 +85,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     }))
   )
 
-  // Existing zones a row can be reassigned to — same filter as PropertyItemForm's location
-  // picker (drop the root and turn-in zones). Value = NAME (not id): applyImport resolves the
-  // location by name and auto-creates any it doesn't recognise, so a name keeps that path intact.
   const locationOptions = useMemo(
     () => [
       { value: '', label: 'No location' },
@@ -134,18 +100,11 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     [locationOptions],
   )
 
-  // Zone this bulk-add was launched from (New Item @ zone → multi-add): rows default their
-  // Location to its name so a batch lands in the targeted zone. Empty in CSV mode / no zone.
   const seedLocationName = useMemo(
     () => (bulk && defaultLocationId ? (locations.find(l => l.id === defaultLocationId)?.name ?? '') : ''),
     [bulk, defaultLocationId, locations],
   )
 
-  // PHR level 1 — the hand-receipt LINs the cluster is signed for (existing containers a row
-  // can link under). VALUE = LIN CODE, not container id: reconcileImport keys a row's scope by
-  // its `lin` code text (it auto-creates/parents the container), so the grid links by code to
-  // stay on that path. Distinct by code (vehicle shadows can share one). Mirrors the form's
-  // authorizedLinOptions, re-keyed to code. New LINs are built in the item form, not here.
   const linOptions = useMemo(() => {
     const byCode = new Map<string, string>()
     for (const i of items) {
@@ -164,10 +123,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     [linOptions],
   )
 
-  // PHR level 2 — authorized component ROLES (nomenclature → its authorized NSN) under each LIN
-  // CODE. A row whose LIN has roles picks its nomenclature from them; picking copies the NSN so
-  // on-hand keys by (LIN + NSN) and the shortage draws down (mirrors the form's pickRole). Keyed
-  // by code so a row resolves roles straight from its `lin` cell.
   const rolesByLinCode = useMemo(() => {
     const codeByContainerId = new Map<string, string>()
     for (const i of items) if (isLinContainer(i) && i.lin) codeByContainerId.set(i.id, i.lin.trim())
@@ -184,12 +139,8 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     return m
   }, [items])
 
-  // Context-LIN: pick a hand receipt once (bulk mode) → seeds new rows' LIN and fills any row
-  // that has no LIN yet, so a batch lands under one receipt. Still editable per row.
   const [contextLin, setContextLin] = useState('')
 
-  // Bulk-EDIT mode — seed rows FROM existing items (each carrying its id → in-place update). Add
-  // mode seeds one blank row (+ zone). CSV mode starts at the pick step with no rows.
   const editMode = !!editItems && editItems.length > 0
   const startInGrid = bulk || editMode
   const locNameById = useMemo(() => new Map(locations.map(l => [l.id, l.name])), [locations])
@@ -225,10 +176,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     () => reconcileImport(rows, items, { mergeMode }),
     [rows, items, mergeMode],
   )
-  // plan.creates holds the SAME row refs (reconcile pushes `row`) — membership = "will be new".
   const createSet = useMemo(() => new Set<ParsedRow>(plan.creates), [plan])
-  // A typed / uploaded location matching no existing zone is CREATED on import — but ONLY for
-  // rows that actually create an item (applyImport ignores a merge row's location). Non-blocking.
   const newZoneCount = useMemo(() => {
     const names = new Set<string>()
     for (const r of plan.creates) {
@@ -240,8 +188,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
   const totalOps =
     plan.linContainers.length + plan.creates.length + plan.merges.length + plan.deauthorizes.length + plan.updates.length
 
-  // A create OR edit row needs a name — block commit on any blank-name row (an edited item
-  // can't have its name cleared, a new item can't be nameless).
   const blankNameCount = useMemo(
     () => plan.creates.filter(r => r.name.trim() === '').length + plan.updates.filter(r => r.name.trim() === '').length,
     [plan.creates, plan.updates],
@@ -250,7 +196,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
   const ready = step === 'preview' && canApply
   const inPreview = step === 'preview'
 
-  // Lift header state so the host shows/hides its check + back + ellipsis; clear on unmount.
   useEffect(() => { onReadyChange?.(ready) }, [ready, onReadyChange])
   useEffect(() => { onInPreviewChange?.(inPreview) }, [inPreview, onInPreviewChange])
   useEffect(() => () => { onReadyChange?.(false); onInPreviewChange?.(false) }, [onReadyChange, onInPreviewChange])
@@ -285,16 +230,12 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     setRows(prev => [...prev, { ...blankRow(seedLocationName), lin: contextLin }])
   }, [seedLocationName, contextLin])
 
-  // Context-LIN change → seed future rows AND fill every row that has no LIN yet (leave rows
-  // already linked to a different receipt alone). Clearing it (→ '') leaves existing rows.
   const applyContextLin = useCallback((code: string) => {
     setContextLin(code)
     if (!code) return
     setRows(prev => prev.map(r => (r.lin.trim() === '' ? { ...r, lin: code } : r)))
   }, [])
 
-  // Header back `<`: CSV mode preview → document pick; bulk mode has no pick step, so
-  // back exits the surface (as does back from pick).
   const handleBack = useCallback(() => {
     if (!startInGrid && step === 'preview') setStep('pick')
     else onClose()
@@ -308,16 +249,30 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
       setAppliedCount(applied)
       setStep('done')
     } catch {
-      // Writes are IDB-first + queued, so anything applied persists; drop back to the
-      // table so the user can retry rather than stranding on the spinner.
       setStep('preview')
     }
   }, [clinicId, step, canApply, plan, applyImport])
 
+  const menuItems = useMemo<ContextMenuItem[]>(
+    () => [
+      ...(editMode
+        ? []
+        : [bulk
+            ? { key: 'import', label: 'Import CSV', icon: Upload, onAction: () => fileInputRef.current?.click() }
+            : { key: 'replace', label: 'Replace file', icon: Upload, onAction: () => fileInputRef.current?.click() }]),
+      { key: 'template', label: 'Download template', icon: Download, onAction: downloadCSVTemplate },
+    ],
+    [editMode, bulk],
+  )
+
   useImperativeHandle(
     ref,
-    () => ({ apply: handleImport, back: handleBack, openMenu: () => setMenuOpen(true) }),
-    [handleImport, handleBack],
+    () => ({
+      apply: handleImport,
+      back: handleBack,
+      openMenu: () => openMenuOrRun(menuItems, () => setMenuOpen(true)),
+    }),
+    [handleImport, handleBack, menuItems],
   )
 
   return (
@@ -338,16 +293,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
         direction="down"
         layout="list"
         onClose={() => setMenuOpen(false)}
-        items={[
-          // Edit mode has no CSV path (importing would replace the id-carrying edit rows with
-          // fresh creates) — only the template stays. Add/CSV modes offer Import/Replace.
-          ...(editMode
-            ? []
-            : [bulk
-                ? { key: 'import', label: 'Import CSV', icon: Upload, onAction: () => fileInputRef.current?.click() }
-                : { key: 'replace', label: 'Replace file', icon: Upload, onAction: () => fileInputRef.current?.click() }]),
-          { key: 'template', label: 'Download template', icon: Download, onAction: downloadCSVTemplate },
-        ]}
+        items={menuItems}
       />
 
       {step === 'pick' && (
@@ -388,9 +334,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
             </div>
           )}
 
-          {/* Context-LIN (bulk only) — link the whole batch to one hand receipt. Seeds new rows
-              and fills any row with no LIN yet; each row's LIN stays editable below. Only shown
-              when the cluster is signed for at least one LIN. */}
           {bulk && !editMode && linOptions.length > 1 && (
             <Section title="Add under hand receipt (LIN)">
               <div className="[&_button]:!px-3 [&_button]:!py-2.5">
@@ -405,7 +348,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
             </Section>
           )}
 
-          {/* Merge mode — what a match does to present quantity. Only matters when rows merge. */}
           {plan.merges.length > 0 && (
             <Section title="Quantity for merged items">
               <div className="grid grid-cols-2 gap-2">
@@ -437,11 +379,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
             </Section>
           )}
 
-          {/* Editable review table — every field inline, horizontally scrollable. Mirrors item
-              creation; fix / remove / add rows before the host header check commits. The host
-              header owns the title, back `<`, and actions ellipsis — no in-body header. Not a
-              card: no rounding, no outer border — just the grid (header + row lines) with the
-              Add-item bar riding underneath as both add-row and empty-state affordance. */}
           <div className="flex flex-col gap-3">
             <div>
               <div className="overflow-x-auto touch-pan-xy x-scrollbar">
@@ -489,11 +426,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
                           </td>
                           <td className="px-1 [&_button]:md:!text-[10pt] [&_button]:!px-2 [&_button]:!py-2">
                             {(() => {
-                              // When the row's LIN has authorized component roles, pick nomenclature
-                              // from them — picking copies that role's NSN so on-hand keys by (LIN +
-                              // NSN) and the shortage draws down (mirrors the form's pickRole). A
-                              // carried value that's not a known role rides as a synthetic option.
-                              // No LIN / no roles → free-text (a fresh receipt has no roles yet).
                               const roles = rolesByLinCode.get(row.lin.trim())
                               if (!roles || roles.size === 0) {
                                 return (
@@ -531,10 +463,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
                           </td>
                           <td className="px-1 [&_button]:md:!text-[10pt] [&_button]:!px-2 [&_button]:!py-2">
                             {(() => {
-                              // Link under an existing hand-receipt LIN (value = code). A code the
-                              // row carries that matches no live LIN is CREATED on import (reconcile
-                              // auto-containers it) — inject it as a synthetic option so the picker
-                              // still DISPLAYS it; warn only on a CREATE row.
                               const linVal = row.lin.trim()
                               const unmatched = linVal !== '' && !linCodeSet.has(linVal.toLowerCase())
                               const isNewLin = unmatched && isNew
@@ -593,14 +521,8 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
                           </td>
                           <td className="px-1 [&_button]:md:!text-[10pt] [&_button]:!px-2 [&_button]:!py-2">
                             {(() => {
-                              // A location the row carries that no live zone matches will be
-                              // auto-created on import — but only for CREATE rows (a merge ignores
-                              // its location). Inject it as a synthetic option so the picker still
-                              // DISPLAYS the uploaded value; picking an existing zone replaces it.
                               const locVal = row.location.trim()
                               const unmatched = locVal !== '' && !locationNameSet.has(locVal.toLowerCase())
-                              // Always show the uploaded value (synthetic option); only warn when
-                              // it will actually create a zone — i.e. on a CREATE row.
                               const isNewZone = unmatched && isNew
                               const opts = unmatched
                                 ? [{ value: row.location, label: row.location }, ...locationOptions]
@@ -673,7 +595,6 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
             />
           </div>
 
-          {/* Reconcile diff — an upload is an upsert, never a wipe. Recomputes live from the table. */}
           <div className="flex flex-col gap-1 text-sm">
             {plan.linContainers.length > 0 && (
               <span className="text-secondary">{plan.linContainers.length} new hand-receipt {plan.linContainers.length === 1 ? 'LIN' : 'LINs'}</span>

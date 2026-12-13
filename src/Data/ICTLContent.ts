@@ -1,25 +1,18 @@
 
 export interface IctlReference {
-  /** Reference ID column, e.g. "Module 17: Wound Management", "TCCC Guidelines 2024". */
   refId: string
-  /** Reference Name column. */
   refName: string
   required: boolean
   primary: boolean
-  /** Source Information column (URL or note) when present. */
   source?: string
 }
 
-/** A packet "Knowledges" row. */
 export interface IctlKnowledge {
-  /** e.g. "081-TI-CMN-0207". */
   id: string
   name: string
 }
 
-/** A packet "Skills" row. */
 export interface IctlSkill {
-  /** e.g. "081-C2-68W-0289". */
   id: string
   name: string
 }
@@ -32,15 +25,9 @@ export interface IctlPerformanceStep {
   warning?: string
   caution?: string
   danger?: string
-  /**
-   * Ref into a TCCC module (TcccModules.ts) when this step's graded detail lives there.
-   * Either a bare module key ("jts-wound-management") or a section-scoped ref
-   * ("jts-wound-management#open-abdominal"). Resolve with `resolveTcccModuleRef`.
-   */
   tcccModuleRef?: string
 }
 
-/** A graded GO/NO-GO performance measure — scoring iterates these, not the narrative steps. */
 export interface IctlPerformanceMeasure {
   number: string
   text: string
@@ -50,9 +37,7 @@ export interface IctlTaskData {
   taskNumber: string
   title: string
   status: string
-  /** Packet "Report Date" as ISO (YYYY-MM-DD). */
   reportDate: string
-  /** Proponent MOS from the packet Remarks, e.g. "68W". */
   proponentMos?: string
 
   conditions: string
@@ -68,11 +53,8 @@ export interface IctlTaskData {
   warning?: string
   caution?: string
 
-  /** Narrative performance steps (may defer graded detail to a TCCC module via tcccModuleRef). */
   performanceSteps: IctlPerformanceStep[]
-  /** The GO/NO-GO performance measures actually scored during evaluation. */
   performanceMeasures: IctlPerformanceMeasure[]
-  /** Measure numbers that are graded (mirrors TaskTrainingData.gradedSteps). */
   gradedMeasures: string[]
 
   tcccModuleRef?: string
@@ -802,8 +784,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // The duplicated "This task should not be trained in MOPP 4" closing Conditions is PRINTED
-    // that way on page 2 of the packet, so it is reproduced. See the verbatim note on 081-000-0125.
     taskNumber: '081-000-1653',
     title: 'Perform K9 Tactical Combat Casualty Care',
     status: 'Approved',
@@ -1011,12 +991,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // VERBATIM, INCLUDING THE SOURCE'S OWN TYPOS: "hemmorhage" and "the the following" in
-    // Standards, "inventions" (for interventions) in step 3 and measure 3. Left as published —
-    // the packet is the approved artifact and a medic comparing this screen to the PDF must find
-    // them identical. Only PDF text-layer damage is repaired (run-together words such as
-    // "TacticalCombatCasualtyCare ( TCCC)"), which restores the printed page rather than editing
-    // it. Title normalization stays a ROSTER-only concern (see ICTL.ts's "Cricothyriodotomy").
     taskNumber: '081-000-0125',
     title: 'Treat Massive Hemorrhage',
     status: 'Approved',
@@ -1156,8 +1130,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Steps 3a/3a(2)/3b(1) cross-reference three OTHER ICTL tasks by number (0125, 1025, 0037)
-    // rather than TCCC modules. Left as packet text — the schema has no step-level task ref.
     taskNumber: '081-000-0231',
     title: 'Treat a Patient Suspected of Shock',
     status: 'Approved',
@@ -1283,10 +1255,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Verbatim per the 081-000-0125 note, so the source's own typos stand: "Bouige-Aided" in
-    // Standards, "This procedures is a contraindicated" in Special Conditions, and the trailing
-    // comma on step 6b. Title is the packet's — the roster in ICTL.ts carries "Perform a Surgical
-    // Cricothyroidotomy" with its own spelling fix, which is a roster-only concern.
     taskNumber: '081-000-0122',
     title: 'Perform Surgical Cricothyroidotomy',
     status: 'Approved',
@@ -1515,8 +1483,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: ['081-000-0108'],
   },
   {
-    // Verbatim per the 081-000-0125 note: measure 6 reads "Refered", step 5's note reads "authorized
-    // Health personal", and step 6's note closes with a stray quotation mark. All as published.
     taskNumber: '081-68W-0246',
     title: 'Manage a Patient with a Behavioral Health Emergency',
     status: 'Approved',
@@ -1776,8 +1742,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Standards cites "FM 4-02.19" while the reference table lists the same document as ATP 4-02.19;
-    // both are reproduced as published. Step 4 has no terminal period, its measure does. Verbatim.
     taskNumber: '081-68W-0168',
     title: 'Treat Dental Emergencies',
     status: 'Approved',
@@ -1853,25 +1817,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // ⚠️⚠️ THE ONE DELIBERATE DEVIATION FROM VERBATIM IN THIS ENTIRE STORE. USR-directed,
-    // 2026-07-27, on clinical authority: "remove the duplicate legacy codes for HEENT — B1-2 eyes
-    // are not a thing."
-    //
-    // The approved packet lists ELEVEN protocols at step 1a: A1-A5, B1, B2, H1-H4, and step 1's
-    // note names the same three ranges. But B is MUSCULOSKELETAL in the live ADTMC (CatData
-    // `icon: "B."` = MUSCULOSKELETAL; EYE is `H.`). The packet's "B1: Eye Pain/Redness/Discharge"
-    // and "B2: Vision Problems/Eye Trauma" are eye protocols under a superseded edition's
-    // lettering, and their content is republished in this same packet as H-1 and H-3.
-    // Left in place they are actively harmful: they route an eye complaint to the Back Pain and
-    // Neck Pain algorithms, and a category-level traversal inherits Apply a Cervical Collar,
-    // Manage a Suspected Spinal Injury and Treat Common Musculoskeletal Disorders into an EENT
-    // task. USR judged a wrong protocol code on a clinical surface worse than a fidelity gap.
-    //
-    // WHAT CHANGED, so it can be reverted or reported upstream: substeps 1a(6) and 1a(7) deleted,
-    // and step 1's note narrowed from "A1-A5, B1-B2, H1-H4" to "A1-A5, H1-H4". Nothing else.
-    // Substep numbering deliberately KEEPS the gap at (6)/(7) rather than renumbering — the gap is
-    // the evidence that something was removed. Nine real protocols remain.
-    // This is a discrepancy FINDING, not a transcription error; it stays on the standing list.
     taskNumber: '081-68W-0240',
     title: 'Treat a Patient With Eye, Ear, Nose, Throat Complaint',
     status: 'Approved',
@@ -1907,8 +1852,6 @@ export const ictlTaskData: IctlTaskData[] = [
       { number: '1a(3)', text: 'A3: Cold Symptoms/Allergies/Cough.', isSubStep: true },
       { number: '1a(4)', text: 'A4: Ringing in the Ears/Hearing Problem.', isSubStep: true },
       { number: '1a(5)', text: 'A5: Nosebleed/Nose Trauma.', isSubStep: true },
-      // 1a(6) and 1a(7) — the packet's "B1: Eye Pain/Redness/Discharge" and "B2: Vision
-      // Problems/Eye Trauma" — are REMOVED. See the deviation note in the packet header.
       { number: '1a(8)', text: 'H-1: Eye Pain/Redness/Discharge/Itching/Injury.', isSubStep: true },
       { number: '1a(9)', text: 'H-2: Eyelid Problem.', isSubStep: true },
       { number: '1a(10)', text: 'H-3: Decreased Vision, Seeing Spots, Request for Glasses.', isSubStep: true },
@@ -1971,9 +1914,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Task-level DANGER/WARNING/CAUTION are all "None" here, but the packet carries a step-scoped
-    // CAUTION above step 1 and a step-scoped WARNING above step 2 — attached to those steps.
-    // "Cyno-kit" (for Cyanokit) in step 4c(1) is the packet's own spelling. Verbatim.
     taskNumber: '081-68W-0248',
     title: 'Treat a Patient With a Toxicological Emergency',
     status: 'Approved',
@@ -2076,9 +2016,6 @@ export const ictlTaskData: IctlTaskData[] = [
     supportingTasks: [],
   },
   {
-    // Packet title is "Treat a Patient with an Infectious Disease"; the roster in ICTL.ts lists the
-    // same number as "Treat Infectious Diseases". Packet title wins here — see 081-000-0122.
-    // Reference "Joint Trama System (JTS)" is the packet's own misspelling. Verbatim.
     taskNumber: '081-68W-0251',
     title: 'Treat a Patient with an Infectious Disease',
     status: 'Approved',

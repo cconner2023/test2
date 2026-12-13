@@ -16,16 +16,6 @@ import { createLogger } from '../../Utilities/Logger'
 
 const logger = createLogger('CategoryColorSettings')
 
-/**
- * Supervisor-set per-category color DEFAULTS, rendered as a section inside the
- * calendar settings (CalendarDrawer). Writes the clinic-shared map
- * (clinics.calendar_category_colors). Individual users override per event in the
- * event form — that override wins at resolve time (see useCategoryColors).
- *
- * Self-contained + clinic-scoped so the
- * supervisor operating-as toggle edits the right clinic. Non-supervisors see the
- * defaults read-only.
- */
 export function CategoryColorSettings() {
   const { clinicId: assignedClinicId, supervisingClinicId, isSupervisorRole } = useAuth()
   const clinicId = supervisingClinicId ?? assignedClinicId
@@ -52,12 +42,12 @@ export function CategoryColorSettings() {
   const persist = async (next: CategoryColorMap) => {
     if (!clinicId) return
     const prev = colors
-    setColors(next) // optimistic
+    setColors(next)
     const res = await updateSupervisorClinicCalendarColors(clinicId, next)
     if (res.success) {
       invalidate('clinics')
     } else {
-      setColors(prev) // revert
+      setColors(prev)
       logger.warn('calendar color save failed:', res.error)
     }
   }

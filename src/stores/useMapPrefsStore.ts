@@ -10,10 +10,7 @@ export type MapLayerKey = 'hillshade' | 'contours' | 'landcover' | 'water' | 'bu
 interface MapPrefsState {
   bearingReference: BearingReference
   coordDisplay: CoordDisplay
-  /** Active tile source ID — keys into mapTileService TILE_SOURCES. */
   basemapId: string
-  /** When 'always', feature labels render permanently on the map.
-   *  When 'selected' (default), labels appear only on the selected feature. */
   labelMode: LabelMode
   viewMode: MapViewMode
   hiddenLayers: MapLayerKey[]

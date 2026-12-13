@@ -3,57 +3,30 @@ import { OFM_MAX_ZOOM, ofmTileUrl } from './openFreeMap'
 
 export type { TileMetadata }
 
-const BUFFER_DEG = 0.05   // ~5.5 km at mid-latitudes
+const BUFFER_DEG = 0.05
 const CONCURRENCY = 4
 
-// ─────────────────────────── TILE SOURCE REGISTRY ───────────────────────────
 
 export interface TileSourcePolicy {
-  /** Whether bulk pre-caching to IDB is allowed. OSM forbids heavy bulk
-   *  scraping; user-initiated per-overlay downloads stay within fair use. */
   allowBulkCache: boolean
-  /** Soft delay between sequential network fetches (ms). Honored by
-   *  downloadTilesForOverlay. Optional. */
   rateLimitMs?: number
 }
 
 export type TileSourceCategory = 'street' | 'imagery' | 'topo'
 
 export interface TileSource {
-  /** Stable identifier — used in cache keys and TileMetadata. Never rename. */
   id: string
-  /** Human-readable name shown in the basemap selector. */
   name: string
-  /** Builds the network URL for an XYZ tile. */
   url: (z: number, x: number, y: number) => string
-  /**
-   * Optional blob resolver — when present, the renderer prefers this over
-   * the network URL. Used by Phase 3 imported basemaps (MBTiles / geo-PDF
-   * / GeoTIFF) whose tiles live in IDB rather than at a remote origin.
-   * Returns null when the requested tile isn't present in storage.
-   */
   getBlob?: (z: number, x: number, y: number) => Promise<Blob | null>
-  /** Attribution string surfaced near the map. */
   attribution: string
   minZoom: number
   maxZoom: number
-  /** Zoom range used when bulk-caching for an overlay. */
   cacheZoomMin: number
   cacheZoomMax: number
   policy: TileSourcePolicy
-  /**
-   * Category drives downstream rendering decisions. Notably, the themed
-   * canvas recoloring only applies to `street` — imagery / topo are kept
-   * pixel-accurate so satellite scenes and shaded relief survive.
-   */
   category: TileSourceCategory
-  /** Short description shown beneath the entry in the basemap selector. */
   description?: string
-  /**
-   * True for runtime-registered imported basemaps (MBTiles / geo-PDF /
-   * GeoTIFF) so the UI can surface a Delete affordance and the bulk-cache
-   * download flow can skip them (their tiles already live in IDB).
-   */
   imported?: boolean
   vector?: VectorTileSpec
   labels?: VectorTileSpec
@@ -91,7 +64,6 @@ export const TILE_SOURCES: Record<string, TileSource> = {
   'esri-imagery': {
     id: 'esri-imagery',
     name: 'Satellite (Esri)',
-    // ArcGIS tile services use {z}/{row=y}/{col=x} order — note the swap.
     url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
     attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
     minZoom: 0,
@@ -111,13 +83,10 @@ export function getTileSource(sourceId: string = DEFAULT_SOURCE_ID): TileSource 
   return TILE_SOURCES[sourceId] ?? TILE_SOURCES[DEFAULT_SOURCE_ID]
 }
 
-/** Register a tile source at runtime (used by future Phase 3 importers
- *  that mount user-provided MBTiles / geo-PDFs as new sources). */
 export function registerTileSource(source: TileSource): void {
   TILE_SOURCES[source.id] = source
 }
 
-// ─────────────────────────── TILE MATH ───────────────────────────
 
 function lngToTileX(lng: number, zoom: number): number {
   return Math.floor(((lng + 180) / 360) * Math.pow(2, zoom))
@@ -130,7 +99,6 @@ function latToTileY(lat: number, zoom: number): number {
   )
 }
 
-// ─────────────────────────── BBOX ───────────────────────────
 
 export function computeOverlayBbox(
   features: Array<{ geometry: [number, number][] }>,
@@ -202,19 +170,15 @@ function* enumerateTiles(
   }
 }
 
-// ─────────────────────────── CACHE KEYS ───────────────────────────
 
-/** Current (multi-source) cache key shape. */
 function cacheKey(overlayId: string, sourceId: string, z: number, x: number, y: number): string {
   return `${overlayId}/${sourceId}/${z}/${x}/${y}`
 }
 
-/** Pre-Phase-2 cache key — only valid for the implicit OSM source. */
 function legacyCacheKey(overlayId: string, z: number, x: number, y: number): string {
   return `${overlayId}/${z}/${x}/${y}`
 }
 
-// ─────────────────────────── FETCH ───────────────────────────
 
 async function fetchTileBlob(url: string | Promise<string>): Promise<Blob | null> {
   try {
@@ -226,7 +190,6 @@ async function fetchTileBlob(url: string | Promise<string>): Promise<Blob | null
   }
 }
 
-// ─────────────────────────── CACHE READ ───────────────────────────
 
 export async function getTileFromCache(
   overlayId: string,
@@ -239,9 +202,6 @@ export async function getTileFromCache(
     const db = await getDb()
     const entry = await db.get('cachedTiles', cacheKey(overlayId, sourceId, z, x, y))
     if (entry?.data) return entry.data
-    // Legacy fallback — pre-Phase-2 keys had no sourceId segment and were
-    // implicitly OSM. Read-only fallback so existing offline caches keep
-    // working until they're evicted/re-downloaded.
     if (sourceId === DEFAULT_SOURCE_ID) {
       const legacy = await db.get('cachedTiles', legacyCacheKey(overlayId, z, x, y))
       return legacy?.data ?? null
@@ -271,7 +231,6 @@ export async function getAllTileMeta(): Promise<Map<string, TileMetadata>> {
   }
 }
 
-// ─────────────────────────── DOWNLOAD ───────────────────────────
 
 export async function downloadTilesForOverlay(
   overlayId: string,
@@ -336,15 +295,12 @@ export async function downloadTilesForOverlay(
   return meta
 }
 
-// ─────────────────────────── EVICT ───────────────────────────
 
 export async function evictOverlayTiles(overlayId: string): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['cachedTiles', 'tileMetadata'], 'readwrite')
   const tilesStore = tx.objectStore('cachedTiles')
 
-  // Match both new (`overlayId/sourceId/...`) and legacy (`overlayId/...`)
-  // key shapes — they share the `overlayId/` prefix.
   let cursor = await tilesStore.openCursor()
   while (cursor) {
     if ((cursor.key as string).startsWith(`${overlayId}/`)) {
@@ -357,7 +313,6 @@ export async function evictOverlayTiles(overlayId: string): Promise<void> {
   await tx.done
 }
 
-// ─────────────────────────── HELPERS ───────────────────────────
 
 export function formatTileBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`

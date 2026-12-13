@@ -9,7 +9,6 @@ import { hhmmToMilitary, militaryToHHMM, toDateKey } from '../../Utilities/dates
 import { O2_METHODS, isAirwayMarker, isO2Marker, markerDetail, markerLabel, stackOnAccess } from '../../Utilities/tc3MarkerCatalog'
 import { TourniquetEditor, DressingEditor } from './TreatmentEditors'
 
-/* ── Static data ─────────────────────────────────────────────────────────── */
 
 const ROUTE_OPTIONS: { value: MedRoute; label: string }[] =
   (['IV', 'IM', 'IO', 'PO', 'IN', 'PR', 'topical'] as MedRoute[]).map(r => ({ value: r, label: r }))
@@ -18,7 +17,6 @@ const EYE_SIDES: ('R' | 'L' | 'both')[] = ['R', 'L', 'both']
 
 const O2_METHOD_OPTIONS = O2_METHODS.map(m => ({ value: m, label: m }))
 
-/* ── Rows ────────────────────────────────────────────────────────────────── */
 
 function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -31,17 +29,7 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
 
 const textCx = 'w-full text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-[10pt]'
 
-/* ── Component ───────────────────────────────────────────────────────────── */
 
-/**
- * Detail for the ONE item a pin holds. What it holds (kind + code) is picked in
- * the diagram's context menu and changed from the editor's Back chevron — this
- * surface only edits that item's own fields, so there are no checklists here.
- *
- * A tourniquet or dressing pin nests INTO its canonical MARCH row (created by
- * the store on placement), which stays the single source of truth for type,
- * category and time.
- */
 export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: TC3Marker }) {
   const updateMarker = useTC3Store((s) => s.updateMarker)
   const markers = useTC3Store((s) => s.card.markers)
@@ -55,8 +43,6 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
   const linkedTQ = isTQ ? tourniquets.find(t => t.injuryId === marker.id) : undefined
   const linkedDressing = isDressing ? hemostatics.find(h => h.injuryId === marker.id) : undefined
 
-  // A product hangs off the line it ran through; re-pointing it moves the pin onto
-  // that line and re-routes the MARCH row with it.
   const accessOptions = markers
     .filter(m => m.kind === 'intervention')
     .map(m => ({
@@ -69,7 +55,6 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
   return (
     <div className="py-2 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
 
-      {/* ── ITEM DETAIL ── */}
       <div className="mx-3 mb-3 mt-1 space-y-3">
 
         {marker.kind === 'intervention' && (
@@ -170,9 +155,6 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
           </FieldRow>
         )}
 
-        {/* Tourniquet + dressing reuse the SAME editors as the MARCH section
-            overlay (TreatmentEditors.tsx). Location is off — the pin already
-            owns this region. */}
         {linkedTQ && (
           <div className="space-y-1">
             <div className="px-1"><SectionHeader>Tourniquet</SectionHeader></div>
@@ -188,7 +170,6 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
         )}
       </div>
 
-      {/* ── DATE / TIME ── */}
       <div className="mx-3 mb-2 mt-1">
         <div className="px-1 pb-1.5">
           <SectionHeader>Date / Time</SectionHeader>
@@ -217,7 +198,6 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
         </div>
       </div>
 
-      {/* ── DESCRIPTION ── */}
       {marker.description && (
         <div className="mx-4 mb-2">
           <p className="text-[9pt] text-tertiary italic">{marker.description}</p>

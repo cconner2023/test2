@@ -1,39 +1,31 @@
-/**
- * MGRS ↔ lat/lng conversion tests — round-trip accuracy, edge cases, invalid input.
- * Uses the `mgrs` library directly (same as MapView.tsx).
- */
 
 import { describe, it, expect } from 'vitest'
 import { forward, toPoint } from 'mgrs'
 
-// ── Helpers ──────────────────────────────────────────────────
 
-/** Round-trip: lat/lng → MGRS → lat/lng, check within tolerance */
 function roundTrip(lat: number, lng: number, precision: number, toleranceM: number) {
   const mgrs = forward([lng, lat], precision)
   const [outLng, outLat] = toPoint(mgrs)
-  // Rough meter conversion: 1° lat ≈ 111_320m, 1° lng ≈ 111_320 * cos(lat)
   const dLat = Math.abs(outLat - lat) * 111_320
   const dLng = Math.abs(outLng - lng) * 111_320 * Math.cos((lat * Math.PI) / 180)
   return { mgrs, dLat, dLng, withinTolerance: dLat < toleranceM && dLng < toleranceM }
 }
 
-// ── Tests ────────────────────────────────────────────────────
 
 describe('MGRS forward (lat/lng → MGRS)', () => {
   it('converts Washington DC at 5-digit precision', () => {
     const mgrs = forward([-77.0365, 38.8977], 5)
     expect(mgrs).toMatch(/^18S/)
-    expect(mgrs.length).toBe(15) // GZD(3) + 100km(2) + easting(5) + northing(5)
+    expect(mgrs.length).toBe(15)
   })
 
   it('converts at different precision levels', () => {
     const p1 = forward([-77.0365, 38.8977], 1)
     const p3 = forward([-77.0365, 38.8977], 3)
     const p5 = forward([-77.0365, 38.8977], 5)
-    expect(p1.length).toBe(7)   // GZD(3) + 100km(2) + 1+1
-    expect(p3.length).toBe(11)  // GZD(3) + 100km(2) + 3+3
-    expect(p5.length).toBe(15)  // GZD(3) + 100km(2) + 5+5
+    expect(p1.length).toBe(7)
+    expect(p3.length).toBe(11)
+    expect(p5.length).toBe(15)
   })
 
   it('converts equator/prime meridian intersection', () => {
@@ -53,7 +45,6 @@ describe('MGRS forward (lat/lng → MGRS)', () => {
 describe('MGRS toPoint (MGRS → lat/lng)', () => {
   it('converts a known MGRS string back to approximate lat/lng', () => {
     const [lng, lat] = toPoint('18SUJ2337106519')
-    // MGRS grid cell center may differ slightly from the original coords
     expect(lat).toBeCloseTo(38.89, 1)
     expect(lng).toBeCloseTo(-77.04, 1)
   })

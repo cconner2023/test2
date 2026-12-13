@@ -3,9 +3,7 @@ import type { ErrorInfo, ReactNode } from 'react';
 
 interface ErrorBoundaryProps {
     children: ReactNode;
-    /** Optional fallback UI. If not provided, a default message is shown. */
     fallback?: ReactNode;
-    /** Called when an error is caught, for logging or reporting. */
     onError?: (error: Error, errorInfo: ErrorInfo) => void;
 }
 
@@ -14,19 +12,6 @@ interface ErrorBoundaryState {
     error: Error | null;
 }
 
-/**
- * Catches JavaScript errors in child components and renders a fallback UI
- * instead of crashing the entire application.
- *
- * Usage:
- *   <ErrorBoundary>
- *       <Settings ... />
- *   </ErrorBoundary>
- *
- *   <ErrorBoundary fallback={<p>Something went wrong</p>}>
- *       <WriteNotePage ... />
- *   </ErrorBoundary>
- */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     constructor(props: ErrorBoundaryProps) {
         super(props);

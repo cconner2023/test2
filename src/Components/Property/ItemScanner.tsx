@@ -177,7 +177,7 @@ export function ItemScanner({ items, onMatch, onLocate, onLocateZone, onClose }:
         </FooterPill>
       ) : undefined,
       render: () => (
-        <div className="px-4 py-3 space-y-2">
+        <div className="py-3 space-y-2">
           <p className="text-[10pt] text-tertiary">Fill the frame with the label's square symbol.</p>
           <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
             <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover" playsInline muted />
@@ -231,7 +231,7 @@ export function ItemScanner({ items, onMatch, onLocate, onLocateZone, onClose }:
         if (!item) return null
         const maxQty = item.quantity ?? 1
         return (
-          <div className="px-4 py-3 space-y-3">
+          <div className="py-3 space-y-3">
             <div>
               <p className="text-sm font-bold text-primary leading-snug">{item.name}</p>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -272,7 +272,7 @@ export function ItemScanner({ items, onMatch, onLocate, onLocateZone, onClose }:
         </FooterPill>
       ),
       render: () => matchResult?.kind === 'ambiguous' ? (
-        <div className="px-4 py-3">
+        <div className="py-3">
           <DisambiguationCard
             candidates={matchResult.candidates}
             items={items}
@@ -291,7 +291,7 @@ export function ItemScanner({ items, onMatch, onLocate, onLocateZone, onClose }:
         </FooterPill>
       ),
       render: () => blocked ? (
-        <div className="px-4 py-4 space-y-2">
+        <div className="py-4 space-y-2">
           {blockedName && <p className="text-sm font-bold text-primary leading-snug">{blockedName}</p>}
           <p className="text-[10pt] text-tertiary leading-relaxed">{BLOCK_COPY[blocked].body}</p>
         </div>

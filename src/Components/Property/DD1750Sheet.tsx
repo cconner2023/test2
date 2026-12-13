@@ -9,15 +9,11 @@ import { useAuthStore } from '../../stores/useAuthStore'
 interface DD1750SheetProps {
   isOpen: boolean
   onClose: () => void
-  /** Fires with the two chosen names; the host generates the PDF. */
   onCreate: (opts: { packedBy?: string; reviewedBy?: string }) => void
-  /** Scopes the overlay to the property drawer (desktop); float+stack on mobile. */
   zIndex?: number
-  /** Morph into the host's detail card (desktop) or bottom sheet (mobile) instead of opening an overlay. */
   cardHost?: CardMorphHost
 }
 
-/** Format a roster member (or profile) as "RANK LAST FIRST". */
 function memberName(m: { rank?: string | null; lastName?: string | null; firstName?: string | null }): string {
   return [m.rank, m.lastName, m.firstName].filter(Boolean).join(' ').trim()
 }
@@ -30,9 +26,6 @@ export function DD1750Sheet({ isOpen, onClose, onCreate, zIndex, cardHost }: DD1
   const [packedBy, setPackedBy] = useState<Party | null>(null)
   const [reviewedBy, setReviewedBy] = useState<Party | null>(null)
 
-  // Default "packed by" to the current user; clear both on each open. Name-only
-  // (external kind) — the DD 1750 persists just the display string, so the self
-  // default carries no roster identity (matches the old string-picker behavior).
   useEffect(() => {
     if (isOpen) {
       setPackedBy(selfName ? { kind: 'external', name: selfName } : null)

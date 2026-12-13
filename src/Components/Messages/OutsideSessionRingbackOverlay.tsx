@@ -17,13 +17,6 @@ function fmt(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-/**
- * Cluster-side ring-back overlay (medic → open outside tab). The medic is the
- * OFFERER: oncallPeer.createOffer → ring_outside_session; the tab's answer
- * arrives via decryptRow → outsideSessionCallBus. Non-trickle, so the offer/
- * answer SDPs bundle all ICE — no per-candidate exchange. Self-contained (its
- * own peer + minimal UI), so it doesn't touch the medic↔medic useCall stack.
- */
 export function OutsideSessionRingbackOverlay({ req, onClose }: Props) {
   const [state, setState] = useState<State>('connecting')
   const [endReason, setEndReason] = useState<string>('')
@@ -46,7 +39,6 @@ export function OutsideSessionRingbackOverlay({ req, onClose }: Props) {
     peerRef.current = null
   }, [])
 
-  // End the call: signal the tab (cancel while ringing, hangup once live) then close.
   const end = useCallback((reason: string, signal: boolean) => {
     if (doneRef.current) return
     doneRef.current = true
@@ -66,7 +58,6 @@ export function OutsideSessionRingbackOverlay({ req, onClose }: Props) {
     elapsedRef.current = setInterval(() => setElapsed((s) => s + 1), 1000)
   }, [])
 
-  // Place the ring-back on mount.
   useEffect(() => {
     let cancelled = false
     const callId = crypto.randomUUID()
@@ -99,7 +90,6 @@ export function OutsideSessionRingbackOverlay({ req, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Inbound answer / decline / hangup from the tab.
   useEffect(() => {
     const unsub = onOutsideCallSignal((sig) => {
       if (sig.callId !== callIdRef.current) return

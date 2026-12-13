@@ -29,18 +29,12 @@ import type { AccountRequest } from '../../lib/accountRequestService'
 import { buildMailtoHref } from '../../lib/mailto'
 import { invalidate, useInvalidation } from '../../stores/useInvalidationStore'
 
-// .mil approvals go through the A365 relay, which composes its own body; the
-// custom intro can't ride that envelope, so the field is hidden for .mil.
 const isMilEmail = (e: string) => (e.trim().toLowerCase().split('@')[1] ?? '').endsWith('.mil')
 
 export interface RequestDetailProps {
   request: AccountRequest
-  /** Fired after a full-success approval — parent opens the new user. */
   onApproved?: (userId: string, request: AccountRequest, configured: { roles: string[]; clinicId: string | null; warnings: string[] }) => void
-  /** Return to the list / close the detail pane (delete, dismiss). */
   onClose: () => void
-  /** Publish this detail's header actions (primary commit + ellipsis extras) so the
-   *  drawer renders them in the pane / sheet header. Cleared on unmount. */
   onHeaderActions?: (node: ReactNode | null) => void
 }
 
@@ -48,7 +42,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
   const isSupport = request.request_type === 'support'
   const isPending = request.status === 'pending'
 
-  // ── Reference data (cheap — cached behind the invalidation gen) ─────────
   const gen = useInvalidation('clinics')
   const [clinics, setClinics] = useState<AdminClinic[]>([])
   useEffect(() => {
@@ -61,7 +54,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
     return () => { cancelled = true }
   }, [gen])
 
-  // ── Form state (pending edit form) ──────────────────────
   const [email, setEmail] = useState(request.email || '')
   const [firstName, setFirstName] = useState(request.first_name || '')
   const [lastName, setLastName] = useState(request.last_name || '')
@@ -77,13 +69,10 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  // Approve flow — once approveAccountRequest succeeds the account exists and
-  // cannot be re-created; retries skip step 1 and only re-run the failures.
   const [stepResults, setStepResults] = useState<StepResult[]>([])
   const [approvedUserId, setApprovedUserId] = useState<string | null>(null)
   const [approvedEmail, setApprovedEmail] = useState<string | null>(null)
 
-  // ── Derived ─────────────────────────────────────────────
   const componentRanks = (component ? ranksByComponent[component as Component] : []) ?? []
 
   const uicToClinic = useMemo(() => {
@@ -106,7 +95,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
     setRank(prev => rankForComponent(ranksByComponent[val as Component], prev))
   }, [rank])
 
-  // ── Approve ─────────────────────────────────────────────
   const runApproveSteps = useCallback(async () => {
     const chosenRoles = roles
     const priorResults = stepResults
@@ -121,7 +109,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
     setProcessing(true)
     setError(null)
 
-    // Step 1: create account — non-idempotent, never retried once successful.
     let userId = approvedUserId
     let approvedEmailLocal = approvedEmail
     if (!alreadyOk('approve')) {
@@ -153,7 +140,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
       return
     }
 
-    // Step 2: profile
     if (!alreadyOk('profile')) {
       const r = await updateUserProfile(userId, {
         firstName: firstName || undefined,
@@ -173,7 +159,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
       setStepResults([...next])
     }
 
-    // Step 3: roles
     if (!alreadyOk('roles')) {
       const r = await setUserRoles(userId, chosenRoles as ('medic' | 'supervisor' | 'dev' | 'provider')[])
       upsert({
@@ -185,7 +170,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
       setStepResults([...next])
     }
 
-    // Step 4: clinic (optional)
     if (selectedClinicId && !alreadyOk('clinic')) {
       const r = await setUserClinic(userId, selectedClinicId)
       upsert({
@@ -197,7 +181,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
       setStepResults([...next])
     }
 
-    // Step 5: approval email
     if (approvedEmailLocal && !alreadyOk('email')) {
       const r = await sendApprovalEmail(
         approvedEmailLocal,
@@ -217,9 +200,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
     const failed = next.filter(s => !s.ok)
     invalidate('requests', 'users')
     if (failed.length === 0) {
-      // Full success — parent morphs the surface into the created user; no
-      // checklist. The account already exists, so a re-tap of Approve skips the
-      // done steps (alreadyOk) and only re-runs whatever failed.
       onApproved?.(userId, request, { roles: chosenRoles, clinicId: selectedClinicId, warnings: [] })
     } else {
       setError(`Couldn't finish: ${failed.map(s => s.label).join(', ')}. Tap Approve to retry the remaining steps.`)
@@ -256,8 +236,6 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
   ).filter(Boolean).join(' ')},\n\n`
   const mailtoHref = buildMailtoHref({ to: request.email, subject: '[inquiry] -  Medical Operations Web Application', body: mailtoBody })
 
-  // ── Header actions — primary commit + ellipsis extras. Handlers go through
-  //    refs so typing in the form doesn't churn the published node. ────────
   const handleApproveRef = useRef(handleApprove)
   handleApproveRef.current = handleApprove
 
@@ -287,13 +265,8 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
     return () => onHeaderActions?.(null)
   }, [headerActions, onHeaderActions])
 
-  // ── Render ──────────────────────────────────────────────
   return (
     <>
-    {/* While a commit is in flight the body IS the HUD (no step checklist — that
-        pattern lives nowhere else in the app). On full-success approve the parent
-        morphs the surface into the created user; any partial failure clears the
-        HUD and surfaces inline (error above), with Approve as the retry. */}
     {processing ? (
       <div className="flex items-center justify-center py-16">
         <HudLoader size={120} />
@@ -302,10 +275,9 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
     <div>
       {error && <div className="pb-3"><ErrorDisplay message={error} /></div>}
 
-      <div className="rounded-2xl bg-themewhite2 overflow-hidden">
-        {/* Support request body */}
+      <div className="-mx-3">
         {isSupport && (
-          <div className="px-4 py-3 space-y-2">
+          <div className="px-3 py-3 space-y-2">
             {request.notes && (
               <p className="text-[10pt] font-normal text-primary whitespace-pre-wrap">{request.notes}</p>
             )}
@@ -315,10 +287,9 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
           </div>
         )}
 
-        {/* Pending request: full edit form */}
         {isPending && !isSupport && (
           <>
-            <div className="px-4 py-3 border-b border-primary/6">
+            <div className="px-3 py-3 border-b border-primary/6">
               <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider mb-1">Justification</p>
               <p className={`text-sm whitespace-pre-wrap ${request.notes ? 'text-primary' : 'text-tertiary italic'}`}>
                 {request.notes || 'No justification provided'}
@@ -352,14 +323,14 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
               <button
                 type="button"
                 onClick={() => setSelectedClinicId(formMatchedClinic.id)}
-                className="w-full px-4 py-2 text-[9pt] text-themeblue2 flex items-center gap-1 border-b border-primary/6 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors text-left"
+                className="w-full px-3 py-2 text-[9pt] text-themeblue2 flex items-center gap-1 border-b border-primary/6 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors text-left"
               >
                 <Building2 size={12} className="shrink-0" />
                 UIC matches {formMatchedClinic.name} — tap to use
               </button>
             )}
             {formMatchedClinic && selectedClinicId === formMatchedClinic.id && (
-              <p className="px-4 py-2 text-[9pt] text-themegreen flex items-center gap-1 border-b border-primary/6">
+              <p className="px-3 py-2 text-[9pt] text-themegreen flex items-center gap-1 border-b border-primary/6">
                 <Building2 size={12} />
                 Matches UIC
               </p>

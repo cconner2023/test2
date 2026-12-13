@@ -1,10 +1,3 @@
-/**
- * Clinic device session management — encrypt/decrypt via clinic identity.
- *
- * Mirrors session.ts but uses clinicKeyStore for persistence and
- * clinicKeyManager for identity. Sessions are between clinic devices
- * (vault + member clinic devices).
- */
 
 import { createLogger } from '../../Utilities/Logger'
 import { uint8ToBase64, base64ToUint8 } from '../../Utilities/textCodec'
@@ -34,7 +27,6 @@ import { SYSTEM_USER_ID } from './systemConstants'
 
 const logger = createLogger('ClinicSession')
 
-// ---- Pre-Key Replenishment ----
 
 let _replenishPromise: Promise<void> | null = null
 
@@ -64,13 +56,11 @@ async function replenishClinicPreKeysIfNeeded(clinicId: string, userId: string, 
   return _replenishPromise
 }
 
-// ---- Helpers ----
 
 function makeSessionKey(peerId: string, peerDeviceId: string): string {
   return `${peerId}:${peerDeviceId}`
 }
 
-// ---- Session Cache + Locking ----
 
 const sessionCache = new Map<string, StoredSession>()
 const sessionLocks = new Map<string, Promise<void>>()
@@ -105,7 +95,6 @@ async function persistSession(session: StoredSession): Promise<void> {
   await store.saveSession(session)
 }
 
-// ---- Session Creation ----
 
 export async function createClinicOutboundSession(
   clinicId: string,
@@ -173,7 +162,6 @@ export async function createClinicOutboundSession(
   })
 }
 
-// ---- Message Encryption ----
 
 export async function encryptClinicMessage(
   clinicId: string,
@@ -214,7 +202,6 @@ export async function encryptClinicMessage(
   })
 }
 
-// ---- Inbound Handler ----
 
 export async function processClinicIncomingMessage(
   senderDeviceId: string,
@@ -222,8 +209,6 @@ export async function processClinicIncomingMessage(
   clinicId: string,
   userId?: string,
   personalDeviceId?: string,
-  /** row.sender_id. A SYSTEM certificate is accepted only on a row the server
-   *  attributes to SYSTEM (see session.ts verifySenderIdentity). */
   rowSenderId?: string,
 ): Promise<{ plaintext: string; senderUuid: string }> {
   const identity = await getClinicLocalIdentity()
@@ -318,7 +303,6 @@ export async function processClinicIncomingMessage(
   })
 }
 
-// ---- Session Queries ----
 
 export async function hasClinicSession(clinicId: string, deviceId: string): Promise<boolean> {
   return (await getSession(clinicId, deviceId)) !== null
@@ -334,21 +318,6 @@ export async function deleteClinicSession(clinicId: string, deviceId: string): P
   await store.deleteSession(key)
 }
 
-/**
- * Drop outbound clinic sessions to devices that have left the clinic's device
- * registry (user_devices). A peer that deregistered — a replaced/reset device,
- * an old clinic identity after a regen — must never be fanned to again: a ratchet
- * sent to it is undecryptable forever on the (gone) recipient, and the sender
- * keeps advancing a chain no live device can follow. That is exactly how a dead
- * device's leftover packets end up spamming "No clinic session" on a sibling
- * device. Call before a fan-out with the CURRENT live device-id set.
- *
- * Only ever called with a SUCCESSFUL, non-empty fetch (an empty/failed device
- * list must not be treated as "everyone left") — caller enforces that. Outbound
- * clinic sessions are keyed peerId=clinicId, so this only touches send-side
- * sessions for this clinic; inbound sessions (keyed by senderUuid) are untouched.
- * Returns the number pruned.
- */
 export async function pruneClinicSessions(
   clinicId: string,
   liveDeviceIds: ReadonlySet<string>,

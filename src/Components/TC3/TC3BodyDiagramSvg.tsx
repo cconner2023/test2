@@ -242,12 +242,6 @@ function bracketFrame(x: number, y: number, h: number): string {
   ].join('')
 }
 
-/**
- * Shape-coded like a map waypoint: ring = injury, band = tourniquet, diamond =
- * treatment (applied to the wound), triangle = intervention (access established
- * at the site), cross = medication, droplet = fluid (outlined) or blood product
- * (filled). One pin holds one item, so the shape IS the pin's kind.
- */
 function Pin({ glyph, x, y, r, w, cls, filled, onSelect }: {
   glyph: MarkerGlyph
   x: number
@@ -339,7 +333,6 @@ function Pin({ glyph, x, y, r, w, cls, filled, onSelect }: {
 interface Props {
   markers?: TC3Marker[]
   editingMarker?: string | null
-  /** `rect` is the tap point — the anchor for the place/edit context menu. */
   onAddMarker?: (x: number, y: number, rect: DOMRect) => void
   onEditMarker?: (id: string | null, rect?: DOMRect) => void
   readOnly?: boolean

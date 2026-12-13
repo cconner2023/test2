@@ -5,6 +5,8 @@ import { encryptBarcode } from '../Utilities/barcodeCodec';
 import { selectIsAuthenticated, useAuthStore } from '../stores/useAuthStore';
 import type { ImportedMedicNote } from '../Components/ProviderDrawer';
 import type { PEState } from '../Types/PETypes';
+import type { AlgorithmOptions } from '../Types/AlgorithmTypes';
+import type { CardState } from './useAlgorithm';
 import type { NoteHistory } from '../Utilities/noteHistory';
 
 interface ProviderEncodedInput {
@@ -17,15 +19,11 @@ interface ProviderEncodedInput {
     history?: NoteHistory;
     importedMedicNote?: ImportedMedicNote | null;
     medicBarcode?: string;
+    providerAlgorithm?: { symptomCode: string; algorithmOptions: AlgorithmOptions[]; cardStates: CardState[] } | null;
 }
 
-/**
- * Provider note barcode string — the bundle (medic + provider) when a medic note
- * was imported, else provider-only; AES "enc:" token when signed in. Lifted out of
- * ProviderNoteOutput so the drawer can save the same string to My Notes.
- */
 export function useProviderEncoded({
-    chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
+    chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode, providerAlgorithm,
 }: ProviderEncodedInput): string {
     const { profile } = useUserProfile();
     const isAuthenticated = useAuthStore(selectIsAuthenticated);
@@ -41,13 +39,14 @@ export function useProviderEncoded({
             history,
             user: profile ?? undefined,
             userId: userId ?? undefined,
+            algorithm: providerAlgorithm ?? undefined,
         };
 
         if (importedMedicNote && medicBarcode) {
             return encodeProviderBundle(medicBarcode, providerOptions);
         }
         return encodeProviderNote({ ...providerOptions, chiefComplaint });
-    }, [chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, profile, userId, importedMedicNote, medicBarcode]);
+    }, [chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, profile, userId, importedMedicNote, medicBarcode, providerAlgorithm]);
 
     const [encodedValue, setEncodedValue] = useState(compactString);
 

@@ -1,9 +1,3 @@
-/**
- * Geo-PDF import — main-thread orchestrator (Phase 3.2a).
- * Mirrors mbtiles.ts: spawns the worker, posts file + bounds + options,
- * receives streamed tiles, persists tiles + meta to IDB, registers a
- * TileSource. v1 takes manual bounds; LGI auto-detection is 3.2b.
- */
 
 import { getDb, type ImportedBasemapMeta } from '../offlineDb'
 import type { GeoPdfImportOptions, GeoPdfWorkerMessage } from './geopdfShared'
@@ -67,7 +61,7 @@ export function importGeoPdf(
             cur = await cur.continue()
           }
           await tx.done
-        } catch { /* swallow */ }
+        } catch { }
       }
 
       worker!.onerror = async (e) => {

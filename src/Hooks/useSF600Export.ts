@@ -1,9 +1,7 @@
-// Hooks/useSF600Export.ts — Export a note as a filled SF600 PDF
 import { useCallback } from 'react'
 import type { SF600Params } from '../Utilities/SF600Export'
 import { usePdfExport } from './usePdfExport'
 
-/** Lazy-loads the SF600 PDF generator and returns preview data. */
 export function useSF600Export() {
   const generateFn = useCallback(async (params: SF600Params) => {
     const { generateSF600 } = await import('../Utilities/SF600Export')

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 
 const ACCENT = 'text-themeblue2'
 const MONO = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace'
@@ -405,7 +405,7 @@ function Hud({ w, h, focus, quiet }: { w: number; h: number; focus: { x: number;
   )
 }
 
-export function LoginArt({ className = '', fade = 'right', fog = false, fogClassName = 'text-themewhite2 dark:text-themewhite' }: {
+export const LoginArt = memo(function LoginArt({ className = '', fade = 'right', fog = false, fogClassName = 'text-themewhite2 dark:text-themewhite' }: {
   className?: string
   fade?: keyof typeof FADES
   fog?: boolean
@@ -421,4 +421,4 @@ export function LoginArt({ className = '', fade = 'right', fog = false, fogClass
       {fog && <div className="absolute inset-0 overflow-hidden"><Fog bankClassName={fogClassName} /></div>}
     </div>
   )
-}
+})

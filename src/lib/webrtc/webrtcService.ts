@@ -1,9 +1,3 @@
-/**
- * WebRTC peer connection lifecycle.
- *
- * Factory function returning an imperative API for a single call.
- * Create one per call, dispose via cleanup().
- */
 
 import { RTC_CONFIG } from './types'
 import { createLogger } from '../../Utilities/Logger'
@@ -44,7 +38,6 @@ export function createWebRTCService(): WebRTCService {
     })
     pc = new RTCPeerConnection(RTC_CONFIG)
 
-    // Add local tracks to the connection
     for (const track of localStream.getTracks()) {
       pc.addTrack(track, localStream)
     }

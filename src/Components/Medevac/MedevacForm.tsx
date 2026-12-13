@@ -350,7 +350,7 @@ function WoundListEditor({ req, update }: {
 }
 
 function rowClass(isMobile: boolean) {
-  return `flex items-center justify-between border-b border-primary/6 last:border-0 ${
+  return `flex items-center justify-between gap-3 border-b border-primary/6 last:border-0 ${
     isMobile ? 'px-4 py-3' : 'px-3 py-2.5'
   }`
 }
@@ -376,7 +376,7 @@ function SelectRow({ code, label, selected, onSelect, danger, multi, isMobile }:
         }`}>{label}</span>
       </div>
       <div className="flex items-center gap-1.5">
-        {multi && selected && <span className="text-[9pt] text-tertiary">✓</span>}
+        {multi && selected && <Check size={13} className="text-tertiary" />}
         {!multi && selected && <Check size={13} className={danger ? 'text-themeredred' : 'text-primary'} />}
       </div>
     </button>
@@ -403,7 +403,7 @@ function InlineRow({ label, children, isMobile }: {
 }) {
   return (
     <div className={rowClass(isMobile)}>
-      <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{label}</span>
+      <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">{label}</span>
       {children}
     </div>
   )

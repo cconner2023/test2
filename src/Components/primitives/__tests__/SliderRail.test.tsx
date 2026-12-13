@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, fireEvent, cleanup } from '@testing-library/react'
 import { useState } from 'react'
@@ -25,7 +24,6 @@ function Harness({ onSelect }: { onSelect: (id: string) => void }) {
   )
 }
 
-// jsdom has no PointerEvent; testing-library falls back to Event, so add the fields.
 const ptr = (el: Element, type: string, init: Record<string, unknown>) => {
   const ev = new Event(type, { bubbles: true, cancelable: true })
   Object.assign(ev, { pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0, clientX: 0, clientY: 0, ...init })
@@ -36,7 +34,6 @@ const setup = () => {
   const onSelect = vi.fn()
   const utils = render(<Harness onSelect={onSelect} />)
   const track = utils.getByRole('tablist')
-  // Simulate a rect/client mismatch: the rect claims the track sits far right.
   track.getBoundingClientRect = () => ({ left: 900, top: 900, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} })
   track.setPointerCapture = () => {}
   track.hasPointerCapture = () => true

@@ -1,8 +1,4 @@
-/**
- * WebRTC call — shared types and constants.
- */
 
-// ── Call state ───────────────────────────────────────────────────────────────
 
 export type CallStatus = 'idle' | 'ringing' | 'connecting' | 'connected' | 'ended'
 export type CallDirection = 'outgoing' | 'incoming'
@@ -13,10 +9,7 @@ export interface CallPeer {
   displayName: string
 }
 
-// Call signaling shapes live in ./callSignalBus (CallSignalBody/IncomingCallSignal) —
-// signaling rides the Signal message transport, not a Realtime side-channel.
 
-// ── WebRTC config ────────────────────────────────────────────────────────────
 
 export const RTC_CONFIG: RTCConfiguration = {
   iceServers: [

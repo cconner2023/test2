@@ -1,11 +1,6 @@
 import { useMemo, Fragment } from 'react'
 import type { AdminLocation } from '../../lib/adminService'
 
-/**
- * Walk locations.parent_id chain root→leaf for a given id. Depth-bounded to
- * match the trigger guard (32) — silently truncates rather than throwing on
- * cycles so a malformed row can't crash the picker.
- */
 export function getLocationAncestry(
   locationId: string | null | undefined,
   allLocations: AdminLocation[],
@@ -31,16 +26,10 @@ export function getLocationAncestry(
 interface LocationBreadcrumbProps {
   locationId: string | null | undefined
   allLocations: AdminLocation[]
-  /** Render only ancestors, excluding the leaf — useful when the leaf is shown elsewhere. */
   excludeLeaf?: boolean
-  /** Override default tertiary text styling. */
   className?: string
 }
 
-/**
- * Renders a `›`-separated breadcrumb of a location's ancestry. Pure — caller
- * supplies the full locations list. Returns null when there's no chain to show.
- */
 export function LocationBreadcrumb({
   locationId,
   allLocations,

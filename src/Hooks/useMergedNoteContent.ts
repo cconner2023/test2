@@ -8,35 +8,18 @@ import { useLoanClinicContent } from './useLoanClinicContent';
 
 const CATEGORIES: PlanOrderCategory[] = ['meds', 'lab', 'radiology', 'referral', 'followUp'];
 
-/** Provenance fields attached to merged blocks so pickers can label collisions.
- *  Optional, so a Merged* value is still assignable wherever the base type is expected. */
 export interface SourceTag {
-    /** Clinic this block came from; null when it's the user's personal block. */
     sourceClinicName?: string | null;
-    /** True when another subscribed source also defines this identity (abbr / name). */
     sourceCollides?: boolean;
 }
 export type MergedTextExpander = TextExpander & SourceTag;
 export type MergedPlanOrderSet = PlanOrderSet & SourceTag;
 
-/** Lowercased, trimmed identity — matches the ingest dedup keys (useNoteBlocksIngest). */
 const norm = (s: string) => s.trim().toLowerCase();
 
-/**
- * Merge personal note content with the user's SUBSCRIBED clinics (home + any loan
- * clinics they opted into — see useTemplateSubscription). Precedence is
- * personal → home → loans.
- *
- * KEEP-BOTH on collision: when two subscribed sources define the same abbr / order-set
- * name with DIFFERENT content, both are kept (precedence-ordered) and tagged
- * sourceCollides so a picker can disambiguate them by clinic. Byte-identical
- * duplicates across sources are collapsed to one. Tags collapse case-insensitively
- * (a tag is a literal insert string, so provenance is meaningless there).
- */
 export function useMergedNoteContent() {
     const { profile } = useUserProfile();
 
-    // Home-clinic content lives in the auth store; only merged when home is subscribed.
     const homeClinicId = useAuthStore(s => s.clinicId);
     const homeClinicName = useAuthStore(s => s.profile.clinicName) ?? profile?.clinicName ?? null;
     const clinicTextExpanders = useAuthStore(s => s.clinicTextExpanders);
@@ -52,7 +35,6 @@ export function useMergedNoteContent() {
     );
     const loanContents = useLoanClinicContent(subscribedLoanIds);
 
-    // Ordered sources: personal first (highest precedence), then home, then loans.
     const sources = useMemo<{ name: string | null; content: Partial<ClinicNoteContent> }[]>(() => {
         const list: { name: string | null; content: Partial<ClinicNoteContent> }[] = [
             {
@@ -117,11 +99,6 @@ export function useMergedNoteContent() {
     return { expanders, orderSets, orderTags, instructionTags };
 }
 
-/**
- * Merge items across precedence-ordered sources: drop byte-identical duplicates,
- * keep different-content collisions on the same key, tag each with its source and
- * whether the key collides.
- */
 function mergeSourced<T extends object>(
     sources: { name: string | null; content: Partial<ClinicNoteContent> }[],
     pick: (s: { name: string | null; content: Partial<ClinicNoteContent> }) => T[],
@@ -135,7 +112,7 @@ function mergeSourced<T extends object>(
             const k = key(item);
             if (!k) continue;
             const fp = `${k}\u0000${fingerprint(item)}`;
-            if (exact.has(fp)) continue; // truly identical across sources → collapse
+            if (exact.has(fp)) continue;
             exact.add(fp);
             kept.push({ item, name: src.name, k });
         }
@@ -145,7 +122,6 @@ function mergeSourced<T extends object>(
     return kept.map(e => ({ ...e.item, sourceClinicName: e.name, sourceCollides: (count.get(e.k) ?? 0) > 1 }));
 }
 
-/** Case-insensitive collapse preserving first-seen original casing. */
 function mergeTagList(all: string[]): string[] {
     const seen = new Set<string>();
     const out: string[] = [];

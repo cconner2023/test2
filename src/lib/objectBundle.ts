@@ -1,25 +1,3 @@
-/**
- * Portable object bundles — the cross-cluster counterpart to a `shared_ref`.
- *
- * A `shared_ref` is a LIVE link: it resolves an opaque id against the RECEIVER's
- * own clinic vault, so it only works inside the sending cluster. To share a
- * calendar event or map overlay with a user in ANOTHER cluster, the actual data
- * has to travel as a FROZEN, self-contained value the receiver re-materializes
- * as a brand-new local copy in their own vault.
- *
- * This module owns that value:
- *  - export projection  (event/overlay → bundle)  — strips PHI + cluster-local refs
- *  - import remint      (bundle → fresh local object) — NEW ids, receiver's clinic
- *  - integrity hash     (sha-256 of the canonical bundle JSON)
- *  - transport pack/unpack via the existing encrypted-attachment path
- *    (`message-attachments` bucket; AES key rides inside the E2E Signal message).
- *
- * NO-PHI INVARIANT (enforced at EXPORT): events drop assignees / property /
- * mission data; property items drop the
- * holder / owner / zone placement and the enrollment photo + fingerprint. Only
- * operational vocabulary leaves the device. Mirrors the `.ics` export rule (which
- * already strips assignments) and the no-PHI-on-the-map overlay invariant.
- */
 
 import type { CalendarEvent, EventCategory } from '../Types/CalendarTypes'
 import type { MapOverlay, OverlayFeature } from '../Types/MapOverlayTypes'
@@ -36,9 +14,7 @@ export const OVERLAY_BUNDLE_SCHEMA = 1
 export const NOTE_BLOCKS_BUNDLE_SCHEMA = 1
 export const PROPERTY_ITEM_BUNDLE_SCHEMA = 1
 
-// ---- Bundle payloads (the frozen value that travels) ----
 
-/** Operational, non-PHI projection of a calendar event. No ids, no assignees. */
 export interface BundledEvent {
   title: string
   description: string | null
@@ -52,8 +28,6 @@ export interface BundledEvent {
   opord_notes: string | null
 }
 
-/** Operational projection of a single overlay feature. No id / overlay_id —
- *  ids are reminted on import. */
 export interface BundledFeature {
   type: OverlayFeature['type']
   geometry: [number, number][]
@@ -70,9 +44,7 @@ export interface BundledFeature {
 export interface CalendarEventBundle {
   schema: number
   kind: 'calendar-event'
-  /** ISO timestamp the bundle was exported. */
   exportedAt: string
-  /** Human label of the originating cluster — shown as "from [cluster]". */
   sourceCluster: string
   event: BundledEvent
 }
@@ -91,15 +63,6 @@ export interface MapOverlayBundle {
   }
 }
 
-/**
- * Operational projection of ONE property line. Every id is dropped: the item is
- * reminted unassigned in the receiver's cluster, so holder / owner / zone /
- * parent-SKO / zone-shadow links have no meaning outside the sending cluster and
- * are accountability claims we must not export. The enrollment photo and visual
- * fingerprint stay home too — they are device-captured imagery, not vocabulary.
- * Lifecycle state (turn-in, external sign-out, tombstone) is sender-local and
- * resets on the copy.
- */
 export interface BundledPropertyItem {
   name: string
   nomenclature: string | null
@@ -125,17 +88,6 @@ export interface PropertyItemBundle {
   item: BundledPropertyItem
 }
 
-/**
- * Portable note-building blocks — text expanders ("text templates"), plan order
- * sets, and plan tag lists. Unlike calendar/overlay bundles these are NOT vault
- * objects: they're personal/clinic config with zero PHI and no cluster-local
- * refs, so the SAME frozen value works for same- AND cross-cluster recipients
- * (there is no live `shared_ref` counterpart — always send the bundle).
- *
- * A single bundle can carry any mix: one item (row-level "Share to chat") or a
- * whole panel (bulk "Export"). Order-set ids are remint-able on ingest; text
- * expanders are keyed by `abbr`, tags by string value — those are the dedup keys.
- */
 export interface NoteBlocksBundle {
   schema: number
   kind: 'note-blocks'
@@ -149,16 +101,12 @@ export interface NoteBlocksBundle {
 
 export type ObjectBundle = CalendarEventBundle | MapOverlayBundle | PropertyItemBundle | NoteBlocksBundle
 
-/** Source object handed to the share picker so it can build a bundle for a
- *  cross-cluster recipient (the picker still sends a live `shared_ref` to
- *  same-cluster recipients, where the object is already vault-resolvable). */
 export type BundleSource =
   | { kind: 'calendar-event'; event: CalendarEvent }
   | { kind: 'map-overlay'; overlay: MapOverlay }
   | { kind: 'property-item'; item: PropertyItem }
   | { kind: 'note-blocks'; blocks: NoteBlocksData; label: string; subLabel?: string }
 
-/** The raw block payload a caller hands the share picker / file exporter. */
 export interface NoteBlocksData {
   textExpanders?: TextExpander[]
   planOrderSets?: PlanOrderSet[]
@@ -166,7 +114,6 @@ export interface NoteBlocksData {
   planInstructionTags?: string[]
 }
 
-// ---- Export projection (object → bundle) ----
 
 export function eventToBundle(event: CalendarEvent, sourceCluster: string, exportedAt: string): CalendarEventBundle {
   return {
@@ -205,7 +152,6 @@ export function overlayToBundle(overlay: MapOverlay, sourceCluster: string, expo
   }
 }
 
-/** Strip ids + tc3 link; keep only operational geometry/label/style. */
 function featureToBundled(f: OverlayFeature): BundledFeature {
   const out: BundledFeature = {
     type: f.type,
@@ -240,7 +186,7 @@ export function propertyItemToBundle(item: PropertyItem, sourceCluster: string, 
       quantity_authorized: item.quantity_authorized,
       is_serialized: item.is_serialized,
       item_type: item.item_type,
-      unit_of_issue: item.unit_of_issue,
+      unit_of_issue: item.unit_of_issue ?? null,
       pack_size: item.pack_size,
       condition_code: item.condition_code,
       expiry_date: item.expiry_date,
@@ -249,8 +195,6 @@ export function propertyItemToBundle(item: PropertyItem, sourceCluster: string, 
   }
 }
 
-/** Project a raw block payload into a self-contained note-blocks bundle. Drops
- *  empty arrays so the bundle only advertises what it actually carries. */
 export function noteBlocksToBundle(data: NoteBlocksData, sourceCluster: string, exportedAt: string): NoteBlocksBundle {
   const out: NoteBlocksBundle = { schema: NOTE_BLOCKS_BUNDLE_SCHEMA, kind: 'note-blocks', exportedAt, sourceCluster }
   if (data.textExpanders && data.textExpanders.length) out.textExpanders = data.textExpanders
@@ -269,7 +213,6 @@ export function bundleSourceToBundle(source: BundleSource, sourceCluster: string
   }
 }
 
-/** Count the discrete blocks a note-blocks bundle carries (for labels/previews). */
 export function noteBlocksCounts(b: NoteBlocksBundle): { templates: number; orderSets: number; tags: number } {
   const tags =
     (b.planInstructionTags?.length ?? 0) +
@@ -277,22 +220,13 @@ export function noteBlocksCounts(b: NoteBlocksBundle): { templates: number; orde
   return { templates: b.textExpanders?.length ?? 0, orderSets: b.planOrderSets?.length ?? 0, tags }
 }
 
-// ---- Import remint (bundle → fresh local object) ----
 
-/** Context the receiver supplies when materializing a bundle into their cluster. */
 export interface IngestContext {
   clinicId: string
   userId: string
-  /** ISO 'now' — caller stamps it (Date.now is unavailable in some contexts). */
   now: string
 }
 
-/**
- * Remint a calendar bundle into a fresh CalendarEvent in the receiver's cluster.
- * NEW id, the receiver's clinic_id/created_by, empty assignees/property, no
- * originId. Retired categories from older senders are coerced (`templated` →
- * `appointment`, `huddle` → `other`).
- */
 export function bundleToEvent(bundle: CalendarEventBundle, ctx: IngestContext): CalendarEvent {
   const raw = bundle.event.category as string
   const category: EventCategory = raw === 'templated' ? 'appointment' : raw === 'huddle' ? 'other' : bundle.event.category
@@ -318,9 +252,6 @@ export function bundleToEvent(bundle: CalendarEventBundle, ctx: IngestContext): 
   }
 }
 
-/** Remint an overlay bundle into fresh writeOverlay params (NEW overlay id +
- *  NEW feature ids + overlay_id rebind). Returns the new overlay id too so the
- *  caller can deep-link to it after the write lands. */
 export function bundleToOverlay(
   bundle: MapOverlayBundle,
   ctx: IngestContext,
@@ -357,13 +288,6 @@ export function bundleToOverlay(
   }
 }
 
-/**
- * Remint a property bundle into `addItem` params for the receiver's cluster. The
- * copy lands UNASSIGNED (no zone, no holder, no parent): zone ids are cluster-
- * local, and receiving a description of someone else's equipment is not a custody
- * event — the receiver places and signs for it themselves. Turn-in / external
- * sign-out state does not travel, so the copy starts clean on the books.
- */
 export function bundleToPropertyItem(
   bundle: PropertyItemBundle,
   ctx: IngestContext,
@@ -394,7 +318,6 @@ export function bundleToPropertyItem(
   }
 }
 
-// ---- Labels (for the chat card + conversation preview) ----
 
 export function bundleLabel(bundle: ObjectBundle): { label: string; subLabel?: string } {
   if (bundle.kind === 'calendar-event') {
@@ -402,8 +325,6 @@ export function bundleLabel(bundle: ObjectBundle): { label: string; subLabel?: s
   }
   if (bundle.kind === 'property-item') {
     const i = bundle.item
-    // Same shape the live shared_ref uses, so a same- and cross-cluster share of
-    // the one item read identically in the thread.
     const qty = i.is_serialized ? (i.serial_number ? `SN ${i.serial_number}` : 'Serialized') : `Qty ${i.quantity}`
     return {
       label: i.name || i.nomenclature || 'Item',
@@ -412,7 +333,6 @@ export function bundleLabel(bundle: ObjectBundle): { label: string; subLabel?: s
   }
   if (bundle.kind === 'note-blocks') {
     const c = noteBlocksCounts(bundle)
-    // Single-item shares read naturally ("URI Basic"); mixed/bulk shares summarize.
     if (c.templates === 1 && !c.orderSets && !c.tags) return { label: bundle.textExpanders![0].abbr, subLabel: 'Text template' }
     if (c.orderSets === 1 && !c.templates && !c.tags) return { label: bundle.planOrderSets![0].name, subLabel: 'Order set' }
     const parts: string[] = []
@@ -437,9 +357,7 @@ function formatEventSub(e: BundledEvent): string {
   }
 }
 
-// ---- Integrity hash ----
 
-/** sha-256 hex of an arbitrary string (the canonical bundle JSON). */
 export async function sha256Hex(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -448,7 +366,6 @@ export async function sha256Hex(text: string): Promise<string> {
     .join('')
 }
 
-// ---- Transport (pack to / unpack from message-attachments) ----
 
 export interface PackedBundle {
   kind: ObjectBundle['kind']
@@ -461,11 +378,6 @@ export interface PackedBundle {
   sourceCluster: string
 }
 
-/**
- * Serialize → hash → AES-encrypt → upload to R2 m/ (expires with the message, 21 days).
- * Returns everything the SharedBundleContent message needs to carry. The blob
- * in storage is ciphertext; the key is returned to ride INSIDE the E2E message.
- */
 export async function packBundle(
   userId: string,
   bundle: ObjectBundle,
@@ -489,10 +401,6 @@ export async function packBundle(
   })
 }
 
-/**
- * Download ciphertext (R2, or the legacy bucket when store is absent), decrypt with
- * the carried key, verify the integrity hash, and parse back into a typed bundle.
- */
 export async function unpackBundle(path: string, key: string, expectedHash: string, store?: 'r2'): Promise<Result<ObjectBundle>> {
   const dl = await downloadDecryptedAttachment(path, key, store)
   if (!dl.ok) return err(dl.error)
@@ -512,7 +420,6 @@ export async function unpackBundle(path: string, key: string, expectedHash: stri
   return ok(parsed)
 }
 
-/** Defensive parse — validates the discriminant + schema before trusting it. */
 export function parseBundle(json: string): ObjectBundle | null {
   try {
     const raw = JSON.parse(json) as Partial<ObjectBundle>

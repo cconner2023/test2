@@ -1,12 +1,3 @@
-/**
- * Feature Manifest — Machine-readable map of every feature in the app.
- *
- * Each entry describes one user-facing feature: what store it owns,
- * which services and tables it touches, where the components live,
- * and how it's activated (drawer, route, overlay, etc.).
- *
- * Intended audience: AI assistants, onboarding docs, dependency audits.
- */
 
 export const features = {
   admin: {
@@ -26,7 +17,7 @@ export const features = {
     tables: [],
     idb: [],
     components: 'Components/BurnDiagram/',
-    drawer: null, // embedded component, toggled by feature flag BURN_CALCULATOR_ENABLED
+    drawer: null,
     featureFlag: 'BURN_CALCULATOR_ENABLED',
   },
 
@@ -34,7 +25,7 @@ export const features = {
     label: 'Calendar / Scheduling',
     store: 'useCalendarStore',
     services: ['calendarEventStore', 'calendarRouting', 'calendarExport'],
-    tables: [], // calendar events are Signal messages, not a dedicated table
+    tables: [],
     idb: ['adtmc-calendar-events'],
     components: 'Components/Calendar/',
     drawer: { id: 'showCalendarDrawer', wrapper: 'CalendarDrawer.tsx' },
@@ -45,7 +36,7 @@ export const features = {
     label: 'Tactical Map Overlay',
     store: null,
     services: ['mapOverlayService', 'supervisorService'],
-    tables: [], // overlays propagate over the clinic Signal vault (useMapOverlayVault); no Supabase row + no offline-queue table
+    tables: [],
     idb: ['packagebackend-offline:mapOverlays'],
     components: 'Components/MapOverlay/',
     drawer: { id: 'showMapOverlayDrawer', wrapper: 'MapOverlayPanel.tsx' },
@@ -55,7 +46,7 @@ export const features = {
     label: 'Equipment Inventory',
     store: 'usePropertyStore',
     services: ['propertyService', 'tagIndex', 'syncService', 'auditService'],
-    tables: [], // property entities + their audit events ride the clinic Signal vault; no Supabase rows
+    tables: [],
     idb: ['packagebackend-offline:propertyItems', 'packagebackend-offline:propertyLocations',
           'packagebackend-offline:propertyDiscrepancies', 'packagebackend-offline:locationTags'],
     components: 'Components/Property/',
@@ -74,7 +65,7 @@ export const features = {
 
   settings: {
     label: 'Settings & Profile',
-    store: null, // touches many stores but owns none
+    store: null,
     services: [
       'supabase', 'authService', 'accountRequestService',
       'trainingService', 'feedbackService', 'soundService', 'pinService',
@@ -92,16 +83,16 @@ export const features = {
   tc3: {
     label: 'Trauma Casualty Card (DD1380)',
     store: 'useTC3Store',
-    services: [], // pure form state; export handled by writeNote
+    services: [],
     tables: [],
     idb: [],
     components: 'Components/TC3/',
-    drawer: { id: 'showTC3Drawer', wrapper: 'TC3Drawer.tsx' }, // desktop master-detail (rail + DD1380) / mobile wizard
+    drawer: { id: 'showTC3Drawer', wrapper: 'TC3Drawer.tsx' },
   },
 
   trackingBoard: {
     label: 'Tracking Board (patient flow, BRN × station)',
-    store: 'useCalendarStore', // .tracking — hidden calendar events carrying tracking_data
+    store: 'useCalendarStore',
     services: ['useTrackingBoardData', 'useTrackingWrite', 'calendarRouting'],
     tables: [],
     idb: [],
@@ -123,7 +114,7 @@ export const features = {
              'message_group_members'],
     idb: ['adtmc-signal-store', 'adtmc-clinic-signal-store', 'adtmc-message-store',
           'adtmc-backup-key', 'adtmc-outbound-queue'],
-    components: 'Components/Settings/MessagesPanel.tsx', // + MessagesDrawer.tsx (loose)
+    components: 'Components/Settings/MessagesPanel.tsx',
     drawer: { id: 'showMessagesDrawer', wrapper: 'MessagesDrawer.tsx' },
     hooks: ['useMessages', 'useSignalMessages', 'useMessageNotifications'],
   },
@@ -160,7 +151,7 @@ export const features = {
     tables: [],
     idb: [],
     components: 'Components/WriteNotePage.tsx',
-    drawer: null, // toggled via isWriteNoteVisible in navigation store
+    drawer: null,
     activation: 'navStore:isWriteNoteVisible',
   },
 
@@ -178,10 +169,10 @@ export const features = {
     label: 'Voice & Video Calls (WebRTC)',
     store: 'useCallStore',
     services: ['webrtc/webrtcService', 'webrtc/callSignalBus'],
-    tables: ['signal_messages'], // signaling rides signal_messages as message_type='call-signal' (Signal session = the call authorization gate); media is DTLS-SRTP P2P
+    tables: ['signal_messages'],
     idb: [],
     components: 'Components/Settings/CallOverlay.tsx',
-    drawer: null, // overlay
+    drawer: null,
     hooks: ['useCall'],
   },
 
@@ -207,7 +198,7 @@ export const features = {
     ],
     tables: ['profiles', 'clinics', 'user_devices'],
     idb: [],
-    components: null, // state-only, UI in Settings
+    components: null,
     drawer: null,
     hooks: ['useAuth', 'useInactivityTimer'],
   },
@@ -220,7 +211,7 @@ export const features = {
              
              'feature_votes', 'feature_vote_suggestions'],
     idb: ['packagebackend-offline:syncQueue'],
-    components: null, // background service
+    components: null,
     drawer: null,
   },
 
@@ -234,7 +225,7 @@ export const features = {
           'packagebackend-offline:featureVotes',
           'packagebackend-offline:featureVoteSuggestions'],
     components: 'Components/FeatureVoting/, Components/Settings/FeatureVotesPanel.tsx, Components/Admin/AdminFeatureVotesSection.tsx',
-    drawer: null, // embedded in Settings + Admin + login toast
+    drawer: null,
   },
 } as const;
 

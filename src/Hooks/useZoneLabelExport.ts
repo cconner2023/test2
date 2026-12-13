@@ -1,9 +1,3 @@
-/**
- * Hook for lazy-loading property-ZONE label-sheet PDF generation.
- * The zone sibling of usePropertyLabelExport: same label-sheet generator, but
- * the Data Matrix encodes the ZONE tag (scanTags kind 'zone'). pdf-lib + the generator
- * import only on export.
- */
 import { useCallback } from 'react'
 import type { LabelSheetParams } from '../Utilities/PropertyLabelExport'
 import { usePdfExport } from './usePdfExport'

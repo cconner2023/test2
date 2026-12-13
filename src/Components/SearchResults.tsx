@@ -22,7 +22,6 @@ export interface SearchResultsProps {
     hideIcons?: boolean
 }
 
-// Per-type avatar: icon + tint for the leading circle, label for the fallback subtitle.
 const TYPE_CONFIG: Record<string, { label: string; icon: LucideIcon; tint: string }> = {
     category: { label: 'Category', icon: LayoutGrid, tint: 'bg-themeblue3/15 text-themeblue1' },
     CC: { label: 'Complaint', icon: Stethoscope, tint: 'bg-themeblue3/10 text-themeblue1' },
@@ -83,8 +82,6 @@ function typeLabel(result: SearchResultType): string {
     return (TYPE_CONFIG[result.type] ?? FALLBACK_TYPE).label
 }
 
-/** Secondary line: the result's context (breadcrumb / subtitle) when it has
- *  one, prefixed by its type so the row still says what kind of thing it is. */
 function subtitleFor(result: SearchResultType): string {
     const d = result.data
     let detail: string | undefined
@@ -144,12 +141,9 @@ export function SearchResults({
     footer,
     hideIcons = false,
 }: SearchResultsProps) {
-    // Refining a query keeps the previous results on screen; the skeleton is only for
-    // a search with nothing to show yet.
     const showLoading = isSearching && results.length === 0
     const [scope, setScope] = useState<Scope>('all')
 
-    // Reset to All only when the box is emptied — a chosen scope survives typing.
     useEffect(() => { if (!searchTerm.trim()) setScope('all') }, [searchTerm])
 
     const counts = useMemo(() => {
@@ -205,7 +199,7 @@ export function SearchResults({
                         return (
                             <SearchResultRow
                                 key={`${result.type}-${result.id}-${result.data?.categoryId || 0}-${index}`}
-                                icon={hideIcons ? undefined : icon}
+                                icon={hideIcons ? undefined : result.icon ?? icon}
                                 tint={tint}
                                 text={result.text}
                                 subtitle={subtitleFor(result)}

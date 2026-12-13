@@ -1,8 +1,3 @@
-/**
- * My Notes decode — the one path both Save (verify before writing) and reopen
- * use, so a note that saves is a note that opens. Failures carry a user-facing
- * message; the stored row is never touched on failure.
- */
 
 import { isEncryptedBarcode, decryptBarcode, parseNoteEncoding, parseTC3Encoding, findAlgorithmByCode, findSymptomByCode, reconstructCardStates } from './NoteCodec'
 import { decodePEState } from './peCodec'
@@ -40,7 +35,6 @@ export type DecodedSavedNote =
 
 type DecodeInput = Pick<SavedNote, 'encodedText' | 'kind' | 'dispositionType' | 'dispositionText'>
 
-/** Every disposition an algorithm can reach — fallback when replay finds none. */
 function findDisposition(algorithmOptions: AlgorithmOptions[], type: string, text: string): dispositionType | null {
   if (!type) return null
   let byType: dispositionType | null = null
@@ -60,7 +54,6 @@ export async function decodeSavedNote(saved: DecodeInput): Promise<DecodedSavedN
   if (!ascii) throw new SavedNoteError('This note is empty.', 'empty encodedText')
 
   if (isEncryptedBarcode(ascii)) {
-    // Key lookup can fall through to IDB/network; never let the tap hang on it.
     const decrypted = await withTimeout(decryptBarcode(ascii), 10_000, 'savedNote.decrypt').catch(e => {
       logError('savedNote.decrypt', e)
       return null
@@ -93,13 +86,10 @@ export async function decodeSavedNote(saved: DecodeInput): Promise<DecodedSavedN
   }
 
   const reconstructed = reconstructCardStates(algorithmOptions, parsed)
-  // Algorithm data can shift between app versions; fall back to the disposition
-  // recorded at save time rather than refusing to open the note.
   const disposition = reconstructed.disposition
     ?? findDisposition(algorithmOptions, saved.dispositionType, saved.dispositionText)
   if (!disposition) throw new SavedNoteError('This note could not be read.', 'saved note has no disposition')
 
-  // A PE codec mismatch must not take HPI/Plan/Assessment down with it.
   let peState: PEState | null = null
   if (parsed.peRaw) {
     try {
@@ -122,7 +112,6 @@ export async function decodeSavedNote(saved: DecodeInput): Promise<DecodedSavedN
   }
 }
 
-/** User-facing text for any decode/save failure. */
 export function savedNoteErrorMessage(e: unknown, fallback: string): string {
   return e instanceof SavedNoteError ? e.userMessage : fallback
 }

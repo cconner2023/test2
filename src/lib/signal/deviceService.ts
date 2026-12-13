@@ -1,9 +1,3 @@
-/**
- * Device service — fetches the current user's devices with role info.
- *
- * Queries user_devices directly (instead of fetch_peer_devices RPC)
- * so we get the is_primary column that the RPC doesn't return.
- */
 
 import { supabase } from '../supabase'
 import { ok, err, type Result } from '../result'
@@ -18,7 +12,6 @@ export interface DeviceWithRole {
   isPrimary: boolean
 }
 
-/** Fetch all devices for the given user, including the is_primary flag. */
 export async function fetchOwnDevicesWithRole(
   userId: string
 ): Promise<Result<DeviceWithRole[]>> {

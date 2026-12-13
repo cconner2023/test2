@@ -1,11 +1,3 @@
-/**
- * Dev-only compose popover for sending a system-authored notice to either a
- * single user (1:1) or a clinic (system group). Mounted from
- * AdminUserDetail / AdminClinicDetail next to the other corner actions.
- *
- * The send path lives in useMessages (sendSystemMessageToUser /
- * sendSystemMessageToClinic). This component only owns the compose UX.
- */
 
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
@@ -24,7 +16,6 @@ export function SystemMessageComposePopover({ anchorRect, title, onClose, onSend
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
 
-  // Reset on close so reopening starts clean.
   useEffect(() => {
     if (!anchorRect) {
       setText('')

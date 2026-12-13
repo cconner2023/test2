@@ -4,10 +4,13 @@ import { flushSync } from 'react-dom'
 import { Pencil, Check, PenTool, Minus, Scissors, Merge, X, Copy, Trash2, Plus, Activity } from 'lucide-react'
 import { PropertyIsoView, IsoItemMarker, WORLD_ASPECT } from './PropertyIsoView'
 import type { IsoViewHandle, Cam } from './PropertyIsoView'
-import { computeItemIssues } from '../../lib/propertyIssues'
+import { computeDispatchIssues, computeItemIssues, computeVehicleIssues } from '../../lib/propertyIssues'
+import { useVehicleFaults } from '../../Hooks/useVehicleFaults'
+import { useVehicleDispatches } from '../../Hooks/useVehicleDispatches'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useRestingBottom } from '../../Hooks/useRestingBottom'
 import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet'
+import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { fetchAllLocationTags, fetchLocationTags, upsertLocationTags } from '../../lib/propertyService'
 import { rectIntersectsReservedBand, bumpRectAboveReservedBand } from '../../lib/propertyGeometry'
@@ -44,27 +47,18 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
   const [dragOffset, setDragOffset] = useState<{ dx: number; dy: number } | null>(null)
   const dragState = useRef<{ startX: number; startY: number; moved: boolean } | null>(null)
 
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    if (!draggable) return
-    e.stopPropagation()
-    e.preventDefault()
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    dragState.current = { startX: e.clientX, startY: e.clientY, moved: false }
-    setDragOffset({ dx: 0, dy: 0 })
-  }, [draggable])
+  const live = useRef({ move: (_x: number, _y: number) => {}, up: (_x: number, _y: number) => {} })
 
-  const handlePointerMove = useCallback((e: React.PointerEvent) => {
+  const handlePointerMove = useCallback((clientX: number, clientY: number) => {
     if (!dragState.current) return
-    e.stopPropagation()
-    const dx = e.clientX - dragState.current.startX
-    const dy = e.clientY - dragState.current.startY
+    const dx = clientX - dragState.current.startX
+    const dy = clientY - dragState.current.startY
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragState.current.moved = true
     setDragOffset({ dx, dy })
   }, [])
 
-  const handlePointerUp = useCallback((e: React.PointerEvent) => {
+  const handlePointerUp = useCallback((clientX: number, clientY: number) => {
     if (!dragState.current) return
-    e.stopPropagation()
     const wasMoved = dragState.current.moved
     dragState.current = null
     setDragOffset(null)
@@ -73,10 +67,24 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
     const container = containerRef.current
     if (!container) return
     const rect = container.getBoundingClientRect()
-    const newX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-    const newY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
+    const newX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+    const newY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
     onMove(pin.target_id, newX, newY)
   }, [onMove, pin.target_id, containerRef, onToggleSelect, item])
+
+  live.current = { move: handlePointerMove, up: handlePointerUp }
+
+  const handlePointerDown = useCallback((e: React.PointerEvent) => {
+    if (!draggable) return
+    e.stopPropagation()
+    e.preventDefault()
+    dragState.current = { startX: e.clientX, startY: e.clientY, moved: false }
+    setDragOffset({ dx: 0, dy: 0 })
+    beginPointerDrag(e, {
+      onMove: (x, y) => live.current.move(x, y),
+      onEnd: (x, y) => live.current.up(x, y),
+    })
+  }, [draggable])
 
   const isDragging = dragOffset !== null && (dragState.current?.moved ?? false)
 
@@ -90,8 +98,6 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
         transform: dragOffset ? `translate(${dragOffset.dx}px, ${dragOffset.dy}px)` : undefined,
       }}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
       onClick={draggable ? undefined : (e) => { e.stopPropagation(); onToggleSelect(item) }}
     >
       <IsoItemMarker item={item} issue={issue} mine={mine} selected={selected} dragging={isDragging} goLeft={pin.x > 0.55} />
@@ -233,7 +239,23 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
   isEditingRef.current = isEditing
   const [traceOn, setTraceOn] = useState(false)
   const traceBtnRef = useRef<HTMLButtonElement>(null)
-  const itemIssues = useMemo(() => computeItemIssues(items), [items])
+  const vehicleFaults = useVehicleFaults(clinicId)
+  const vehicleDispatches = useVehicleDispatches(clinicId)
+  const itemIssues = useMemo(() => {
+    const out = computeItemIssues(items)
+    for (const [id, label] of computeVehicleIssues(locations, vehicleFaults)) out.set(id, label)
+    for (const [id, label] of computeDispatchIssues(locations, vehicleDispatches)) {
+      if (!out.has(id)) out.set(id, label)
+    }
+    return out
+  }, [items, locations, vehicleFaults, vehicleDispatches])
+  const dispatchedIds = useMemo(() => {
+    const out = new Set<string>()
+    for (const [id, d] of vehicleDispatches) {
+      if (d.status !== 'expired') out.add(id)
+    }
+    return out
+  }, [vehicleDispatches])
 
   const [vpSize, setVpSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -1310,33 +1332,28 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
 
     dragRef.current = { startX: e.clientX, startY: e.clientY, scrollX: el.scrollLeft, scrollY: el.scrollTop }
 
-    if (!isMobile && e.pointerType === 'mouse') {
-      el.setPointerCapture(e.pointerId)
-      el.style.cursor = 'grabbing'
-    }
+    const mouse = !isMobile && e.pointerType === 'mouse'
+    if (mouse) el.style.cursor = 'grabbing'
+
+    beginPointerDrag(e, {
+      onMove: (x, y) => {
+        const d = dragRef.current
+        if (!d || !mouse) return
+        const target = scrollRef.current
+        if (!target) return
+        target.scrollLeft = d.scrollX - (x - d.startX)
+        target.scrollTop = d.scrollY - (y - d.startY)
+      },
+      onEnd: () => {
+        if (!dragRef.current) return
+        dragRef.current = null
+        if (mouse) {
+          const target = scrollRef.current
+          if (target) target.style.cursor = ''
+        }
+      },
+    })
   }, [isDrawing, isMobile])
-
-  const handlePanMove = useCallback((e: React.PointerEvent) => {
-    if (!dragRef.current) return
-    if (!isMobile && e.pointerType === 'mouse') {
-      const el = scrollRef.current
-      if (!el) return
-      el.scrollLeft = dragRef.current.scrollX - (e.clientX - dragRef.current.startX)
-      el.scrollTop = dragRef.current.scrollY - (e.clientY - dragRef.current.startY)
-    }
-  }, [isMobile])
-
-  const handlePanEnd = useCallback((e: React.PointerEvent) => {
-    if (!dragRef.current) return
-    dragRef.current = null
-    if (!isMobile && e.pointerType === 'mouse') {
-      const el = scrollRef.current
-      if (el) {
-        try { el.releasePointerCapture(e.pointerId) } catch {}
-        el.style.cursor = ''
-      }
-    }
-  }, [isMobile])
 
   const handleConfirmZoneDelete = useCallback(async () => {
     if (!pendingZoneDelete || !clinicId) return
@@ -1520,6 +1537,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
           locations={locations}
           items={items}
           issues={itemIssues}
+          okIds={dispatchedIds}
           mineIds={mineIds}
           rootLocationId={rootLocationId}
           selectedZoneId={isEditing ? (parentBounds ? editCanvasId : null) : store.selectedZoneId}
@@ -1545,9 +1563,6 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
           style={{ touchAction: isDrawing ? 'none' : 'pan-x pan-y', scrollbarWidth: 'none' }}
           onScroll={isEditing ? syncIsoToScroll : undefined}
           onPointerDown={isEditing ? handlePanStart : undefined}
-          onPointerMove={isEditing ? handlePanMove : undefined}
-          onPointerUp={isEditing ? handlePanEnd : undefined}
-          onPointerCancel={isEditing ? handlePanEnd : undefined}
         >
           {isEditing && parentBounds ? (
             <div className="relative" style={{ width: totalW, height: totalH }}>
@@ -1574,6 +1589,9 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                       photoMap={photoMap}
                       onDrawComplete={handleDrawOnceComplete}
                     />
+                    {!(parentBounds.rects && parentBounds.rects.length > 0) && (
+                      <div className="absolute inset-0 pointer-events-none border border-dashed border-zone-accent/35" />
+                    )}
                     {parentBounds.rects && parentBounds.rects.length > 0 && (
                       <svg className="absolute inset-0 w-full h-full pointer-events-none z-10" viewBox="0 0 1 1" preserveAspectRatio="none">
                         <defs>
@@ -1641,6 +1659,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
                   photoMap={photoMap}
                   onDrawComplete={handleDrawOnceComplete}
                 />
+                <div className="absolute inset-0 pointer-events-none border border-dashed border-zone-accent/35" />
               </div>
             </div>
           ) : null}

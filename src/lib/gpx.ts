@@ -1,30 +1,12 @@
-/**
- * GPX 1.1 parser + serializer for Beacon OverlayFeatures.
- *
- * Mappings:
- *   <wpt>                ↔ type='waypoint' (single-point geometry)
- *   <rte><rtept/>...     ↔ type='route'
- *   <trk><trkseg><trkpt/>...> ↔ type='route' (one segment per track; multi-segment
- *                              tracks flatten into a single polyline at parse time)
- *   GPX has no native polygon. type='area' serializes as a closed <trk> tagged
- *   with a `beacon:area` extension; on import we restore the area shape when
- *   the extension is present.
- *
- * Round-trip preservation: id, label, color, waypoint glyph are stored as
- * beacon-prefixed elements inside <extensions>. Importers from other tools
- * silently ignore the extensions; Beacon round-trips them losslessly.
- */
 
 import type { OverlayFeature, FeatureType, WaypointType, FeatureStyle } from '../Types/MapOverlayTypes'
 import { DEFAULT_FEATURE_STYLE } from '../Types/MapOverlayTypes'
 
 const NS_BEACON = 'https://beacon.app/gpx/1'
 
-// ─────────────────────────── PARSE ───────────────────────────
 
 export interface ParseResult {
   features: OverlayFeature[]
-  /** Filename-derived suggested overlay name (from <metadata><name>) */
   suggestedName: string | null
 }
 
@@ -41,7 +23,6 @@ export function parseGPX(xml: string, overlayId: string): ParseResult {
   const features: OverlayFeature[] = []
   const now = new Date().toISOString()
 
-  // Waypoints
   for (const wpt of Array.from(root.getElementsByTagName('wpt'))) {
     const lat = numAttr(wpt, 'lat')
     const lon = numAttr(wpt, 'lon')
@@ -61,7 +42,6 @@ export function parseGPX(xml: string, overlayId: string): ParseResult {
     })
   }
 
-  // Routes
   for (const rte of Array.from(root.getElementsByTagName('rte'))) {
     const pts = Array.from(rte.getElementsByTagName('rtept'))
       .map(p => latLngOf(p))
@@ -79,7 +59,6 @@ export function parseGPX(xml: string, overlayId: string): ParseResult {
     })
   }
 
-  // Tracks → routes (or areas if tagged)
   for (const trk of Array.from(root.getElementsByTagName('trk'))) {
     const segs = Array.from(trk.getElementsByTagName('trkseg'))
     const pts: [number, number][] = []
@@ -92,8 +71,6 @@ export function parseGPX(xml: string, overlayId: string): ParseResult {
     if (pts.length === 0) continue
     const isArea = extFlag(trk, 'area')
     const type: FeatureType = isArea ? 'area' : 'route'
-    // Areas are stored as closed polylines at write — drop the redundant tail
-    // point on import so the in-memory geometry matches our area conventions.
     if (isArea && pts.length >= 2) {
       const [fLat, fLng] = pts[0]
       const [lLat, lLng] = pts[pts.length - 1]
@@ -116,7 +93,6 @@ export function parseGPX(xml: string, overlayId: string): ParseResult {
   return { features, suggestedName }
 }
 
-// ─────────────────────────── SERIALIZE ───────────────────────────
 
 export function serializeGPX(features: OverlayFeature[], overlayName: string): string {
   const out: string[] = []
@@ -149,7 +125,6 @@ export function serializeGPX(features: OverlayFeature[], overlayName: string): s
       }
       out.push(`  </rte>`)
     } else if (f.type === 'area' && f.geometry.length >= 3) {
-      // Areas serialize as a closed track tagged with beacon:area=true.
       out.push(`  <trk>`)
       if (f.label) out.push(`    <name>${esc(f.label)}</name>`)
       out.push(`    <extensions>`)
@@ -161,7 +136,6 @@ export function serializeGPX(features: OverlayFeature[], overlayName: string): s
       for (const [lat, lng] of f.geometry) {
         out.push(`      <trkpt lat="${lat}" lon="${lng}"/>`)
       }
-      // Close the ring
       const [lat0, lng0] = f.geometry[0]
       out.push(`      <trkpt lat="${lat0}" lon="${lng0}"/>`)
       out.push(`    </trkseg>`)
@@ -173,7 +147,6 @@ export function serializeGPX(features: OverlayFeature[], overlayName: string): s
   return out.join('\n')
 }
 
-// ─────────────────────────── HELPERS ───────────────────────────
 
 function numAttr(el: Element, name: string): number | null {
   const v = el.getAttribute(name)
@@ -202,8 +175,6 @@ function extChild(el: Element, localName: string): string | null {
 }
 
 function extId(el: Element): string | null { return extChild(el, 'id') }
-// Only hex or a theme var() survive import; the value ends up in HTML marker markup
-// (see WaypointIcon safeCssColor, which re-checks at the sink).
 function extColor(el: Element): string | null {
   const c = extChild(el, 'color')
   return c && /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]{1,64}\))$/i.test(c) ? c : null
@@ -246,5 +217,4 @@ function esc(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
-// Re-export for tests / future consumers
 export type { FeatureStyle }

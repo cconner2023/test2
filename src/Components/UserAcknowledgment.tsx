@@ -3,13 +3,6 @@ import { ShieldCheck, Activity, EyeOff, FileText, Scale, Lock, ChevronDown } fro
 import { SectionCard } from '@/Components/primitives/Section'
 import { PrivacyPolicyContent } from '@/Components/Settings/PrivacyPolicyPanel'
 
-/**
- * Bump this when the acknowledgment or the privacy policy changes materially.
- * Authenticated users who accepted a previous version will be re-prompted once
- * (their profiles.ack_version_accepted is below this number). See LockGate for
- * the gate; each acceptance is also logged to policy_acceptances.
- * v2: privacy policy acceptance and 18+ attestation added.
- */
 export const ACK_VERSION = 2
 
 interface UserAcknowledgmentProps {
@@ -43,7 +36,6 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
     >
       <div className="min-h-full flex flex-col items-center justify-center py-8 px-6">
       <div className="w-full max-w-md flex flex-col items-center">
-        {/* Header */}
         <div className="flex flex-col items-center mb-6">
             <div className="w-10 h-10 rounded-full bg-tertiary/10 flex items-center justify-center mb-3">
               <ShieldCheck size={20} className="text-tertiary" />
@@ -51,7 +43,6 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
             <h1 className="text-[13pt] font-semibold text-primary">User Acknowledgment</h1>
         </div>
 
-        {/* Content */}
           <SectionCard className="w-full divide-y divide-tertiary/10 mb-6">
             <AckRow icon={<Activity size={16} className="text-tertiary" />}>
               <p>
@@ -103,8 +94,6 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
           </div>
         )}
 
-        {/* Age attestation. The app cannot verify age, so it asks; the policy
-            commits to deleting accounts found to belong to minors. */}
         <label className="flex items-start gap-3 mb-3 cursor-pointer px-1 w-full">
           <input
             type="checkbox"
@@ -117,7 +106,6 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
           </span>
         </label>
 
-        {/* Acceptance checkbox */}
         <label className="flex items-start gap-3 mb-5 cursor-pointer px-1 w-full">
           <input
             type="checkbox"
@@ -130,7 +118,6 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
           </span>
         </label>
 
-        {/* Accept button */}
         <button
           onClick={handleAccept}
           disabled={!canAccept}

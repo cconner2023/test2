@@ -67,15 +67,12 @@ export const MechanismForm = memo(function MechanismForm() {
 
   return (
     <div>
-      {/* Section header */}
       <div className="mb-2">
         <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider">
           Mechanism of Injury
         </p>
       </div>
 
-      {/* Section card — same shape as Casualty Information: tap the row to edit
-          (chevron affordance), no overlaid add pill. */}
       {populated ? (
         <button
           type="button"
@@ -112,15 +109,12 @@ export const MechanismForm = memo(function MechanismForm() {
         />
       )}
 
-      {/* Edit popover */}
       <TC3EditorSurface
         isOpen={popoverVisible}
         onClose={() => setPopoverVisible(false)}
         title="Mechanism"
         preview={
           <div>
-            {/* Multi-select, but rendered with the same flat segmented row the
-                Casualty Info editor uses for Sex / Blood Type — no bordered card. */}
             <div className={`px-4 py-3${showOther ? ' border-b border-primary/6' : ''}`}>
               <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Mechanism</span>
               <ChipBar className="mt-1.5">
@@ -137,7 +131,6 @@ export const MechanismForm = memo(function MechanismForm() {
               </ChipBar>
             </div>
 
-            {/* Other description */}
             {showOther && (
               <TextInput
                 value={draftOther}

@@ -8,12 +8,10 @@ import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type { PdfPreviewData } from '../../Hooks/usePdfExport'
 
-/** PDF pages as surface body. Every PDF preview renders through this. */
 export function PdfPreviewBody({ preview }: { preview: PdfPreviewData }) {
   return <PdfCanvasView bytes={preview.bytes} scroll={false} className="bg-themewhite" />
 }
 
-/** Header ellipsis: Download (then close), Share when the OS accepts files. */
 export function PdfSaveAction({ preview, onSave, onSendInApp }: {
   preview: PdfPreviewData
   onSave: () => void
@@ -41,22 +39,15 @@ export function PdfSaveAction({ preview, onSave, onSendInApp }: {
 
 interface PdfPreviewProps {
   preview: PdfPreviewData | null
-  /** Opens on a loading surface before bytes arrive. */
   generating?: boolean
   onDownload: () => void
   onClose: () => void
-  /** Nested in a property card/sheet: morph into it. */
   cardHost?: CardMorphHost
-  /** Mobile Sheet z-index. */
   zIndex?: number
   desktopZIndex?: number
   title?: string
 }
 
-/**
- * PdfPreview — the one generated-PDF surface. PaneCard on desktop, fit Sheet
- * on mobile; with `cardHost` it morphs into the host card/sheet instead.
- */
 export function PdfPreview({ preview, generating = false, onDownload, onClose, cardHost, zIndex, desktopZIndex, title = 'PDF' }: PdfPreviewProps) {
   const isOpen = generating || !!preview
   const isMobile = useIsMobile()

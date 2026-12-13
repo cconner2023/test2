@@ -7,7 +7,6 @@ function bytes(s: string): Uint8Array {
 
 describe('detectGeoRef — PDF 1.7 /VP /Measure /GPTS', () => {
   it('extracts bbox from a standard GPTS array', () => {
-    // GPTS is the corners of the LPTS bbox in lat,lng pairs.
     const pdf = `
       %PDF-1.7
       1 0 obj
@@ -120,7 +119,6 @@ describe('detectGeoRef — overall', () => {
     `
     const r = detectGeoRef(bytes(pdf))
     expect(r!.source).toBe('vp-measure-gpts')
-    // Used /GPTS bounds, not /LGIDict bounds.
     expect(r!.bounds[0]).toBeCloseTo(-77.05)
   })
 })

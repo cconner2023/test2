@@ -1,10 +1,3 @@
-/**
- * Transport adapter abstraction for Signal Protocol messaging.
- *
- * Defines the SignalTransport interface that any transport backend must
- * implement, and the TransportManager that orchestrates primary transport
- * with offline queue fallback.
- */
 
 import { ok, err, type Result } from '../result'
 import { createLogger } from '../../Utilities/Logger'
@@ -12,29 +5,28 @@ import type { SignalMessageRow, FanOutMessageInput, SignalMessageType } from './
 
 const logger = createLogger('TransportManager')
 
-// ---- Transport Interface ----
 
 export interface SendMessageParams {
-  id: string               // client-generated UUID
-  senderId?: string        // optional (used only for notification skip check)
+  id: string
+  senderId?: string
   recipientId: string
   senderDeviceId?: string
   recipientDeviceId?: string
   messageType: SignalMessageType
   payload: Record<string, unknown>
-  groupId?: string         // set for group messages
-  originId?: string        // shared UUID for delete-for-everyone
-  silent?: boolean         // suppress push notification (e.g. calendar events)
+  groupId?: string
+  originId?: string
+  silent?: boolean
 }
 
 export interface SendBatchParams {
-  senderId?: string        // optional (used only for notification skip check)
+  senderId?: string
   senderDeviceId: string
   recipientId: string
   messages: Array<{ id: string } & FanOutMessageInput>
-  groupId?: string         // set for group messages
-  originId?: string        // shared UUID for delete-for-everyone
-  silent?: boolean         // suppress push notification (e.g. calendar events)
+  groupId?: string
+  originId?: string
+  silent?: boolean
 }
 
 export interface SignalTransport {
@@ -52,19 +44,12 @@ export interface SignalTransport {
   isAvailable(): boolean
 }
 
-// ---- Transport Manager ----
 
-/**
- * Orchestrates message sending through a primary transport.
- * On network failure, queues messages for later delivery via
- * the outbound queue (offline support).
- */
 export class TransportManager {
   private primary: SignalTransport | null = null
   private secondary: SignalTransport | null = null
   private onlineHandler: (() => void) | null = null
 
-  // Lazy imports to avoid circular deps — set by signalService on init
   private enqueueFn: ((entry: SendMessageParams) => Promise<void>) | null = null
   private enqueueBatchFn: ((params: SendBatchParams) => Promise<void>) | null = null
   private dequeueFn: (() => Promise<SendMessageParams[]>) | null = null
@@ -76,13 +61,11 @@ export class TransportManager {
     logger.info(`Primary transport set: ${transport.name}`)
   }
 
-  /** Register a secondary (fallback) transport, e.g. LoRa mesh. */
   setSecondary(transport: SignalTransport): void {
     this.secondary = transport
     logger.info(`Secondary transport set: ${transport.name}`)
   }
 
-  /** Wire up the outbound queue functions (called once from signalService). */
   setQueue(fns: {
     enqueue: (entry: SendMessageParams) => Promise<void>
     enqueueBatch: (params: SendBatchParams) => Promise<void>
@@ -96,14 +79,12 @@ export class TransportManager {
     this.markSentFn = fns.markSent
     this.markFailedFn = fns.markFailed
 
-    // Listen for connectivity restoration
     if (typeof window !== 'undefined' && !this.onlineHandler) {
       this.onlineHandler = () => { this.flush().catch(() => {}) }
       window.addEventListener('online', this.onlineHandler)
     }
   }
 
-  /** Send a message. Tries secondary transport on network failure before queuing. */
   async send(params: SendMessageParams): Promise<Result<string>> {
     if (!this.primary) return err('No transport configured')
 
@@ -111,19 +92,16 @@ export class TransportManager {
       const result = await this.primary.sendMessage(params)
       if (result.ok) return result
 
-      // Check if it's a network error (not a server-side rejection)
       if (this.isNetworkError(result.error)) {
         return this.fallbackOrQueue(params)
       }
 
       return result
     } catch (e) {
-      // Exception = likely network failure
       return this.fallbackOrQueue(params)
     }
   }
 
-  /** Send a batch of messages. Tries secondary on network failure before queuing. */
   async sendBatch(params: SendBatchParams): Promise<Result<string[]>> {
     if (!this.primary) return err('No transport configured')
 
@@ -147,12 +125,10 @@ export class TransportManager {
     const primaryResult = await this.primary.fetchUnread(userId, deviceId)
     if (!primaryResult.ok) return primaryResult
 
-    // Merge secondary transport buffer (e.g. LoRa-received messages)
     if (this.secondary?.isAvailable()) {
       try {
         const secResult = await this.secondary.fetchUnread(userId, deviceId)
         if (secResult.ok && secResult.data.length > 0) {
-          // Deduplicate by message ID
           const seen = new Set(primaryResult.data.map(m => m.id))
           const merged = [...primaryResult.data]
           for (const row of secResult.data) {
@@ -164,7 +140,6 @@ export class TransportManager {
           return ok(merged)
         }
       } catch {
-        // Secondary fetch failed — return primary results only
       }
     }
 
@@ -206,11 +181,9 @@ export class TransportManager {
     return this.primary.fetchGroupConversation(groupId, limit)
   }
 
-  /** Flush the offline queue through primary (or secondary if primary is down). */
   async flush(): Promise<number> {
     if (!this.primary || !this.dequeueFn || !this.markSentFn || !this.markFailedFn) return 0
 
-    // Allow flush via secondary even when offline (e.g. LoRa mesh is up)
     const primaryUp = navigator.onLine
     const secondaryUp = this.secondary?.isAvailable() ?? false
     if (!primaryUp && !secondaryUp) return 0
@@ -225,13 +198,11 @@ export class TransportManager {
       const failedIds: string[] = []
 
       for (const entry of queued) {
-        // Try primary first if online
         let sent = false
         if (primaryUp) {
           const result = await this.primary.sendMessage(entry)
           if (result.ok) sent = true
         }
-        // Fall back to secondary
         if (!sent && secondaryUp && this.secondary) {
           const result = await this.secondary.sendMessage(entry)
           if (result.ok) sent = true
@@ -255,7 +226,6 @@ export class TransportManager {
     }
   }
 
-  /** Notify the service worker that the queue has new entries. */
   private notifySw(): void {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.ready.then(reg => {
@@ -264,7 +234,6 @@ export class TransportManager {
     }
   }
 
-  /** Try secondary transport, then fall back to offline queue. */
   private async fallbackOrQueue(params: SendMessageParams): Promise<Result<string>> {
     if (this.secondary?.isAvailable()) {
       try {
@@ -273,13 +242,12 @@ export class TransportManager {
           logger.info(`Sent via secondary transport (${this.secondary.name})`)
           return secResult
         }
-      } catch { /* fall through to queue */ }
+      } catch { }
     }
     await this.queueMessage(params)
     return ok(params.id)
   }
 
-  /** Try secondary transport for batch, then fall back to offline queue. */
   private async fallbackBatchOrQueue(params: SendBatchParams): Promise<Result<string[]>> {
     if (this.secondary?.isAvailable()) {
       try {
@@ -288,7 +256,7 @@ export class TransportManager {
           logger.info(`Batch sent via secondary transport (${this.secondary.name})`)
           return secResult
         }
-      } catch { /* fall through to queue */ }
+      } catch { }
     }
     await this.queueBatch(params)
     return ok(params.messages.map(m => m.id))

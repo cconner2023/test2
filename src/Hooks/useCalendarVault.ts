@@ -1,10 +1,3 @@
-/**
- * useCalendarVault — Calendar-specific send/delete via Signal Protocol fan-out.
- *
- * Events are encrypted per-device via X3DH/Double Ratchet and fanned out as a
- * clinic self-message (recipient_id = clinicId) to all clinic devices: the vault
- * device plus each member's clinic-scoped device.
- */
 
 import { useCallback } from 'react'
 import { useAuth } from './useAuth'
@@ -22,19 +15,6 @@ import { fanOutToClinics, type FanOutOutcome } from '../lib/clinicFanOut'
 
 const logger = createLogger('CalendarVault')
 
-/**
- * Resolve the set of clinics an event should be distributed to:
- * {authoringClinicId} ∪ (each assignee's [home clinic, ...active loans]).
- *
- * The assignee membership sets come from get_user_clinic_sets (SECURITY DEFINER)
- * so co-assignees whose home/loan clinics fall outside the author's own
- * auth_clinic_ids() still resolve — a plain client-side join would hit RLS and
- * silently under-fan. The authoring clinic is always seeded so the author keeps
- * their own copy even when no assignee is a member of it.
- *
- * On failure (offline / RPC error) falls back to [authoringClinicId] — i.e. the
- * pre-cross-cluster single-clinic behavior — rather than dropping the send.
- */
 export async function resolveTargetClinics(
   authoringClinicId: string | null | undefined,
   assignedTo: string[],
@@ -84,8 +64,6 @@ async function fanCalendarEvent(
     data: data as unknown as CalendarEventPayload,
   }
   const serialized = serializeContent(content)
-  // ONE originId shared across every clinic batch, so the event's single
-  // stored originId resolves hard-delete in any clinic that holds a copy.
   const sharedOriginId = originId ?? crypto.randomUUID()
   const outcome = await fanOutToClinics(userId, clinicDeviceId, targetClinics, serialized, sharedOriginId, 'calendar event')
   return { originId: sharedOriginId, targets: targetClinics, outcome }
@@ -121,14 +99,6 @@ async function runCalendarDrain(): Promise<void> {
   const pendingSends = await loadPendingVaultSends()
   for (const item of pendingSends) {
     if (useAuthStore.getState().user?.id !== userId) return
-    // Re-resolve cross-cluster targets here: the event may have been
-    // enqueued offline, where resolveTargetClinics fell back to the
-    // authoring clinic only. Now that we're online (drain runs on mount /
-    // 'online'), resolve the full set so loaned-assignee events reach
-    // every relevant clinic vault. Falls back to the event's own clinic
-    // on RPC failure.
-    // Tracking records fan along the origin's chain (stamped at write), not
-    // by assignee — keep their stored targets.
     const resolved = item.fanTargets?.length
       ? null
       : item.event.tracking_data && item.event.target_clinic_ids?.length
@@ -143,8 +113,6 @@ async function runCalendarDrain(): Promise<void> {
     const result = await fanCalendarEvent(userId, clinicId, 'c', stamped, fanNow, stableOriginId)
     if (!result || result.outcome.landed.length === 0) continue
     const { originId, outcome } = result
-    // If the event was deleted while this send was in flight, fan-out
-    // a matching 'd' to every target so each clinic tombstones it.
     if (getTombstones().has(item.id)) {
       sendCalendarVaultEvent(userId, clinicId, 'd', { id: item.id, clinic_id: item.event.clinic_id, target_clinic_ids: targets }).catch(() => {})
       await clearPendingVaultSend(item.id, item.queuedAt)
@@ -179,24 +147,10 @@ export function drainPendingVaultSends(): Promise<void> {
   return calendarDrainInflight
 }
 
-// ---- Hook ----
 
 interface UseCalendarVaultResult {
-  /** True when the hook has enough context to send (clinic + userId + deviceId). */
   ready: boolean
-  /**
-   * Encrypt and send a calendar event via Signal fan-out. Returns the originId on success.
-   *
-   * Fan-out targets (in priority order):
-   *   1. `fanToClinics` when provided — the explicit clinic list to fan to.
-   *      Used for edits/retracts where the fan set (union of old+new targets)
-   *      differs from the payload's stamped `target_clinic_ids` (new targets).
-   *   2. else `data.target_clinic_ids` when non-empty — the cross-cluster set.
-   *   3. else `[data.clinic_id ?? clinicId]` — legacy single-clinic fallback.
-   * The same originId is shared across every clinic batch.
-   */
   sendEvent: (action: 'c' | 'u' | 'd', data: Partial<CalendarEvent> & { id: string }, fanToClinics?: string[]) => Promise<string | null>
-  /** Hard-delete messages by origin ID. Caller passes the clinic that owns the vault. */
   deleteEvents: (originIds: string[], clinicId: string) => Promise<void>
 }
 
@@ -213,7 +167,6 @@ export function useCalendarVault(): UseCalendarVaultResult {
   const deleteEvents = useCallback(async (originIds: string[], clinicId: string): Promise<void> => {
     if (originIds.length === 0 || !clinicId) return
     try {
-      // All copies are under recipient_id = clinicId
       await supabase.rpc('hard_delete_clinic_vault_messages', {
         p_clinic_id: clinicId,
         p_origin_ids: originIds,

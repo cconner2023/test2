@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
-import { ScanLine, X, LayoutTemplate, Pencil, Check, ChevronRight, ListOrdered, Plus, Save } from 'lucide-react'
+import { ScanLine, X, LayoutTemplate, Pencil, Check, ChevronRight, ListOrdered, Plus, Save, GitBranch } from 'lucide-react'
 import { ImportResultPopover } from './ImportResultPopover'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { FooterPill } from '@/Components/primitives/FooterPill'
@@ -15,7 +15,7 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { PaneCard, PaneSurface } from '@/Components/primitives/PaneCard'
 import { useStack } from '@/Components/primitives/useStack'
-import { StackSheet, paneFooter } from '@/Components/primitives/PaneStack'
+import { StackSheet, StackBodyPad, paneFooter } from '@/Components/primitives/PaneStack'
 import { type StackNav, type StackScreen } from './stackNav'
 import { useIsMobile } from '../Hooks/useIsMobile'
 import { useEscBackout } from '../Hooks/useEscBackout'
@@ -27,7 +27,7 @@ import { ProviderNoteOutput, providerNoteTitle, useProviderNoteOutput } from './
 import { ProviderTemplateTree, templateFieldPreview } from './Provider/ProviderTemplateTree'
 import { TemplateDetailBody } from './Provider/ProviderTemplateDetail'
 import { TextSectionEditor } from './Provider/ProviderPaneSections'
-import { usePEPaneScreens, PECenter, PEBody } from './Provider/ProviderPESections'
+import { usePEPaneScreens, PECenter, PEBody, PESectionMenu } from './Provider/ProviderPESections'
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections'
 import { useAlgorithmPaneScreens, MedicAssessmentBody } from './Provider/ProviderAlgorithmSections'
 import { ddxPaneScreen } from './NoteDdxSection'
@@ -69,6 +69,22 @@ const ADD_PROVIDER_PART_LABELS: Record<MedicField, string> = {
   pe: 'Add provider exam',
   assessment: 'Add provider assessment',
   plan: 'Add provider plan',
+}
+
+export interface ProviderAlgorithmState {
+  symptomCode: string
+  algorithmOptions: AlgorithmOptions[]
+  cardStates: CardState[]
+  disposition: dispositionType | null
+}
+
+function restoreProviderAlgorithm(parsed: ParsedNote): ProviderAlgorithmState | null {
+  const seg = parsed.providerAlgorithm
+  if (!seg) return null
+  const options = findAlgorithmByCode(seg.symptomCode)
+  if (!options?.length) return null
+  const { cardStates, disposition } = reconstructCardStates(options, { ...parsed, ...seg })
+  return { symptomCode: seg.symptomCode, algorithmOptions: options, cardStates, disposition }
 }
 
 export interface ImportedMedicNote {
@@ -150,6 +166,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const [importedMedicNote, setImportedMedicNote] = useState<ImportedMedicNote | null>(null)
   const [medicBarcode, setMedicBarcode] = useState('')
   const [medicPlanState, setMedicPlanState] = useState<PlanState | null>(null)
+  const [providerAlgo, setProviderAlgo] = useState<ProviderAlgorithmState | null>(null)
   const [providerPeOpen, setProviderPeOpen] = useState(false)
 
   const [importExpanded, setImportExpanded] = useState(false)
@@ -311,6 +328,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         setPlanState(parsePlanState(parsed.providerPlan, planOrderTags, planInstructionTags))
       }
       if (parsed.providerHistory) setHistory(parsed.providerHistory)
+      setProviderAlgo(restoreProviderAlgorithm(parsed))
       setImportedMedicNote(null)
       setMedicBarcode('')
       setImportExpanded(false)
@@ -333,6 +351,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
 
     const seededHistory = parsed.providerHistory ?? parsed.history
     if (seededHistory) setHistory(seededHistory)
+    setProviderAlgo(restoreProviderAlgorithm(parsed))
     setImportedMedicNote(buildImportedMedicNote(parsed, algorithmOptions))
     setMedicBarcode(payload)
     setMedicPlanState(parsed.planText ? parsePlanState(parsed.planText, planOrderTags, planInstructionTags) : null)
@@ -424,6 +443,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     setImportedMedicNote(null)
     setMedicBarcode('')
     setMedicPlanState(null)
+    setProviderAlgo(null)
     setProviderPeOpen(false)
     setImportExpanded(false)
     savedIdRef.current = undefined
@@ -431,8 +451,32 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     onClose()
   }, [onClose, barcodeImport.reset])
 
+  const providerAlgorithmSymptom = useMemo(() => {
+    const info = providerAlgo ? findSymptomByCode(providerAlgo.symptomCode) : null
+    return info ? { icon: info.symptom.icon || '', text: info.symptom.text || '' } : undefined
+  }, [providerAlgo])
+
+  const providerAssessmentText = useMemo(() => {
+    if (!providerAlgo?.algorithmOptions.length) return assessmentNote
+    const assembled = assembleNote(
+      {
+        includeAlgorithm: true,
+        includeDecisionMaking: true,
+        customNote: '',
+        assessmentNote,
+        selectedDdx: [],
+        customDdx: [],
+      },
+      providerAlgo.algorithmOptions, providerAlgo.cardStates,
+      providerAlgo.disposition?.type ?? '', providerAlgo.disposition?.text ?? '',
+      providerAlgorithmSymptom,
+    )
+    return assembled.sections.assessmentSection ?? assessmentNote
+  }, [providerAlgo, assessmentNote, providerAlgorithmSymptom])
+
   const encodedValue = useProviderEncoded({
     chiefComplaint, hpiNote, peNote, peState, assessmentNote, planNote, history, importedMedicNote, medicBarcode,
+    providerAlgorithm: providerAlgo,
   })
   const authUserId = useAuthStore(s => s.user?.id)
   const savedNotes = useSavedNotesStore(s => s.notes)
@@ -472,7 +516,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   }, [encodedValue, medicBarcode, saveNote, authUserId, chiefComplaint])
 
   const { previewNote, exportOptions, exportFlow } = useProviderNoteOutput({
-    chiefComplaint, hpiNote, peNote, assessmentNote, planNote, history, importedMedicNote, encodedValue,
+    chiefComplaint, hpiNote, peNote, assessmentNote: providerAssessmentText, planNote, history, importedMedicNote, encodedValue,
   })
 
   const outputOpen = paneScreen?.key === 'output'
@@ -508,7 +552,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     onSave: handleTemplateSave,
   })
 
-  const { screens: pePaneScreens, reorder: reorderPe } = usePEPaneScreens({
+  const { screens: pePaneScreens, reorder: reorderPe, toggleSystem: togglePeSystem } = usePEPaneScreens({
     peState,
     selectedBlockKeys,
     onPeStateChange: setPeState,
@@ -524,7 +568,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     const order = medicPeState.blockOrder?.filter(k => keys.includes(k)) ?? []
     return [...order, ...keys.filter(k => !order.includes(k))]
   }, [medicPeState])
-  const { screens: medicPePaneScreens, reorder: reorderMedicPe } = usePEPaneScreens({
+  const { screens: medicPePaneScreens, reorder: reorderMedicPe, toggleSystem: toggleMedicPeSystem } = usePEPaneScreens({
     peState: medicPeState,
     selectedBlockKeys: medicPeKeys,
     onPeStateChange: handleEditMedicPe,
@@ -540,7 +584,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         selectedBlockKeys={medicPeKeys}
         items={medicPeState.items}
         vitals={medicPeState.vitals}
-        onOpenSelector={() => setPaneScreen({ key: 'm-s-pe' })}
+        onToggleSystem={toggleMedicPeSystem}
         onOpenBlock={(blockKey) => setPaneScreen({ key: 'm-s-pe-block', params: { blockKey } })}
         onOpenVitals={() => setPaneScreen({ key: 'm-s-pe-vitals' })}
         onReorder={reorderMedicPe}
@@ -556,7 +600,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     selectedBlockKeys,
     items: peState?.items ?? {},
     vitals: peState?.vitals ?? {},
-    onOpenSelector: () => setPaneScreen({ key: 's-pe' }),
+    onToggleSystem: togglePeSystem,
     onOpenBlock: (blockKey: string) => setPaneScreen({ key: 's-pe-block', params: { blockKey } }),
     onOpenVitals: () => setPaneScreen({ key: 's-pe-vitals' }),
     onReorder: reorderPe,
@@ -578,6 +622,9 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       provider={providerPeOpen || providerPeStarted
         ? { content: <PEBody {...providerPeProps} />, author: providerSignature || undefined }
         : null}
+      action={providerPeOpen || providerPeStarted
+        ? <PESectionMenu selectedBlockKeys={selectedBlockKeys} onToggleSystem={togglePeSystem} onOpenFreeText={providerPeProps.onOpenFreeText} />
+        : undefined}
     />
   ) : (
     <PECenter {...providerPeProps} />
@@ -618,6 +665,27 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     keyPrefix: 'm-',
   })
 
+  const providerAlgorithmEdit = useMemo(() => ({
+    symptomCode: providerAlgo?.symptomCode ?? '',
+    algorithmOptions: providerAlgo?.algorithmOptions ?? [],
+    cardStates: providerAlgo?.cardStates ?? [],
+    disposition: providerAlgo?.disposition ?? null,
+    onChange: (next: { symptomCode: string; algorithmOptions: AlgorithmOptions[]; cardStates: CardState[]; disposition?: dispositionType | null }) => {
+      setProviderAlgo(next.algorithmOptions.length
+        ? { symptomCode: next.symptomCode, algorithmOptions: next.algorithmOptions, cardStates: next.cardStates, disposition: next.disposition ?? null }
+        : null)
+    },
+  }), [providerAlgo])
+
+  const { screens: providerAlgorithmScreens } = useAlgorithmPaneScreens({
+    edit: providerAlgorithmEdit,
+    onClose: closePane,
+    onRemove: (nav: StackNav) => {
+      setProviderAlgo(null)
+      if (nav.depth > 1) nav.pop(); else closePane()
+    },
+  })
+
   const medicAvailableDdx = useMemo(
     () => availableDdxFor(medicAlgorithmEdit.algorithmOptions, medicAlgorithmEdit.cardStates, medicAlgorithmEdit.disposition),
     [medicAlgorithmEdit],
@@ -642,6 +710,21 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     />
   )
 
+  const providerAssessmentNode = providerAlgo && providerAlgo.algorithmOptions.length > 0 ? (
+    <MedicAssessmentBody
+      algorithmTitle={providerAlgorithmSymptom ? `${providerAlgorithmSymptom.icon}: ${providerAlgorithmSymptom.text}` : 'Algorithm'}
+      hasAlgorithm
+      disposition={providerAlgo.disposition}
+      ddx={[]}
+      narrative={assessmentNote}
+      onOpenAlgorithm={() => setPaneScreen({ key: 's-algo' })}
+      onOpenNarrative={() => openSection('assessment')}
+    />
+  ) : null
+
+  const hasAlgorithm = !!providerAlgo?.algorithmOptions.length
+    || !!importedMedicNote?.medicAlgorithmOptions.length
+
   const providerPartStarted: Record<MedicField, boolean> = {
     hpi: !!hpiNote.trim(),
     pe: providerPeStarted,
@@ -652,7 +735,6 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
   const addProviderPart = useCallback((field: MedicField) => {
     if (field === 'pe') {
       setProviderPeOpen(true)
-      setPaneScreen({ key: 's-pe' })
       return
     }
     setPaneScreen({ key: field === 'plan' ? 's-plan' : `s-${field}` })
@@ -694,6 +776,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     ...withProviderAdd(medicPePaneScreens, 'pe'),
     ...withProviderAdd(medicPlanPaneScreens, 'plan'),
     ...medicAlgorithmScreens,
+    ...providerAlgorithmScreens,
     'm-s-ddx': ddxPaneScreen(
       {
         available: medicAvailableDdx,
@@ -748,6 +831,11 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     's-assessment': {
       title: 'Assessment',
       headerActions: doneHeaderAction,
+      footer: (_p: unknown, nav: StackNav) => hasAlgorithm ? undefined : (
+        <FooterPill side="left">
+          <ActionButton icon={GitBranch} label="ADTMC" onClick={() => nav.push('s-algo-pick')} />
+        </FooterPill>
+      ),
       render: () => <TextSectionEditor value={assessmentNote} onChange={setAssessmentNote} placeholder="Clinical assessment, diagnosis, differential..." />,
     },
     'm-edit': {
@@ -864,6 +952,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
       onOpenMedic={openMedic}
       peSection={peSection}
       medicAssessmentNode={medicAssessmentNode}
+      providerAssessmentNode={providerAssessmentNode}
       providerSignature={providerSignature}
       chiefComplaint={chiefComplaint}
       hpiNote={hpiNote}
@@ -930,7 +1019,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
               closeOnEsc={false}
               zIndex={40}
             >
-              <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
+              <StackBodyPad>{paneStack.body('')}</StackBodyPad>
             </PaneCard>
           </div>
         ) : (
@@ -949,7 +1038,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         {isMobile && <AddFab dock="pinned" icon={ChevronRight} label="Next" onClick={goToOutput} />}
         {isMobile && paneStack.hasScreen && (
           <StackSheet stack={paneStack} isOpen={paneOpen && !outputOpen} onClose={closePane} maxHeight={80}>
-            <div className="px-4 py-3 overflow-x-hidden">{paneStack.body('')}</div>
+            {paneStack.body('')}
           </StackSheet>
         )}
 

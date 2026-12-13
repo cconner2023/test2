@@ -1,11 +1,3 @@
-/**
- * Domain-specific inputs — NOT generic primitives. These carry medical / property
- * domain semantics (blood pressure, unit identification code, vehicle fuel level),
- * so they live in Components/ rather than Components/primitives/. Extracted from the
- * former FormInputs.tsx during the primitives-boundary migration (2026-07-05).
- * Generic inputs (TextInput, PickerInput, DatePickerInput, …) live in
- * @/Components/primitives/FormInputs.
- */
 import { useState, type KeyboardEvent } from 'react'
 
 export const BloodPressureInput = ({
@@ -77,9 +69,7 @@ export const BloodPressureInput = ({
   )
 }
 
-/* ── 6-char pin inputs (UIC, BRN) — one input over outlined cells ── */
 
-/** Per-cell accepted class. Drives the filter and (when uniform) the iOS keyboard. */
 type PinSlot = 'alnum' | 'alpha' | 'digit'
 
 const SLOT_TEST: Record<PinSlot, RegExp> = {
@@ -88,7 +78,6 @@ const SLOT_TEST: Record<PinSlot, RegExp> = {
   digit: /^[0-9]$/,
 }
 
-/** Keep each typed/pasted char only if it fits the slot it would land in. */
 function fitSlots(raw: string, slots: PinSlot[]): string {
   let out = ''
   for (const ch of raw.toUpperCase()) {
@@ -98,12 +87,6 @@ function fitSlots(raw: string, slots: PinSlot[]): string {
   return out
 }
 
-/**
- * A single native input (transparent, stretched over the row) drives a row of
- * outlined display cells. No per-cell inputs means no focus hopping: typing,
- * backspace, paste and autofill are all native, and the next cell lights up as
- * the active one.
- */
 function CodePinInput({ slots, value, base, onChange, spread, label, placeholder, autoFocus, onComplete }: {
   slots: PinSlot[]
   value: string
@@ -113,7 +96,6 @@ function CodePinInput({ slots, value, base, onChange, spread, label, placeholder
   label?: string
   placeholder: string
   autoFocus?: boolean
-  /** Fired on Enter once every cell is filled. */
   onComplete?: () => void
 }) {
   const n = slots.length
@@ -159,9 +141,6 @@ function CodePinInput({ slots, value, base, onChange, spread, label, placeholder
             onKeyDown={handleKeyDown}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            // Hidden by colour, not opacity-0: iOS skips the keyboard scroll-to-reveal
-            // for a transparent focused field, which left the row under the keyboard
-            // in bottom sheets.
             className="absolute inset-0 w-full h-full text-transparent caret-transparent bg-transparent selection:bg-transparent border-0 focus:outline-none text-base cursor-text"
           />
         </div>
@@ -171,7 +150,6 @@ function CodePinInput({ slots, value, base, onChange, spread, label, placeholder
 }
 
 const UIC_SLOTS: PinSlot[] = ['alnum', 'alnum', 'alnum', 'alnum', 'alnum', 'alnum']
-/** BRN: two letters then four digits (AB1234). */
 const BRN_SLOTS: PinSlot[] = ['alpha', 'alpha', 'digit', 'digit', 'digit', 'digit']
 export const BRN_PATTERN = /^[A-Z]{2}[0-9]{4}$/
 
@@ -192,7 +170,6 @@ export function BrnPinInput({ value, base, onChange, spread, label, placeholder 
   return <CodePinInput slots={BRN_SLOTS} value={value} base={base} onChange={onChange} spread={spread} label={label} placeholder={placeholder} autoFocus={autoFocus} onComplete={onComplete} />
 }
 
-/* ── MGRS grid input (map search, MEDEVAC LINE 1 readback) ── */
 
 const GZD_SLOTS: PinSlot[] = ['alnum', 'alnum', 'alnum']
 const SQUARE_SLOTS: PinSlot[] = ['alpha', 'alpha']
@@ -261,13 +238,7 @@ export function MgrsGridInput({ value, onChange, onComplete }: {
   )
 }
 
-/* ── Fuel Meter (vehicle fuel-level intake) ── */
 
-/**
- * FuelMeter — a fuel-gauge intake: E ▮▮▮▯▯ F. Ten tappable segments set the level
- * in increments of 10 (10–100%); the "E" cap sets empty (0). null = not yet read.
- * Shared by the PMCS intake (PmcsSheet) and the PMCS record edit form (RecordPreview).
- */
 export function FuelMeter({ value, onChange }: { value: number | null; onChange: (v: number) => void }) {
   const segments = Array.from({ length: 10 }, (_, i) => (i + 1) * 10)
   return (

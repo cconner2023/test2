@@ -1,11 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../stores/useAuthStore'
 
-/**
- * Thin wrapper around the Zustand auth store.
- * Uses useShallow for a single subscription with shallow equality,
- * so consumers only re-render when a selected field actually changes.
- */
 export function useAuth() {
   return useAuthStore(useShallow((s) => ({
     user: s.user,

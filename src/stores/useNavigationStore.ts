@@ -1,6 +1,3 @@
-/**
- * Zustand store for navigation and UI drawer state replaces the useState + useCallback + stateRef pattern from useNavigation with Zustand's get()/set(), eliminating stale closure and enabling direct store access outside React.
- */
 
 import { create } from 'zustand'
 import type { catDataTypes, subCatDataTypes, SearchResultType, GuidelineType, MapPlaceRequest } from '../Types/CatTypes'
@@ -16,36 +13,20 @@ import type { ImportPreview } from '../Hooks/useNoteImport'
 
 type ViewState = 'main' | 'subcategory' | 'questions'
 
-/** Prefill for a deep-linked new calendar event (e.g. from a detected date in a message). */
 export interface CalendarPrefill {
-    /** Seed the event title. */
     title?: string
-    /** Local datetime string "YYYY-MM-DDTHH:mm" to seed start_time. */
     startISO?: string
-    /** Seed the event category (e.g. 'training' when scheduling an algorithm). */
     category?: EventCategory
-    /** Tag the event with an ADTMC algorithm id (e.g. "A-1") for encounter rollups. */
     encounterAlgorithmId?: string
-    /** Pre-assign the event to these user ids (e.g. the soldier a supervisor is scheduling for). */
     assignedTo?: string[]
-    /** STP task id for a supervisor task-assignment — the calendar SAVE creates the
-     *  linked training assignment row(s) (one per assignee) so both platforms route
-     *  the same "assign task" flow through the real calendar compose. */
     trainingItemId?: string
-    /** Seed the event description / assignment notes. */
     notes?: string
 }
 
-/** Where to send the user back to after a deep-linked calendar event is saved
- *  or cancelled — e.g. the chat message whose detected date opened the form. */
 export interface CalendarReturn {
-    /** Peer id (1:1) or group id. */
     conversationId: string
-    /** True when conversationId is a group id. */
     isGroup: boolean
-    /** Display name for the conversation header on reopen. */
     peerName?: string | null
-    /** Message to scroll back to once the conversation reopens. */
     messageId: string
 }
 
@@ -55,7 +36,6 @@ export interface WriteNoteData {
     cardStates: CardState[];
     selectedSymptom: { icon: string; text: string };
     initialPage?: number;
-    /** Reopened My Notes entry — seeds the editor; re-save overwrites this id. */
     restore?: RestoredNote;
 }
 
@@ -88,14 +68,11 @@ export interface AlgorithmNoteDraft {
     logged?: boolean;
 }
 
-/** Decrypted payload the Provider drawer re-imports: a reopened My Notes entry
- *  (savedNoteId set, so a re-save overwrites it) or an Edit in Provider hand-off. */
 export interface ProviderRestore {
     savedNoteId?: string;
     payload: string;
 }
 
-/** Fields preserved across all drawer toggles (not in CLOSE_ALL_DRAWERS). */
 const PRESERVED_FIELDS = (s: NavigationState) => ({
     viewState: s.viewState,
     selectedCategory: s.selectedCategory,
@@ -108,7 +85,6 @@ const PRESERVED_FIELDS = (s: NavigationState) => ({
     writeNoteData: s.writeNoteData,
 });
 
-/** Shared partial for closing all drawers. */
 const CLOSE_ALL_DRAWERS = {
     showSettings: false,
     showKnowledgeBase: false,
@@ -161,15 +137,12 @@ interface NavigationState {
     selectedCategory: catDataTypes | null
     selectedSymptom: subCatDataTypes | null
     selectedGuideline: { type: GuidelineType; id: number; symptomId: number } | null
-    /** Explicit carousel panel position — set directly by navigation actions,
-     *  not derived reactively. 0 = categories, 1 = subcategories, 2 = symptom info (desktop). */
     columnAPanel: number
     isMenuOpen: boolean
     drawerSeq: number
     showSettings: boolean
     isSearchExpanded: boolean
     isImportExpanded: boolean
-    /** Decoded note shown in the app-level ImportedNoteDrawer (barcode import or chat decode). */
     importPreview: ImportPreview | null
     showSymptomInfo: boolean
     showKnowledgeBase: boolean
@@ -196,13 +169,12 @@ interface NavigationState {
     showLoRaDrawer: boolean
     showTC3Drawer: boolean
     showTrackingBoardDrawer: boolean
-    /** BRN to open once the Tracking Board drawer is up (edit = straight into Edit). */
     trackingDrawerEntry: { id: string } | null
-    /** Open the Tracking Board drawer straight into the check-in form. */
     trackingDrawerCheckIn: boolean
     showMapOverlayDrawer: boolean
     mapOverlayDrawerOverlayId: string | null
     mapOverlayDrawerFeatureId: string | null
+    mapOverlayDrawerSeq: number
     showCalendarDrawer: boolean
     calendarDrawerEventId: string | null
     calendarDrawerEventEditMode: boolean
@@ -215,26 +187,19 @@ interface NavigationState {
     trainingMemberId: string | null
     messagesInitialLens: 'chat' | 'calls' | null
     showProviderDrawer: boolean
-    /** Consumed once by ProviderDrawer on open, then cleared. */
     providerRestore: ProviderRestore | null
     showUserGuideDrawer: boolean
-    /** Deep-link target: a section/subsection id the guide should scroll to on open. */
     userGuideDrawerSectionId: string | null
     isMobile: boolean
 }
 
 interface NavigationActions {
-    /** Set up media query listener. Returns cleanup function. */
     init: () => () => void
 
-    // Navigation
     handleNavigation: (result: SearchResultType) => void
     handleBackClick: () => void
-    /** Jump straight to an algorithm by its id (the subCat `icon`), e.g. from a
-     *  "Screen X if present" disposition redirect. No-op if id isn't in catData. */
     navigateToAlgorithm: (algorithmId: string) => void
 
-    // UI toggles / setters
     toggleMenu: () => void
     closeMenu: () => void
     setShowSettings: (show: boolean) => void
@@ -257,11 +222,8 @@ interface NavigationActions {
     clearMessagesInitialMessageId: () => void
     setShowPropertyDrawer: (show: boolean, itemId?: string | null) => void
     clearPropertyDrawerItemId: () => void
-    /** Open the property drawer and deep-link the canvas to a zone (search). */
     openPropertyZone: (zoneId: string) => void
-    /** Open the property drawer straight to the Custody / DA 2062 tab (search). */
     openPropertyCustody: () => void
-    /** Open the property drawer straight to the Shortages report (mission overview). */
     openPropertyShortages: () => void
     clearPropertyDeepLink: () => void
     setShowLoRaDrawer: (show: boolean) => void
@@ -280,8 +242,6 @@ interface NavigationActions {
     requestNewCalendarEvent: (prefill?: CalendarPrefill, returnTo?: CalendarReturn) => void
     clearPendingCalendarAction: () => void
     clearCalendarPrefill: () => void
-    /** After a deep-linked event is saved/cancelled, reopen the originating
-     *  conversation scrolled to its message. No-op when no return target. */
     returnFromCalendar: () => void
     setShowAdminDrawer: (show: boolean) => void
     openAdminTarget: (target: AdminDrawerTarget) => void
@@ -293,9 +253,7 @@ interface NavigationActions {
     setShowProviderDrawer: (show: boolean) => void
     openProviderNote: (restore: ProviderRestore) => void
     clearProviderRestore: () => void
-    /** Open the User Guide drawer, optionally deep-linked to a section/subsection id. */
     setShowUserGuideDrawer: (show: boolean, sectionId?: string | null) => void
-    /** Set the deep-link target only — for a host that already has the guide open. */
     clearUserGuideSection: () => void
     openWriteNote: (data: WriteNoteData) => void
     closeWriteNote: () => void
@@ -309,7 +267,6 @@ export type AdminDrawerTarget = { kind: 'user' | 'clinic' | 'location'; id: stri
 export type NavigationStore = NavigationState & NavigationActions
 
 export const useNavigationStore = create<NavigationStore>()((set, get) => ({
-    // ── Initial State ────────────────────────────────────────
     viewState: 'main',
     selectedCategory: null,
     selectedSymptom: null,
@@ -351,6 +308,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
     showMapOverlayDrawer: false,
     mapOverlayDrawerOverlayId: null,
     mapOverlayDrawerFeatureId: null,
+    mapOverlayDrawerSeq: 0,
     showCalendarDrawer: false,
     calendarDrawerEventId: null,
     calendarDrawerEventEditMode: false,
@@ -370,7 +328,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         ? window.matchMedia('(max-width: 767px)').matches
         : false,
 
-    // ── Init ─────────────────────────────────────────────────
     init: () => {
         const mql = window.matchMedia('(max-width: 767px)')
         const handler = (e: MediaQueryListEvent) => {
@@ -383,7 +340,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         return () => mql.removeEventListener('change', handler)
     },
 
-    // ── Navigation ───────────────────────────────────────────
     handleNavigation: (result) => {
         switch (result.type) {
             case 'category': {
@@ -421,7 +377,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
                 break
             }
             case 'training':
-                // Handled by App.tsx — no nav state change
                 break
             case 'DDX': {
                 const guidelineCat = result.data?.categoryRef ||
@@ -481,8 +436,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         })
     },
 
-    // Back Button — reads current state via get() to avoid stale closures.
-    // Priority: guideline → symptom → category → no-op
     handleBackClick: () => {
         const s = get()
         if (s.selectedGuideline) {
@@ -500,7 +453,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         }
     },
 
-    // ── UI Toggles / Setters ─────────────────────────────────
     toggleMenu: () => set((s) => ({ isMenuOpen: !s.isMenuOpen })),
     closeMenu: () => set({ isMenuOpen: false }),
 
@@ -673,6 +625,7 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         showMapOverlayDrawer: show,
         mapOverlayDrawerOverlayId: show ? (overlayId ?? null) : null,
         mapOverlayDrawerFeatureId: show ? (featureId ?? null) : null,
+        mapOverlayDrawerSeq: show ? s.mapOverlayDrawerSeq + 1 : s.mapOverlayDrawerSeq,
     })),
 
     setShowCalendarDrawer: (show, initialDate) => set((s) => ({
@@ -790,7 +743,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
 
     closeWriteNote: () => {
         set({ isWriteNoteVisible: false })
-        // Clear data after close animation completes (300ms animation + 50ms buffer)
         setTimeout(() => {
             const s = useNavigationStore.getState()
             if (!s.isWriteNoteVisible) {
@@ -833,7 +785,6 @@ useNavigationStore.subscribe((s, prev) => {
 
 
 
-// ── Selectors ────────────────────────────────────────────────
 
 export const selectShowQuestionCard = (s: NavigationState) =>
     s.selectedSymptom !== null && s.viewState === 'questions'

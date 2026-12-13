@@ -1,4 +1,3 @@
-// Hooks/useDD1380Export.ts — Export a TC3 card as a filled DD Form 1380 PDF
 import { useCallback } from 'react';
 import type { DD1380ExportParams } from '../Utilities/DD1380Export';
 import { usePdfExport } from './usePdfExport';

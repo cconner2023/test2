@@ -4,10 +4,8 @@ import { GESTURE_THRESHOLDS } from '../Utilities/GestureUtils'
 import type { CSSProperties } from 'react'
 import { DRAWER_TIMING } from '../Utilities/constants'
 
-/** Expanded NavRail width (desktop). */
 export const MENU_NAV_WIDTH = 280
 
-/** Mobile reveal: the card keeps under a quarter of the screen. */
 const MOBILE_NAV_FRACTION = 0.62
 const mobileNavWidth = () => Math.round(window.innerWidth * MOBILE_NAV_FRACTION)
 
@@ -15,7 +13,6 @@ const CARD_SCALE = 0.18
 const CARD_RADIUS = 24
 const CARD_EASE = `${DRAWER_TIMING.TRANSITION}ms cubic-bezier(0.32, 0.72, 0, 1)`
 
-/** Mobile content card while the nav is revealed: shrinks toward the nav edge. */
 export function menuCardStyle(p: number, isDragging: boolean): CSSProperties {
   return {
     transform: p > 0 ? `scale(${1 - CARD_SCALE * p})` : undefined,
@@ -28,15 +25,10 @@ export function menuCardStyle(p: number, isDragging: boolean): CSSProperties {
   }
 }
 
-/** Mobile off-canvas nav. md+ uses NavRail, so pass enabled=false there: the
- *  position stays 0 and every gesture is inert. */
 interface UseMenuSlideOptions {
   enabled: boolean
-  /** Menu open state from navigation store */
   isOpen: boolean
-  /** Called when gesture commits to opening */
   onOpen: () => void
-  /** Called when gesture commits to closing */
   onClose: () => void
 }
 
@@ -51,20 +43,17 @@ export function useMenuSlide({ enabled, isOpen, onOpen, onClose }: UseMenuSlideO
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  // Sync position with external isOpen state (menu item click, CLOSE_ALL_DRAWERS, etc.)
   useEffect(() => {
     if (isDragging) return
     setPosition(enabled && isOpen ? navWidth : 0)
   }, [enabled, isOpen, isDragging, navWidth])
 
-  // Body scroll lock when menu is open
   useEffect(() => {
     if (!enabled || !isOpen) return
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = '' }
   }, [enabled, isOpen])
 
-  // ── Carousel edge-drag integration (open gesture) ──
 
   const onEdgeDrag = useCallback((offset: number) => {
     if (!enabled) return
@@ -87,7 +76,6 @@ export function useMenuSlide({ enabled, isOpen, onOpen, onClose }: UseMenuSlideO
     }
   }, [onOpen, enabled, navWidth])
 
-  // ── Backdrop close gesture (drag left or tap to close) ──
 
   const closeBind = useDrag(
     ({ active, movement: [mx], velocity: [vx], direction: [dx], tap }) => {

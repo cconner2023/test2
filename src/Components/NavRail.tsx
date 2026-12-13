@@ -10,9 +10,6 @@ interface NavRailProps {
   onMenuItemClick: (action: string) => void
 }
 
-/** Desktop (md+) nav. The slot widens in the shell's flex row, pushing the app
- *  card right. Lives outside app-drawer-root so desktop drawers, absolute in
- *  it, open beside the rail instead of over it. */
 export function NavRail({ expanded, onExpand, onClose, onMenuItemClick }: NavRailProps) {
   return (
     <nav

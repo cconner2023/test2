@@ -14,12 +14,6 @@ const LOANS_SELECT = `
         )
       `
 
-// Resolved snapshots + in-flight promises, keyed `${clinicId}::${usersGen}`. The
-// loaned-in roster is read by ~5 mount points (useClinicGroupedMedics in
-// CalendarDrawer/CalendarPanel/MessagesPanel/MessagingOncallSettings + ClinicPanel
-// directly); previously each fired its own profile_clinic_loans join per mount.
-// Loans only change via admin actions, which invalidate('users') → new gen → one
-// shared refetch. Same shape as useClinicConfig.
 const snapshots = new Map<string, ClinicMedic[]>()
 const inflight = new Map<string, Promise<ClinicMedic[]>>()
 
@@ -36,7 +30,6 @@ function fetchLoans(clinicId: string, key: string): Promise<ClinicMedic[]> {
     .then(({ data, error }) => {
       inflight.delete(key)
       if (error) {
-        // Don't cache failures — let the next mount retry instead of pinning [].
         logger.warn('useClinicLoans fetch failed:', error.message)
         return [] as ClinicMedic[]
       }
@@ -59,7 +52,6 @@ function fetchLoans(clinicId: string, key: string): Promise<ClinicMedic[]> {
           isLoanedIn: true,
         }))
       snapshots.set(key, mapped)
-      // Bound the map: drop older generations for this clinic.
       const prefix = `${clinicId}::`
       for (const k of snapshots.keys()) {
         if (k !== key && k.startsWith(prefix)) snapshots.delete(k)
@@ -75,16 +67,6 @@ function fetchLoans(clinicId: string, key: string): Promise<ClinicMedic[]> {
   return p
 }
 
-/**
- * Loaned-in medics for a single clinic. Queries profile_clinic_loans directly
- * so the list is accurate even for soldiers whose oldest loan is at a different
- * clinic (the dual-written profiles.surrogate_clinic_id only points at one).
- *
- * Reads through a shared snapshot cache keyed by (clinicId, `users` generation),
- * de-duped across concurrent mounts — so the ~5 consumers share ONE query.
- * Returns the lightweight ClinicMedic shape so callers can render with the same
- * row components as useClinicMedics.
- */
 export function useClinicLoans(clinicId: string | null) {
   const usersGen = useInvalidation('users')
   const key = clinicId ? `${clinicId}::${usersGen}` : ''

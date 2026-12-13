@@ -9,6 +9,7 @@ import { assembleNote, formatSignature } from '../Utilities/NoteFormatter';
 import { formatHistory } from '../Utilities/noteHistory';
 import { NOTE_HEADERS, algorithmHeader } from '../Utilities/noteHeaders';
 import { medevacFromCompact, medevacToText } from '../lib/reportExport';
+import { deriveMedevacFromTC3 } from '../Utilities/medevacFromTC3';
 import type { MedevacRequest } from '../Types/MedevacTypes';
 
 export interface ImportPreview {
@@ -66,6 +67,7 @@ export const useNoteImport = () => {
                 encodedText: barcodeString,
                 isTC3: true,
                 tc3Card: result.card,
+                medevacReq: deriveMedevacFromTC3(result.card),
             };
         }
 

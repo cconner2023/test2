@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Plus, X, Play, Headset, Info, Settings, MessageSquare } from 'lucide-react'
+import { Plus, X, Play, Headset, Info, MoreHorizontal, MessageSquare, Users } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { ComponentCard } from '@/Components/primitives/ComponentCard'
@@ -245,7 +245,7 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
                 return {
                     type: 'chat-contact',
                     id: hit.key,
-                    icon: '💬',
+                    icon: MessageSquare,
                     text: name,
                     data: { peerId: hit.medic.id, peerName: name, chatSubtitle: hit.subtitle },
                 }
@@ -255,7 +255,7 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
                 return {
                     type: 'chat-group',
                     id: hit.key,
-                    icon: '👥',
+                    icon: Users,
                     text: name,
                     data: { groupId: hit.group.groupId, peerName: name },
                 }
@@ -263,7 +263,7 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
             return {
                 type: 'chat-message',
                 id: hit.key,
-                icon: hit.group ? '👥' : '💬',
+                icon: hit.group ? Users : MessageSquare,
                 text: hit.text,
                 data: {
                     peerId: hit.group ? undefined : hit.medic?.id,
@@ -416,7 +416,7 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
             rightContent: (
                 <HeaderPill>
                     <PillButton icon={Plus} onClick={() => panelRef.current?.openNew()} label="New" />
-                    <HeaderMenuPill items={[{ key: 'settings', label: 'Messaging settings', icon: Settings, onAction: openSettings }]} />
+                    <HeaderMenuPill items={[{ key: 'settings', label: 'Messaging settings', onAction: openSettings }]} />
                     <PillButton icon={X} onClick={handleClose} label="Close" />
                 </HeaderPill>
             ),
@@ -448,7 +448,7 @@ export function MessagesDrawer({ isVisible, onClose, initialPeerId, initialGroup
                 onClose={handleClose}
                 title={isConversationView ? (selectedPeerName ?? 'Messages') : 'Messages'}
                 searchScope="comms"
-                actions={view === 'messages' ? <PillButton icon={Settings} onClick={openSettings} label="Messaging settings" /> : undefined}
+                actions={view === 'messages' ? <PillButton icon={MoreHorizontal} iconSize={18} onClick={openSettings} label="Messaging settings" /> : undefined}
             >
                 <div className="flex-1 min-h-0 relative bg-themewhite" {...contactsSwipeBack}>
                     <div className="h-full overflow-hidden">

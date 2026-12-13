@@ -1,15 +1,3 @@
-/**
- * echelonService — the app-level (non-signal) half of echelon child-cluster
- * visibility.
- *
- *  - fetchChildClinics: direct children of a clinic (one echelon level down) +
- *    live medic_count, via the supervisor_list_child_clinics RPC. Plaintext.
- *  - computeReadinessSummary: the CHILD-side rollup of its OWN clinic into a
- *    de-identified EchelonReadinessSummary, reusing the exact supervisor
- *    computeTeamMetrics math (zero definition drift). This is what the deferred
- *    heartbeat publisher will fan to the parent vault — see the _ideas note
- *    `echelon-readiness-vault-transport.md`. It is NOT yet wired to a trigger.
- */
 
 import { supabase } from './supabase'
 import { loadAuditByClinicDomain } from './auditService'
@@ -35,7 +23,6 @@ export interface ChildClinicRow {
   medic_count: number
 }
 
-/** Direct child clinics of `clinicId` (+ live medic_count). Supervisor-gated RPC. */
 export async function fetchChildClinics(clinicId: string): Promise<ChildClinicRow[]> {
   try {
     const { data, error } = await supabase.rpc('supervisor_list_child_clinics', {
@@ -52,7 +39,6 @@ export async function fetchChildClinics(clinicId: string): Promise<ChildClinicRo
   }
 }
 
-/** Map a get_location_medics row to the ClinicMedic shape computeTeamMetrics needs. */
 function mapMedicRow(p: {
   id: string; first_name: string; last_name: string; middle_initial: string;
   rank: string; credential: string; avatar_id: string | null;
@@ -77,15 +63,6 @@ function mapMedicRow(p: {
   }
 }
 
-/**
- * Compute this clinic's de-identified readiness summary from its OWN decrypted
- * data (roster + audit_log training fold), mirroring useSupervisorData →
- * computeTeamMetrics. Returns null when the clinic has no assigned medics (the
- * "no active users, cannot compute" case) or the roster read fails.
- *
- * Runs outside React (intended caller: the activity-heartbeat publisher), so it
- * fetches directly rather than through the hooks.
- */
 export async function computeReadinessSummary(
   clinicId: string,
   parentClinicId: string,
@@ -96,22 +73,16 @@ export async function computeReadinessSummary(
       logger.warn('computeReadinessSummary roster fetch failed:', error.message)
       return null
     }
-    // The child computes ONLY its own clinic — filter the union roster down.
     const medics: ClinicMedic[] = ((rpcData as Parameters<typeof mapMedicRow>[0][] | null) ?? [])
       .filter((p) => p.clinic_id === clinicId || p.surrogate_clinic_id === clinicId)
       .map(mapMedicRow)
     if (medics.length === 0) return null
 
     const rawEvents = await loadAuditByClinicDomain(clinicId, 'training')
-    // Fold once for readiness; count encounters from the SAME raw events (the
-    // fold collapses repeat reads, so it can't give occurrence totals). The
-    // counted set is void-filtered — what a parent echelon is published must
-    // not include records this clinic has since deleted.
     const folded = foldTrainingState(rawEvents)
     const trainingEvents = liveTrainingEvents(rawEvents)
-    const encounters_today = rollupEncounterReads(trainingEvents).totalToday
-    // Per-soldier algorithm run counts off the same raw events, for the runs
-    // component of algorithm completion. Counted once, then sliced per medic.
+    const rosterIds = new Set(medics.map((med) => med.id))
+    const encounters_today = rollupEncounterReads(trainingEvents, rosterIds).totalToday
     const runCountsByUser = new Map<string, Map<string, number>>()
     for (const med of medics) runCountsByUser.set(med.id, countAlgorithmRuns(trainingEvents, med.id))
     const runCountsFor = (userId: string) =>
@@ -123,25 +94,17 @@ export async function computeReadinessSummary(
       return { failedTests }
     }
 
-    // Folded ONCE and handed to both consumers. A matrix row is per-soldier and
-    // scope-independent, so the cluster rollup, the category rows and each
-    // soldier's areas are three readings of one computation — they cannot
-    // disagree with each other or with the child's own Training pane.
     const matrix = buildCompetencyMatrix(medics, folded, testableTaskMap, runCountsFor)
     const m = computeTeamMetrics(medics, folded, testableTaskMap, overdueItems, runCountsFor, matrix)
     const coverage_gap_count = m.subjectAreaGaps.filter((g) => g.coveragePercent < 100).length
 
-    // The category roster the parent will render. `tasks` is the per-soldier
-    // denominator; buildIctlCategoryRows' total is that times the headcount.
     const categories = buildIctlCategoryRows(matrix, testableTaskMap).map((r) => ({
       area: r.areaName,
       tasks: testableTaskMap.get(r.areaName)?.length ?? 0,
       passed: r.passed,
     }))
 
-    // Cluster-wide, unattributed — the per-soldier split is not published, so a
-    // child soldier's pane shows their categories and no graph.
-    const activity = rollupTrainingActivity(trainingEvents, null).map((w) => ({
+    const activity = rollupTrainingActivity(trainingEvents, rosterIds).map((w) => ({
       start: w.start,
       evaluated: w.evaluated,
       ran: w.ran,
@@ -161,9 +124,6 @@ export async function computeReadinessSummary(
       coverage_gap_count,
       medic_count: m.totalMedics,
       encounters_today,
-      // Attributed per-soldier rows — see the ⚠️ note on EchelonReadinessSummary.
-      // Straight off the same computeTeamMetrics run the rollup came from, so a
-      // child row and the child's own rail can never disagree.
       soldiers: m.soldierReadiness.map((s) => ({
         user_id: s.soldierId,
         readiness_pct: s.readinessPercent,

@@ -1,16 +1,11 @@
-// Utilities/bodyRegionMap.ts
-// Maps SVG body diagram coordinates to anatomical regions and treatment suggestions.
-// Coordinates are percentages (0-100) within the combined 600x512 SVG viewBox.
 
 import type { BodyRegion, TreatmentCategory, InjuryType } from '../Types/TC3Types'
 import { regionAtPoint, regionCenterPct } from '../Components/TC3/tc3FigureGeometry'
 
-/** Map a click position (% coords within combined viewBox) to an anatomical body region. */
 export function getBodyRegion(x: number, y: number): BodyRegion | '' {
     return regionAtPoint(x, y)
 }
 
-/** Return treatment categories relevant to a body region (soft suggestion — superset). */
 export function getSuggestedTreatments(region: BodyRegion | ''): TreatmentCategory[] {
     if (!region) return ['hemostatic', 'other']
 
@@ -29,13 +24,6 @@ export function getSuggestedTreatments(region: BodyRegion | ''): TreatmentCatego
     return ['hemostatic', 'other']
 }
 
-/**
- * Hard-scope the treatment options a body-pin should OFFER, by region × injury type.
- * Unlike getSuggestedTreatments (a soft superset for sort order), this is the actual
- * allow-list rendered in the marker popover — a head laceration never offers a
- * tourniquet or needle decomp. Returns the four UI-selectable MARCH categories.
- * When the region is unknown ('') we can't scope safely, so allow all.
- */
 export function getValidTreatments(
     region: BodyRegion | '',
     injuries: InjuryType[] = [],
@@ -51,12 +39,10 @@ export function getValidTreatments(
     const isJunctional = region.startsWith('shoulder') || region.startsWith('pelvis')
         || region === 'genitalia'
 
-    // Tourniquet only makes sense on a limb (extremity hemorrhage / amputation).
     const allowed = new Set<TreatmentCategory>(['hemostatic'])
     if (isExtremity || isJunctional) allowed.add('tourniquet')
     if (isThorax) { allowed.add('chestSeal'); allowed.add('needleDecomp') }
 
-    // Burns are dressed, not tourniqueted — drop TQ for an isolated burn.
     if (injuries.length > 0 && injuries.every(i => i === 'burn')) allowed.delete('tourniquet')
 
     return ['tourniquet', 'hemostatic', 'chestSeal', 'needleDecomp'].filter(t =>
@@ -108,13 +94,11 @@ const REGION_LABELS: Record<string, string> = {
     'foot-right-back': 'R Foot (Back)',
 }
 
-/** Human-readable label for a body region. */
 export function getRegionLabel(region: BodyRegion | ''): string {
     if (!region) return ''
     return REGION_LABELS[region] ?? region
 }
 
-/** Center coordinates (x%, y%) of a body region on the figure. */
 export function getRegionCenter(region: BodyRegion | ''): { x: number; y: number } | null {
     return regionCenterPct(region)
 }

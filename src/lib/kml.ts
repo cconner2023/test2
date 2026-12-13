@@ -1,26 +1,9 @@
-/**
- * KML 2.2 parser + serializer for Beacon OverlayFeatures.
- *
- * Mappings:
- *   <Placemark><Point>          ↔ type='waypoint'
- *   <Placemark><LineString>     ↔ type='route'
- *   <Placemark><Polygon>        ↔ type='area' (outer LinearRing only)
- *
- * KML colors are AABBGGRR (alpha + reverse-RGB hex). We translate to/from
- * `#RRGGBB` hex on the boundary. CSS-var color tokens (the in-memory default
- * shape: `var(--color-themeblue2)`) cannot be expressed in KML, so on export
- * we resolve them to a fallback hex; on import a parsed hex flows in as-is.
- *
- * Round-trip preservation: id and waypoint glyph live in <ExtendedData>
- * under the `beacon:` prefix.
- */
 
 import type { OverlayFeature, FeatureType, WaypointType } from '../Types/MapOverlayTypes'
 import { DEFAULT_FEATURE_STYLE } from '../Types/MapOverlayTypes'
 
 const FALLBACK_HEX = '#3b82f6'
 
-// ─────────────────────────── PARSE ───────────────────────────
 
 export interface ParseResult {
   features: OverlayFeature[]
@@ -100,7 +83,6 @@ export function parseKML(xml: string, overlayId: string): ParseResult {
       const outer = polygon.getElementsByTagName('outerBoundaryIs')[0]
       const ring = outer?.getElementsByTagName('LinearRing')[0]
       const pts = parseCoordinates(textChild(ring ?? null, 'coordinates'))
-      // KML rings repeat the first point at the end — drop it for our area model.
       if (pts.length >= 2) {
         const [fLat, fLng] = pts[0]
         const [lLat, lLng] = pts[pts.length - 1]
@@ -129,7 +111,6 @@ export function parseKML(xml: string, overlayId: string): ParseResult {
   return { features, suggestedName }
 }
 
-// ─────────────────────────── SERIALIZE ───────────────────────────
 
 export function serializeKML(features: OverlayFeature[], overlayName: string): string {
   const out: string[] = []
@@ -138,8 +119,6 @@ export function serializeKML(features: OverlayFeature[], overlayName: string): s
   out.push('<Document>')
   out.push(`  <name>${esc(overlayName)}</name>`)
 
-  // One inline Style per feature (simpler than de-duping a style table for
-  // an export that's rarely re-edited externally).
   for (const f of features) {
     const styleId = `s_${f.id.replace(/[^a-zA-Z0-9]/g, '')}`
     out.push(`  <Style id="${styleId}">`)
@@ -180,7 +159,6 @@ export function serializeKML(features: OverlayFeature[], overlayName: string): s
   return out.join('\n')
 }
 
-// ─────────────────────────── HELPERS ───────────────────────────
 
 function firstChild(el: Element, tag: string): Element | null {
   return Array.from(el.children).find(c => c.localName === tag) ?? null
@@ -199,7 +177,6 @@ function parseCoordinates(text: string | null): [number, number][] {
     .map(s => s.trim())
     .filter(Boolean)
     .map(triplet => {
-      // KML order: lon,lat[,alt]
       const [lng, lat] = triplet.split(',').map(parseFloat)
       return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] as [number, number] : null
     })
@@ -236,7 +213,6 @@ function resolveStyleColor(placemark: Element, styles: Map<string, string>): str
     const found = styles.get(ref.slice(1))
     if (found) return found
   }
-  // Inline <Style>
   const inline = firstChild(placemark, 'Style')
   if (inline) {
     const c = textChild(firstChild(inline, 'LineStyle'), 'color') ?? textChild(firstChild(inline, 'IconStyle'), 'color')
@@ -248,7 +224,6 @@ function resolveStyleColor(placemark: Element, styles: Map<string, string>): str
 function kmlColorToHex(kml: string): string {
   const c = kml.replace(/^#/, '').padStart(8, '0').toLowerCase()
   if (!/^[0-9a-f]{8}$/.test(c)) return FALLBACK_HEX
-  // KML: AABBGGRR → #RRGGBB
   const r = c.slice(6, 8)
   const g = c.slice(4, 6)
   const b = c.slice(2, 4)
@@ -268,11 +243,6 @@ function kmlColorWithAlpha(kmlColor: string, alpha: number): string {
   return `${alpha.toString(16).padStart(2, '0')}${kmlColor.slice(2)}`
 }
 
-/**
- * KML can't express CSS variables. When an in-memory feature still carries a
- * `var(--…)` color token (theme-aware default), substitute a stable hex.
- * Pre-existing #rrggbb / rgba colors flow through unchanged.
- */
 function resolveExportableHex(color: string): string {
   if (color.startsWith('#') && color.length === 7) return color
   if (color.startsWith('var(') && typeof window !== 'undefined') {
@@ -283,7 +253,6 @@ function resolveExportableHex(color: string): string {
           .getPropertyValue(match[1].trim())
           .trim()
         if (resolved.startsWith('#') && resolved.length === 7) return resolved
-        // rgb(r, g, b) — convert
         const m = resolved.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)
         if (m) {
           const r = parseInt(m[1]).toString(16).padStart(2, '0')
@@ -292,7 +261,7 @@ function resolveExportableHex(color: string): string {
           return `#${r}${g}${b}`
         }
       }
-    } catch { /* fall through to fallback */ }
+    } catch { }
   }
   return FALLBACK_HEX
 }

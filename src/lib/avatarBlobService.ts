@@ -1,21 +1,3 @@
-/**
- * Custom profile-photo persistence service.
- *
- * A user's custom avatar is operational, non-PHI imagery that ANY authenticated
- * viewer may render (rosters, chat headers, contact lists), so it can't ride the
- * per-recipient Signal key path. The 160px JPEG is encrypted with a random per-object
- * AES key and stored on R2 p/; profiles.avatar_ref = {store:'r2', k, ak, mime} carries
- * the key, so roster reads ship ~150 bytes instead of the image. avatar_id stays the
- * selector: 'custom' means "render the avatar ref".
- *
- * Legacy rows hold the image inline on profiles.avatar_blob, encrypted with the
- * app-wide barcode key. They still decrypt; the owner's next sign-in re-uploads to R2
- * (useProfileAvatar) and nulls avatar_blob, and the RPCs stop returning avatar_blob as
- * soon as avatar_ref is set.
- *
- * Not security-critical (no src/lib/signal/* involvement beyond the shared
- * attachmentService upload/download).
- */
 
 import { supabase } from './supabase'
 import { getBarcodeKey } from './cryptoService'
@@ -28,23 +10,16 @@ import type { Json } from '../Types/database.types.generated'
 
 const logger = createLogger('AvatarBlob')
 
-/** Decrypted data-URL cache keyed by the ciphertext (`enc`) string, so repeated
- *  renders of the same avatar never re-decrypt. Also keyed `user:<id>` for the
- *  signed-in user, whose plaintext data URL is already in hand (no decrypt). */
 const urlCache = new Map<string, string>()
 
-/** Synchronously read a cached decrypted data URL, or null. */
 export function getCachedAvatarUrl(cacheKey: string): string | null {
   return urlCache.get(cacheKey) ?? null
 }
 
-/** Seed the cache with an already-known plaintext data URL (the signed-in user
- *  holds their own image locally — no need to decrypt it back). */
 export function seedAvatarCache(cacheKey: string, dataUrl: string): void {
   urlCache.set(cacheKey, dataUrl)
 }
 
-/** Split a `data:<mime>;base64,<payload>` URL into its parts. */
 function parseDataUrl(dataUrl: string): { mime: string; bytes: Uint8Array } | null {
   const match = /^data:([^;]+);base64,(.*)$/.exec(dataUrl)
   if (!match) return null
@@ -55,7 +30,6 @@ function dataUrlToBlob(parsed: { mime: string; bytes: Uint8Array }): Blob {
   return new Blob([parsed.bytes as BlobPart], { type: parsed.mime })
 }
 
-/** Cache key for a stored avatar: the R2 object key, or the legacy ciphertext. */
 export function avatarCacheKey(blob: AvatarBlob): string {
   return blob.store === 'r2' ? blob.k : blob.enc
 }
@@ -66,10 +40,6 @@ async function currentAvatarKey(userId: string): Promise<string | null> {
   return ref?.store === 'r2' ? ref.k : null
 }
 
-/** Upload the signed-in user's custom photo to R2 and flip avatar_id to 'custom'.
- *  `dataUrl` is the downscaled JPEG data URL from resizeImage(). The previous R2
- *  object is deleted after the row points at the new one; if that delete fails the
- *  nightly orphan sweep collects it. Returns false when offline or the write fails. */
 export async function saveOwnAvatarBlob(dataUrl: string): Promise<boolean> {
   try {
     const parsed = parseDataUrl(dataUrl)
@@ -109,8 +79,6 @@ export async function saveOwnAvatarBlob(dataUrl: string): Promise<boolean> {
   }
 }
 
-/** Clear the signed-in user's custom photo (R2 object and both columns). The avatar_id
- *  reset is handled by the caller (useProfileAvatar.clearCustomImage falls back to 'initials'). */
 export async function clearOwnAvatarBlob(): Promise<boolean> {
   try {
     const { data: auth } = await supabase.auth.getUser()
@@ -134,9 +102,6 @@ export async function clearOwnAvatarBlob(): Promise<boolean> {
   }
 }
 
-/** Decrypt an avatar (R2 ref or legacy inline blob) into a renderable data URL,
- *  memoized by object key / ciphertext. R2 bytes also sit in the ciphertext IDB cache,
- *  so a seen avatar renders offline. Returns null on any failure. */
 export async function decryptAvatarToUrl(blob: AvatarBlob): Promise<string | null> {
   const cacheKey = avatarCacheKey(blob)
   const cached = urlCache.get(cacheKey)

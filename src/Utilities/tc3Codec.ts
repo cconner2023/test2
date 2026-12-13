@@ -1,6 +1,3 @@
-// Utilities/tc3Codec.ts
-// Compact encoding/decoding for TC3 Card barcode — mirrors noteParser pattern.
-// Encoded string starts with "TC3|" prefix so the decoder knows the path.
 
 import { compressText, decompressText } from './textCodec'
 import type {
@@ -18,7 +15,6 @@ const CODE_KIND: Record<string, MarkerKind> = {
   i: 'injury', t: 'treatment', a: 'intervention', m: 'med', f: 'fluid', b: 'blood',
 }
 
-/** Pin fields every kind carries — only its own are populated. */
 function blankPin(x: number, y: number, bodyRegion: BodyRegion | '', dateTime: string): TC3Marker {
   return {
     id: crypto.randomUUID(), x, y, bodyRegion,
@@ -30,25 +26,20 @@ function blankPin(x: number, y: number, bodyRegion: BodyRegion | '', dateTime: s
   }
 }
 
-// ── Encoding ──────────────────────────────────────────────────
 
-/** Encode a TC3Card into a compact pipe-delimited string with TC3| prefix. */
 export function encodeTC3Card(card: TC3Card, userId?: string): string {
   const parts: string[] = ['TC3']
 
-  // C: Casualty info (compressed) — now includes sex, service, allergies
   const c = card.casualty
   const casualtyStr = [c.battleRosterNo, c.lastName, c.firstName, c.last4, c.unit, c.dateTimeOfInjury, c.dateTimeOfTreatment, c.sex, c.service, c.allergies, c.ht, c.wt, c.lmp].join('~')
   if (casualtyStr.replace(/~/g, '')) parts.push(`C${compressText(casualtyStr)}`)
 
-  // M: Mechanism types + other
   if (card.mechanism.types.length > 0) {
     let seg = `M${card.mechanism.types.join(',')}`
     if (card.mechanism.otherDescription) seg += `~${compressText(card.mechanism.otherDescription)}`
     parts.push(seg)
   }
 
-  // J: Injuries (id not needed for encoding — positional)
   if (card.injuries.length > 0) {
     const injStrs = card.injuries.map(inj => {
       let s = `${Math.round(inj.x)},${Math.round(inj.y)},${inj.type}`
@@ -72,8 +63,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`J${injStrs.join(';')}`)
   }
 
-  // P: Pins — one placed item each (kind + code). Supersedes the X record, whose
-  // compound markers decode by splitting one pin per item.
   if (card.markers.length > 0) {
     const mStrs = card.markers.map(m => [
       Math.round(m.x),
@@ -98,7 +87,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`P${mStrs.join(';')}`)
   }
 
-  // T: Tourniquets — now includes tqCategory
   if (card.march.massiveHemorrhage.tourniquets.length > 0) {
     const tqStrs = card.march.massiveHemorrhage.tourniquets.map(tq =>
       `${tq.type},${tq.location},${tq.time},${tq.tqCategory}`
@@ -106,7 +94,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`T${tqStrs.join(';')}`)
   }
 
-  // K: Hemostatics / Dressings — now includes dressingType
   if (card.march.massiveHemorrhage.hemostatics.length > 0) {
     const hStrs = card.march.massiveHemorrhage.hemostatics.map(h =>
       `${h.type},${h.location},${h.dressingType}`
@@ -114,8 +101,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`K${hStrs.join(';')}`)
   }
 
-  // A: Airway (bitmask: intact=1, npa=2, cric=4, ett=8, supraglottic=16, chinLift=32)
-  // + airwayType
   {
     const a = card.march.airway
     let mask = 0
@@ -132,7 +117,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     }
   }
 
-  // R: Respiration — now includes chestTube
   {
     const r = card.march.respiration
     const rParts: string[] = []
@@ -143,7 +127,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     if (rParts.length) parts.push(`R${rParts.join(',')}`)
   }
 
-  // V: IV/IO access
   if (card.march.circulation.ivAccess.length > 0) {
     const ivStrs = card.march.circulation.ivAccess.map(iv =>
       `${iv.type},${iv.site},${iv.gauge}`
@@ -151,19 +134,16 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`V${ivStrs.join(';')}`)
   }
 
-  // L: Fluids — now includes route, time
   if (card.march.circulation.fluids.length > 0) {
     const fStrs = card.march.circulation.fluids.map(f => `${f.type},${f.volume},${f.route},${f.time}`)
     parts.push(`L${fStrs.join(';')}`)
   }
 
-  // B: Blood products — now includes route, time
   if (card.march.circulation.bloodProducts.length > 0) {
     const bStrs = card.march.circulation.bloodProducts.map(b => `${b.type},${b.volume},${b.route},${b.time}`)
     parts.push(`B${bStrs.join(';')}`)
   }
 
-  // D: Medications administered — now includes category
   if (card.medications.length > 0) {
     const mStrs = card.medications.map(m =>
       `${m.name},${m.dose},${m.route},${m.time},${m.category}`
@@ -171,7 +151,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`D${compressText(mStrs.join(';'))}`)
   }
 
-  // W: Vitals — pulseLocation + per-set AVPU/GCS (eye, verbal, motor)
   if (card.vitals.length > 0) {
     const vStrs = card.vitals.map(v => {
       const e = v.gcs?.eye ?? ''
@@ -186,12 +165,10 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     parts.push(`E${card.evacuation.priority || '-'}${card.triage ? `~${triageCode(card.triage)}` : ''}`)
   }
 
-  // N: Notes
   if (card.notes.trim()) {
     parts.push(`N${compressText(card.notes.trim())}`)
   }
 
-  // O: Other section
   {
     const o = card.other
     const oParts: string[] = []
@@ -202,7 +179,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     if (oParts.length) parts.push(`O${oParts.join(',')}`)
   }
 
-  // F: First Responder
   {
     const fr = card.firstResponder
     if (fr.lastName || fr.firstName || fr.last4) {
@@ -210,7 +186,6 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
     }
   }
 
-  // I: User ID
   if (userId) {
     parts.push(`I${userId.replace(/-/g, '')}`)
   }
@@ -218,24 +193,20 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
   return parts.join('|')
 }
 
-// ── Decoding ──────────────────────────────────────────────────
 
 export interface ParsedTC3 {
   card: TC3Card
   userId: string | null
 }
 
-/** Detect whether an encoded string is a TC3 card (starts with "TC3|"). */
 export function isTC3Encoding(encoded: string): boolean {
   return encoded.startsWith('TC3|')
 }
 
-/** Parse a TC3-encoded pipe-delimited string back into a TC3Card. */
 export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
   if (!isTC3Encoding(encoded)) return null
 
   const parts = encoded.split('|')
-  // parts[0] === 'TC3'
 
   const card: TC3Card = {
     id: crypto.randomUUID(),
@@ -353,8 +324,6 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
         break
       }
       case 'X': {
-        // Legacy compound markers — one pin per item, stacked up the figure so
-        // the split pins don't land on top of each other.
         const out: TC3Marker[] = []
         for (const str of value.split(';')) {
           const segs = str.split(',')
@@ -549,8 +518,6 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
     }
   }
 
-  // accessId is a local uuid, so it is never encoded — each decoded product
-  // re-binds to the nearest IV/IO on the card instead.
   const lines = card.markers.filter(m => m.kind === 'intervention')
   if (lines.length > 0) {
     card.markers = card.markers.map(m => {
@@ -561,7 +528,6 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
     })
   }
 
-  // Auto-migrate legacy injuries/procedures → pins
   if (card.markers.length === 0 && (card.injuries.length > 0 || (card as any).procedures?.length > 0)) {
     const fallbackDT = card.casualty.dateTimeOfTreatment || new Date().toISOString().slice(0, 16)
     for (const inj of card.injuries) {
@@ -585,7 +551,6 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
   return { card, userId }
 }
 
-// ── Side encoding helpers ─────────────────────────────────────
 
 function encodeSide(side: NeedleDecompSide): string {
   switch (side) {

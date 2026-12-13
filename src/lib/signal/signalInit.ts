@@ -1,13 +1,3 @@
-/**
- * Signal Protocol key initialization — called on sign-in.
- *
- * Idempotent: if keys already exist they are reused. Generates
- * missing keys and uploads the public bundle to Supabase.
- * Registers the local device with role classification (primary/linked/provisional).
- *
- * Fire-and-forget, non-fatal on failure — same pattern as
- * prefetchBarcodeKey() in cryptoService.ts.
- */
 
 import { createLogger } from '../../Utilities/Logger'
 import { isPWA } from '../supabase'
@@ -27,20 +17,14 @@ const logger = createLogger('SignalInit')
 
 export interface SignalInitResult {
   deviceId: string
-  /**
-   * null = registration did not confirm a role (network/RPC failure). The role
-   * is UNKNOWN, not provisional — callers must not downgrade on null. See the
-   * fallback logic in initSignalBundle.
-   */
   role: DeviceRole | null
   hasPrimary: boolean
 }
 
 const DEVICE_ROLE_KEY = 'adtmc_device_role'
 
-/** Cache the last server-confirmed role so a flaky re-init can't fabricate a downgrade. */
 function persistDeviceRole(role: DeviceRole): void {
-  try { localStorage.setItem(DEVICE_ROLE_KEY, role) } catch { /* ignore */ }
+  try { localStorage.setItem(DEVICE_ROLE_KEY, role) } catch { }
 }
 
 function loadPersistedDeviceRole(): DeviceRole | null {
@@ -50,12 +34,10 @@ function loadPersistedDeviceRole(): DeviceRole | null {
   } catch { return null }
 }
 
-/** Clear the cached role on sign-out so a different user on this browser can't inherit it. */
 export function clearPersistedDeviceRole(): void {
-  try { localStorage.removeItem(DEVICE_ROLE_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(DEVICE_ROLE_KEY) } catch { }
 }
 
-/** Check whether a signed pre-key has exceeded its rotation period. */
 function isSignedPreKeyExpired(createdAt: string): boolean {
   const ageMs = Date.now() - new Date(createdAt).getTime()
   const maxAgeMs = SIGNAL.SIGNED_PREKEY_ROTATION_DAYS * 24 * 60 * 60 * 1000
@@ -75,33 +57,15 @@ async function retryUpload(bundle: NonNullable<Awaited<ReturnType<typeof assembl
   return false
 }
 
-/**
- * Initialize Signal Protocol key material and upload bundle.
- *
- * Steps:
- * 1. Ensure local identity exists (no-op if already generated)
- * 2. In parallel:
- *    a. Register device with role classification (primary/linked/provisional)
- *    b. Prepare key material (signed pre-key + one-time pre-keys)
- * 3. Fire-and-forget stale device cleanup (30 min threshold)
- * 4. Assemble public key bundle (needs identity + keys from 2b)
- * 5. Upload bundle with retry (up to 3 attempts, exponential backoff)
- * 6. Return { deviceId, role, hasPrimary }
- */
 export async function initSignalBundle(userId: string): Promise<SignalInitResult | null> {
   logger.info('Initializing Signal key bundle')
 
-  // 1. Identity — everything depends on this
   const identity = await ensureLocalIdentity()
 
-  // 2. Parallel: device registration + key material preparation
   const [regOutcome] = await Promise.all([
-    // 2a. Register device with role
     (async () => {
       let regResult = await registerDeviceWithRole(identity.deviceId, getDeviceLabel(), isPWA)
 
-      // If registration was rejected (e.g., another device is already primary),
-      // retry as a non-primary device so we still get registered in user_devices.
       if (regResult.ok && !regResult.data.registered && isPWA) {
         logger.info('Primary registration rejected — retrying as linked device')
         regResult = await registerDeviceWithRole(identity.deviceId, getDeviceLabel(), false)
@@ -115,7 +79,6 @@ export async function initSignalBundle(userId: string): Promise<SignalInitResult
       return regResult
     })(),
 
-    // 2b. Key material preparation
     (async () => {
       const existingSpk = await loadLatestSignedPreKey()
       if (!existingSpk || isSignedPreKeyExpired(existingSpk.createdAt)) {
@@ -136,11 +99,6 @@ export async function initSignalBundle(userId: string): Promise<SignalInitResult
     })(),
   ])
 
-  // Registration CONFIRMED a role → trust it (including a genuine 'provisional').
-  // Registration FAILED (network/RPC error on flaky service) → role is UNKNOWN.
-  // Falling back to 'provisional' here is what makes the provisional install modal
-  // false-fire when a real primary device has bad cell service. Instead preserve
-  // the last server-confirmed role; return null only if we've never confirmed one.
   let role: DeviceRole | null
   let hasPrimary: boolean
   if (regOutcome.ok && regOutcome.data.role) {
@@ -153,17 +111,14 @@ export async function initSignalBundle(userId: string): Promise<SignalInitResult
     logger.warn(`Device registration unconfirmed — preserving last-known role=${role ?? 'unknown'} (no provisional downgrade)`)
   }
 
-  // 3. Fire-and-forget stale device cleanup on every login
   cleanupStaleDevices(30).catch(() => {})
 
-  // 4. Assemble bundle (needs identity + keys from step 2b)
   const bundle = await assemblePublicKeyBundle(userId, identity.deviceId)
   if (!bundle) {
     logger.warn('Could not assemble bundle — skipping upload')
     return { deviceId: identity.deviceId, role, hasPrimary }
   }
 
-  // 5. Upload with retry (3 attempts, exponential backoff)
   const uploaded = await retryUpload(bundle)
   if (!uploaded) {
     logger.warn('Bundle upload failed after all retry attempts')

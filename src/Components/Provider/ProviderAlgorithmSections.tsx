@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, GitBranch, RotateCcw, Type } from 'lucide-react';
+import { Check, GitBranch, Trash2, Type } from 'lucide-react';
 import { ListItemRow } from '@/Components/primitives/ListItemRow';
 import { SearchInput } from '@/Components/primitives/SearchInput';
 import { PillButton } from '@/Components/primitives/HeaderPill';
@@ -23,7 +23,7 @@ export interface AlgorithmEdit {
     algorithmOptions: AlgorithmOptions[];
     cardStates: CardState[];
     disposition: dispositionType | null;
-    onChange: (next: { symptomCode: string; algorithmOptions: AlgorithmOptions[]; cardStates: CardState[] }) => void;
+    onChange: (next: { symptomCode: string; algorithmOptions: AlgorithmOptions[]; cardStates: CardState[]; disposition?: dispositionType | null }) => void;
 }
 
 interface AlgorithmChoice { code: string; icon: string; text: string }
@@ -61,29 +61,22 @@ function DispositionBadge({ disposition }: { disposition: dispositionType }) {
     );
 }
 
-interface WalkApi { reset: () => void }
-
-function AlgorithmWalk({ edit, apiRef }: { edit: AlgorithmEdit; apiRef: { current: WalkApi | null } }) {
+function AlgorithmWalk({ edit }: { edit: AlgorithmEdit }) {
     const { symptomCode, algorithmOptions, cardStates: seed, disposition: seedDisposition, onChange } = edit;
     const {
         cardStates, currentDisposition, handleAnswer, handleQuestionOption,
-        getVisibleCards, resetAlgorithm, setScreenerResults, setActionStatus,
+        getVisibleCards, setScreenerResults, setActionStatus,
     } = useAlgorithm(algorithmOptions, seed, seedDisposition);
     const [screenerCard, setScreenerCard] = useState<number | null>(null);
 
     const changeRef = useRef(onChange);
     changeRef.current = onChange;
 
-    useEffect(() => {
-        apiRef.current = { reset: resetAlgorithm };
-        return () => { apiRef.current = null; };
-    }, [apiRef, resetAlgorithm]);
-
     const seeded = useRef(false);
     useEffect(() => {
         if (!seeded.current) { seeded.current = true; return; }
-        changeRef.current({ symptomCode, algorithmOptions, cardStates });
-    }, [cardStates, symptomCode, algorithmOptions]);
+        changeRef.current({ symptomCode, algorithmOptions, cardStates, disposition: currentDisposition });
+    }, [cardStates, symptomCode, algorithmOptions, currentDisposition]);
 
     const visibleCards = getVisibleCards();
     const traceNodes = traceNodesFor(algorithmOptions, visibleCards, currentDisposition);
@@ -234,14 +227,14 @@ export function MedicAssessmentBody({
     );
 }
 
-export function useAlgorithmPaneScreens({ edit, onClose, keyPrefix = '' }: {
+export function useAlgorithmPaneScreens({ edit, onClose, onRemove, keyPrefix = '' }: {
     edit: AlgorithmEdit;
     onClose: () => void;
+    onRemove?: (nav: StackNav) => void;
     keyPrefix?: string;
 }): { screens: Record<string, StackScreen> } {
     const WALK_KEY = `${keyPrefix}s-algo`;
     const PICK_KEY = `${keyPrefix}s-algo-pick`;
-    const apiRef = useRef<WalkApi | null>(null);
 
     const title = useMemo(() => {
         const choice = algorithmChoices().find(c => c.code === edit.symptomCode);
@@ -251,14 +244,15 @@ export function useAlgorithmPaneScreens({ edit, onClose, keyPrefix = '' }: {
     const screens: Record<string, StackScreen> = {
         [WALK_KEY]: {
             title,
-            onBack: (nav: StackNav) => nav.push(PICK_KEY),
             headerActions: <PillButton icon={Check} iconSize={18} accent="success" onClick={onClose} label="Done" />,
-            footer: (
+            footer: (_p: unknown, nav: StackNav) => (
                 <FooterPill side="left">
-                    <ActionButton icon={RotateCcw} label="Reset" onClick={() => apiRef.current?.reset()} />
+                    {onRemove
+                        ? <ActionButton icon={Trash2} label="Remove algorithm" variant="danger" onClick={() => onRemove(nav)} />
+                        : <ActionButton icon={GitBranch} label="Change algorithm" onClick={() => nav.push(PICK_KEY)} />}
                 </FooterPill>
             ),
-            render: () => <AlgorithmWalk key={edit.symptomCode} edit={edit} apiRef={apiRef} />,
+            render: () => <AlgorithmWalk key={edit.symptomCode} edit={edit} />,
         },
         [PICK_KEY]: {
             title: 'Change Algorithm',
@@ -266,11 +260,12 @@ export function useAlgorithmPaneScreens({ edit, onClose, keyPrefix = '' }: {
                 <AlgorithmPicker
                     currentCode={edit.symptomCode}
                     onPick={(choice) => {
+                        const fresh = !edit.symptomCode || edit.algorithmOptions.length === 0;
                         if (choice.code !== edit.symptomCode) {
                             const options = AlgorithmData.find(a => a.id === choice.icon)?.options ?? [];
-                            edit.onChange({ symptomCode: choice.code, algorithmOptions: options, cardStates: [] });
+                            edit.onChange({ symptomCode: choice.code, algorithmOptions: options, cardStates: [], disposition: null });
                         }
-                        nav.pop();
+                        if (fresh) nav.replace(WALK_KEY); else nav.pop();
                     }}
                 />
             ),

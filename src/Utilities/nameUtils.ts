@@ -4,7 +4,6 @@ export function getInitials(firstName?: string | null, lastName?: string | null)
   return ((firstName?.charAt(0) ?? '') + (lastName?.charAt(0) ?? '')).toUpperCase() || '?'
 }
 
-/** Display name: "Rank Last, F." → "Last" → firstName → "Unknown". */
 export function getDisplayName(medic: ClinicMedic): string {
   const parts: string[] = []
   if (medic.rank) parts.push(medic.rank)

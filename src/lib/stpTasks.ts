@@ -15,11 +15,6 @@ export interface StpTaskRow extends TaskRow {
     option: subjectAreaArrayOptions
 }
 
-/**
- * Flatten all skill levels into a single list grouped by category.
- * De-duplicates by task ID within a category (keeps lowest skill level).
- * Sorted by (1) category order, (2) skill level, (3) title alphabetically.
- */
 export function buildStpTasksByCategory(): Map<string, StpTaskRow[]> {
     const seen = new Map<string, Set<string>>()
     const grouped = new Map<string, StpTaskRow[]>()

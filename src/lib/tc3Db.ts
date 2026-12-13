@@ -3,11 +3,6 @@ import { encryptString, decryptString } from './secureStorage'
 import type { DBSchema } from 'idb'
 import type { TC3Card, TC3QueueEntry } from '../Types/TC3Types'
 
-// Casualty cards hold name, last-4, allergies, injuries and meds, so each row is
-// stored as an AES-GCM blob under the device key (secureStorage.encryptString). Only
-// the key path (card id) and the queue sort key stay in the clear. Rows written
-// before this were plain TC3Card / TC3QueueEntry objects; they still load (no `enc`)
-// and are re-sealed on their next save.
 interface SealedCard { id: string; enc: string }
 interface SealedQueueEntry { card: { id: string }; queuedAt: string; enc: string }
 
@@ -40,7 +35,6 @@ const { getDb } = createIdbSingleton<TC3DB>('beacon-tc3', 3, {
   },
 })
 
-// ── Active card ───────────────────────────────────────────────────────────
 
 async function openCard(row: SealedCard | TC3Card): Promise<TC3Card> {
   return 'enc' in row ? JSON.parse(await decryptString(row.enc)) as TC3Card : row
@@ -65,7 +59,6 @@ export async function clearActiveCard(): Promise<void> {
   await tx.done
 }
 
-// ── Queue ─────────────────────────────────────────────────────────────────
 
 export async function saveQueueEntry(entry: TC3QueueEntry): Promise<void> {
   const db = await getDb()
@@ -83,7 +76,7 @@ export async function loadQueue(): Promise<TC3QueueEntry[]> {
   for (const row of all.reverse()) {
     try {
       out.push('enc' in row ? JSON.parse(await decryptString(row.enc)) as TC3QueueEntry : row)
-    } catch { /* unreadable under the current device key: drop */ }
+    } catch { }
   }
   return out
 }

@@ -8,53 +8,21 @@ import { useOverlay } from '../../Hooks/useOverlay'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
+import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
 
-/**
- * PaneCard — the desktop lifted card floated over a split panel's main pane
- * (rail + main pane + card). It positions itself `absolute top-3 right-3
- * bottom-3`, so render it inside the main pane's `relative` box (or any
- * `relative` box whose right edge is the main pane's). The main pane never
- * shifts or pads to make room; instead the user drags the card by its header
- * (anywhere but a control) to uncover what's beneath. Headerless cards
- * (`header={false}`) aren't draggable.
- *
- * Enters and exits through `surface-motion` (drops in from above, lifts out on
- * close). Title, header actions and body are held through the exit, so callers
- * can null their state on close and the card still leaves with its content.
- *
- * Header = PaneHeader: optional back / eyebrow / leading, the title, then
- * `rightContent` (caller pills) and the close pill with `actions` folded in
- * (the Sheet prop names, so PaneSurface maps 1:1).
- *
- * PaneSurface is the adaptive wrapper: this card on desktop, a fit Sheet on
- * mobile. Use PaneCard directly only when mobile needs a different surface.
- *
- * Never hand-roll the `absolute top-3 right-3 w-[360px]` box: a card is a
- * PaneCard, and a non-card occupant of the same slot (a morph portal target)
- * is a PaneSlot.
- */
 export type PaneSide = 'left' | 'right'
 
 interface PaneSlotProps {
     children?: ReactNode
-    /** Edge the slot hangs from. Default right. */
     side?: PaneSide
-    /** Px from that edge. Default 12 (Map clears its rail with 252). */
     inset?: number
-    /** Slot width in px. Default 360. */
     width?: number
-    /** Default 50. Lower it under a host's popovers (Calendar's view options). */
     zIndex?: number
-    /** display:none, still mounted (forms keep state under a covering card). */
     hidden?: boolean
-    /** Extra px down from the slot's top edge: the cascade step for a card
-     *  layered over another. Default 0. */
     offsetY?: number
 }
 
-/** PaneSlot — the positioned box a PaneCard floats in, over the main pane's
- *  `relative` box. Pointer-transparent; the occupant opts back in. */
 export function PaneSlot({ children, side = 'right', inset = 12, width = 360, zIndex = 50, hidden, offsetY = 0 }: PaneSlotProps) {
     return (
         <div
@@ -71,60 +39,29 @@ export interface PaneCardProps extends Omit<PaneSlotProps, 'children'> {
     onClose: () => void
     title: string
     children: ReactNode
-    /** Above the title (a breadcrumb trail). */
     eyebrow?: ReactNode
-    /** Below the title, same caption treatment as the eyebrow. */
     subtitle?: ReactNode
     onBack?: () => void
     leading?: ReactNode
-    /** Header-right cluster, before the close pill (pass your own HeaderPill). */
     rightContent?: ReactNode
-    /** PillButtons folded INSIDE the close pill (Save, Check in …). */
     actions?: ReactNode
-    /** Hide the close pill (the caller's rightContent carries its own). */
     hideClose?: boolean
-    /** Dialog label when `title` is empty or absent from the header. Default title. */
     ariaLabel?: string
-    /** LoadingOverlay over the card while a write runs. */
     loading?: boolean
-    /** Body fills the card height and owns its own scroll (a chat thread). */
     fill?: boolean
-    /** Body is a flex-1 column that owns its header / scroller; the card keeps
-     *  content height (TC3 editors, Calendar's dispatch detail). */
     selfScroll?: boolean
-    /** `false` drops the header row: the body renders its own. `title` still
-     *  labels the dialog. */
     header?: false
-    /** Pinned below the body (a screen's footer pills). */
     footer?: ReactNode
-    /** Stay mounted while closed (hidden), for a host that portals into the
-     *  body and needs the target to outlive a close. */
     keepMounted?: boolean
-    /** A nested `PaneSurface` / `PaneStack` cascades OVER this card instead of
-     *  taking its slot: this card stays, and the nested card hangs `CASCADE_STEP`
-     *  off its hanging edge and starts below its header row, so the host's title
-     *  and one edge stay visible. For a pane that reads as a main content window,
-     *  not a step (WriteNotePage's note). Default: the nested view takes the slot. */
     cascadeNested?: boolean
-    /** Esc closes the card (desktop layered Esc). Default true; turn off when the
-     *  host runs its own useEscBackout (drill-back, dirty guard). */
     closeOnEsc?: boolean
-    /** Temporary hover hint (the nav rail's): pinned at a viewport point (left
-     *  edge, vertical centre) instead of the slot, and inert, so no drag, close
-     *  pill or Esc. Held through the exit like the rest of the content. */
     anchor?: { x: number; y: number }
-    /** With `anchor`: the hint takes pointer input (a hover card with actions).
-     *  Pair with useSafeTriangle so the pointer can travel onto it. */
     interactive?: boolean
-    /** With `anchor`: ref on the pinned wrapper, for hover-intent geometry. */
     anchorRef?: Ref<HTMLDivElement>
 }
 
 const DRAG_IGNORE = 'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'
 
-/** Header drag offset for a PaneCard. Clamped to the slot's offsetParent (the
- *  main pane) so the card can't be lost off-screen; reset on close and on
- *  window resize, since a stale offset can strand the card outside a resized pane. */
 function usePaneDrag(mounted: boolean) {
     const boxRef = useRef<HTMLDivElement>(null)
     const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -139,9 +76,6 @@ function usePaneDrag(mounted: boolean) {
     }, [])
 
     const onPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-        // Portaled descendants (a header ellipsis's AnchoredMenu catcher) bubble here
-        // through the React tree; capturing + preventDefault on them swallows their
-        // mousedown, so click-out never closes the menu. Only DOM-contained presses drag.
         if (!e.currentTarget.contains(e.target as Node)) return
         if (e.button !== 0 || (e.target as Element).closest(DRAG_IGNORE)) return
         const box = boxRef.current
@@ -154,26 +88,25 @@ function usePaneDrag(mounted: boolean) {
             minX: offset.x + p.left - r.left, maxX: offset.x + p.right - r.right,
             minY: offset.y + p.top - r.top, maxY: offset.y + p.bottom - r.bottom,
         }
-        e.currentTarget.setPointerCapture(e.pointerId)
         e.preventDefault()
         setDragging(true)
-    }, [offset])
-
-    const onPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-        const d = drag.current
-        if (!d) return
-        setOffset({
-            x: Math.min(d.maxX, Math.max(d.minX, d.ox + e.clientX - d.px)),
-            y: Math.min(d.maxY, Math.max(d.minY, d.oy + e.clientY - d.py)),
+        beginPointerDrag(e, {
+            onMove: (x, y) => {
+                const d = drag.current
+                if (!d) return
+                setOffset({
+                    x: Math.min(d.maxX, Math.max(d.minX, d.ox + x - d.px)),
+                    y: Math.min(d.maxY, Math.max(d.minY, d.oy + y - d.py)),
+                })
+            },
+            onEnd: () => { drag.current = null; setDragging(false) },
         })
-    }, [])
-
-    const onPointerUp = useCallback(() => { drag.current = null; setDragging(false) }, [])
+    }, [offset])
 
     return {
         boxRef,
         style: offset.x || offset.y ? { transform: `translate(${offset.x}px, ${offset.y}px)` } : undefined,
-        handle: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
+        handle: { onPointerDown },
         dragging,
     }
 }
@@ -200,8 +133,6 @@ export function PaneCard({
     side, inset, width, zIndex, hidden, offsetY, cascadeNested,
 }: PaneCardProps) {
     const card = useOverlay(isOpen)
-    // Every mode-dependent slot is held, so a card whose host flips mode on close
-    // (a headerless detail → none) leaves in the shape it had.
     const shown = useHeldWhileOpen<Held>(isOpen, { title, children, eyebrow, subtitle, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
     const hint = shown.anchor
     const outerHost = usePaneHost()
@@ -286,8 +217,6 @@ export function PaneCard({
     return (
         <>
         <PaneSlot side={side} inset={inset} width={width} zIndex={zIndex} offsetY={offsetY} hidden={isHidden || !card.mounted}>
-            {/* The drag offset lives on this wrapper, not the card: the card's
-                transform belongs to surface-motion and would fight it. */}
             <div ref={drag.boxRef} style={drag.style} className={`flex flex-col min-h-0 ${fill ? 'h-full' : 'max-h-full'}`}>
                 {surface}
             </div>
@@ -310,25 +239,15 @@ export function PaneCard({
 
 const CLOSED_FALLBACK = { isOpen: false, onClose: () => {}, title: '', children: null }
 
-/** Horizontal cascade offset of a nested card over its host card, px. */
 export const CASCADE_STEP = 24
 
-interface PaneSurfaceProps extends Omit<PaneCardProps, 'selfScroll' | 'header' | 'footer' | 'keepMounted' | 'leading' | 'hideClose'> {
-    /** Mobile Sheet cap, % of dvh. Default 80. */
+interface PaneSurfaceProps extends Omit<PaneCardProps, 'selfScroll' | 'header' | 'keepMounted' | 'leading' | 'hideClose'> {
     maxHeight?: number
     minHeight?: number
-    /** Mobile Sheet z-index. Default 1200. */
     zIndex?: number
-    /** Desktop PaneCard z-index. Default 50; raise it for an app-level card that
-     *  must clear the desktop drawers (z-60 / z-[65]). */
     desktopZIndex?: number
 }
 
-/**
- * PaneSurface — the adaptive record / form / settings surface for split panels:
- * a PaneCard on desktop, a fit Sheet on mobile, from one set of props. Content
- * is held through the exit on both.
- */
 export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZIndex, ...card }: PaneSurfaceProps) {
     const isMobile = useIsMobile()
     const host = usePaneHost()
@@ -359,6 +278,7 @@ export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZ
             ) : undefined}
             rightContent={shown.rightContent}
             actions={card.loading ? undefined : shown.actions}
+            footer={card.loading ? undefined : shown.footer}
         >
             {shown.children}
         </Sheet>
@@ -374,6 +294,7 @@ function PaneSurfacePublisher({ host, card }: { host: PaneHost; card: Omit<PaneS
         onBack: card.onBack,
         rightContent: card.rightContent,
         actions: card.loading ? undefined : card.actions,
+        footer: card.loading ? undefined : card.footer,
         loading: card.loading,
         onClose: card.onClose,
         body: card.children,

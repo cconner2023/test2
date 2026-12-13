@@ -5,8 +5,6 @@ import {
   CalendarPlus, Send, Pencil, QrCode,
 } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { RowMoreButton } from '@/Components/primitives/ListItemRow'
@@ -177,6 +175,11 @@ export function IntakeLineCard({
   const closeEdit = useCallback(() => { if (!busy) { setEditOpen(false); setFormError(null) } }, [busy])
   const closeRotatePassphrase = useCallback(() => { if (!busy) { setRotatePassphraseOpen(false); setFormError(null) } }, [busy])
 
+  const fillRotate = useCallback(() => {
+    const p = generatePassphrase()
+    setRotPass1(p); setRotPass2(p); setFormError(null)
+  }, [])
+
   const editScreens: Record<string, StackScreen> = {
     edit: {
       title: 'Edit',
@@ -184,21 +187,19 @@ export function IntakeLineCard({
         <PillButton icon={Check} label="Save" accent="success" onClick={onEditConfirm} />
       ) : undefined,
       render: () => (
-        <div className="pb-2">
-          <div className="px-3 pt-2">
-            <PageSectionHeader>Name</PageSectionHeader>
-            <TextInput
-              value={draftName}
-              onChange={setDraftName}
-              placeholder="SD phone"
-              ariaLabel="Line name"
-            />
-          </div>
+        <div>
+          <PageSectionHeader>Name</PageSectionHeader>
+          <TextInput
+            value={draftName}
+            onChange={setDraftName}
+            placeholder="SD phone"
+            ariaLabel="Line name"
+          />
 
-          <div className="px-3 pt-4">
+          <div className="mt-4">
             <PageSectionHeader>Channels</PageSectionHeader>
           </div>
-          <div className="mx-3 rounded-xl bg-themewhite2 overflow-hidden">
+          <div className="rounded-xl bg-themewhite2 overflow-hidden">
             <SettingsToggleRow
               icon={CalendarPlus}
               label="Event requests"
@@ -255,19 +256,21 @@ export function IntakeLineCard({
             />
           </div>
 
-          <div className="px-3 pt-4">
+          <div className="mt-4">
             <PageSectionHeader>Routing</PageSectionHeader>
           </div>
-          <IntakeLineScopeEditor
-            initial={{
-              scopeMode: line.scope_mode,
-              subClusters: line.scope_sub_clusters,
-              members: line.scope_members,
-            }}
-            subClusters={subClusters}
-            onChange={(next) => { draftScope.current = next }}
-          />
-          {formError && <p className="text-[10pt] text-themeredred px-4 pb-2">{formError}</p>}
+          <div className="-mx-3">
+            <IntakeLineScopeEditor
+              initial={{
+                scopeMode: line.scope_mode,
+                subClusters: line.scope_sub_clusters,
+                members: line.scope_members,
+              }}
+              subClusters={subClusters}
+              onChange={(next) => { draftScope.current = next }}
+            />
+          </div>
+          {formError && <p className="text-[10pt] text-themeredred pt-2">{formError}</p>}
         </div>
       ),
     },
@@ -277,7 +280,7 @@ export function IntakeLineCard({
     view: {
       title: line.name,
       render: () => (
-        <div className="px-3 pt-2 pb-4 flex flex-col items-center gap-3">
+        <div className="pt-2 pb-4 flex flex-col items-center gap-3">
           <div className="bg-white rounded-xl p-2">
             <canvas ref={qrSetter} className="w-48 h-48 rounded" />
           </div>
@@ -322,38 +325,33 @@ export function IntakeLineCard({
   const rotateScreens: Record<string, StackScreen> = {
     rotate: {
       title: 'Rotate passphrase',
-      footer: (
-        <FooterPill>
-          <ActionButton
-            icon={Dices}
-            label="Random"
-            onClick={() => {
-              const p = generatePassphrase()
-              setRotPass1(p); setRotPass2(p); setFormError(null)
-            }}
-          />
-        </FooterPill>
-      ),
       headerActions: !busy ? (
         <PillButton icon={Check} label="Rotate" accent="success" onClick={onRotatePassphraseConfirm} />
       ) : undefined,
       render: () => (
-        <div className="px-3 py-2 space-y-2">
-          <TextInput
-            label="Passphrase"
-            value={rotPass1}
-            onChange={setRotPass1}
-            placeholder="New passphrase"
-            hint={rotPass1.length > 0 ? validatePasswordComplexity(rotPass1) : null}
-          />
-          <TextInput
-            label="Confirm"
-            value={rotPass2}
-            onChange={setRotPass2}
-            placeholder="Confirm new passphrase"
-            hint={rotPass2.length > 0 && rotPass1 !== rotPass2 ? 'Passphrases do not match' : null}
-          />
-          {formError && <p className="text-[10pt] text-themeredred px-1">{formError}</p>}
+        <div>
+          <PageSectionHeader
+            action={<PillButton icon={Dices} label="Random" compact onClick={fillRotate} />}
+          >
+            Passphrase
+          </PageSectionHeader>
+          <div className="space-y-2">
+            <TextInput
+              value={rotPass1}
+              onChange={setRotPass1}
+              placeholder="New passphrase"
+              ariaLabel="Passphrase"
+              hint={rotPass1.length > 0 ? validatePasswordComplexity(rotPass1) : null}
+            />
+            <TextInput
+              label="Confirm"
+              value={rotPass2}
+              onChange={setRotPass2}
+              placeholder="Confirm new passphrase"
+              hint={rotPass2.length > 0 && rotPass1 !== rotPass2 ? 'Passphrases do not match' : null}
+            />
+          </div>
+          {formError && <p className="text-[10pt] text-themeredred pt-2">{formError}</p>}
         </div>
       ),
     },

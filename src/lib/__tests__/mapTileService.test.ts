@@ -72,7 +72,7 @@ describe('getTileFromCache — legacy key fallback', () => {
   })
 
   it('falls back to legacy key when new shape is missing AND source is osm', async () => {
-    mockGet.mockResolvedValueOnce(undefined) // new shape miss
+    mockGet.mockResolvedValueOnce(undefined)
     mockGet.mockResolvedValueOnce({ data: new Blob(['legacy']) })
     const blob = await getTileFromCache('overlayA', 13, 1, 2, 'osm')
     expect(blob).not.toBeNull()
@@ -89,8 +89,6 @@ describe('getTileFromCache — legacy key fallback', () => {
 
 describe('countTilesForBbox', () => {
   it('uses the source\'s cacheZoom range', () => {
-    // OSM defaults: cacheZoomMin 8, cacheZoomMax 13 — a tiny bbox should
-    // still produce >= 1 tile per zoom level (6 levels, so >= 6).
     const n = countTilesForBbox([-77.05, 38.89, -77.04, 38.90], 'osm')
     expect(n).toBeGreaterThanOrEqual(6)
   })

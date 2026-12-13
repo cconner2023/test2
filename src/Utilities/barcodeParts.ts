@@ -1,56 +1,20 @@
-/**
- * Multi-symbol Data Matrix — splits one encrypted envelope (IV + ciphertext +
- * GCM tag) across up to 25 symbols so long notes print as a scannable series.
- *
- * Split happens AFTER encryption: a single symbol is meaningless on its own, and
- * the GCM tag authenticates the reassembled envelope — a missing, foreign or
- * corrupted part fails decrypt instead of yielding a garbled note.
- *
- * Every part carries a 7-byte header, so any symbol scanned first reveals the
- * total; scan order is irrelevant and no end marker is needed.
- *
- *   [0] MAGIC — 0xD1 encrypted envelope v1, 0xD2 plaintext (UTF-8) v1
- *   [1..3] set id — envelope: its first 3 bytes (random IV); plaintext: FNV-1a hash
- *   [4] index (0-based)
- *   [5] total (2..25)
- *   [6] CRC-8 of bytes 0..5
- *
- * Single-symbol (legacy) envelopes have no header. Their first byte is random IV,
- * so a legacy symbol can rarely parse as a part — callers probe a direct decrypt
- * of the first part's raw bytes before trusting it (see useBarcodeImport).
- *
- * Plaintext (no encryption key / guest) long payloads split the same way under
- * 0xD2 — a header-less plaintext symbol is printable ASCII, so it never parses.
- *
- * The app-side "enc:" string is never split — copy/paste text stays one string.
- */
 
 export const PART_MAGIC = 0xD1
 export const PART_MAGIC_PLAIN = 0xD2
 export const PART_HEADER_BYTES = 7
-/** Envelopes at or below this print as one legacy (header-less) symbol. */
 export const PART_SINGLE_MAX = 600
-/** Target payload per symbol — mid-size symbols scan far more reliably than 144×144. */
 export const PART_TARGET_BYTES = 500
-/** Largest binary-mode Data Matrix (1555B) minus the header. */
 export const PART_DATA_MAX = 1555 - PART_HEADER_BYTES
-/** Fills the DD689 bottom-half 5×5 grid. */
 export const MAX_PARTS = 25
 
 export interface BarcodePart {
   setId: number
   index: number
   total: number
-  /** Payload is plaintext UTF-8 rather than an encrypted envelope */
   plain: boolean
   data: Uint8Array
 }
 
-/**
- * The payload bytes of a scanned symbol when it was binary-mode — BYTE_SEGMENTS
- * when the reader gave them, else the ISO-8859-1 text. Null for text-mode symbols
- * ("enc:" strings and printable plaintext).
- */
 export function scannedSymbolBytes(text: string, rawBytes?: Uint8Array | null): Uint8Array | null {
   if (rawBytes && rawBytes.length > 0) return rawBytes
   if (!text || text.startsWith('enc:') || /^[\x20-\x7E\r\n]*$/.test(text)) return null
@@ -96,27 +60,17 @@ function splitWithHeader(payload: Uint8Array, magic: number, setId: number): Uin
   return parts
 }
 
-/**
- * Split an encrypted envelope into per-symbol byte payloads.
- * Returns `[envelope]` unchanged (no header) when it fits one legacy symbol.
- * Throws if the envelope exceeds 25 maximum-size symbols.
- */
 export function splitEnvelope(envelope: Uint8Array): Uint8Array[] {
   if (envelope.length <= PART_SINGLE_MAX) return [envelope]
   return splitWithHeader(envelope, PART_MAGIC, (envelope[0] << 16) | (envelope[1] << 8) | envelope[2])
 }
 
-/**
- * Split long plaintext into per-symbol byte payloads (0xD2 parts).
- * Returns null when it fits one legacy text-mode symbol — print it as-is.
- */
 export function splitPlaintext(text: string): Uint8Array[] | null {
   const bytes = new TextEncoder().encode(text)
   if (bytes.length <= PART_SINGLE_MAX) return null
   return splitWithHeader(bytes, PART_MAGIC_PLAIN, fnv24(bytes))
 }
 
-/** Parse a scanned symbol's bytes as a multi-symbol part; null if it isn't one. */
 export function parseBarcodePart(bytes: Uint8Array | null | undefined): BarcodePart | null {
   if (!bytes || bytes.length <= PART_HEADER_BYTES) return null
   if (bytes[0] !== PART_MAGIC && bytes[0] !== PART_MAGIC_PLAIN) return null
@@ -135,14 +89,12 @@ export function parseBarcodePart(bytes: Uint8Array | null | undefined): BarcodeP
 
 export type CollectStatus = 'new' | 'duplicate' | 'other-set'
 
-/** Accumulates parts of one set, in any order. In-memory only. */
 export class BarcodePartCollector {
   private _setId: number | null = null
   private _total = 0
   private _plain = false
   private parts = new Map<number, Uint8Array>()
 
-  /** Adds a part. A part from a different set is rejected ('other-set') — call reset() to switch. */
   add(part: BarcodePart): CollectStatus {
     if (this._setId === null) {
       this._setId = part.setId
@@ -156,18 +108,14 @@ export class BarcodePartCollector {
     return 'new'
   }
 
-  /** Set in progress (null when empty). */
   get setId(): number | null { return this._setId }
   get total(): number { return this._total }
-  /** The set carries plaintext UTF-8 (decode with TextDecoder) rather than an envelope. */
   get plain(): boolean { return this._plain }
   get count(): number { return this.parts.size }
   get isEmpty(): boolean { return this.parts.size === 0 }
   get isComplete(): boolean { return this._total > 0 && this.parts.size === this._total }
-  /** Received indexes, ascending. */
   get received(): number[] { return [...this.parts.keys()].sort((a, b) => a - b) }
 
-  /** Reassembled envelope; throws if incomplete. */
   assemble(): Uint8Array {
     if (!this.isComplete) throw new Error('Barcode set incomplete')
     let len = 0

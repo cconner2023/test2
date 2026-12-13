@@ -23,6 +23,7 @@ export interface IsoAngles {
   sp: number
 }
 
+export const RING_TILT = 0.35
 export const MAX_YAW = (36 * Math.PI) / 180
 export const MAX_PITCH = (56 * Math.PI) / 180
 export const SIN_MAX_PITCH = Math.sin(MAX_PITCH)
@@ -44,6 +45,7 @@ export interface Frame {
   z0: number
   z1: number
   targeted?: boolean
+  fill?: number
 }
 
 export function bandCenter(band: Band): { cx: number; cy: number } {
@@ -109,7 +111,8 @@ export function fitFrame(frame: Frame, t: number, band: Band, size: Size): Cam {
   const bh = Math.max(maxY - minY, 0.001)
   const w = Math.max(band.r - band.l, 1)
   const h = Math.max(band.b - band.t, 1)
-  const fit = Math.min((w * FILL_X) / bw, (h * FILL_Y) / bh)
+  const k = frame.fill ?? 1
+  const fit = Math.min((w * FILL_X * k) / bw, (h * FILL_Y * k) / bh)
   const footprint = rect.w * rect.h * a.cp + Math.abs(z1 - z0) * a.sp * bw
   const areaFit = footprint > 1e-9 ? Math.sqrt((TARGET_AREA * w * h) / footprint) : fit
   const tightFit = Math.min(w / bw, h / bh)

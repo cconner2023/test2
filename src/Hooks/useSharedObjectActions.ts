@@ -1,16 +1,3 @@
-/**
- * Actions for shared-object chat messages (shared_ref deep-links + shared_bundle
- * frozen bundles). Backs the lifted-row menu that opens when a shared-object
- * bubble is tapped: `openRef` navigates to a live-linked object; `addBundle`
- * materializes a frozen bundle into the receiver's own data (calendar event,
- * map overlay, property line, or note-blocks config) and records it in the device
- * ingest log so a re-tap can hide the Add action instead of duplicating.
- *
- * Previously this logic lived inside the per-bubble cards (SharedBundleCard /
- * NoteBlocksBundleCard). Consolidating the bubbles to a single text+chevron
- * shape moved the Add/Open affordances into the message menu, so the write
- * plumbing moved here where the menu (in ChatDetailView) can reach it.
- */
 
 import { useCallback } from 'react'
 import { useNavigationStore } from '../stores/useNavigationStore'
@@ -35,18 +22,12 @@ export function useSharedObjectActions() {
   const { writeOverlay } = useMapOverlayWrite()
   const { ingest, canIngestToClinic } = useNoteBlocksIngest()
 
-  /** Navigate to the live object a shared_ref points at. */
   const openRef = useCallback((c: SharedRefContent) => {
     if (c.refKind === 'calendar-event') openCalendarEvent(c.refId)
     else if (c.refKind === 'property-item') setShowPropertyDrawer(true, c.refId)
     else setShowMapOverlayDrawer(true, c.refId, c.featureId ?? null)
   }, [openCalendarEvent, setShowPropertyDrawer, setShowMapOverlayDrawer])
 
-  /**
-   * Decrypt a frozen bundle and materialize it into the receiver's own data.
-   * `scope` applies to note-blocks only ('personal' = profile, 'clinic' = home
-   * clinic config, supervisor-gated). Idempotent via the device ingest log.
-   */
   const addBundle = useCallback(async (c: SharedBundleContent, scope: IngestScope = 'personal') => {
     if (!user?.id || !clinicId) return
     try {
@@ -65,8 +46,6 @@ export function useSharedObjectActions() {
         markIngested(c.contentHash)
         openCalendarEvent(event.id)
       } else if (b.kind === 'property-item') {
-        // Lands unassigned in the receiver's book — addItem owns the id, the
-        // fan-out targets and the item.created audit row, same as a hand add.
         const created = await usePropertyStore.getState().addItem(bundleToPropertyItem(b, ctx))
         if (!created) { logger.warn('Property bundle ingest write failed'); return }
         markIngested(c.contentHash)
@@ -81,7 +60,6 @@ export function useSharedObjectActions() {
     }
   }, [user?.id, clinicId, ingest, writeEvent, writeOverlay, openCalendarEvent, setShowMapOverlayDrawer, setShowPropertyDrawer])
 
-  /** Has this device already materialized the given bundle? */
   const isAdded = useCallback((contentHash: string) => loadIngested().has(contentHash), [])
 
   return { openRef, addBundle, isAdded, canIngestToClinic }

@@ -30,7 +30,6 @@ export function SymptomInfoDrawer({
     ): SearchResultType => ({
         type: type === 'DDX' ? 'DDX' : 'training',
         id: item.id || index,
-        icon: item.icon || (type === 'DDX' ? 'DDX' : '\u{1F4DD}'),
         text: item.text ?? '',
         data: {
             categoryId: category.id,

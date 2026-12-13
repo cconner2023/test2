@@ -9,20 +9,10 @@ export interface MenuPressState {
 }
 
 export interface MenuPressOptions {
-  /** Tap-to-open handler. Fired on a genuine short tap (touch) or click (mouse).
-   *  REQUIRED for any surface living under the home column carousel: that
-   *  carousel binds an @use-gesture touch drag which swallows the synthesized
-   *  `click` on child buttons, so the long-press menu works but a plain tap
-   *  never fires onClick. Driving the tap from touchend dodges that entirely.
-   *  Omit it where the element keeps its own onClick (e.g. the calendar-drawer
-   *  views, which are NOT under the carousel and tap fine via native click). */
   onTap?: () => void
-  /** Long-press threshold in ms. */
   delay?: number
 }
 
-/** Movement (px) past which a press is treated as a scroll/drag, not a tap —
- *  cancels both the long-press timer and the tap-to-open. */
 const TAP_SLOP = 10
 
 export function snapshotHtml(el: HTMLElement): string {
@@ -78,15 +68,9 @@ export function menuPressHandlers(
       const s = ref.current
       if (!s) return
       clearTimeout(s.timer)
-      // Genuine short tap: not a long-press, finger didn't travel. Open here —
-      // the synthesized click is unreliable under the carousel's touch drag.
       if (!s.fired && !s.moved) onTap?.()
-      // Keep state readable for ~50ms so the click React may still fire after
-      // release is swallowed (avoids a double-open or menu-then-open).
       setTimeout(() => { ref.current = null }, 50)
     },
-    // Desktop mouse: no touch sequence ran → ref is null → open. After any touch
-    // (tap or long-press) ref is non-null for ~50ms → swallow the trailing click.
     ...(onTap ? { onClick: () => { if (ref.current) return; onTap() } } : {}),
   }
 }

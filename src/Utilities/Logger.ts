@@ -1,11 +1,3 @@
-/**
- * Structured logger with environment-aware filtering.
- *
- * development: all levels emit (debug, info, warn, error).
- * production: only warn and error emit; debug and info are suppressed.
- *
- * console.*.bind() to preserve DevTools call-site line numbers.
- */
 
 export interface Logger {
   debug: (...args: unknown[]) => void
@@ -16,12 +8,9 @@ export interface Logger {
 
 const noop = () => { }
 
-/** Create a namespaced logger. Debug/info are suppressed in production. */
 export function createLogger(module: string): Logger {
   const prefix = `[${module}]`
 
-  // Optional-chain so this is safe under Deno (edge functions), where
-  // `import.meta.env` is undefined; under Vite it's always defined (no-op).
   if (import.meta.env?.PROD) {
     return {
       debug: noop,

@@ -1,9 +1,3 @@
-/**
- * Storage stats service — read-only IDB introspection.
- *
- * Counts records across all app databases for the Local Storage settings panel.
- * Does NOT expose payloads — counts only.
- */
 import { getDb } from './offlineDb'
 import { dbName } from './idbEnv'
 
@@ -15,7 +9,6 @@ export interface StorageStats {
   messages: { messages: number; outboundPending: number }
 }
 
-/** Count all records in a named store within any IDB database. */
 async function countIdbStore(name: string, storeName: string): Promise<number> {
   return new Promise((resolve) => {
     const req = indexedDB.open(name)
@@ -39,13 +32,11 @@ async function countIdbStore(name: string, storeName: string): Promise<number> {
 export async function getStorageStats(): Promise<StorageStats> {
   const db = await getDb()
 
-  // Sync queue — count by status
   const allSync = await db.getAll('syncQueue')
   const pending = allSync.filter(i => i.status === 'pending').length
   const synced  = allSync.filter(i => i.status === 'synced').length
   const failed  = allSync.filter(i => i.status === 'failed').length
 
-  // Property and map — typed counts from the main DB
   const [items, locations, discrepancies, overlays] = await Promise.all([
     db.count('propertyItems'),
     db.count('propertyLocations'),
@@ -56,7 +47,6 @@ export async function getStorageStats(): Promise<StorageStats> {
   const tileMetaAll = await db.getAll('tileMetadata')
   const tileSizeBytes = tileMetaAll.reduce((sum, m) => sum + (m.sizeBytes || 0), 0)
 
-  // Calendar and messaging — raw counts (separate IDB databases)
   const [events, tombstones, pendingVaultSends, messages, outboundPending] = await Promise.all([
     countIdbStore(dbName('adtmc-calendar-events'), 'events'),
     countIdbStore(dbName('adtmc-calendar-events'), 'tombstones'),

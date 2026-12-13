@@ -1,18 +1,3 @@
-/**
- * Encrypted attachment service for FEEDBACK images.
- *
- * New images go to R2 as p/ objects through the shared attachment pipeline
- * (attachmentService, class 'p'): encrypted client-side with a random AES-256-GCM key,
- * the key stored on the feedback row so a dev (the only role with SELECT on feedback)
- * can decrypt it in the admin panel. Attachment bytes never go to Supabase Storage.
- *
- * LEGACY. Images uploaded before the move sit in the `feedback-attachments` bucket
- * under "{userId}/{uuid}.enc" and stay there (not migrated); reads and deletes route by
- * key shape. R2 deletes are owner-only in attachment-sign, so a dev deleting someone
- * else's feedback leaves the p/ ciphertext behind (unreadable without the row's key).
- *
- * Blob format: IV (12 bytes) || ciphertext
- */
 
 import { createLogger } from '../Utilities/Logger'
 import { base64ToBytes } from './base64Utils'
@@ -26,22 +11,11 @@ const logger = createLogger('FeedbackAttachments')
 const LEGACY_BUCKET = 'feedback-attachments'
 const isR2Key = (path: string) => /^p\/[0-9a-f]{32}$/.test(path)
 
-/**
- * One stored image: storage path + its base64 AES-256-GCM key.
- * Declared as a `type` (not `interface`) so it stays assignable to the
- * generated `Json` column type when written to feedback.attachments.
- */
 export type FeedbackAttachment = {
-  /** R2 key "p/{hex}", or legacy storage path "{userId}/{uuid}.enc". */
   path: string
-  /** Base64-encoded AES-256-GCM key for a dev to decrypt. */
   key: string
 }
 
-/**
- * Encrypt an image blob with a random AES-256-GCM key and upload to the
- * feedback bucket under the uploader's own {userId}/ prefix.
- */
 export async function uploadEncryptedFeedbackImage(
   userId: string,
   imageBlob: Blob,
@@ -55,11 +29,6 @@ export async function uploadEncryptedFeedbackImage(
   return ok({ path: up.data.path, key: up.data.key })
 }
 
-/**
- * Remove feedback image blobs from storage (dev-only via bucket RLS).
- * Best-effort: a failure is logged, not thrown — orphan cleanup must never
- * block the feedback delete it accompanies.
- */
 export async function deleteFeedbackImages(paths: string[]): Promise<void> {
   if (!paths.length) return
   const r2 = paths.filter(isR2Key)
@@ -74,10 +43,6 @@ export async function deleteFeedbackImages(paths: string[]): Promise<void> {
   }
 }
 
-/**
- * Download an encrypted feedback image and decrypt it (dev-only via bucket RLS).
- * Returns a JPEG Blob.
- */
 export async function downloadDecryptedFeedbackImage(
   path: string,
   keyBase64: string,

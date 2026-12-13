@@ -5,7 +5,7 @@ import {
   saveLocalAuditLog,
   getLocalAuditLog,
   getLocalAuditLogsBySubject,
-  getLocalAuditLogsByClinicDomain,
+  getLocalAuditLogsByDomain,
   deleteLocalAuditLog,
   type LocalAuditLog,
 } from './offlineDb'
@@ -206,11 +206,16 @@ export async function deleteAuditEvent(eventId: string, userId: string): Promise
 export async function deleteAuditEventsBySubject(
   subjectId: string,
   userId: string,
-  _opts: { clinicId?: string } = {},
+  opts: { clinicId?: string } = {},
 ): Promise<number> {
   try {
     if (!isUuid(subjectId)) return 0
-    const rows = await getLocalAuditLogsBySubject(subjectId)
+    if (!isUuid(opts.clinicId)) {
+      logger.warn(`deleteAuditEventsBySubject: refused an unscoped delete for ${subjectId}`)
+      return 0
+    }
+    const rows = (await getLocalAuditLogsBySubject(subjectId))
+      .filter((r) => matchesClinic(r, opts.clinicId))
     for (const row of rows) await tombstoneAndFanDelete(row, userId)
     if (rows.length > 0) invalidateFor(rows[0].domain)
     return rows.length
@@ -258,10 +263,18 @@ export async function toAuditEvent(row: LocalAuditLog): Promise<AuditEvent> {
   }
 }
 
-export async function getAuditBySubjectLocal(subjectId: string): Promise<AuditEvent[]> {
+function matchesClinic(row: LocalAuditLog, clinicId?: string): boolean {
+  if (!isUuid(clinicId)) return true
+  return row.clinic_id === clinicId || !!row.target_clinic_ids?.includes(clinicId)
+}
+
+export async function getAuditBySubjectLocal(
+  subjectId: string,
+  clinicId?: string,
+): Promise<AuditEvent[]> {
   if (!isUuid(subjectId)) return []
   const rows = await getLocalAuditLogsBySubject(subjectId)
-  return Promise.all(rows.map(toAuditEvent))
+  return Promise.all(rows.filter((r) => matchesClinic(r, clinicId)).map(toAuditEvent))
 }
 
 export async function getAuditByClinicDomainLocal(
@@ -269,22 +282,20 @@ export async function getAuditByClinicDomainLocal(
   domain: AuditDomain,
 ): Promise<AuditEvent[]> {
   if (!isUuid(clinicId)) return []
-  const rows = await getLocalAuditLogsByClinicDomain(clinicId, domain)
-  return Promise.all(rows.map(toAuditEvent))
+  const rows = await getLocalAuditLogsByDomain(domain)
+  return Promise.all(rows.filter((r) => matchesClinic(r, clinicId)).map(toAuditEvent))
 }
 
 export async function loadAuditByClinicDomain(
   clinicId: string,
   domain: AuditDomain,
-  _opts: { limit?: number } = {},
 ): Promise<AuditEvent[]> {
   return getAuditByClinicDomainLocal(clinicId, domain).catch(() => [] as AuditEvent[])
 }
 
 export async function loadAuditBySubject(
   subjectId: string,
-  _clinicId?: string,
-  _opts: { limit?: number } = {},
+  clinicId?: string,
 ): Promise<AuditEvent[]> {
-  return getAuditBySubjectLocal(subjectId).catch(() => [] as AuditEvent[])
+  return getAuditBySubjectLocal(subjectId, clinicId).catch(() => [] as AuditEvent[])
 }

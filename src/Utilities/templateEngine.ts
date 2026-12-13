@@ -1,9 +1,5 @@
 import type { TemplateNode, ChoiceNode } from '../Data/TemplateTypes';
 
-/**
- * Consumes consecutive text nodes from queue starting at startIndex.
- * Returns the combined text and the index of the next non-text node.
- */
 export function processTextNodes(
     queue: TemplateNode[],
     startIndex: number,
@@ -17,9 +13,6 @@ export function processTextNodes(
     return { textToInsert: text, nextIndex: i };
 }
 
-/**
- * Returns all Choice labels in a template (for Branch trigger field selection in builder).
- */
 export function getChoiceLabels(nodes: TemplateNode[]): string[] {
     const labels: string[] = [];
     for (const node of nodes) {
@@ -34,9 +27,6 @@ export function getChoiceLabels(nodes: TemplateNode[]): string[] {
     return labels;
 }
 
-/**
- * Finds a ChoiceNode by label, searching recursively through branches.
- */
 export function findChoiceByLabel(nodes: TemplateNode[], label: string): ChoiceNode | null {
     for (const n of nodes) {
         if (n.type === 'choice' && n.label === label) return n;

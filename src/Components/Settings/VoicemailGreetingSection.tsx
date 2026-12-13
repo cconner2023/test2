@@ -3,7 +3,7 @@ import { Voicemail, Mic, Play, Pause, Trash2, X, Check } from 'lucide-react'
 import { useVoiceRecorder } from '../../Hooks/useVoiceRecorder'
 import { formatAudioDuration } from '../../Utilities/voiceUtils'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { OverlayActionMenu } from '@/Components/primitives/OverlayActionMenu'
+import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { Section, SectionCard } from '@/Components/primitives/Section'
 import { Skeleton } from '@/Components/primitives/Skeleton'
@@ -86,9 +86,15 @@ export function VoicemailGreetingSection() {
         { key: 'record', label: 'Record greeting', icon: Mic, onAction: startRecording },
       ]
 
+  const showActions = loaded && !isRecording && (greeting != null || !saving)
+
   return (
-    <Section title="Voicemail" className="">
-      <div className="relative">
+    <Section
+      title="Voicemail"
+      className=""
+      action={showActions ? <SectionMenu items={cornerItems} label="Voicemail actions" /> : undefined}
+    >
+      <div>
       <SectionCard>
 
         {isRecording ? (
@@ -156,10 +162,6 @@ export function VoicemailGreetingSection() {
         )}
 
       </SectionCard>
-
-      {loaded && !isRecording && (greeting != null || !saving) && (
-        <OverlayActionMenu items={cornerItems} />
-      )}
       </div>
 
       <ConfirmDialog

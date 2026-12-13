@@ -1,23 +1,13 @@
-/**
- * AdminLocationDetail.tsx
- *
- * View + edit a single location — the same shape as the user / cluster details:
- * header ⋯ (Edit · Archive) in view; Edit swaps the card for the form in place
- * (header Back · Save); create is the same form with a header Save. display_name
- * auto-derives from the other fields unless the admin overrides it; timezone is
- * device-filled on create and not surfaced (see beacon.locations.timezone).
- */
 
 import { useEffect, useCallback, useMemo, useState, useRef, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, ChevronLeft, Check, Archive, Building2, Pencil } from 'lucide-react'
-import { PaneStack } from '@/Components/primitives/PaneStack'
+import { ChevronRight, ChevronLeft, Check, Archive, Building2, Pencil } from 'lucide-react'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { Z } from '@/Components/primitives/BaseOverlay'
-import { TextInput } from '@/Components/primitives/FormInputs'
+import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { useEntityForm } from '../../Hooks/useEntityForm'
 import { LocationPickerInput } from './AdminPickers'
@@ -36,10 +26,8 @@ import { ISO_COUNTRIES, COMMAND_OPTIONS, findCountry, findSubdivisionName } from
 interface AdminLocationDetailProps {
   location: AdminLocation | null
   onLocationUpdated: (location: AdminLocation) => void
-  /** Lateral hop to a cluster sitting at this location. */
   onSelectClinic?: (clinic: AdminClinic) => void
   onDirtyChange?: (dirty: boolean) => void
-  /** Publishes header pills to the host pane (create-mode Save). */
   onHeaderActions?: (node: ReactNode | null) => void
   onCreated?: (locationId: string) => void
   onArchived?: () => void
@@ -100,7 +88,6 @@ export function AdminLocationDetail({
   const form = useEntityForm<LocationForm>(seedForm(location))
   const { set: setField, bind: bindField, reset: resetForm, commit: commitForm } = form
   const v = form.values
-  // UI flags, not record fields — kept out of the form so they never read as edits.
   const [displayOverridden, setDisplayOverridden] = useState(false)
   const [commandIsOther, setCommandIsOther] = useState(false)
 
@@ -108,7 +95,6 @@ export function AdminLocationDetail({
   const [error, setError] = useState<string | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
 
-  // Edit swaps the card body for the form in place.
   const [editingExisting, setEditingExisting] = useState(false)
   const editing = isCreateMode || editingExisting
 
@@ -145,7 +131,6 @@ export function AdminLocationDetail({
     setError(null)
   }
 
-  /** Auto-update display_name as the source fields change, unless overridden. */
   useEffect(() => {
     if (!editing || displayOverridden) return
     setField('displayName', deriveDisplayName(v.country, v.subdivision, v.installation, v.subArea || null))
@@ -200,9 +185,6 @@ export function AdminLocationDetail({
     loadData()
   }, [v, isCreateMode, location, commitForm, onCreated, loadData])
 
-  // Header — view: ⋯ (Edit · Archive) · edit: Back · Save · create: Save. Save
-  // mounts once the required fields are filled. Handlers ride refs so typing
-  // doesn't churn the published node.
   const handleSaveRef = useRef(handleSave)
   handleSaveRef.current = handleSave
   const openEditRef = useRef(openEdit)
@@ -235,8 +217,6 @@ export function AdminLocationDetail({
     return () => onHeaderActions?.(null)
   }, [isCreateMode, editingExisting, canSave, !!location, onHeaderActions]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A referenced location can't be archived — name the blockers instead of
-  // offering a confirm that would only fail.
   const requestArchive = () => {
     if (clinicsAtLocation.length === 0) { setConfirmArchive(true); return }
     const names = clinicsAtLocation.map(c => c.name)
@@ -306,7 +286,7 @@ export function AdminLocationDetail({
       <div>
         <SectionCard>
           {editing ? formBody : location && (
-            <div className="px-4 py-3">
+            <div className="px-3 py-3">
               <LocationBreadcrumb
                 locationId={location.id}
                 allLocations={allLocations}
@@ -336,12 +316,12 @@ export function AdminLocationDetail({
       {!editing && clinicsAtLocation.length > 0 && (
         <section className="mt-4">
           <SectionHeader>Clusters here</SectionHeader>
-          <SectionCard className="divide-y divide-primary/6">
+          <SectionCard>
             {clinicsAtLocation.map(c => (
               <ListItemRow
                 key={c.id}
                 onClick={onSelectClinic && (() => onSelectClinic(c))}
-                className="px-4 py-3 hover:bg-themeblue2/5 transition-colors"
+                className="px-3 py-3 hover:bg-themeblue2/5 transition-colors"
                 left={<Building2 size={16} className="text-themeblue2 shrink-0" />}
                 center={<p className="text-[10pt] text-primary truncate">{c.name}</p>}
                 right={onSelectClinic && <ChevronRight size={16} className="text-tertiary shrink-0" />}
@@ -366,63 +346,14 @@ export function AdminLocationDetail({
   )
 }
 
-// ── Inline pickers for the location form ────────────────────────────────────
 
 function CountryPickerRow({ value, onChange }: { value: string; onChange: (code: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const selected = findCountry(value)
+  const options = useMemo(
+    () => ISO_COUNTRIES.map(c => ({ value: c.code, label: `${c.name} (${c.code})`, keywords: c.code })),
+    [],
+  )
   return (
-    <div className="block border-b border-primary/6 last:border-b-0">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${value ? 'text-primary' : 'text-tertiary'}`}
-      >
-        <span>{selected ? `${selected.name} (${selected.code})` : 'Country'}</span>
-        <ChevronDown size={16} className="shrink-0 text-tertiary" />
-      </button>
-      <PaneStack
-        isOpen={open}
-        onClose={() => setOpen(false)}
-        initial={{ key: 'pick' }}
-        width={360}
-        screens={{
-          pick: {
-            title: 'Country',
-            searchPlaceholder: 'Search by name or ISO code...',
-            render: (_p, _nav, filter) => {
-              const q = filter.toLowerCase().trim()
-              const rows = ISO_COUNTRIES.filter(c =>
-                !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
-              )
-              if (rows.length === 0) return <p className="text-[9pt] text-tertiary text-center py-4">No matches.</p>
-              return (
-                <div role="listbox">
-                  {rows.map(c => {
-                    const sel = c.code === value
-                    return (
-                      <button
-                        key={c.code}
-                        type="button"
-                        role="option"
-                        aria-selected={sel}
-                        onClick={() => { onChange(c.code); setOpen(false) }}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 flex items-center justify-between gap-2"
-                      >
-                        <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
-                          {c.name} <span className="text-tertiary font-normal">({c.code})</span>
-                        </span>
-                        {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              )
-            },
-          },
-        }}
-      />
-    </div>
+    <PickerInput pane searchable value={value} onChange={onChange} options={options} placeholder="Country" />
   )
 }
 
@@ -433,70 +364,24 @@ function SubdivisionPickerRow({
   onChange: (code: string | null) => void
   subdivisions: Array<{ code: string; name: string }>
 }) {
-  const [open, setOpen] = useState(false)
-  const selected = subdivisions.find(s => s.code === value)
+  const options = useMemo(
+    () => subdivisions.map(s => ({ value: s.code, label: `${s.name} (${s.code})`, keywords: s.code })),
+    [subdivisions],
+  )
   return (
-    <div className="block border-b border-primary/6 last:border-b-0">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${value ? 'text-primary' : 'text-tertiary'}`}
-      >
-        <span>{selected ? `${selected.name} (${selected.code})` : 'Subdivision (optional)'}</span>
-        <ChevronDown size={16} className="shrink-0 text-tertiary" />
-      </button>
-      <PaneStack
-        isOpen={open}
-        onClose={() => setOpen(false)}
-        initial={{ key: 'pick' }}
-        width={360}
-        screens={{
-          pick: {
-            title: 'Subdivision',
-            searchPlaceholder: 'Search...',
-            render: (_p, _nav, filter) => {
-              const q = filter.toLowerCase().trim()
-              const rows = subdivisions.filter(s =>
-                !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
-              )
-              return (
-                <div role="listbox">
-                  {value && (
-                    <button
-                      type="button"
-                      onClick={() => { onChange(null); setOpen(false) }}
-                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 text-[10pt] text-tertiary border-b border-primary/6"
-                    >
-                      Clear selection
-                    </button>
-                  )}
-                  {rows.map(s => {
-                    const sel = s.code === value
-                    return (
-                      <button
-                        key={s.code}
-                        type="button"
-                        role="option"
-                        aria-selected={sel}
-                        onClick={() => { onChange(s.code); setOpen(false) }}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 flex items-center justify-between gap-2"
-                      >
-                        <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>
-                          {s.name} <span className="text-tertiary font-normal">({s.code})</span>
-                        </span>
-                        {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              )
-            },
-          },
-        }}
-      />
-    </div>
+    <PickerInput
+      pane
+      searchable
+      clearable
+      value={value ?? ''}
+      onChange={code => onChange(code || null)}
+      options={options}
+      placeholder="Subdivision (optional)"
+    />
   )
 }
+
+const COMMAND_OTHER = '__other'
 
 function CommandPickerRow({
   value, isOther, onChange,
@@ -505,66 +390,23 @@ function CommandPickerRow({
   isOther: boolean
   onChange: (val: string | null, isOther: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const options = useMemo(
+    () => [
+      ...COMMAND_OPTIONS.map(cmd => ({ value: cmd, label: cmd })),
+      { value: COMMAND_OTHER, label: 'Other (type below)' },
+    ],
+    [],
+  )
   return (
     <>
-      <div className="block border-b border-primary/6 last:border-b-0">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${value ? 'text-primary' : 'text-tertiary'}`}
-        >
-          <span>{value || 'Command (optional)'}</span>
-          <ChevronDown size={16} className="shrink-0 text-tertiary" />
-        </button>
-        <PaneStack
-          isOpen={open}
-          onClose={() => setOpen(false)}
-          initial={{ key: 'pick' }}
-          width={300}
-          screens={{
-            pick: {
-              title: 'Command',
-              render: () => (
-                <div role="listbox">
-                  {value && (
-                    <button
-                      type="button"
-                      onClick={() => { onChange(null, false); setOpen(false) }}
-                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 text-[10pt] text-tertiary border-b border-primary/6"
-                    >
-                      Clear selection
-                    </button>
-                  )}
-                  {COMMAND_OPTIONS.map(cmd => {
-                    const sel = cmd === value && !isOther
-                    return (
-                      <button
-                        key={cmd}
-                        type="button"
-                        role="option"
-                        aria-selected={sel}
-                        onClick={() => { onChange(cmd, false); setOpen(false) }}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 flex items-center justify-between"
-                      >
-                        <span className={`text-sm ${sel ? 'text-themeblue2 font-medium' : 'text-primary'}`}>{cmd}</span>
-                        {sel && <Check size={16} className="shrink-0 text-themeblue2" />}
-                      </button>
-                    )
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => { onChange('', true); setOpen(false) }}
-                    className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 border-t border-primary/6"
-                  >
-                    <span className={`text-sm ${isOther ? 'text-themeblue2 font-medium' : 'text-primary'}`}>Other (type below)</span>
-                  </button>
-                </div>
-              ),
-            },
-          }}
-        />
-      </div>
+      <PickerInput
+        pane
+        clearable
+        value={isOther ? COMMAND_OTHER : value ?? ''}
+        onChange={val => (val === COMMAND_OTHER ? onChange('', true) : onChange(val || null, false))}
+        options={options}
+        placeholder="Command (optional)"
+      />
       {isOther && (
         <TextInput
           value={value ?? ''}

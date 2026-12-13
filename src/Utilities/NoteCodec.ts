@@ -1,4 +1,3 @@
-// Utilities/NoteCodec.ts — Barrel re-export for backward compatibility
 export { compressText, decompressText, bitmaskToIndices, uint8ToBase64, base64ToUint8 } from './textCodec';
 export { decodePECompact } from './peCodec';
 export { parseNoteEncoding, encodeNoteState, encodeProviderNote, encodeProviderBundle, amendMedicBarcode, encodedContentEquals, reconstructCardStates, findAlgorithmByCode, findSymptomByCode } from './noteParser';
