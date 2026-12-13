@@ -12,6 +12,7 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { fetchItemLedger } from '../../lib/propertyService'
 import { ItemTimeline, type ItemTimelineHandle } from '../Timeline/ItemTimeline'
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 interface PropertyItemDetailProps {
   item: LocalPropertyItem
@@ -32,7 +33,7 @@ export interface PropertyItemDetailHandle {
 function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null
   return (
-    <div className="flex justify-between items-baseline gap-4 py-2 border-b border-primary/5 last:border-b-0">
+    <div className={`flex justify-between items-baseline gap-4 ${INSET} py-2 border-b border-primary/5 last:border-b-0`}>
       <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase shrink-0">{label}</span>
       <span className="text-[10pt] text-primary text-right min-w-0 break-words">{value}</span>
     </div>
@@ -135,7 +136,7 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
 
   const [compMenu, setCompMenu] = useState<{ item: LocalPropertyItem; rect: DOMRect } | null>(null)
 
-  const padX = isMobile ? 'px-4' : 'px-3'
+  const padX = INSET
   const rowPad = `${padX} ${isMobile ? 'py-3' : 'py-2.5'}`
   const rowCls = `flex items-center gap-3 ${rowPad} border-b border-primary/5 last:border-b-0`
 
@@ -150,9 +151,9 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
           </div>
         )}
 
-        <div className={`${padX} py-1`}>
+        <div className="py-1">
           {item.nomenclature && (
-            <p className={`py-2 border-b border-primary/5 text-primary ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{item.nomenclature}</p>
+            <p className={`${padX} py-2 border-b border-primary/5 text-primary ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{item.nomenclature}</p>
           )}
           <DetailRow label="Material/NSN" value={item.nsn} />
           <DetailRow label="LIN" value={item.lin} />
@@ -163,7 +164,7 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
           <DetailRow label="Owner" value={ownerLabel} />
           <DetailRow label="Parent" value={parentItem?.name} />
           {item.expiry_date && (
-            <div className="flex justify-between items-baseline gap-4 py-2 border-b border-primary/5 last:border-b-0">
+            <div className={`flex justify-between items-baseline gap-4 ${INSET} py-2 border-b border-primary/5 last:border-b-0`}>
               <span className="text-[9pt] font-semibold text-tertiary tracking-widest uppercase shrink-0">Expires</span>
               <div className="flex items-center gap-1.5">
                 {expiry === 'expiring' && <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${EXPIRY_LABELS.expiring.dot}`} />}
@@ -177,10 +178,10 @@ export const PropertyItemDetail = forwardRef<PropertyItemDetailHandle, PropertyI
         </div>
 
         {outstanding.length > 0 && (
-          <div className={rowPad}>
-            <SectionHeader>Signed out</SectionHeader>
+          <div className={isMobile ? 'py-3' : 'py-2.5'}>
+            <div className={padX}><SectionHeader>Signed out</SectionHeader></div>
             {outstanding.map(o => (
-              <div key={o.key} className="flex justify-between items-baseline gap-4 py-1.5 border-b border-primary/5 last:border-b-0">
+              <div key={o.key} className={`flex justify-between items-baseline gap-4 ${padX} py-1.5 border-b border-primary/5 last:border-b-0`}>
                 <span className={`text-primary truncate ${isMobile ? 'text-sm' : 'text-[10pt]'}`}>{o.label}</span>
                 <span className="text-[10pt] font-medium text-secondary shrink-0 tabular-nums">×{o.qty}</span>
               </div>

@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 
 interface HeaderProps {
@@ -44,14 +45,14 @@ export function CardLabel({ label, children }: { label: string; children: ReactN
 export function ListGroupLabel({ children, inset = true }: { children: ReactNode; inset?: boolean }) {
     return (
         <p className={`text-[9pt] font-semibold text-tertiary uppercase tracking-wider ${
-            inset ? 'px-4 pt-3 pb-1' : 'mb-1.5'
+            inset ? `${INSET} pt-3 pb-1` : 'mb-1.5'
         }`}>
             {children}
         </p>
     )
 }
 
-const CARD_GROUP_BAND = 'w-full flex items-center gap-2 py-2 px-4 text-left bg-secondary/5 border-primary/5'
+const CARD_GROUP_BAND = `w-full flex items-center gap-2 py-2 ${INSET} text-left bg-secondary/5 border-primary/5`
 
 export function CardGroupBand({ children, first = false, onClick, ariaLabel }: {
     children: ReactNode

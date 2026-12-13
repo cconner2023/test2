@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { FooterPill } from '@/Components/primitives/FooterPill';
 import { TextInput } from '@/Components/primitives/FormInputs';
+import { INSET } from '@/Components/primitives/rowDensity';
 import type { StackScreen } from './stackNav';
 
 export interface DdxEdit {
@@ -38,7 +39,7 @@ function DdxEditor({ edit, inputRef }: { edit: DdxEdit; inputRef?: React.Ref<HTM
     const unselected = available.filter(d => !selected.includes(d));
 
     return (
-        <div className="-mx-4 -my-3">
+        <div className="-my-3">
             <div className="flex items-center border-b border-primary/6">
                 <div className="flex-1 min-w-0">
                     <TextInput
@@ -64,7 +65,7 @@ function DdxEditor({ edit, inputRef }: { edit: DdxEdit; inputRef?: React.Ref<HTM
             </div>
             <div className="py-1.5">
                 {combined.length > 0 && (
-                    <div className="px-3 pb-2.5">
+                    <div className={`${INSET} pb-2.5`}>
                         <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-1.5">Selected</p>
                         <div className="rounded-xl overflow-hidden">
                             {combined.map((dx, i) => (
@@ -90,9 +91,9 @@ function DdxEditor({ edit, inputRef }: { edit: DdxEdit; inputRef?: React.Ref<HTM
                 {unselected.length > 0 && (
                     <div>
                         {combined.length > 0 && (
-                            <p className="px-3 text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-0.5">Suggested</p>
+                            <p className={`${INSET} text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-0.5`}>Suggested</p>
                         )}
-                        <div className="px-3 pb-2 space-y-0.5">
+                        <div className={`${INSET} pb-2 space-y-0.5`}>
                             {unselected.map(dx => (
                                 <button
                                     key={dx}
@@ -116,6 +117,7 @@ export function ddxPaneScreen(edit: DdxEdit, headerActions: ReactNode): StackScr
     const field: { el: HTMLInputElement | null } = { el: null };
     return {
         title: 'Differential Diagnosis',
+        flush: true,
         headerActions,
         footer: (
             <FooterPill side="left">

@@ -19,6 +19,7 @@ import {
 } from '../../lib/featureVotingService'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SkeletonRows, SkeletonSections } from '@/Components/primitives/Skeleton'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
@@ -290,7 +291,7 @@ export function AdminFeatureVotesSection() {
 
   if (!isDevRole) {
     return (
-      <div className="px-5 py-8">
+      <div className={`${INSET} py-8`}>
         <EmptyState
           variant="gate"
           icon={<Lock size={28} />}
@@ -303,7 +304,7 @@ export function AdminFeatureVotesSection() {
 
   if (loading) {
     return (
-      <div className="px-5 py-4">
+      <div className={`${INSET} py-4`}>
         <SkeletonSections sections={[1, 4]} variant="text" />
       </div>
     )
@@ -314,19 +315,19 @@ export function AdminFeatureVotesSection() {
 
   return (
     <div className="pb-24">
-      <div className="px-5 py-4 space-y-5">
+      <div className="py-4 space-y-5">
 
-        {error && <ErrorDisplay message={error} />}
+        {error && <div className={INSET}><ErrorDisplay message={error} /></div>}
 
         <section>
           {activeCycles.length === 0 ? (
-            <>
+            <div className={INSET}>
               <p className="text-[9pt] font-semibold text-primary uppercase tracking-widest mb-2">Active cycle</p>
               <EmptyState
                 title="No active cycle"
                 action={{ icon: Plus, label: 'New cycle', onClick: openNewCyclePopover }}
               />
-            </>
+            </div>
           ) : (
             activeCycles.map((cycle) => {
               const data = cycleData[cycle.id]
@@ -337,7 +338,7 @@ export function AdminFeatureVotesSection() {
 
               return (
                 <div key={cycle.id}>
-                  <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className={`${INSET} mb-2 flex items-center justify-between gap-2`}>
                     <div className="min-w-0">
                       <p className="text-[9pt] font-semibold text-primary uppercase tracking-widest truncate">{cycle.title}</p>
                       {cycle.description && (
@@ -360,7 +361,7 @@ export function AdminFeatureVotesSection() {
                   </div>
 
                   <div>
-                    <div className="w-full -mx-3">
+                    <div className="w-full">
                     {candidates.length === 0 ? (
                       <EmptyState title="No options yet" bordered={false} />
                     ) : (
@@ -373,7 +374,7 @@ export function AdminFeatureVotesSection() {
                               key={c.id}
                               type="button"
                               onClick={() => openOptionPopover(cycle.id, c)}
-                              className="relative w-full text-left px-3 py-3 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors"
+                              className={`relative w-full text-left ${INSET} py-3 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors`}
                             >
                               <div
                                 className="absolute inset-y-0 left-0 bg-themeblue2/10 pointer-events-none"
@@ -412,12 +413,12 @@ export function AdminFeatureVotesSection() {
 
         {closedCycles.length > 0 && (
           <div>
-            <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider mb-2">Past cycles</p>
-            <div className="-mx-3">
+            <p className={`${INSET} text-[9pt] font-semibold text-tertiary uppercase tracking-wider mb-2`}>Past cycles</p>
+            <div>
               {closedCycles.map((c) => {
                 const total = totalVotesFor(c.id)
                 return (
-                  <div key={c.id} className="px-3 py-2.5 flex items-center gap-3">
+                  <div key={c.id} className={`${INSET} py-2.5 flex items-center gap-3`}>
                     <Lock size={12} className="text-tertiary shrink-0" />
                     <p className="text-sm text-primary truncate flex-1">{c.title}</p>
                     <span className="text-[9pt] text-tertiary shrink-0">
@@ -559,16 +560,12 @@ export function AdminFeatureVotesSection() {
               placeholder="Option title"
               maxLength={280}
             />
+          ) : voters[optionPopover.cycleId] === undefined ? (
+            <SkeletonRows count={3} variant="text" divided={false} />
           ) : (
-            <div className="px-3 py-3">
+            <div className={`${INSET} py-3`}>
               {(() => {
                 const list = voters[optionPopover.cycleId]?.[optionPopover.candidate.id] ?? []
-                const loaded = voters[optionPopover.cycleId] !== undefined
-                if (!loaded) {
-                  return (
-                    <SkeletonRows count={3} variant="text" divided={false} className="-mx-4 -my-3" />
-                  )
-                }
                 if (list.length === 0) {
                   return (
                     <div className="flex items-center justify-center py-3">

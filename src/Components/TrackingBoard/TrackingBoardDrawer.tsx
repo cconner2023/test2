@@ -311,6 +311,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             initial={{ key: 'checkin' }}
             screens={{
                 checkin: {
+                    flush: true,
                     title: batch > 1 ? `Check in · ${batch}` : 'Check in',
                     footer: (
                         <FooterPill>
@@ -400,7 +401,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             actions={sheetCanSave ? <PillButton icon={Check} iconSize={18} accent="success" onClick={saveEdit} label="Save" /> : undefined}
         >
             {selected && liveDraft && (
-                <div className="px-4 pt-1 pb-5">
+                <div className="pt-1 pb-5">
                     <TrackingEditForm entry={selected} draft={liveDraft} onChange={setEditDraft} />
                 </div>
             )}

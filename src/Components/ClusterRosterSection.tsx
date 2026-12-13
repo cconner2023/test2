@@ -12,6 +12,7 @@ import { CardGroupBand } from '@/Components/primitives/Section'
 import type { StackScreen } from '@/Components/stackNav'
 import { HQ_BUCKET } from '../Utilities/subCluster'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
+import { INSET } from '@/Components/primitives/rowDensity'
 import type { SubCluster } from '../lib/subClusterService'
 
 export const BARE_GROUP = '__bare__'
@@ -43,6 +44,7 @@ interface ClusterRosterSectionProps<T> {
   addActions?: ContextMenuItem[]
   itemsClassName?: string
   cardClassName?: string
+  headerClassName?: string
   children?: ReactNode
   loading?: boolean
   emptyText?: string
@@ -62,6 +64,7 @@ export function ClusterRosterSection<T>({
   addActions,
   itemsClassName,
   cardClassName = 'rounded-2xl bg-themewhite2 overflow-hidden',
+  headerClassName = '',
   children,
   loading = false,
   emptyText = 'No members assigned',
@@ -202,7 +205,7 @@ export function ClusterRosterSection<T>({
 
   return (
     <section className={className}>
-      <div className="pb-2 flex items-center justify-between gap-2">
+      <div className={`pb-2 flex items-center justify-between gap-2 ${headerClassName}`}>
         <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest truncate">{title}</p>
         <SectionMenu items={menuItems} label={`${title} actions`} />
       </div>
@@ -212,7 +215,7 @@ export function ClusterRosterSection<T>({
             const rows = (
               <div className={itemsClassName}>
                 {g.items.length === 0
-                  ? <div className={g.bare ? 'px-4 py-3.5 text-[10pt] text-tertiary' : 'px-4 py-3 text-[9.5pt] text-tertiary/70'}>
+                  ? <div className={g.bare ? `${INSET} py-3.5 text-[10pt] text-tertiary` : `${INSET} py-3 text-[9.5pt] text-tertiary/70`}>
                       {g.bare ? emptyText : 'No members'}
                     </div>
                   : g.items.map(m => renderItem(m, g.id))}

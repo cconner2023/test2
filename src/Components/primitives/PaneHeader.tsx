@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { TOUCH_HIT } from '@/Components/primitives/HeaderPill'
+import { HEADER_INSET } from '@/Components/primitives/rowDensity'
 
 interface PaneHeaderProps {
     title?: ReactNode
@@ -28,7 +29,7 @@ export function PaneHeader({
     const hasLabel = title != null || eyebrow != null || subtitle != null
 
     return (
-        <div className={`shrink-0 flex items-center gap-2 px-3 py-2 border-b border-tertiary/10 ${className}`}>
+        <div className={`shrink-0 flex items-center gap-2 ${HEADER_INSET} py-2 border-b border-tertiary/10 ${className}`}>
             {onBack && (
                 <button
                     type="button"

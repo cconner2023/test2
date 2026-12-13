@@ -20,6 +20,17 @@ export interface StackScreen {
   onBack?: (nav: StackNav) => void
   maxWidth?: number | string
   previewMaxHeight?: string
+  flush?: boolean
 }
+
+import { INSET } from '@/Components/primitives/rowDensity'
+
+export type StackPadSurface = 'pane' | 'sheet'
+
+export const STACK_PAD_X: Record<StackPadSurface, string> = { pane: INSET, sheet: INSET }
+
+export const STACK_PAD_BLEED: Record<StackPadSurface, string> = { pane: '-ml-(--inset-l) -mr-(--inset-r)', sheet: '-ml-(--inset-l) -mr-(--inset-r)' }
+
+export const StackPadContext = createContext<StackPadSurface | null>(null)
 
 export const StackNavContext = createContext<StackNav | null>(null)

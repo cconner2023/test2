@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { INSET } from '@/Components/primitives/rowDensity';
 
 export function FieldCell({ label, labelNode, hint, hintClass = 'text-tertiary', bare, className = '', children }: {
   label?: string;
@@ -10,7 +11,7 @@ export function FieldCell({ label, labelNode, hint, hintClass = 'text-tertiary',
   children: ReactNode;
 }) {
   return (
-    <div className={`flex flex-col gap-0.5 px-3 py-2 ${bare ? '' : 'border-b border-primary/6 last:border-0'} ${className}`}>
+    <div className={`flex flex-col gap-0.5 ${INSET} py-2 ${bare ? '' : 'border-b border-primary/6 last:border-0'} ${className}`}>
       <div className="flex items-baseline justify-between gap-2 min-w-0">
         {labelNode ?? <FieldLabel>{label}</FieldLabel>}
         {hint && <span className={`text-[8.5pt] font-medium truncate ${hintClass}`}>{hint}</span>}

@@ -9,6 +9,7 @@ import { listClinics, listAllUsers, listLocations, updateClinic, createClinic, d
 import type { AdminUser, AdminClinic, AdminLocation } from '../../lib/adminService'
 import type { AccountRequest } from '../../lib/accountRequestService'
 import { TextInput } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { UicPinInput } from '@/Components/DomainInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -587,13 +588,13 @@ const AdminClinicDetail = ({
       <TextInput value={editName} onChange={bindField('name')} placeholder="Cluster name" />
       <LocationPickerInput value={editLocationId} onChange={bindField('locationId')} allLocations={locations} />
       {clinic?.location && editLocationId === null && (
-        <p className="px-4 py-2 text-[9pt] text-tertiary border-b border-primary/6">
+        <p className={`${INSET} py-2 text-[9pt] text-tertiary border-b border-primary/6`}>
           Legacy location: <span className="text-primary">{clinic.location}</span>
         </p>
       )}
 
       {editUics.length > 0 && (
-        <div className="px-4 py-3 flex flex-wrap gap-1.5 border-b border-primary/6">
+        <div className={`${INSET} py-3 flex flex-wrap gap-1.5 border-b border-primary/6`}>
           {editUics.map((val, idx) => (
             <span key={idx} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-themeblue2/10 text-themeblue2 text-[10pt] font-medium border border-themeblue2/30">
               {val}
@@ -620,7 +621,7 @@ const AdminClinicDetail = ({
         )}
       </div>
       {uicError && (
-        <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">
+        <p className={`${INSET} py-2 text-[10pt] text-themeredred border-b border-primary/6`}>
           {uicError}{' '}
           {uicOwner && (
             onSelectClinic ? (
@@ -709,7 +710,7 @@ const AdminClinicDetail = ({
 
   return (
     <div className={saving ? 'opacity-50 pointer-events-none' : undefined}>
-      {error && <div className="mb-3"><ErrorDisplay message={error} /></div>}
+      {error && <div className={`${INSET} mb-3`}><ErrorDisplay message={error} /></div>}
 
       <div className="relative mt-1">
         {clinic && messagesCtx && (
@@ -720,11 +721,11 @@ const AdminClinicDetail = ({
             onSend={async (text) => messagesCtx.sendSystemMessageToClinic(clinic.id, text)}
           />
         )}
-        <div className="-mx-3">
+        <div>
         {editing ? (
           editFormBody
         ) : clinic ? (
-          <div className="px-3 py-3">
+          <div className={`${INSET} py-3`}>
             <p className="text-sm font-semibold text-primary">{clinic.name}</p>
             {(() => {
               const loc = clinic.location_id ? locations.find(l => l.id === clinic.location_id) : null
@@ -754,7 +755,7 @@ const AdminClinicDetail = ({
         ) : null}
         </div>
         {(rescueResult || vaultResult) && (
-          <p className="mt-1 text-[9pt] text-themeblue2">{rescueResult || vaultResult}</p>
+          <p className={`${INSET} mt-1 text-[9pt] text-themeblue2`}>{rescueResult || vaultResult}</p>
         )}
       </div>
 
@@ -765,7 +766,8 @@ const AdminClinicDetail = ({
           subUnitIdOf={subUnitIdOf}
           extraGroups={loanGroups}
           renderItem={renderRosterRow}
-          cardClassName="-mx-3"
+          cardClassName=""
+          headerClassName={INSET}
           emptyText="No users assigned."
           addActions={rosterAddActions}
           onCreateSubUnit={async (name) => {
@@ -791,12 +793,14 @@ const AdminClinicDetail = ({
 
       {!isCreateMode && !editing && clinic && (
         <section className="mt-4">
-          <SectionHeader action={<SectionMenu items={relAddItems} label="Related cluster actions" />}>
-            Related clusters
-          </SectionHeader>
-          <div className={`-mx-3${relBusy ? ' opacity-50 pointer-events-none' : ''}`}>
+          <div className={INSET}>
+            <SectionHeader action={<SectionMenu items={relAddItems} label="Related cluster actions" />}>
+              Related clusters
+            </SectionHeader>
+          </div>
+          <div className={relBusy ? 'opacity-50 pointer-events-none' : undefined}>
             {relatedClusters.length === 0 ? (
-              <div className="px-3 py-3.5 text-[10pt] text-tertiary">No related clusters.</div>
+              <div className={`${INSET} py-3.5 text-[10pt] text-tertiary`}>No related clusters.</div>
             ) : (
               relatedClusters.map(({ clinic: node, rel: kind }, idx) => {
                 const chip =
@@ -811,7 +815,7 @@ const AdminClinicDetail = ({
                       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
                       setRelAction({ kind: 'row', rect, target: node, rel: kind })
                     }}
-                    className="flex items-center gap-3 w-full px-3 py-3.5 text-left transition-all active:scale-95 hover:bg-themeblue2/5"
+                    className={`flex items-center gap-3 w-full ${INSET} py-3.5 text-left transition-all active:scale-95 hover:bg-themeblue2/5`}
                   >
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-primary truncate">{node.name}</p>

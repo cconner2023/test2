@@ -10,6 +10,7 @@ import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
+import { insetScope } from '@/Components/primitives/rowDensity'
 
 export type PaneSide = 'left' | 'right'
 
@@ -182,12 +183,13 @@ export function PaneCard({
         ? <PaneHostContext.Provider value={ownHost}>{shown.children}</PaneHostContext.Provider>
         : shown.children
 
+    const scope = insetScope(!!(shown.leading || (isOpen && onBack)), !hint && !!(shown.rightContent || !shown.hideClose))
     const surface = (
         <div
             role={hint ? (interactive ? 'menu' : 'tooltip') : 'dialog'}
             aria-label={shown.ariaLabel || shown.title}
             aria-hidden={!card.open || undefined}
-            className={`relative flex flex-col min-h-0 ${fill ? 'h-full' : 'max-h-full'} rounded-2xl bg-themewhite3 border border-primary/15 shadow-xl overflow-hidden surface-motion ${
+            className={`relative flex flex-col min-h-0 ${scope} ${fill ? 'h-full' : 'max-h-full'} rounded-2xl bg-themewhite3 border border-primary/15 shadow-xl overflow-hidden surface-motion ${
                 card.open ? (hint && !interactive ? '' : 'pointer-events-auto') : 'surface-hidden-above'
             }`}
         >

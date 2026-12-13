@@ -1,16 +1,18 @@
-import { useRef, useState, useLayoutEffect, useEffect, type ReactNode } from 'react'
+import { useRef, useState, useLayoutEffect, useEffect, useContext, type ReactNode } from 'react'
+import { StackPadContext, STACK_PAD_X, STACK_PAD_BLEED } from '@/Components/stackNav'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 
 export function LayeredStackBody({
   frames,
   searchPlaceholder,
 }: {
-  frames: { key: string; render: (filter?: string) => ReactNode }[]
+  frames: { key: string; render: (filter?: string) => ReactNode; flush?: boolean }[]
   searchPlaceholder?: string
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const frameRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [filter, setFilter] = useState('')
+  const pad = useContext(StackPadContext)
 
   const topIndex = frames.length - 1
   const activeKey = frames[topIndex]?.key
@@ -41,6 +43,7 @@ export function LayeredStackBody({
       )}
       <div
         ref={wrapRef}
+        className={pad ? STACK_PAD_BLEED[pad] : undefined}
         style={{ overflow: 'hidden', transition: 'height 260ms cubic-bezier(0.22, 0.61, 0.36, 1)' }}
       >
         {frames.map((f, i) => {
@@ -52,6 +55,7 @@ export function LayeredStackBody({
                 if (el) frameRefs.current.set(f.key, el)
                 else frameRefs.current.delete(f.key)
               }}
+              className={pad && !f.flush ? STACK_PAD_X[pad] : undefined}
               style={isTop ? undefined : { display: 'none' }}
             >
               {f.render(isTop ? filter : '')}

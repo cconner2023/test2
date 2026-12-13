@@ -1614,47 +1614,31 @@ export const PropertyPanel = memo(function PropertyPanel({
           sheetMorphActive ? (
             <SheetMorphSlot store={sheetMorph} part="back" />
           ) : formDrilled ? (
-            <button onClick={formStack.onBack} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-              <ChevronLeft size={20} />
-            </button>
+            <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={formStack.onBack} label="Back" /></HeaderPill>
           ) : da2062Editing ? (
-            <button onClick={() => setReceiptEditingId(null)} aria-label="Cancel" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-              <ChevronLeft size={20} />
-            </button>
+            <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={() => setReceiptEditingId(null)} label="Cancel" /></HeaderPill>
           ) : mobileForm ? (
-            <button onClick={closeMobileForm} aria-label="Cancel" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-              <ChevronLeft size={20} />
-            </button>
+            <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={closeMobileForm} label="Cancel" /></HeaderPill>
           ) : importOpen ? (
             csvImportInPreview ? (
-              <button onClick={handleImportBack} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-                <ChevronLeft size={20} />
-              </button>
+              <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={handleImportBack} label="Back" /></HeaderPill>
             ) : undefined
           ) : authorizedOpen ? (
             (authForm || authView || authImport) ? (
               authImport ? (
-                <div className="flex items-center gap-1">
-                  <button onClick={() => csvImportRef.current?.back()} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-                    <ChevronLeft size={20} />
-                  </button>
+                <HeaderPill>
+                  <PillButton icon={ChevronLeft} iconSize={18} onClick={() => csvImportRef.current?.back()} label="Back" />
                   {csvImportInPreview && (
-                    <HeaderPill>
-                      <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" />
-                    </HeaderPill>
+                    <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" />
                   )}
-                </div>
+                </HeaderPill>
               ) : (
-                <div className="flex items-center gap-1">
-                  <button onClick={closeAuthMorph} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-                    <ChevronLeft size={20} />
-                  </button>
+                <HeaderPill>
+                  <PillButton icon={ChevronLeft} iconSize={18} onClick={closeAuthMorph} label="Back" />
                   {!authForm && authView && (
-                    <HeaderPill>
-                      <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => openAuthEdit(authView)} label={isLinContainer(authView) ? 'Edit LIN' : 'Edit'} />
-                    </HeaderPill>
+                    <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => openAuthEdit(authView)} label={isLinContainer(authView) ? 'Edit LIN' : 'Edit'} />
                   )}
-                </div>
+                </HeaderPill>
               )
             ) : (
               <HeaderPill>

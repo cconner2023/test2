@@ -33,6 +33,19 @@ export function SubjectCard({
   stickyCover = false,
   stat,
 }: SubjectCardProps) {
+  const headerAction = coverRight ?? (onActivate ? (
+    <button
+      type="button"
+      onClick={(e) => onActivate(e.currentTarget.getBoundingClientRect())}
+      aria-label={actionLabel}
+      title={actionLabel}
+      className="w-8 h-8 flex items-center justify-center text-tertiary
+        hover:text-primary active:scale-95 transition-all"
+    >
+      <ActionIcon size={16} />
+    </button>
+  ) : null)
+
   return (
     <>
       <div
@@ -42,28 +55,18 @@ export function SubjectCard({
             : 'px-3'
         }`}
       >
+        {(coverLeft || headerAction) && (
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="flex items-center gap-2 min-w-0">{coverLeft}</div>
+            <div className="flex items-center gap-2 shrink-0">{headerAction}</div>
+          </div>
+        )}
+
         <div
           className={`relative ${coverHeightClass} rounded-xl bg-gradient-to-b transition-colors ${
             active ? 'from-themeblue3/30 to-themeblue3/12' : 'from-themeblue3/18 to-themewhite2'
           }`}
         >
-          {coverLeft && <div className="absolute top-2 left-2">{coverLeft}</div>}
-          {coverRight && <div className="absolute top-2 right-2">{coverRight}</div>}
-
-          {onActivate && !coverRight && (
-            <button
-              type="button"
-              onClick={(e) => onActivate(e.currentTarget.getBoundingClientRect())}
-              aria-label={actionLabel}
-              title={actionLabel}
-              className="absolute top-2 right-2 w-8 h-8 rounded-full bg-themewhite shadow-xs
-                flex items-center justify-center text-tertiary
-                hover:text-primary active:scale-95 transition-all"
-            >
-              <ActionIcon size={16} />
-            </button>
-          )}
-
           <div className="absolute left-1/2 top-full -translate-x-1/2 -translate-y-1/2">
             <div className="w-[72px] h-[72px] rounded-full bg-themewhite flex items-center justify-center">
               {icon}
@@ -75,7 +78,12 @@ export function SubjectCard({
       <div className="pb-4 animate-AppearIn">
         <div className="px-4 pt-11 text-center">
           <p className="text-[10pt] font-semibold text-primary truncate">{title}</p>
-          {subtitle != null && <p className="text-[9pt] text-tertiary truncate">{subtitle}</p>}
+          {subtitle != null &&
+            (typeof subtitle === 'string' ? (
+              <p className="text-[9pt] text-tertiary truncate">{subtitle}</p>
+            ) : (
+              subtitle
+            ))}
         </div>
 
         {stat ? (

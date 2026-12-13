@@ -6,6 +6,7 @@ import type { useTemplateSession } from '../Hooks/useTemplateSession';
 import type { useTextExpander } from '../Hooks/useTextExpander';
 import { TextExpanderSuggestion } from './TextExpanderSuggestion';
 import { TemplateOverlay } from './TemplateOverlay';
+import { ToggleSwitch } from './Settings/ToggleSwitch';
 import { AddFab } from '@/Components/primitives/AddFab'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
@@ -148,7 +149,7 @@ export const ToggleOption: React.FC<{
                 ? colors.symptomClass
                 : 'border-tertiary/15 bg-themewhite2'
             }`}
-        role="checkbox"
+        role="switch"
         aria-checked={checked}
         tabIndex={0}
         onKeyDown={(e) => {
@@ -162,9 +163,7 @@ export const ToggleOption: React.FC<{
             <p className={`text-sm font-medium ${checked ? 'text-primary' : 'text-tertiary'}`}>{label}</p>
             <p className="text-[9pt] text-tertiary mt-0.5">{checked ? onDescription : offDescription}</p>
         </div>
-        <div className={`w-10 h-6 rounded-full relative transition-colors ${checked ? colors.sliderClass : 'bg-tertiary/25'}`}>
-            <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </div>
+        <ToggleSwitch checked={checked} onClass={colors.sliderClass} />
     </div>
 );
 

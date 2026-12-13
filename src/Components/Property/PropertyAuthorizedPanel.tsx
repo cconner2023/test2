@@ -158,17 +158,19 @@ export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, Prop
 
   return (
     <div className="flex flex-col gap-2">
-      <UnderlineTabs
-        tabs={[{ key: 'all' as AuthScope, label: 'All' }, { key: 'short' as AuthScope, label: 'Short' }]}
-        value={scope}
-        onChange={onScopeChange}
-        ariaLabel="Hand receipt scope"
-      />
-      <SearchInput
-        value={query}
-        onChange={setQuery}
-        placeholder={scope === 'short' ? 'Search shortages' : 'Search authorized items'}
-      />
+      <div className="flex flex-col gap-2 pl-[calc(var(--inset-l)-4px)] pr-[calc(var(--inset-r)-4px)]">
+        <UnderlineTabs
+          tabs={[{ key: 'all' as AuthScope, label: 'All' }, { key: 'short' as AuthScope, label: 'Short' }]}
+          value={scope}
+          onChange={onScopeChange}
+          ariaLabel="Hand receipt scope"
+        />
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder={scope === 'short' ? 'Search shortages' : 'Search authorized items'}
+        />
+      </div>
 
       {shownGroups.length === 0 && (q || scope === 'short') && (
         <EmptyState

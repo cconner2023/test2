@@ -1,6 +1,8 @@
-import { useRef, useLayoutEffect, type ReactNode } from 'react'
+import { useRef, useLayoutEffect, useContext, type ReactNode } from 'react'
+import { StackPadContext, STACK_PAD_X, STACK_PAD_BLEED } from '@/Components/stackNav'
 
-export function StackBody({ screenKey, dir, children }: { screenKey: string; dir: 1 | -1; children: ReactNode }) {
+export function StackBody({ screenKey, dir, flush, children }: { screenKey: string; dir: 1 | -1; flush?: boolean; children: ReactNode }) {
+  const pad = useContext(StackPadContext)
   const wrapRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
 
@@ -25,9 +27,10 @@ export function StackBody({ screenKey, dir, children }: { screenKey: string; dir
   return (
     <div
       ref={wrapRef}
+      className={pad ? STACK_PAD_BLEED[pad] : undefined}
       style={{ overflow: 'hidden', transition: 'height 260ms cubic-bezier(0.22, 0.61, 0.36, 1)' }}
     >
-      <div ref={innerRef} key={screenKey}>
+      <div ref={innerRef} key={screenKey} className={pad && !flush ? STACK_PAD_X[pad] : undefined}>
         {children}
       </div>
     </div>

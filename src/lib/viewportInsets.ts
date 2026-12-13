@@ -4,6 +4,17 @@ let probe: HTMLDivElement | null = null
 let chromeGap = 0
 let written = -1
 let started = false
+let iosBase = 0
+let iosBaseWidth = 0
+
+const IS_IOS = typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+function iosOccluded(vv: VisualViewport): number {
+  if (window.innerWidth !== iosBaseWidth || !editableFocused()) { iosBaseWidth = window.innerWidth; iosBase = vv.height }
+  iosBase = Math.max(iosBase, vv.height, document.documentElement.clientHeight)
+  return iosBase - vv.height
+}
 
 export function fixedViewportBottom(): number {
   if (!probe || !probe.isConnected) {
@@ -25,6 +36,7 @@ export function visibleBottom(): number {
 export function fixedBottomGap(): number {
   const vv = window.visualViewport
   if (!vv) return 0
+  if (IS_IOS) return Math.max(0, window.innerHeight - vv.offsetTop - vv.height)
   return Math.max(0, fixedViewportBottom() - vv.offsetTop - vv.height)
 }
 
@@ -35,6 +47,8 @@ export function occludedBottom(): number {
 }
 
 export function keyboardUp(): boolean {
+  const vv = window.visualViewport
+  if (IS_IOS && vv) return iosOccluded(vv) > KEYBOARD_THRESHOLD
   return occludedBottom() - chromeGap > KEYBOARD_THRESHOLD
 }
 

@@ -338,6 +338,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
                 return u ? [u.first_name, u.last_name].filter(Boolean).join(' ') || 'User' : 'New user'
             },
             headerActions: (p: UserParams) => actions[`user:${p.user?.id ?? 'new'}`],
+            flush: true,
             render: (p: UserParams) => pad(
                 <AdminUserDetail
                     onHeaderActions={actionSetter(`user:${p.user?.id ?? 'new'}`)}
@@ -356,6 +357,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         clinic: {
             title: (p: ClinicParams) => live(p.clinic)?.name || 'New cluster',
             headerActions: (p: ClinicParams) => actions[`clinic:${p.clinic?.id ?? 'new'}`],
+            flush: true,
             render: (p: ClinicParams) => pad(
                 <AdminClinicDetail
                     onHeaderActions={actionSetter(`clinic:${p.clinic?.id ?? 'new'}`)}
@@ -394,6 +396,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
             title: (p: { request: AccountRequest }) =>
                 p.request.request_type === 'support' ? 'Support request' : 'Approve request',
             headerActions: (p: { request: AccountRequest }) => actions[`req-${p.request.id}`],
+            flush: true,
             render: (p: { request: AccountRequest }) => pad(
                 <RequestDetail
                     onHeaderActions={actionSetter(`req-${p.request.id}`)}
@@ -444,6 +447,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
         },
         votes: {
             title: 'Feature votes',
+            flush: true,
             render: () => pad(<AdminFeatureVotesSection />),
         },
     }

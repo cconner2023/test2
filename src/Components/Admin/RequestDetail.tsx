@@ -8,6 +8,7 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { HudLoader } from '@/Components/primitives/HudLoader'
+import { INSET } from '@/Components/primitives/rowDensity'
 import type { StepResult } from './StepResults'
 import { credentials, components, ranksByComponent } from '../../Data/User'
 import { rankForComponent } from '../../Utilities/rank'
@@ -273,11 +274,11 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
       </div>
     ) : (
     <div>
-      {error && <div className="pb-3"><ErrorDisplay message={error} /></div>}
+      {error && <div className={`${INSET} pb-3`}><ErrorDisplay message={error} /></div>}
 
-      <div className="-mx-3">
+      <div>
         {isSupport && (
-          <div className="px-3 py-3 space-y-2">
+          <div className={`${INSET} py-3 space-y-2`}>
             {request.notes && (
               <p className="text-[10pt] font-normal text-primary whitespace-pre-wrap">{request.notes}</p>
             )}
@@ -289,7 +290,7 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
 
         {isPending && !isSupport && (
           <>
-            <div className="px-3 py-3 border-b border-primary/6">
+            <div className={`${INSET} py-3 border-b border-primary/6`}>
               <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider mb-1">Justification</p>
               <p className={`text-sm whitespace-pre-wrap ${request.notes ? 'text-primary' : 'text-tertiary italic'}`}>
                 {request.notes || 'No justification provided'}
@@ -323,14 +324,14 @@ export function RequestDetail({ request, onApproved, onClose, onHeaderActions }:
               <button
                 type="button"
                 onClick={() => setSelectedClinicId(formMatchedClinic.id)}
-                className="w-full px-3 py-2 text-[9pt] text-themeblue2 flex items-center gap-1 border-b border-primary/6 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors text-left"
+                className={`w-full ${INSET} py-2 text-[9pt] text-themeblue2 flex items-center gap-1 border-b border-primary/6 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors text-left`}
               >
                 <Building2 size={12} className="shrink-0" />
                 UIC matches {formMatchedClinic.name} — tap to use
               </button>
             )}
             {formMatchedClinic && selectedClinicId === formMatchedClinic.id && (
-              <p className="px-3 py-2 text-[9pt] text-themegreen flex items-center gap-1 border-b border-primary/6">
+              <p className={`${INSET} py-2 text-[9pt] text-themegreen flex items-center gap-1 border-b border-primary/6`}>
                 <Building2 size={12} />
                 Matches UIC
               </p>

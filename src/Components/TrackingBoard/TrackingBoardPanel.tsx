@@ -4,7 +4,7 @@ import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
 import { ArrowRightLeft, ArrowRight, Trash2, Ban, Pencil, Navigation, MapPin, X, ArrowUp, Plus, Copy } from 'lucide-react'
 import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
+import { INSET, ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
 import { PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
 import { BrnPinInput, BRN_PATTERN } from '@/Components/DomainInputs'
 import { AnchoredMenu, MenuListRow } from '@/Components/primitives/AnchoredMenu'
@@ -915,7 +915,7 @@ export function TrackingCheckInQueue({ drafts, onEdit, onRemove }: {
   const row = useRowDensity()
   if (drafts.length === 0) return null
   return (
-    <div className="-mx-4 mb-3 divide-y divide-primary/6">
+    <div className="mb-3 divide-y divide-primary/6">
       {drafts.map((d, i) => {
         const notes = draftNoteCount(d)
         return (
@@ -951,10 +951,10 @@ export function TrackingCheckInFields({ draft, onChange }: {
 }) {
   return (
     <>
-      <div className="-mx-4">
+      <div>
         <BrnPinInput value={draft.brn} onChange={brn => onChange({ ...draft, brn })} spread autoFocus />
       </div>
-      <div className="mt-3">
+      <div className={`mt-3 ${INSET}`}>
         <DraftConversation draft={draft} onChange={onChange} />
       </div>
     </>
@@ -1101,7 +1101,7 @@ export function TrackingEditForm({ entry, draft, onChange }: {
 }) {
   return (
     <div>
-      <div className="-mx-4">
+      <div>
         <BrnPinInput
           value={draft.brn}
           base={entry?.brn}
@@ -1111,7 +1111,7 @@ export function TrackingEditForm({ entry, draft, onChange }: {
         />
       </div>
 
-      <div className="mt-4">
+      <div className={`mt-4 ${INSET}`}>
         <DraftConversation entry={entry} draft={draft} onChange={onChange} />
       </div>
     </div>
@@ -1132,13 +1132,13 @@ export function TrackingSheetForm({ entry, draft, onChange }: {
   }, [sent])
   return (
     <div>
-      <div className="-mx-4">
+      <div>
         <BrnPinInput value={draft.brn} base={entry.brn} onChange={brn => onChange({ ...draft, brn })} spread />
       </div>
-      <div className="mt-4">
+      <div className={`mt-4 ${INSET}`}>
         <DraftConversation entry={entry} draft={draft} onChange={onChange} composer={false} />
       </div>
-      <div ref={endRef} />
+      <div ref={endRef} className="scroll-mb-28" />
     </div>
   )
 }

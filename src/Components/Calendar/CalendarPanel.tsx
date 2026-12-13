@@ -1112,15 +1112,9 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
             {dayDrawerView === 'detail' && dayDrawerEvent && (
               <EventDetailPanel
                 event={dayDrawerEvent}
-                onClose={handleDayDrawerDetailBack}
-                onEdit={handleDayDrawerEdit}
-                onMove={(id) => { handleDayDrawerClose(); enterMoveMode(id) }}
-                onDelete={(id) => setConfirmDeleteEvent(id)}
-                onStatusChange={handleEventStatusChange}
                 assignedNames={resolveAssigned(dayDrawerEvent.assigned_to)}
                 linkedPropertyItems={resolvePropertyItems(dayDrawerEvent.property_item_ids ?? [])}
                 overlayOptions={overlayOptions}
-                inSheet
               />
             )}
             {
@@ -1190,15 +1184,9 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
             ) : panelView === 'detail' && selectedEvent ? (
               <EventDetailPanel
                 event={selectedEvent}
-                onClose={handleDetailBack}
-                onEdit={handleEditEvent}
-                onMove={enterMoveMode}
-                onDelete={(id) => setConfirmDeleteEvent(id)}
-                onStatusChange={handleEventStatusChange}
                 assignedNames={resolveAssigned(selectedEvent.assigned_to)}
                 linkedPropertyItems={resolvePropertyItems(selectedEvent.property_item_ids ?? [])}
                 overlayOptions={overlayOptions}
-                inSheet
               />
             ) : panelView === 'dispatch' && dispatchDetail && clinicId ? (
               <DispatchExpiryDetail

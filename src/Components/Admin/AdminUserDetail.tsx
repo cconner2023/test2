@@ -5,6 +5,7 @@ import { credentials, components, ranksByComponent } from '../../Data/User'
 import type { Component } from '../../Data/User'
 import { UserRow } from '../UserRow'
 import { TextInput, PickerInput, MultiPickerInput, PasswordInput } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { UicPinInput } from '@/Components/DomainInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { SectionHeader } from '@/Components/primitives/Section'
@@ -579,7 +580,7 @@ export function AdminUserDetail({
   const clusterRow = (clinic: AdminClinic | null, title: string, kind: string, onMenu: (rect: DOMRect) => void) => (
     <div
       key={clinic?.id ?? 'none'}
-      className="flex items-center gap-3 w-full px-3 py-3.5 transition-colors hover:bg-themeblue2/5"
+      className={`flex items-center gap-3 w-full ${INSET} py-3.5 transition-colors hover:bg-themeblue2/5`}
     >
       <button
         type="button"
@@ -642,14 +643,14 @@ export function AdminUserDetail({
 
   return (
     <div className="pt-1">
-      {error && <div className="mb-4"><ErrorDisplay message={error} /></div>}
+      {error && <div className={`${INSET} mb-4`}><ErrorDisplay message={error} /></div>}
 
       {busy ? (
         <div className="flex items-center justify-center py-16">
           <HudLoader size={120} />
         </div>
       ) : editing ? (
-        <div className="-mx-3">
+        <div>
           {isCreateMode ? (
             <>
               <TextInput value={createEmail} onChange={setCreateEmail} placeholder="Email *" type="email" required />
@@ -697,7 +698,7 @@ export function AdminUserDetail({
           )}
         </div>
       ) : user ? (
-        <div className="-mx-3">
+        <div>
             <UserRow
               firstName={user.first_name}
               lastName={user.last_name}
@@ -735,25 +736,27 @@ export function AdminUserDetail({
           .filter((c): c is AdminClinic => !!c)
         return (
           <section className="mt-4">
-            <SectionHeader
-              action={(
-                <SectionMenu
-                  ref={addLoanFabRef}
-                  items={[{
-                    key: 'add-loan',
-                    label: 'Add loan',
-                    icon: Plus,
-                    onAction: () => {
-                      const rect = addLoanFabRef.current?.getBoundingClientRect() ?? null
-                      if (rect) setClusterAction({ kind: 'add-loan', rect })
-                    },
-                  }]}
-                />
-              )}
-            >
-              Clusters
-            </SectionHeader>
-            <div className={`-mx-3${clusterBusy ? ' opacity-50 pointer-events-none' : ''}`}>
+            <div className={INSET}>
+              <SectionHeader
+                action={(
+                  <SectionMenu
+                    ref={addLoanFabRef}
+                    items={[{
+                      key: 'add-loan',
+                      label: 'Add loan',
+                      icon: Plus,
+                      onAction: () => {
+                        const rect = addLoanFabRef.current?.getBoundingClientRect() ?? null
+                        if (rect) setClusterAction({ kind: 'add-loan', rect })
+                      },
+                    }]}
+                  />
+                )}
+              >
+                Clusters
+              </SectionHeader>
+            </div>
+            <div className={clusterBusy ? 'opacity-50 pointer-events-none' : undefined}>
               {clusterRow(
                 homeClinic,
                 homeClinic ? homeClinic.name : 'Assign home cluster',

@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 export type ActionRowTone = 'default' | 'danger' | 'disabled' | 'success' | 'confirm'
 
@@ -30,7 +31,7 @@ export function ActionRow({
   onClick,
   tone = 'default',
   iconSize = 16,
-  pad = 'px-4 py-3',
+  pad = `${INSET} py-3`,
   press = 'active:scale-95',
   divider = false,
   className = '',

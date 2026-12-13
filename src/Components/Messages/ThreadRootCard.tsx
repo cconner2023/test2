@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { Paperclip } from 'lucide-react'
 import { SubjectCard } from '../Settings/SubjectCard'
 
 export function ThreadRootCard({
@@ -22,6 +21,7 @@ export function ThreadRootCard({
           role="button"
           tabIndex={0}
           onClick={onOpenAttachments}
+          aria-label="Thread attachments"
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenAttachments() }
           }}
@@ -36,9 +36,6 @@ export function ThreadRootCard({
                 {message}
               </span>
             ) : undefined}
-            onActivate={() => onOpenAttachments()}
-            actionIcon={Paperclip}
-            actionLabel="Thread attachments"
           />
         </div>
       </div>

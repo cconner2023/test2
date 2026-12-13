@@ -7,6 +7,7 @@ import { createEmptyFormData, EVENT_CATEGORIES, militaryToHHMM, hhmmToMilitary, 
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { TextInput, TextArea, PickerInput, DatePickerInput, TimePickerInput } from '@/Components/primitives/FormInputs'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
+import { ToggleSwitch } from '../Settings/ToggleSwitch'
 import { MedevacForm } from '../Medevac/MedevacForm'
 import { emptyMedevacRequest } from '../../Types/MedevacTypes'
 import { useSubClusters } from '../../Hooks/useSubClusters'
@@ -262,13 +263,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           }}
         >
           <span className="text-base md:text-sm text-primary">All day</span>
-          <div
-            className={`relative w-9 h-5 shrink-0 rounded-full transition-colors duration-200 ${form.all_day ? 'bg-themeblue3' : 'bg-tertiary/20'
-              }`}
-          >
-            <div className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${form.all_day ? 'translate-x-4' : 'translate-x-0'
-              }`} />
-          </div>
+          <ToggleSwitch checked={form.all_day} />
         </label>
 
         <div>

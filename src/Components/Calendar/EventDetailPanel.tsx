@@ -1,28 +1,19 @@
-import { useEffect, useState, useRef, useMemo, type ElementType } from 'react'
-import { X, Copy, Printer, Image, MoreHorizontal } from 'lucide-react'
+import { useEffect, useState, useRef } from 'react'
+import { Copy, Printer, Image } from 'lucide-react'
 import { reverseGeocode } from '../MapOverlay/searchResolver'
 import { latLngToUTM } from '../MapOverlay/utmProjection'
 import { OverlayTilePreview } from '../MapOverlay/OverlayTilePreview'
 import { useMapOverlaysStore } from '../../stores/useMapOverlaysStore'
-import { useTheme } from '../../Utilities/ThemeContext'
-import { getTileTheme } from '../MapOverlay/ThemedTileLayer'
-import { exportEventConop, gatherLinkedGeometry } from '../../lib/conop/exportEventConop'
 import type { OverlayFeature } from '../../Types/MapOverlayTypes'
-import type { CalendarEvent, EventStatus } from '../../Types/CalendarTypes'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
-import { buildEventMenuItems, buildEventStatusReactions } from './eventMenu'
-import { SectionHeader, SectionCard } from '@/Components/primitives/Section'
-import { formatShortDayLabel, isEventEditable } from '../../Types/CalendarTypes'
-import { useAuthStore } from '../../stores/useAuthStore'
+import type { CalendarEvent } from '../../Types/CalendarTypes'
+import { SectionHeader } from '@/Components/primitives/Section'
+import { formatShortDayLabel } from '../../Types/CalendarTypes'
 import { useNavigationStore } from '../../stores/useNavigationStore'
-import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
-import { PaneHeader } from '@/Components/primitives/PaneHeader'
-import { shareSingleEvent } from '../../lib/calendarExport'
 import { useIsMobile } from '../../Hooks/useIsMobile'
-import { useShareToChat } from '../Messages/ChatSendPicker'
 import { medevacToText, medevacToCompact, copyToClipboard, printReport } from '../../lib/reportExport'
 import { copyImage } from '../../Utilities/clipboardUtils'
 import { BarcodeDisplay } from '../Barcode'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 interface AssignedPerson {
   id: string
@@ -41,11 +32,6 @@ interface LinkedPropertyItem {
 
 interface EventDetailPanelProps {
   event: CalendarEvent
-  onClose: () => void
-  onEdit: (id: string) => void
-  onDelete: (id: string) => void
-  onMove?: (id: string) => void
-  onStatusChange?: (id: string, next: EventStatus) => void
   assignedNames?: AssignedPerson[]
   linkedPropertyItems?: LinkedPropertyItem[]
   overlayOptions?: {
@@ -54,7 +40,6 @@ interface EventDetailPanelProps {
     center?: [number, number]
     features?: { id: string; label: string; type: 'waypoint' | 'route' | 'area'; lat?: number; lng?: number }[]
   }[]
-  inSheet?: boolean
 }
 
 function formatDateTime(iso: string, allDay: boolean): string {
@@ -66,57 +51,14 @@ function formatDateTime(iso: string, allDay: boolean): string {
     ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 }
 
-export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onStatusChange, assignedNames = [], linkedPropertyItems = [], overlayOptions, inSheet }: EventDetailPanelProps) {
+export function EventDetailPanel({ event, assignedNames = [], linkedPropertyItems = [], overlayOptions }: EventDetailPanelProps) {
   const isMobile = useIsMobile()
   const txt = isMobile ? 'text-sm' : 'text-[10pt]'
-  const rowPad = isMobile ? 'px-4 py-3' : 'px-3 py-2.5'
-  const isSupervisor = useAuthStore(s => s.isSupervisorRole)
+  const rowPad = `${INSET} ${isMobile ? 'py-3' : 'py-2.5'}`
   const openMapOverlay = useNavigationStore(s => s.setShowMapOverlayDrawer)
   const openPropertyItem = useNavigationStore(s => s.setShowPropertyDrawer)
   const overlaysCache = useMapOverlaysStore(s => s.overlays)
-  const { theme, themeName } = useTheme()
-  const [exportingConop, setExportingConop] = useState(false)
-  const editable = isEventEditable(event, isSupervisor)
-
-  const conopGeometry = useMemo(
-    () => gatherLinkedGeometry(event, overlaysCache),
-    [event, overlaysCache],
-  )
-  const canExportConop = conopGeometry.features.length > 0
-
-  const handleExportConop = async () => {
-    if (exportingConop) return
-    setExportingConop(true)
-    try {
-      await exportEventConop({
-        event,
-        assignedNames: assignedNames.map(a => a.name),
-        overlays: overlaysCache,
-        tileTheme: getTileTheme(themeName, theme),
-      })
-    } finally {
-      setExportingConop(false)
-    }
-  }
-  const [moreMenu, setMoreMenu] = useState<{ rect: DOMRect } | null>(null)
-  const moreBtnRef = useRef<HTMLDivElement>(null)
-  const openMoreMenu = () => {
-    const rect = moreBtnRef.current?.getBoundingClientRect()
-    if (!rect) return
-    setMoreMenu({ rect })
-  }
   const barcodeRef = useRef<HTMLDivElement>(null)
-
-  const { share: shareToChat, picker: shareToChatPicker } = useShareToChat()
-  const handleShareToChat = () => {
-    shareToChat({
-      type: 'shared_ref',
-      refKind: 'calendar-event',
-      refId: event.id,
-      label: event.title || 'Event',
-      subLabel: formatDateTime(event.start_time, event.all_day),
-    }, { kind: 'calendar-event', event })
-  }
 
   function handleMedevacCopy() {
     if (!event.medevac_data) return
@@ -139,45 +81,11 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
     canvas.toBlob(blob => { if (blob) void copyImage(blob, 'Barcode copied') }, 'image/png')
   }
 
-  const statusReactions = buildEventStatusReactions(
-    event,
-    editable && onStatusChange ? (status) => onStatusChange(event.id, status) : undefined,
-  )
-  const moreItems = buildEventMenuItems({
-    onEdit: editable ? () => onEdit(event.id) : undefined,
-    onMove: editable && onMove ? () => onMove(event.id) : undefined,
-    onShareToChat: handleShareToChat,
-    onAddToPhoneCalendar: () => { shareSingleEvent(event).catch(() => {}) },
-    onExportConop: canExportConop ? handleExportConop : undefined,
-    onDelete: () => onDelete(event.id),
-  })
-  const hasMenu = moreItems.length > 0 || statusReactions.length > 0
-
-  const Wrapper = (inSheet ? 'div' : SectionCard) as ElementType
-
   return (
-    <div className={inSheet ? '' : 'flex flex-col h-full'}>
-      {!inSheet && (
-        <PaneHeader
-          title={event.title}
-          leading={hasMenu ? (
-            <HeaderPill>
-              <div ref={moreBtnRef}>
-                <PillButton icon={MoreHorizontal} iconSize={16} onClick={openMoreMenu} label="More" />
-              </div>
-            </HeaderPill>
-          ) : undefined}
-          actions={
-            <HeaderPill>
-              <PillButton icon={X} iconSize={16} onClick={onClose} label="Close" />
-            </HeaderPill>
-          }
-        />
-      )}
-
-      <div className={`${inSheet ? '' : 'flex-1 overflow-y-auto'} ${isMobile ? 'px-4 py-4 space-y-4' : 'px-3 py-3 space-y-3'}`}>
+    <div>
+      <div className={isMobile ? 'py-4 space-y-4' : 'py-3 space-y-3'}>
         <div className="space-y-3">
-          <Wrapper className="divide-y divide-themeblue3/10">
+          <div className="divide-y divide-themeblue3/10">
             <div className={rowPad}>
               <SectionHeader>Date</SectionHeader>
               <p className={`text-primary ${txt}`}>
@@ -361,25 +269,11 @@ export function EventDetailPanel({ event, onClose, onEdit, onDelete, onMove, onS
                 </div>
               </div>
             )}
-          </Wrapper>
+          </div>
         </div>
 
         <div className={isMobile ? 'h-16 shrink-0' : 'h-8 shrink-0'} />
       </div>
-
-      {moreMenu && (
-        <AnchoredMenu
-          isOpen
-          anchorRect={moreMenu.rect}
-          onClose={() => setMoreMenu(null)}
-          layout="list"
-          align="left"
-          reactions={statusReactions}
-          items={moreItems}
-        />
-      )}
-
-      {shareToChatPicker}
     </div>
   )
 }

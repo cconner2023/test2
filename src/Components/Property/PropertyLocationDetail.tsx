@@ -8,6 +8,7 @@ import { PropertyLocationTree } from './PropertyLocationTree'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { ItemTimeline } from '../Timeline/ItemTimeline'
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 const EMPTY_HOLDERS: Map<string, HolderInfo> = new Map()
 
@@ -49,7 +50,7 @@ export function PropertyLocationDetail({
         <button
           type="button"
           onClick={handleDownloadPhoto}
-          className="w-full flex items-center gap-2 px-4 py-2 text-left hover:bg-secondary/5 active:opacity-70 transition-colors"
+          className={`w-full flex items-center gap-2 ${INSET} py-2 text-left hover:bg-secondary/5 active:opacity-70 transition-colors`}
         >
           <span className="flex-1 min-w-0 text-[10pt] text-primary truncate">{photoFilename}</span>
           <Download size={15} className="shrink-0 text-tertiary" />

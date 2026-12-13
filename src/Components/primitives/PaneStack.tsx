@@ -6,9 +6,10 @@ import { useStack, type StackController } from '@/Components/primitives/useStack
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
-import { StackNavContext, type StackNav, type StackScreen } from '@/Components/stackNav'
+import { StackNavContext, StackPadContext, type StackNav, type StackScreen } from '@/Components/stackNav'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import { useIsMobile } from '../../Hooks/useIsMobile'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 interface PaneStackProps {
   isOpen: boolean
@@ -24,11 +25,15 @@ interface PaneStackProps {
   width?: number
 }
 
-const PANE_BODY_PAD = 'px-3 py-3 overflow-x-hidden'
-const SHEET_BODY_PAD = 'px-4 py-3 overflow-x-hidden'
+const PANE_BODY_PAD = `${INSET} py-3 overflow-x-hidden`
+const SHEET_BODY_PAD = `${INSET} py-3 overflow-x-hidden`
 
 export function StackBodyPad({ surface = 'pane', children }: { surface?: 'pane' | 'sheet'; children: ReactNode }) {
-  return <div className={surface === 'sheet' ? SHEET_BODY_PAD : PANE_BODY_PAD}>{children}</div>
+  return (
+    <StackPadContext.Provider value={surface}>
+      <div className={surface === 'sheet' ? SHEET_BODY_PAD : PANE_BODY_PAD}>{children}</div>
+    </StackPadContext.Provider>
+  )
 }
 
 export function paneFooter(stack: StackController) {

@@ -7,7 +7,7 @@ import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
-import { useRowDensity } from '@/Components/primitives/rowDensity'
+import { useRowDensity, INSET, INSET_L } from '@/Components/primitives/rowDensity'
 import { StackNavContext } from '@/Components/stackNav'
 
 export const TimeInput = ({
@@ -116,7 +116,7 @@ export const TextInput = ({
       maxLength={maxLength}
       required={required}
       aria-label={ariaLabel}
-      className={inputClassName ? `${inputClassName} max-md:text-base!` : 'w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none'}
+      className={inputClassName ? `${inputClassName} max-md:text-base!` : `w-full bg-transparent ${INSET} py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none`}
     />
   )
 
@@ -125,13 +125,13 @@ export const TextInput = ({
   return (
     <label className="block border-b border-primary/6 last:border-b-0">
       {currentValue && (
-        <div className="px-4 pt-2 text-[10pt] text-tertiary">
+        <div className={`${INSET} pt-2 text-[10pt] text-tertiary`}>
           Current: <span className="font-medium">{currentValue}</span>
         </div>
       )}
       {input}
       {hint && (
-        <span className="block px-4 pb-2 text-[10pt] text-themeredred">{hint}</span>
+        <span className={`block ${INSET} pb-2 text-[10pt] text-themeredred`}>{hint}</span>
       )}
     </label>
   )
@@ -270,7 +270,7 @@ export const TextArea = ({
       maxLength={maxLength}
       required={required}
       aria-label={ariaLabel}
-      className={`${inputClassName ? `${inputClassName} max-md:text-base!` : 'w-full bg-transparent px-4 py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6'}${autoGrow ? ' overflow-hidden!' : ''}`}
+      className={`${inputClassName ? `${inputClassName} max-md:text-base!` : `w-full bg-transparent ${INSET} py-3 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6`}${autoGrow ? ' overflow-hidden!' : ''}`}
     />
   )
 
@@ -280,7 +280,7 @@ export const TextArea = ({
     <label className="block border-b border-primary/6 last:border-b-0">
       {textarea}
       {hint && (
-        <span className="block px-4 pb-2 text-[10pt] text-themeredred">{hint}</span>
+        <span className={`block ${INSET} pb-2 text-[10pt] text-themeredred`}>{hint}</span>
       )}
     </label>
   )
@@ -332,13 +332,13 @@ const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, 
       <button
         type="button"
         onClick={onClear}
-        className="w-full text-left px-4 py-2.5 text-[10pt] text-tertiary border-b border-primary/6 hover:bg-primary/5 active:bg-primary/10 transition-colors"
+        className={`w-full text-left ${INSET} py-2.5 text-[10pt] text-tertiary border-b border-primary/6 hover:bg-primary/5 active:bg-primary/10 transition-colors`}
       >
         Clear selection
       </button>
     )}
     {options.length === 0 && emptyText ? (
-      <p className="px-4 py-3 text-sm text-tertiary">{emptyText}</p>
+      <p className={`${INSET} py-3 text-sm text-tertiary`}>{emptyText}</p>
     ) : (
       <div className="py-1" role="listbox" aria-label={ariaLabel} aria-multiselectable={multi || undefined}>
         {options.map((opt, i) => {
@@ -351,14 +351,14 @@ const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, 
           return (
             <Fragment key={optVal}>
               {newGroup && (
-                <div className="px-4 pt-2 pb-1 text-[8pt] uppercase tracking-widest text-tertiary">{group}</div>
+                <div className={`${INSET} pt-2 pb-1 text-[8pt] uppercase tracking-widest text-tertiary`}>{group}</div>
               )}
               <button
                 type="button"
                 role="option"
                 aria-selected={selected}
                 onClick={() => onSelect(opt)}
-                className={`w-full text-left px-4 py-2 text-sm hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between gap-2 ${
+                className={`w-full text-left ${INSET} py-2 text-sm hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center justify-between gap-2 ${
                   selected ? 'text-themeblue2 font-medium' : 'text-primary'
                 }`}
               >
@@ -398,7 +398,7 @@ const SearchablePickerList = ({ options, value, onSelect, placeholder, onClear }
       emptyText="No matches"
       onClear={onClear}
       leading={
-        <div className="border-b border-primary/6 px-4 py-2.5">
+        <div className={`border-b border-primary/6 ${INSET} py-2.5`}>
           <input
             type="text"
             inputMode="search"
@@ -744,7 +744,7 @@ export function TimePickerInput({
           onClick={() => setOpen(true)}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
+          className={`w-full bg-transparent ${INSET_L} ${trailingInset} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
             display ? 'text-primary' : 'text-tertiary'
           }`}
         >
@@ -1247,7 +1247,7 @@ export const DatePickerInput = ({
           onClick={() => { reseed(); setMode('wheel'); setVisible(true) }}
           aria-haspopup="dialog"
           aria-expanded={visible}
-          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm
+          className={`w-full bg-transparent ${INSET_L} ${trailingInset} py-3 text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        display ? 'text-primary' : 'text-tertiary'
                      }`}
@@ -1323,7 +1323,7 @@ export const PasswordInput = ({
 
   return (
     <label className={`block border-b last:border-b-0 transition-colors ${invalid ? 'border-themeredred/50' : 'border-primary/6'}`}>
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className={`flex items-center gap-3 ${INSET} py-3`}>
         <input
           ref={inputRef}
           type={show ? 'text' : 'password'}
@@ -1345,7 +1345,7 @@ export const PasswordInput = ({
       </div>
       <div className={`grid transition-all duration-300 ease-out ${hint ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
         <span className="block overflow-hidden">
-          <span className="block px-4 pb-2 text-[10pt] text-themeredred">{hint ?? heldHint}</span>
+          <span className={`block ${INSET} pb-2 text-[10pt] text-themeredred`}>{hint ?? heldHint}</span>
         </span>
       </div>
     </label>
@@ -1432,7 +1432,7 @@ export const MultiPickerInput = ({
         <button
           type="button"
           onClick={open}
-          className={`w-full bg-transparent pl-4 ${trailingInset} py-3 text-left text-base md:text-sm
+          className={`w-full bg-transparent ${INSET_L} ${trailingInset} py-3 text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        value.length > 0 ? 'text-primary' : 'text-tertiary'
                      }`}

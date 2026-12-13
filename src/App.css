@@ -326,6 +326,18 @@
 }
 
 :root {
+  --inset-l: 16px;
+  --inset-r: 16px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --inset-l: 12px;
+    --inset-r: 12px;
+  }
+}
+
+:root {
   --sat: env(safe-area-inset-top, 0px);
   --vvb: 0px;
   --sab: max(env(safe-area-inset-bottom, 0px), var(--vvb, 0px));

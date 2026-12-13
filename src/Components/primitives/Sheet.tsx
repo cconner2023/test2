@@ -8,6 +8,7 @@ import { useLoadingMorph } from '@/Components/primitives/useLoadingMorph';
 import { DRAWER_TIMING } from '@/Utilities/constants';
 import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP, SHEET_FLOAT } from '@/Components/primitives/BaseOverlay';
 import { Scrim } from '@/Components/primitives/Scrim';
+import { HEADER_INSET, insetScope } from '@/Components/primitives/rowDensity';
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
 import { useShellCard } from '@/Components/primitives/ComponentCard';
 import { SHELL_HOST_ID } from '@/stores/useShellStore';
@@ -260,6 +261,7 @@ export function Sheet({
         : `translateY(calc(100% + ${FLOAT_INSET} + var(--sab, 0px)))`;
     const holdTransition = isDragging || travelDragging;
 
+    const scope = insetScope(!!leftContent, !!(rightContent || actions || !hideClose));
     const fitChrome = (
         <div className="shrink-0">
             <div
@@ -275,7 +277,7 @@ export function Sheet({
             </div>
             {(title || titleNode || leftContent || rightContent || actions || !hideClose) && (
                 <DesktopChrome>
-                    <div className="flex items-center justify-between gap-2 px-4 pt-1 pb-2">
+                    <div className={`flex items-center justify-between gap-2 ${HEADER_INSET} pt-1 pb-2 border-b border-tertiary/10`}>
                         <div className="flex items-center gap-2 min-w-0">
                             {leftContent && <div className="shrink-0">{leftContent}</div>}
                             {titleNode
@@ -343,7 +345,7 @@ export function Sheet({
                     >
                         <animated.div
                             ref={morphContentRef}
-                            className="flex flex-col"
+                            className={`flex flex-col ${scope}`}
                             style={{ opacity: contentFade.opacity, maxHeight: heightCap }}
                         >
                             {fitChrome}
@@ -365,7 +367,7 @@ export function Sheet({
             ) : (
                 <div
                     ref={cardRef}
-                    className={`fixed ${cardSkin} text-primary flex flex-col overflow-hidden pointer-events-auto ${
+                    className={`fixed ${cardSkin} ${scope} text-primary flex flex-col overflow-hidden pointer-events-auto ${
                         holdTransition ? '' : 'transition-[transform,height,bottom,max-height] duration-300 ease-out'
                     }`}
                     style={{

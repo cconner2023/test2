@@ -30,6 +30,8 @@ interface TreeNode {
   items: LocalPropertyItem[]
 }
 
+const ROW_PR = 'pr-[20.5px] md:pr-[13.5px]'
+
 export function PropertyLocationTree({
   locations,
   items: itemsRaw,
@@ -60,7 +62,7 @@ export function PropertyLocationTree({
     })
   }, [])
 
-  const rowPadLeft = (depth: number) => 12 + Math.min(depth, 2) * 16
+  const rowPadLeft = (depth: number) => `calc(var(--inset-l) - 2px + ${Math.min(depth, 2) * 16}px)`
 
   const { roots, unassignedItems, memberNodes, rootItems } = useMemo(() => {
     const childrenMap = new Map<string | null, LocalPropertyLocation[]>()
@@ -207,8 +209,8 @@ export function PropertyLocationTree({
         key={item.id}
         role="button"
         tabIndex={0}
-        className={`group flex items-center gap-2 w-full py-1.5 pr-6 transition-colors text-left cursor-pointer border-l-2 ${rowAlertCls}`}
-        style={{ paddingLeft: `${rowPadLeft(depth)}px` }}
+        className={`group flex items-center gap-2 w-full py-1.5 ${ROW_PR} transition-colors text-left cursor-pointer border-l-2 ${rowAlertCls}`}
+        style={{ paddingLeft: rowPadLeft(depth) }}
         data-prop-row
         onClick={() => onSelectItem(item)}
         onKeyDown={(e) => { if (e.key === 'Enter') onSelectItem(item) }}
@@ -249,12 +251,12 @@ export function PropertyLocationTree({
     return (
       <div key={node.location.id}>
         <div
-          className={`group flex items-center gap-2 py-1.5 pr-6 transition-colors border-l-2 ${
+          className={`group flex items-center gap-2 py-1.5 ${ROW_PR} transition-colors border-l-2 ${
             isActive
               ? 'bg-themeblue3/8 border-l-themeblue3'
               : 'hover:bg-secondary/5 border-l-transparent'
           }`}
-          style={{ paddingLeft: `${rowPadLeft(depth)}px` }}
+          style={{ paddingLeft: rowPadLeft(depth) }}
           data-prop-row
           onContextMenu={!isMember && onOpenLocationMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onOpenLocationMenu(node.location, (e.currentTarget as HTMLElement).getBoundingClientRect()) } : undefined}
         >
@@ -308,12 +310,12 @@ export function PropertyLocationTree({
         <div
           role="button"
           tabIndex={0}
-          className={`flex items-center gap-2 py-1.5 pr-6 transition-colors cursor-pointer border-l-2 ${
+          className={`flex items-center gap-2 py-1.5 ${ROW_PR} transition-colors cursor-pointer border-l-2 ${
             allSelected
               ? 'bg-themeblue3/8 border-l-themeblue3'
               : 'hover:bg-secondary/5 border-l-transparent'
           }`}
-          style={{ paddingLeft: `${rowPadLeft(0)}px` }}
+          style={{ paddingLeft: rowPadLeft(0) }}
           onClick={onSelectAll}
           onKeyDown={(e) => { if (e.key === 'Enter') onSelectAll() }}
         >
@@ -325,8 +327,8 @@ export function PropertyLocationTree({
       {!rootId && displayMembers.length > 0 && (
         <div>
           <div
-            className="flex items-center gap-2 py-1.5 pr-6 transition-colors border-l-2 hover:bg-secondary/5 border-l-transparent"
-            style={{ paddingLeft: `${rowPadLeft(0)}px` }}
+            className={`flex items-center gap-2 py-1.5 ${ROW_PR} transition-colors border-l-2 hover:bg-secondary/5 border-l-transparent`}
+            style={{ paddingLeft: rowPadLeft(0) }}
           >
             <button
               className="p-0.5 rounded hover:bg-secondary/10 text-tertiary shrink-0"
@@ -352,8 +354,8 @@ export function PropertyLocationTree({
       {showUnassigned && (
         <div>
           <div
-            className="flex items-center gap-2 py-1.5 pr-6 transition-colors border-l-2 hover:bg-secondary/5 border-l-transparent"
-            style={{ paddingLeft: `${rowPadLeft(0)}px` }}
+            className={`flex items-center gap-2 py-1.5 ${ROW_PR} transition-colors border-l-2 hover:bg-secondary/5 border-l-transparent`}
+            style={{ paddingLeft: rowPadLeft(0) }}
           >
             <button
               className="p-0.5 rounded hover:bg-secondary/10 text-tertiary shrink-0"

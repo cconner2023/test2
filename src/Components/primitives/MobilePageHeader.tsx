@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { DesktopChrome, PillButton } from '@/Components/primitives/HeaderPill'
 import { useShellCard, ShellGrabber, SHELL_ROW_H } from '@/Components/primitives/ComponentCard'
+import { HEADER_INSET } from '@/Components/primitives/rowDensity'
 
 export function ConversationTitlePill({ avatar, title, onClick }: {
     avatar: ReactNode
@@ -39,14 +40,14 @@ export function MobilePageHeader({ onBack, title, actions, className = '' }: Mob
     const row = (
         <DesktopChrome>
             {onBack && <PillButton icon={ChevronLeft} onClick={onBack} label="Back" />}
-            <div className="flex-1 min-w-0 h-11 flex items-center pl-1">{titleNode}</div>
+            <div className="flex-1 min-w-0 h-11 flex items-center">{titleNode}</div>
             {actions && <div className="shrink-0 flex items-center">{actions}</div>}
         </DesktopChrome>
     )
 
     if (!card) {
         return (
-            <div className={`shrink-0 px-2.5 py-2 pt-[max(0.5rem,var(--sat,0px))] flex items-center gap-1 ${className}`}>
+            <div className={`shrink-0 ${HEADER_INSET} py-2 pt-[max(0.5rem,var(--sat,0px))] flex items-center gap-1 ${className}`}>
                 {row}
             </div>
         )
@@ -55,7 +56,7 @@ export function MobilePageHeader({ onBack, title, actions, className = '' }: Mob
     return (
         <div
             {...card.pullHandlers}
-            className={`relative shrink-0 flex items-end gap-1 px-2.5 pb-1 cursor-grab ${className}`}
+            className={`relative shrink-0 flex items-end gap-1 ${HEADER_INSET} pb-1 cursor-grab ${className}`}
             style={{ height: SHELL_ROW_H, touchAction: 'none' }}
         >
             <ShellGrabber />

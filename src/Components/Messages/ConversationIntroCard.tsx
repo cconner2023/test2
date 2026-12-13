@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
 import { SubjectCard } from '../Settings/SubjectCard'
 
 export function ConversationIntroCard({ avatar, title, subtitle, onInfo }: {
@@ -13,9 +12,6 @@ export function ConversationIntroCard({ avatar, title, subtitle, onInfo }: {
       icon={avatar}
       title={title}
       subtitle={subtitle || undefined}
-      onActivate={onInfo ? () => onInfo() : undefined}
-      actionIcon={ChevronRight}
-      actionLabel="Conversation info"
     />
   )
 
@@ -26,6 +22,7 @@ export function ConversationIntroCard({ avatar, title, subtitle, onInfo }: {
           role="button"
           tabIndex={0}
           onClick={onInfo}
+          aria-label="Conversation info"
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onInfo() }
           }}

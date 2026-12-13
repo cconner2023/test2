@@ -20,7 +20,7 @@ export interface StackController {
   screenPreviewMaxHeight?: string
   body: (filter?: string) => ReactNode
   dir: 1 | -1
-  frames: { key: string; render: (filter?: string) => ReactNode }[]
+  frames: { key: string; render: (filter?: string) => ReactNode; flush?: boolean }[]
 }
 
 export function useStack({
@@ -80,7 +80,7 @@ export function useStack({
 
   const body = (filter = '') =>
     screen ? (
-      <StackBody screenKey={top.key} dir={dir}>
+      <StackBody screenKey={top.key} dir={dir} flush={screen.flush}>
         {screen.render(top.params, nav, filter)}
       </StackBody>
     ) : null
@@ -90,6 +90,7 @@ export function useStack({
     return {
       key: `${f.key}#${i}`,
       render: (filter = '') => (s ? s.render(f.params, nav, filter) : null),
+      flush: s?.flush,
     }
   })
 
