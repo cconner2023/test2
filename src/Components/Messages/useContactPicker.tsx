@@ -6,7 +6,7 @@ import { ActionButton } from '../primitives/ActionButton'
 import { PillButton } from '../primitives/HeaderPill'
 import { TextInput } from '../primitives/FormInputs'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
-import { useRowDensity, CARD_EMPTY } from '@/Components/primitives/rowDensity'
+import { useRowDensity, CARD_EMPTY, INSET } from '@/Components/primitives/rowDensity'
 import { UserAvatar } from '../Settings/UserAvatar'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { useMessageRoster } from '../../Hooks/useMessageRoster'
@@ -277,7 +277,7 @@ export function useContactPicker({
     if (mode === 'group') {
       return (
         <div className="py-1">
-          <div className="px-4 pb-2 pt-1">
+          <div className={`${INSET} pb-2 pt-1`}>
             <input
               type="text"
               value={groupName}
@@ -391,7 +391,7 @@ export function useContactPicker({
           iconSize={18}
           accent="success"
           label={groupCreating ? 'Creating…' : 'Create Group'}
-          disabled={groupCreating}
+          busy={groupCreating}
           onClick={() => void handleCreateGroup()}
         />
       )
@@ -399,6 +399,7 @@ export function useContactPicker({
   const main: StackScreen = {
     title: mode === 'group' ? 'New Group' : title,
     searchPlaceholder: 'Search contacts...',
+    flush: true,
     ...(mode === 'group' ? { onBack: () => exitGroupMode() } : {}),
     footer,
     ...(groupAction
@@ -411,6 +412,7 @@ export function useContactPicker({
 
   const outsideScreen: StackScreen = {
     title: 'Email Contact',
+    flush: true,
     onBack: (nav) => { setOutEmail(''); setOutError(null); nav.pop() },
     ...(EMAIL_RE.test(outEmail.trim().toLowerCase()) && !isMilEmail(outEmail)
       ? {

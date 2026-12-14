@@ -7,7 +7,7 @@ export interface ContextMenuAction {
   label: string
   icon?: LucideIcon
   onAction: () => void
-  variant?: 'default' | 'danger' | 'disabled'
+  variant?: 'default' | 'danger'
   closesOnAction?: boolean
 }
 
@@ -50,6 +50,7 @@ export interface SearchLevelSpec {
 }
 
 export function MenuItemButton({ item, onSelect }: { item: ContextMenuItem; onSelect: (item: ContextMenuItem) => void }) {
+  if (item.disabled) return null
   if (item.node) {
     return (
       <button
@@ -75,13 +76,14 @@ export function MenuItemButton({ item, onSelect }: { item: ContextMenuItem; onSe
 }
 
 export function contextMenuItemVariant(item: ContextMenuItem): ActionButtonVariant {
-  return item.variant ?? (item.disabled ? 'disabled' : item.destructive ? 'danger' : 'default')
+  return item.variant ?? (item.destructive ? 'danger' : 'default')
 }
 
 export function singleMenuAction(items: ContextMenuItem[]): ContextMenuItem | null {
-  if (items.length !== 1) return null
-  const only = items[0]
-  if (only.disabled || only.submenu || only.search || only.render || only.href) return null
+  const live = items.filter((item) => !item.disabled)
+  if (live.length !== 1) return null
+  const only = live[0]
+  if (only.submenu || only.search || only.render || only.href) return null
   if (only.selected !== undefined) return null
   return only.onAction ? only : null
 }

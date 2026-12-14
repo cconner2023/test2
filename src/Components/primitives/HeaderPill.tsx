@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react'
+import { RefreshCw, type LucideIcon } from 'lucide-react'
 import { Children, createContext, useContext, type MouseEvent, type ReactNode } from 'react'
 import { useIsMobile } from '@/Hooks/useIsMobile'
 
@@ -38,18 +38,20 @@ interface PillButtonProps {
     variant?: 'default' | 'danger'
     iconSize?: number
     compact?: boolean
-    disabled?: boolean
+    busy?: boolean
     circleBg?: string
     accent?: AccentTone
+    hit?: boolean
 }
 
-export function PillButton({ icon: Icon, onClick, label, variant = 'default', iconSize, compact, disabled, circleBg, accent }: PillButtonProps) {
+export function PillButton({ icon: Icon, onClick, label, variant = 'default', iconSize, compact, busy, circleBg, accent, hit }: PillButtonProps) {
     const forceDesktop = useContext(ForceDesktopChrome)
     const touch = useIsMobile()
     const isMobile = touch && !forceDesktop
-    const size = touch ? 'w-11 h-11' : (compact ? 'w-8 h-8' : 'w-9 h-9')
+    const size = touch ? 'w-11 h-11' : `${compact ? 'w-8 h-8' : 'w-9 h-9'} ${hit ? TOUCH_HIT : 'z-[1]'}`
     const resolvedIconSize = iconSize ?? (compact ? (touch ? 20 : 18) : (touch ? 22 : 20))
 
+    const Glyph = busy ? RefreshCw : Icon
     const useUnderline = accent && !isMobile
     const accentCircle = accent && isMobile ? ACCENT_CIRCLE[accent] : ''
     const accentText = useUnderline ? ACCENT_TEXT[accent] : ''
@@ -64,22 +66,23 @@ export function PillButton({ icon: Icon, onClick, label, variant = 'default', ic
         <button
             type="button"
             onClick={onClick}
-            disabled={disabled}
-            className={`${size} rounded-full flex items-center justify-center active:scale-95 transition-all duration-200 relative ${color} ${disabled ? 'opacity-30 pointer-events-none' : ''}`}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            className={`${size} rounded-full flex items-center justify-center active:scale-95 transition-all duration-200 relative ${color} ${busy ? 'pointer-events-none' : ''}`}
             aria-label={label}
             title={label}
         >
             {circleBg ? (
                 <div className={`w-full h-full rounded-full flex items-center justify-center ${circleBg}`}>
-                    <Icon style={{ width: resolvedIconSize, height: resolvedIconSize }} />
+                    <Glyph className={busy ? 'animate-spin' : undefined} style={{ width: resolvedIconSize, height: resolvedIconSize }} />
                 </div>
             ) : accentCircle ? (
                 <div className={`w-full h-full rounded-full flex items-center justify-center ${accentCircle}`}>
-                    <Icon style={{ width: resolvedIconSize, height: resolvedIconSize }} />
+                    <Glyph className={busy ? 'animate-spin' : undefined} style={{ width: resolvedIconSize, height: resolvedIconSize }} />
                 </div>
             ) : (
                 <>
-                    <Icon style={{ width: resolvedIconSize, height: resolvedIconSize }} />
+                    <Glyph className={busy ? 'animate-spin' : undefined} style={{ width: resolvedIconSize, height: resolvedIconSize }} />
                     {useUnderline && (
                         <span className={`absolute left-1/2 -translate-x-1/2 bottom-1 h-[2px] w-5 rounded-full ${ACCENT_UNDERLINE[accent]}`} />
                     )}

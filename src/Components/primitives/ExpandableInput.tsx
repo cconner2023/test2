@@ -20,6 +20,7 @@ interface ExpandableInputProps {
     multiline?: boolean;
     onClick?: (e: React.MouseEvent) => void;
     hideClear?: boolean;
+    triggerFlush?: boolean;
 }
 
 export function ExpandableInput({
@@ -31,6 +32,7 @@ export function ExpandableInput({
     multiline = false,
     onClick,
     hideClear = false,
+    triggerFlush = false,
 }: ExpandableInputProps) {
     const [cursorPosition, setCursorPosition] = useState(0);
     const [focused, setFocused] = useState(false);
@@ -269,7 +271,7 @@ export function ExpandableInput({
                 <span
                     ref={triggerRef}
                     onMouseDown={(e) => e.preventDefault()}
-                    className="absolute top-0 right-0 z-10"
+                    className={`absolute top-0 z-10 ${triggerFlush ? 'right-[calc(16px-var(--inset-r))] md:right-[calc(12px-var(--inset-r))]' : 'right-0'}`}
                 >
                     <button
                         type="button"

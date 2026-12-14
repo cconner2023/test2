@@ -6,6 +6,7 @@ import { PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { StackNavContext } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ItemRows, ItemsScreen } from './ItemPickerRows'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useHandReceiptActions } from '../../Hooks/useHandReceiptActions'
@@ -126,6 +127,7 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
         stackNav.pushScreen({
           title: 'Add to receipt',
           searchPlaceholder: 'Search items…',
+          flush: true,
           rightFooter: (_p, nav) => (
             <FooterPill side="right">
               <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={nav.pop} />
@@ -174,7 +176,7 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
           <button
             type="button"
             onClick={openPicker}
-            className="w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 border-b border-primary/6 focus:outline-none text-tertiary"
+            className={`w-full bg-transparent ${INSET} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 border-b border-primary/6 focus:outline-none text-tertiary`}
           >
             <span className="truncate">Add items to receipt…</span>
             <ChevronDown size={16} className="shrink-0 text-tertiary" />
@@ -182,12 +184,12 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
 
           {addedItems.length > 0 && (
             <>
-              <p className="px-4 pt-3 pb-1 text-[10pt] font-medium text-tertiary uppercase tracking-wide">Adding</p>
+              <p className={`${INSET} pt-3 pb-1 text-[10pt] font-medium text-tertiary uppercase tracking-wide`}>Adding</p>
               {addedItems.map((i) => {
                 const qty = adds.get(i.id) ?? 1
                 const max = i.is_serialized ? 1 : Math.max(1, i.quantity)
                 return (
-                  <div key={i.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-primary/6">
+                  <div key={i.id} className={`flex items-center gap-3 ${INSET} py-2.5 border-b border-primary/6`}>
                     <button
                       type="button"
                       aria-label="Don't add"
@@ -220,7 +222,7 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
           {shown.map(({ entryId, item, signed, max }) => {
             const count = counts.get(item.id) ?? signed
             return (
-              <div key={entryId} className="flex items-center gap-3 px-4 py-3 border-b border-primary/6">
+              <div key={entryId} className={`flex items-center gap-3 ${INSET} py-3 border-b border-primary/6`}>
                 <button
                   type="button"
                   aria-label="Remove from receipt"
@@ -270,6 +272,7 @@ export const Da2062Editor = forwardRef<Da2062EditorHandle, Da2062EditorProps>(
             add: {
               title: 'Add to receipt',
               searchPlaceholder: 'Search items…',
+              flush: true,
               render: (_p, _nav, filter) => (
                 <ItemRows
                   items={candidates}

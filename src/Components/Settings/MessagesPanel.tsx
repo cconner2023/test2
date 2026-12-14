@@ -1341,6 +1341,7 @@ export const MessagesPanel = memo(forwardRef<MessagesPanelHandle, MessagesPanelP
 
           outbound: {
             title: 'Email Contact',
+            flush: true,
             onBack: (nav) => { resetOutbound(); nav.pop() },
             headerActions: outEmail.trim().includes('@') && !outMil
               ? <PillButton icon={Send} iconSize={18} accent="success" label="Open" onClick={handleOpenOutbound} />

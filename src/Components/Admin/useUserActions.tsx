@@ -12,6 +12,7 @@ import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
 import { Z } from '@/Components/primitives/BaseOverlay'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ResetPasswordForm } from './ResetPasswordForm'
 import { UI_TIMING } from '../../Utilities/constants'
 
@@ -139,6 +140,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
         screens={{
           reset: {
             title: 'Reset password',
+            flush: true,
             headerActions: resetPwUser && !resetPw.processing && resetPw.valid ? (
               <PillButton icon={Check} label="Reset password" accent="success" onClick={() => resetPw.requestConfirm(resetPwUser.id)} />
             ) : undefined,
@@ -146,7 +148,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
               <>
                 <ResetPasswordForm value={resetPw.value} onChange={resetPw.setValue} />
                 {resetPwError && (
-                  <div className="pt-2">
+                  <div className={`${INSET} pt-2`}>
                     <ErrorPill>{resetPwError}</ErrorPill>
                   </div>
                 )}

@@ -410,7 +410,6 @@ case 'mapOverlay':
             navigation.handleNavigation({
               type: 'CC',
               id: result.data.symptomId!,
-              icon: result.data.symptomRef.icon,
               text: result.data.symptomRef.text,
               data: {
                 categoryId: result.data.categoryId,
@@ -435,7 +434,11 @@ case 'mapOverlay':
       }
 
       if (result.data.guidelineType === 'stp' || result.data.guidelineType === 'medcom') {
-        const taskId = result.icon
+        const ref = result.data.symptomRef
+        const guidelines: { id?: number; icon?: string }[] | undefined =
+          result.data.guidelineType === 'medcom' ? ref?.medcom : ref?.stp
+        const guidelineId = result.data.guidelineId
+        const taskId = guidelines?.find((g, i) => (g.id ?? i) === guidelineId)?.icon
         if (taskId) {
           import('./Data/TrainingData').then(({ getTaskData }) => {
             if (getTaskData(taskId)) openTrainingForTask(taskId)
@@ -714,7 +717,7 @@ case 'mapOverlay':
                       </ErrorBoundary>
                     </div>
                   ) : (
-                    <div className="h-full px-3">
+                    <div className="h-full px-3 pb-3 overflow-y-auto">
                       <MissionBoardPanel standalone />
                     </div>
                   )}

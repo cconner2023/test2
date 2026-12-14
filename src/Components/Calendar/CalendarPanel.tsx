@@ -17,9 +17,9 @@ import { TroopsToTaskView } from './TroopsToTaskView'
 import { InfiniteScrollCalendar } from './InfiniteScrollCalendar'
 import { useShareToChat } from '../Messages/ChatSendPicker'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard'
+import { PaneCard, PaneSurface, type PaneCardProps } from '@/Components/primitives/PaneCard'
+import { Z } from '@/Components/primitives/BaseOverlay'
 import { useEscBackout } from '../../Hooks/useEscBackout'
-import { Sheet } from '@/Components/primitives/Sheet'
 import { useStack } from '@/Components/primitives/useStack'
 import { StackNavContext } from '../stackNav'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
@@ -851,11 +851,13 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
               onTitleChange={setFormTitle}
             />
           ) : null,
+        flush: true,
       },
     },
   })
   useEscBackout(showDesktopPanel, () => {
     if (isDesktopFormView && formStack.canBack) formStack.nav.pop()
+    else if (isDesktopFormView) handleFormCancel()
     else handleDetailBack()
   })
 
@@ -866,8 +868,7 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
         ? { title: formStack.title ?? '', onClose: handleDetailBack, onBack: formStack.onBack, rightContent: formStack.rightFooter, hideClose: true }
         : {
             title: formTitle.trim() || (editingEvent ? 'Edit Event' : 'New Event'),
-            onClose: handleDetailBack,
-            onBack: handleFormCancel,
+            onClose: handleFormCancel,
             actions: (
               <PillButton
                 icon={Check}
@@ -1005,15 +1006,15 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
             ) : undefined}
           />
 
-          {
-}
+
 
           {activeClinicId && user && (
-            <Sheet
+            <PaneSurface
               isOpen={showImportDrawer}
               onClose={() => setPanelView('calendar')}
               title="Import Calendar CSV"
               maxHeight={85}
+              zIndex={Z.SHEET}
             >
               <div className="px-4 pt-1 pb-6">
                 <CalendarCSVImport
@@ -1022,12 +1023,11 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
                   onClose={() => setPanelView('calendar')}
                 />
               </div>
-            </Sheet>
+            </PaneSurface>
           )}
 
-          {
-}
-          <Sheet
+
+          <PaneSurface
             isOpen={showDayDrawer && (dayDrawerView === 'detail' || dayDrawerView === 'edit' || dayDrawerView === 'create')}
             onClose={dayDrawerView === 'edit' ? handleDayDrawerEditCancel : dayDrawerView === 'create' ? handleDayDrawerCreateCancel : handleDayDrawerDetailBack}
             maxHeight={60}
@@ -1038,25 +1038,16 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
             loading={(dayDrawerView === 'edit' || dayDrawerView === 'create') && (isFormPending || isWriting)}
             title={
               isMobileFormView && formStack.canBack
-                ? formStack.title
+                ? (formStack.title ?? '')
                 : dayDrawerView === 'detail'
                   ? (dayDrawerEvent?.title || 'Event')
                   : (formTitle.trim() || (editingEvent ? 'Edit Event' : 'New Event'))
             }
-            leftContent={
+            leading={
               isMobileFormView && formStack.canBack ? (
                 <button
                   type="button"
                   onClick={() => formStack.nav.pop()}
-                  aria-label="Back"
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
-                >
-                  <ChevronLeft size={20} />
-                </button>
-              ) : dayDrawerView === 'edit' && editingEvent ? (
-                <button
-                  type="button"
-                  onClick={handleDayDrawerEditCancel}
                   aria-label="Back"
                   className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
                 >
@@ -1094,11 +1085,10 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
                   onClick={() => eventFormRef.current?.submit()}
                   label="Save"
                 />
-                <PillButton icon={X} iconSize={18} onClick={handleDayDrawerDetailBack} label="Close" />
+                <PillButton icon={X} iconSize={18} onClick={handleDayDrawerEditCancel} label="Cancel" />
               </HeaderPill>
             ) : dayDrawerView === 'create' ? (
               <HeaderPill>
-                <PillButton icon={X} iconSize={18} onClick={handleDayDrawerCreateCancel} label="Cancel" />
                 <PillButton
                   icon={Check}
                   iconSize={18}
@@ -1106,6 +1096,7 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
                   onClick={() => eventFormRef.current?.submit()}
                   label="Save"
                 />
+                <PillButton icon={X} iconSize={18} onClick={handleDayDrawerCreateCancel} label="Cancel" />
               </HeaderPill>
             ) : undefined}
           >
@@ -1117,19 +1108,17 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
                 overlayOptions={overlayOptions}
               />
             )}
-            {
-}
+
             {isMobileFormView && (
               <StackNavContext.Provider value={formStack.nav}>
-                <StackBodyPad surface="sheet">
+                <StackBodyPad flush>
                   <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
                 </StackBodyPad>
               </StackNavContext.Provider>
             )}
-          </Sheet>
+          </PaneSurface>
 
-          {
-}
+
           {detailMoreMenu && detailMenu && (
             <AnchoredMenu
               isOpen
@@ -1142,12 +1131,12 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
             />
           )}
 
-          {
-}
+
           {isMobile && dispatchDetail && clinicId && (
-            <Sheet
+            <PaneSurface
               isOpen
               onClose={handleCloseDispatchDetail}
+              title="Dispatch Expiry"
               maxHeight={70}
               backdrop="block"
               zIndex={1200}
@@ -1159,13 +1148,12 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
                 clinicId={clinicId}
                 onClose={handleCloseDispatchDetail}
               />
-            </Sheet>
+            </PaneSurface>
           )}
 
         </div>
 
-        {
-}
+
         <PaneCard
           isOpen={showDesktopPanel}
           zIndex={40}
@@ -1176,7 +1164,7 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
               <>
                 <LoadingOverlay visible={isFormPending || isWriting} />
                 <StackNavContext.Provider value={formStack.nav}>
-                  <StackBodyPad>
+                  <StackBodyPad flush>
                     <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
                   </StackBodyPad>
                 </StackNavContext.Provider>

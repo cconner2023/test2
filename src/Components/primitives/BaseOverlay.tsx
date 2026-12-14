@@ -20,6 +20,22 @@ export const SHEET_FLOAT = {
   SHADOW: '0 -20px 40px -20px rgba(0, 0, 0, 0.45), 0 4px 30px rgba(0, 0, 0, 0.12)',
 } as const
 
+export const SURFACE = {
+  GRIP: 'w-9 h-1 rounded-full bg-primary/20',
+  PANE_SKIN: 'rounded-2xl bg-themewhite3 border border-primary/15 shadow-xl',
+  DIVIDER: 'border-b border-tertiary/10',
+  CAPTION: 'truncate text-[9pt] text-tertiary',
+  TITLE: {
+    sheet: 'truncate text-[13pt] font-semibold text-primary',
+    pane: 'truncate text-[10pt] font-semibold text-primary',
+    module: 'truncate text-[11pt] font-medium text-primary',
+  },
+  HEADER_PAD: {
+    sheet: 'pt-1 pb-2',
+    pane: 'py-2',
+  },
+} as const
+
 export const STACK_BUMP = 30
 
 export const OverlayStackContext = createContext(0)

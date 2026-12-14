@@ -3,6 +3,7 @@ import type { TileTheme } from './ThemedTileLayer';
 import { fetchTileBlob } from './ThemedTileLayer';
 import { getTileFromCache } from '../../lib/mapTileService';
 import { ofmTileUrl, OFM_MAX_ZOOM } from '../../lib/openFreeMap';
+import type { BakePalette } from '../../lib/basemapBakeShared';
 
 type RGB = [number, number, number];
 
@@ -13,17 +14,19 @@ const NAME: ExpressionSpecification = ['coalesce', ['get', 'name:en'], ['get', '
 
 let protocolReady = false;
 
-async function loadVectorTile(url: string, signal: AbortSignal): Promise<ArrayBuffer> {
-  const m = url.match(/^ofm:\/\/([^/]*)\/(\d+)\/(\d+)\/(\d+)/);
-  if (!m) throw new Error('bad ofm url');
-  const overlayId = decodeURIComponent(m[1]);
-  const z = +m[2], x = +m[3], y = +m[4];
+export async function fetchVectorTile(overlayId: string | null, z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer> {
   if (overlayId) {
     const cached = await getTileFromCache(overlayId, z, x, y, 'osm-v').catch(() => null);
     if (cached) return cached.arrayBuffer();
   }
   const blob = await fetchTileBlob(await ofmTileUrl(z, x, y), signal);
   return blob ? blob.arrayBuffer() : new ArrayBuffer(0);
+}
+
+async function loadVectorTile(url: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const m = url.match(/^ofm:\/\/([^/]*)\/(\d+)\/(\d+)\/(\d+)/);
+  if (!m) throw new Error('bad ofm url');
+  return fetchVectorTile(decodeURIComponent(m[1]) || null, +m[2], +m[3], +m[4], signal);
 }
 
 export function vectorTileUrl(overlayId?: string | null): string {
@@ -44,19 +47,27 @@ function mix(a: RGB, b: RGB, t: number, alpha = 1): string {
 const zw = (pairs: [number, number][]): ExpressionSpecification =>
   ['interpolate', ['exponential', 1.5], ['zoom'], ...pairs.flat()] as unknown as ExpressionSpecification;
 
-export function vectorLayers(theme: TileTheme, source: string): { base: LayerSpecification[]; labels: LayerSpecification[] } {
+export function basemapPalette(theme: TileTheme): BakePalette {
   const { background: bg, foreground: fg, accent: ac } = theme;
-  const water = mix(bg, ac, 0.42);
-  const green = mix(bg, ac, 0.14);
-  const urban = mix(bg, fg, 0.04);
-  const building = mix(bg, fg, 0.1);
-  const minor = mix(bg, fg, 0.2);
-  const major = mix(bg, fg, 0.34);
-  const highway = mix(bg, fg, 0.5);
-  const text = mix(fg, bg, 0);
-  const textSoft = mix(fg, bg, 0.3);
-  const halo = mix(bg, bg, 0, 0.9);
-  const waterText = mix(ac, fg, 0.35);
+  return {
+    background: mix(bg, bg, 0),
+    water: mix(bg, ac, 0.42),
+    green: mix(bg, ac, 0.14),
+    urban: mix(bg, fg, 0.04),
+    building: mix(bg, fg, 0.1),
+    buildingLine: mix(bg, fg, 0.18),
+    minor: mix(bg, fg, 0.2),
+    major: mix(bg, fg, 0.34),
+    highway: mix(bg, fg, 0.5),
+    text: mix(fg, bg, 0),
+    textSoft: mix(fg, bg, 0.3),
+    halo: mix(bg, bg, 0, 0.9),
+    waterText: mix(ac, fg, 0.35),
+  };
+}
+
+export function vectorLayers(theme: TileTheme, source: string): { base: LayerSpecification[]; labels: LayerSpecification[] } {
+  const { water, green, urban, building, buildingLine, minor, major, highway, text, textSoft, halo, waterText } = basemapPalette(theme);
 
   const base: LayerSpecification[] = [
     { id: 'bm-landuse', type: 'fill', source, 'source-layer': 'landuse',
@@ -70,7 +81,7 @@ export function vectorLayers(theme: TileTheme, source: string): { base: LayerSpe
     { id: 'bm-waterway', type: 'line', source, 'source-layer': 'waterway',
       paint: { 'line-color': water, 'line-width': zw([[8, 0.5], [14, 2], [18, 6]]) } },
     { id: 'bm-building', type: 'fill', source, 'source-layer': 'building', minzoom: 13,
-      paint: { 'fill-color': building, 'fill-outline-color': mix(bg, fg, 0.18) } },
+      paint: { 'fill-color': building, 'fill-outline-color': buildingLine } },
     { id: 'bm-aeroway', type: 'line', source, 'source-layer': 'aeroway', filter: ['==', ['geometry-type'], 'LineString'],
       paint: { 'line-color': major, 'line-width': zw([[11, 1], [16, 24]]) } },
     { id: 'bm-path', type: 'line', source, 'source-layer': 'transportation', minzoom: 13,

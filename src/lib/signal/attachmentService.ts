@@ -26,7 +26,7 @@ export interface UploadResult {
 }
 
 export interface UploadOptions {
-  class?: AttachmentClass
+  class: AttachmentClass
   refTable?: 'profiles' | 'property_locations' | 'property_items'
   onProgress?: (fraction: number) => void
   signal?: AbortSignal
@@ -95,9 +95,9 @@ function putWithProgress(
 }
 
 export async function uploadEncryptedAttachment(
-  userId: string,
+  _userId: string,
   blob: Blob,
-  opts: UploadOptions = {},
+  opts: UploadOptions,
 ): Promise<Result<UploadResult, string>> {
   try {
     if (blob.size > MAX_ATTACHMENT_BYTES) return err('size')
@@ -105,20 +105,6 @@ export async function uploadEncryptedAttachment(
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
     const plainBytes = new Uint8Array(await blob.arrayBuffer())
     const keyBase64 = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey('raw', key)))
-
-    if (!opts.class) {
-      const combined = await aesGcmEncrypt(key, plainBytes)
-      const fileName = `${userId}/${crypto.randomUUID()}.enc`
-      const { error: uploadError } = await supabase.storage
-        .from(LEGACY_BUCKET)
-        .upload(fileName, new Blob([combined as BlobPart], { type: 'application/octet-stream' }),
-          { contentType: 'application/octet-stream', upsert: false })
-      if (uploadError) {
-        logger.warn('Upload failed:', uploadError.message)
-        return err(uploadError.message)
-      }
-      return ok({ path: fileName, key: keyBase64, size: plainBytes.byteLength })
-    }
 
     const combined = await aesGcmEncrypt(key, opts.class === 'm' ? padAttachment(plainBytes) : plainBytes)
 

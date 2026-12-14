@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Pencil, Trash2, X, Check, FileText, Paperclip, AlertTriangle, Wrench, type LucideIcon } from 'lucide-react'
+import { Pencil, Trash2, Check, FileText, Paperclip, AlertTriangle, Wrench, RefreshCw, type LucideIcon } from 'lucide-react'
 import type { AuditEvent } from '../../lib/auditTypes'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useAuthStore } from '../../stores/useAuthStore'
@@ -23,6 +23,7 @@ import { DocScanner } from './DocScanner'
 import { uploadRecordDoc, DOC_UPLOAD_ERROR } from '../../lib/recordDoc'
 import { SectionHeader } from '@/Components/primitives/Section'
 import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { formatDtg } from '../../Utilities/propertyDates'
 import { createLogger } from '../../Utilities/Logger'
 
@@ -283,12 +284,13 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
             icon={Paperclip}
             label={`Scan ${docFormLabel}`}
             onClick={() => setScannerOpen(true)}
-            tone={busy ? 'disabled' : 'success'}
+            tone="success"
+            busy={busy}
             divider
           />
         )}
       </div>
-      {docError && <p className="px-4 pt-1 pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
+      {docError && <p className={`${INSET} pt-1 pb-2 text-[9pt] font-medium text-themered`}>{docError}</p>}
       <DocScanner
         isOpen={scannerOpen}
         onClose={() => setScannerOpen(false)}
@@ -309,42 +311,21 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     ) : null
   } else if (mode === 'edit') {
     body = (
-      <div className="flex items-center gap-2 px-3 py-3">
-        <div className="flex-1 min-w-0">
-          <TextInput value={editText} onChange={setEditText} placeholder="Entry text" />
-        </div>
-        <button
-          type="button"
-          onClick={() => setMode('view')}
-          className="shrink-0 w-8 h-8 rounded-full bg-tertiary/8 flex items-center justify-center active:scale-95 transition-all"
-          aria-label="Cancel"
-        >
-          <X size={14} className="text-tertiary" />
-        </button>
-        <button
-          type="button"
-          onClick={saveEdit}
-          disabled={busy}
-          className="shrink-0 w-8 h-8 rounded-full bg-themegreen/15 flex items-center justify-center active:scale-95 transition-all disabled:opacity-40"
-          aria-label="Save"
-        >
-          <Check size={14} className="text-themegreen" />
-        </button>
-      </div>
+      <TextInput value={editText} onChange={setEditText} placeholder="Entry text" />
     )
   } else {
     body = (
       <div className="pb-3">
         {event && <RecordSummaryCard Icon={Icon} tint={tint} label={label} detail={detail} occurredAt={event.occurredAt} />}
         {doc && (
-          <div className="px-4 pt-1">
+          <div className={`${INSET} pt-1`}>
             <button
               type="button"
               onClick={openDoc}
               disabled={busy}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all disabled:opacity-40"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all"
             >
-              <FileText size={15} className="shrink-0" />
+              {busy ? <RefreshCw size={15} className="shrink-0 animate-spin" /> : <FileText size={15} className="shrink-0" />}
               <span className="flex-1 min-w-0 text-left text-sm font-medium truncate">
                 {doc.name || 'View document'}
               </span>
@@ -381,8 +362,8 @@ export function useRecordPreview({ event, onClose, label, detail, Icon, tint, in
     </FooterPill>
   ) : undefined
 
-  const headerAction = formKind && mode === 'edit' && canSave && !busy ? (
-    <PillButton icon={Check} iconSize={18} accent="success" onClick={saveForm} label="Save" />
+  const headerAction = mode === 'edit' && !busy && (formKind ? canSave : editable) ? (
+    <PillButton icon={Check} iconSize={18} accent="success" onClick={formKind ? saveForm : saveEdit} label="Save" />
   ) : undefined
 
   const confirm = (
@@ -430,6 +411,7 @@ export function recordScreen(
 ) {
   return {
     title: record.title ?? fallbackTitle,
+    flush: true,
     onBack: (nav: { pop: () => void }) => {
       if (record.mode === 'edit') { record.setMode('view'); return }
       nav.pop(); onClosed?.()
@@ -468,6 +450,7 @@ export function RecordPreview({ containerRef, ...props }: RecordPreviewProps) {
       screens={{
         record: {
           title: title ?? '',
+          flush: true,
           footer,
           headerActions: headerAction,
           render: () => (
@@ -493,7 +476,7 @@ export function RecordSummaryCard({ Icon, tint, label, detail, occurredAt }: {
 }) {
   const meta = [detail, formatDtg(occurredAt)].filter(Boolean).join(' · ')
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
+    <div className={`flex items-center gap-3 ${INSET} py-3`}>
       <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${tint}`}>
         <Icon size={16} />
       </div>
@@ -564,18 +547,18 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
     <>
       {(rows.length > 0 || faultsOpened.length > 0 || faultsCorrected.length > 0) && (
         <div>
-          <div className="px-4 pt-3">
+          <div className={`${INSET} pt-3`}>
             <SectionHeader>{isDispatch ? 'Dispatch information' : 'PMCS information'}</SectionHeader>
           </div>
           <div className="divide-y divide-primary/5">
             {rows.map((r) => (
-              <div key={r.label} className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <div key={r.label} className={`flex items-center justify-between gap-3 ${INSET} py-2.5`}>
                 <span className="text-[10pt] text-tertiary shrink-0">{r.label}</span>
                 <span className="text-[10pt] text-primary text-right min-w-0 truncate">{r.value}</span>
               </div>
             ))}
             {faultsCorrected.map((f) => (
-              <div key={`c-${f.id}`} className="flex items-center gap-2.5 px-4 py-2.5">
+              <div key={`c-${f.id}`} className={`flex items-center gap-2.5 ${INSET} py-2.5`}>
                 <Wrench size={14} className="text-themeblue2 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[10pt] text-primary">{f.description}</span>
@@ -584,7 +567,7 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
               </div>
             ))}
             {faultsOpened.map((f) => (
-              <div key={`o-${f.id}`} className="flex items-center gap-2.5 px-4 py-2.5">
+              <div key={`o-${f.id}`} className={`flex items-center gap-2.5 ${INSET} py-2.5`}>
                 <AlertTriangle size={14} className="text-themered shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[10pt] text-primary">{f.description}</span>
@@ -597,14 +580,14 @@ export function RecordReviewBody({ event }: { event: AuditEvent }) {
       )}
 
       {doc && (
-        <div className="px-4 pt-3">
+        <div className={`${INSET} pt-3`}>
           <button
             type="button"
             onClick={openDoc}
             disabled={busy}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all disabled:opacity-40"
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-themeblue3/8 text-themeblue2 active:scale-[0.98] transition-all"
           >
-            <FileText size={15} className="shrink-0" />
+            {busy ? <RefreshCw size={15} className="shrink-0 animate-spin" /> : <FileText size={15} className="shrink-0" />}
             <span className="flex-1 min-w-0 text-left text-sm font-medium truncate">
               {doc.name || (isDispatch ? 'Open dispatch form' : 'Open 5988E')}
             </span>

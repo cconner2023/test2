@@ -6,6 +6,8 @@ import { getTileSource, type VectorTileSpec } from '../../lib/mapTileService';
 import { themedTileUrl, type TileTheme } from './ThemedTileLayer';
 import { vectorLayers, vectorTileUrl } from './vectorStyle';
 import { OFM_GLYPHS } from '../../lib/openFreeMap';
+import { BAKE_MAX_ZOOM, BAKE_TILE_SIZE, bakeTileUrl, canBake } from './basemapBake';
+import { isLowPowerRenderer } from './renderTier';
 
 setWorkerUrl(maplibreWorkerUrl);
 
@@ -45,53 +47,71 @@ function applyRasterLabels(
   spec: VectorTileSpec | undefined,
   opts: { theme: TileTheme; below?: string; labelsBelow?: string },
   cacheOverlay: string | null,
+  bakedUrl: string | null,
 ): void {
   for (const l of map.getStyle().layers) if ('source' in l && l.source === 'basemap-labels') map.removeLayer(l.id);
-  const key = spec ? `${spec.cacheId}|${cacheOverlay ?? ''}` : '';
+  const key = spec ? `${spec.cacheId}|${cacheOverlay ?? ''}|${bakedUrl ?? ''}` : '';
   if (appliedLabels.get(map) !== key && map.getSource('basemap-labels')) map.removeSource('basemap-labels');
   appliedLabels.set(map, key);
   if (!spec) return;
+  const labelsBelow = beforeLayer(map, opts.labelsBelow ?? opts.below);
+  if (bakedUrl) {
+    if (!map.getSource('basemap-labels')) {
+      map.addSource('basemap-labels', { type: 'raster', tiles: [bakedUrl], tileSize: BAKE_TILE_SIZE, minzoom: 0, maxzoom: BAKE_MAX_ZOOM });
+    }
+    map.addLayer({ id: 'bm-label-raster', type: 'raster', source: 'basemap-labels', paint: { 'raster-fade-duration': 0 } }, labelsBelow);
+    return;
+  }
   if (!map.getSource('basemap-labels')) {
     map.addSource('basemap-labels', { type: 'vector', tiles: [vectorTileUrl(cacheOverlay)], minzoom: 0, maxzoom: spec.maxZoom });
   }
-  const labelsBelow = beforeLayer(map, opts.labelsBelow ?? opts.below);
   for (const l of vectorLayers(opts.theme, 'basemap-labels').labels) map.addLayer(l, labelsBelow);
 }
 
 export function applyBasemap(
   map: MapLibreMap,
-  opts: { basemapId?: string; theme: TileTheme; overlayId?: string | null; useCache?: boolean; below?: string; labelsBelow?: string },
+  opts: {
+    basemapId?: string; theme: TileTheme; overlayId?: string | null; useCache?: boolean; below?: string; labelsBelow?: string;
+    baked?: boolean; hidden?: readonly string[];
+  },
 ): void {
   const source = getTileSource(opts.basemapId);
   const cacheOverlay = opts.useCache ? opts.overlayId ?? null : null;
-  const key = `${source.id}|${source.vector ? 'v' : 'r'}|${cacheOverlay ?? ''}`;
+  const bake = (opts.baked ?? isLowPowerRenderer()) && canBake();
+  const bakeUrl = (labelsOnly: boolean) => bakeTileUrl({ theme: opts.theme, hidden: opts.hidden ?? [], labelsOnly }, cacheOverlay);
+  const bakedBase = bake && source.vector ? bakeUrl(false) : null;
+  const mode = bakedBase ? `b:${bakedBase}` : source.vector ? 'v' : 'r';
+  const key = `${source.id}|${mode}|${cacheOverlay ?? ''}`;
   const same = appliedBasemap.get(map) === key && !!map.getSource('basemap');
   const rasterUrl = () => themedTileUrl({ basemapId: source.id, theme: opts.theme, overlayId: cacheOverlay, useCache: !!cacheOverlay });
 
   if (same && !source.vector) {
     (map.getSource('basemap') as RasterTileSource).setTiles([rasterUrl()]);
-  } else {
+  } else if (!(same && bakedBase)) {
     for (const l of map.getStyle().layers) if (l.id.startsWith('bm-')) map.removeLayer(l.id);
     if (!same) {
       if (map.getSource('basemap')) map.removeSource('basemap');
-      if (source.vector) {
+      if (bakedBase) {
+        map.addSource('basemap', { type: 'raster', tiles: [bakedBase], tileSize: BAKE_TILE_SIZE, minzoom: 0, maxzoom: BAKE_MAX_ZOOM });
+      } else if (source.vector) {
         map.addSource('basemap', { type: 'vector', tiles: [vectorTileUrl(cacheOverlay)], minzoom: 0, maxzoom: source.vector.maxZoom });
       } else {
         map.addSource('basemap', { type: 'raster', tiles: [rasterUrl()], tileSize: 256, minzoom: source.minZoom, maxzoom: source.maxZoom });
       }
       appliedBasemap.set(map, key);
     }
-    if (source.vector) {
+    if (source.vector && !bakedBase) {
       const { base, labels } = vectorLayers(opts.theme, 'basemap');
       const below = beforeLayer(map, opts.below);
       for (const l of base) map.addLayer(l, below);
       const labelsBelow = beforeLayer(map, opts.labelsBelow ?? opts.below);
       for (const l of labels) map.addLayer(l, labelsBelow);
     } else if (!map.getLayer('bm-raster')) {
-      map.addLayer({ id: 'bm-raster', type: 'raster', source: 'basemap', paint: { 'raster-fade-duration': 150 } }, beforeLayer(map, opts.below));
+      map.addLayer({ id: 'bm-raster', type: 'raster', source: 'basemap', paint: { 'raster-fade-duration': bakedBase ? 0 : 150 } }, beforeLayer(map, opts.below));
     }
   }
-  applyRasterLabels(map, source.vector ? undefined : source.labels, opts, cacheOverlay);
+  const labelSpec = source.vector ? undefined : source.labels;
+  applyRasterLabels(map, labelSpec, opts, cacheOverlay, labelSpec && bake ? bakeUrl(true) : null);
   map.setPaintProperty('background', 'background-color', rgb(opts.theme.background));
 }
 

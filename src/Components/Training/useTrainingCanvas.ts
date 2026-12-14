@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listClinicMembers } from '../../lib/supervisorService'
 import { clinicMemberName } from '../Settings/Supervisor/supervisorHelpers'
-import type { ChildRosterRow, EchelonScene } from './iso/echelonScene'
+import type { ChildRosterRow, SceneLevel } from './iso/echelonScene'
 import { buildRingScene, type RingValue } from './iso/ringScene'
-import type { IsoCalloutLine, IsoDial } from './iso/TrainingIsoCanvas'
-import { paneSoldierOf, TRAINING_STOP_TITLES, type PaneScreen, type TrainingStop } from './trainingScreens'
+import type { IsoDial } from './iso/ringTypes'
+import { paneSoldierOf, type PaneScreen, type TrainingStop } from './trainingScreens'
 import { subjectClinicId, type TreeSelection } from './trainingSubject'
 import type { ChildClinicCard } from '../../Hooks/useEchelonSummaries'
 import type { SupervisorScope } from './useSupervisorScope'
@@ -12,13 +12,10 @@ import type { SupervisorScope } from './useSupervisorScope'
 const pct = (v: number) => `${Math.round(v * 100)}%`
 
 export interface TrainingCanvasModel {
-  scene: EchelonScene
+  levels: SceneLevel[]
   dials: IsoDial[]
-  fitKey: string
   childRosters: Record<string, ChildRosterRow[]>
-  callout: IsoCalloutLine[] | null
   selectedRingKey: string | null
-  selectedGroupId: string | null
 }
 
 export function useTrainingCanvas(input: {
@@ -155,36 +152,10 @@ export function useTrainingCanvas(input: {
     return null
   }, [focusSoldier, subject])
 
-  const selectedGroupId = useMemo(() => {
-    if (subject.type === 'child-cluster' || subject.type === 'child-soldier') return `child:${subject.clinicId}`
-    return null
-  }, [subject])
-
-  const callout = useMemo<IsoCalloutLine[] | null>(() => {
-    if (!selectedRingKey) return null
-    const title = TRAINING_STOP_TITLES[stop].toUpperCase()
-    for (const dial of ringScene.dials) {
-      for (const seg of dial.segs) {
-        const tick = seg.ticks.find(t => t.key === selectedRingKey)
-        if (!tick) continue
-        const lines: IsoCalloutLine[] = [
-          { text: tick.label.toUpperCase(), size: 11, weight: 700, tone: 'ink' },
-          { text: `${title} ${tick.value}`, size: 9.5, weight: 500, tone: 'dim' },
-        ]
-        if (tick.open) lines.push({ text: 'OPEN ITEM', size: 9.5, weight: 600, tone: 'hot' })
-        return lines.filter(l => l.text.length > 0)
-      }
-    }
-    return null
-  }, [selectedRingKey, ringScene.dials, stop])
-
   return {
-    scene: ringScene.scene,
+    levels: ringScene.levels,
     dials: ringScene.dials,
-    fitKey: ringScene.fitKey,
     childRosters,
-    callout,
     selectedRingKey,
-    selectedGroupId,
   }
 }

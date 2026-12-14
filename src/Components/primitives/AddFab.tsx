@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Plus, type LucideIcon } from 'lucide-react'
+import { Plus, RefreshCw, type LucideIcon } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
 import { CELL_RADIUS, ISLAND_RADIUS, PAD, RAIL_GLASS, THUMB } from '@/Components/primitives/SliderRail'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
@@ -23,7 +23,7 @@ interface AddFabProps {
   tray?: boolean
   className?: string
   badge?: ReactNode
-  disabled?: boolean
+  busy?: boolean
   dock?: FabDock
   onMenuOpenChange?: (open: boolean) => void
 }
@@ -39,7 +39,7 @@ export function AddFab({
   tray = true,
   className = '',
   badge,
-  disabled,
+  busy,
   dock,
   onMenuOpenChange,
 }: AddFabProps) {
@@ -65,15 +65,16 @@ export function AddFab({
       ref={btnRef}
       type="button"
       onClick={(e) => (items ? changeMenu(true) : onClick?.(e))}
-      disabled={disabled}
+      disabled={busy}
+      aria-busy={busy || undefined}
       aria-label={label}
       title={label}
       style={{ width: dim, height: dim, borderRadius: radius }}
-      className={`relative shrink-0 ${face} flex items-center justify-center active:scale-95 transition-[transform,opacity,background-color,color] duration-300 ease-[cubic-bezier(.34,1.36,.5,1)] disabled:opacity-30 ${
+      className={`relative shrink-0 ${face} flex items-center justify-center active:scale-95 transition-[transform,opacity,background-color,color] duration-300 ease-[cubic-bezier(.34,1.36,.5,1)] ${busy ? 'pointer-events-none' : ''} ${
         tray ? '' : `pointer-events-auto ${dock ? '' : className}`
       }`}
     >
-      <Icon className="w-5 h-5" />
+      {busy ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Icon className="w-5 h-5" />}
       {badge}
     </button>
   )

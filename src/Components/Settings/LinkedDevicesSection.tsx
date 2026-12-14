@@ -204,7 +204,6 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
                 tone="neutral"
                 on={!isVault}
                 label={device.deviceLabel || 'Unknown'}
-                disabled={isVault}
                 divided={idx > 0}
                 trailing={isVault ? undefined : (
                   <RowMoreButton onMore={(rect) => setDeviceMenu({ rect, device })} />

@@ -1,9 +1,8 @@
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
 import { ScanLine, X, LayoutTemplate, Pencil, Check, ChevronRight, ListOrdered, Plus, Save, GitBranch } from 'lucide-react'
 import { ImportResultPopover } from './ImportResultPopover'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { FooterPill } from '@/Components/primitives/FooterPill'
-import { Sheet } from '@/Components/primitives/Sheet'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
@@ -26,7 +25,7 @@ import { MEDIC_FIELD_TITLES, MEDIC_FIELD_KEYS, medicFieldText, type MedicField }
 import { ProviderNoteOutput, providerNoteTitle, useProviderNoteOutput } from './Provider/ProviderNoteOutput'
 import { ProviderTemplateTree, templateFieldPreview } from './Provider/ProviderTemplateTree'
 import { TemplateDetailBody } from './Provider/ProviderTemplateDetail'
-import { TextSectionEditor } from './Provider/ProviderPaneSections'
+import { TextSectionEditor, resetHeaderMenu } from './Provider/ProviderPaneSections'
 import { usePEPaneScreens, PECenter, PEBody, PESectionMenu } from './Provider/ProviderPESections'
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections'
 import { useAlgorithmPaneScreens, MedicAssessmentBody } from './Provider/ProviderAlgorithmSections'
@@ -812,6 +811,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     },
     's-cc': {
       title: 'Chief Complaint',
+      headerLeft: resetHeaderMenu(!medicComplaint && !!chiefComplaint.trim(), () => setChiefComplaint('')),
       headerActions: doneHeaderAction,
       render: () => (
         <TextSectionEditor
@@ -824,12 +824,14 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     },
     's-hpi': {
       title: 'History of Present Illness',
+      headerLeft: resetHeaderMenu(!!hpiNote.trim(), () => setHpiNote('')),
       headerActions: doneHeaderAction,
       render: () => <TextSectionEditor value={hpiNote} onChange={setHpiNote} placeholder="Chief complaint, onset, duration, character, associated symptoms..." />,
     },
     's-hx': historyPaneScreen(history, setHistory, doneHeaderAction),
     's-assessment': {
       title: 'Assessment',
+      headerLeft: resetHeaderMenu(!!assessmentNote.trim(), () => setAssessmentNote('')),
       headerActions: doneHeaderAction,
       footer: (_p: unknown, nav: StackNav) => hasAlgorithm ? undefined : (
         <FooterPill side="left">
@@ -859,10 +861,23 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     },
   }
 
+  const paneNavRef = useRef<StackNav | null>(null)
+  const prevPaneRef = useRef<PaneScreen | null>(null)
+  useLayoutEffect(() => {
+    const prev = prevPaneRef.current
+    prevPaneRef.current = paneScreen
+    const nav = paneNavRef.current
+    if (nav && prev && paneScreen && prev !== paneScreen && prev.key === paneScreen.key) {
+      nav.reset()
+      nav.replace(paneScreen.key, paneScreen.params)
+    }
+  }, [paneScreen])
+
   const paneStack = useStack({
     isOpen: paneOpen && !outputOpen,
     initial: paneScreen ?? { key: 'detail' },
     screens: paneScreens,
+    navRef: paneNavRef,
   })
 
   const desktopHeaderRight = (
@@ -1099,14 +1114,14 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
         />
 
         {isMobile && (
-          <Sheet
+          <PaneSurface
             isOpen={templateDrawerOpen}
             onClose={() => setTemplateDrawerOpen(false)}
             title="Templates"
             maxHeight={60}
             backdrop="none"
             zIndex={1200}
-            leftContent={
+            leading={
               <ProviderTemplateMenu
                 templates={templates}
                 orderSets={orderSetsForExport}
@@ -1131,7 +1146,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
               onDelete={(t) => handleTemplateDelete(t.id)}
               onNew={handleNewTemplate}
             />
-          </Sheet>
+          </PaneSurface>
         )}
 
         {isMobile && (

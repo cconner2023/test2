@@ -4,6 +4,9 @@ import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard'
 
 interface PaneHostView {
   title: string
+  titleNode?: ReactNode
+  hideClose?: boolean
+  width?: number
   eyebrow?: ReactNode
   subtitle?: ReactNode
   onBack?: () => void
@@ -62,6 +65,8 @@ export function HostedPaneCard({ store, fallback, ...placement }: { store: PaneH
         onClose={view.onClose}
         closeOnEsc={false}
         title={view.title}
+        titleNode={view.titleNode}
+        hideClose={view.hideClose}
         eyebrow={view.eyebrow}
         subtitle={view.subtitle}
         onBack={view.onBack}
@@ -71,6 +76,7 @@ export function HostedPaneCard({ store, fallback, ...placement }: { store: PaneH
         actions={view.actions}
         footer={view.footer}
         {...placement}
+        width={view.width ?? placement.width}
       >
         {view.body}
       </PaneCard>

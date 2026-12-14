@@ -1,12 +1,11 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { Plus, RotateCcw, Trash2, Users, X } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
-import { Sheet } from '@/Components/primitives/Sheet'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { PaneCard } from '@/Components/primitives/PaneCard'
+import { PaneCard, PaneSurface } from '@/Components/primitives/PaneCard'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3CardColumn } from './TC3CardColumn'
@@ -210,15 +209,16 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
           </div>
         )}
         {isMobile && (
-          <Sheet
+          <PaneSurface
             isOpen={rosterOpen}
             onClose={() => setRosterOpen(false)}
             title="Casualties"
             zIndex={1200}
+            maxHeight={90}
             actions={<PillButton icon={Plus} onClick={handleNew} label="New casualty" />}
           >
             <CasualtyList variant="sheet" onAfterSelect={() => setRosterOpen(false)} />
-          </Sheet>
+          </PaneSurface>
         )}
       </BaseDrawer>
     </TC3DetailContext.Provider>

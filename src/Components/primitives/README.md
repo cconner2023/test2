@@ -13,7 +13,7 @@ This file holds no catalogue. The hook delivers it, and the source generates it.
 The index is generated from the TypeScript AST by `.claude/hooks/primitives_index.mjs`.
 It cannot rot, so no document repeats a signature or a class string.
 The note for each primitive is a palace drawer: wing v2, room primitives.
-The rules are palace drawers: wing v2, room decisions, `PRIMITIVE RULE <slug>`.
+A lesson is a palace drawer: wing v2, room decisions, `LESSON <src path>#<symbol>: <reason>`. An edit to that file or symbol shows it.
 The graph carries each signature: `graphify explain "<File>.tsx" --all`.
 
 Two facts stay here, because they decide where a file goes:

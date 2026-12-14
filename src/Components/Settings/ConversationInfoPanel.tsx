@@ -10,6 +10,7 @@ import { ActionButton } from '@/Components/primitives/ActionButton'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import type { ContextMenuAction, ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -309,7 +310,7 @@ export function ConversationInfoPanel({
           <button
             key={medic.id}
             onClick={() => handleAddMember(medic.id)}
-            className="flex items-center w-full px-4 py-2.5 gap-3 text-left hover:bg-themewhite2 active:scale-95 transition-all"
+            className={`flex items-center w-full ${INSET} py-2.5 gap-3 text-left hover:bg-themewhite2 active:scale-95 transition-all`}
           >
             <UserAvatar avatarId={medic.avatarId} avatarBlob={medic.avatarBlob} userId={medic.id} firstName={medic.firstName} lastName={medic.lastName} className="w-8 h-8" />
             <span className="flex-1 text-sm text-primary truncate">{getDisplayName(medic)}</span>
@@ -327,7 +328,7 @@ export function ConversationInfoPanel({
   const mediaSection = <SharedMediaGrid messages={messages} onSelect={setViewerMessageId} />
 
   const directIdentity = peer?.sub ? (
-    <p className="px-4 pt-3 pb-1 text-[10pt] text-tertiary truncate">{peer.sub}</p>
+    <p className={`${INSET} pt-3 pb-1 text-[10pt] text-tertiary truncate`}>{peer.sub}</p>
   ) : null
 
   const groupGovernance = group && (
@@ -341,12 +342,12 @@ export function ConversationInfoPanel({
           ariaLabel="Group name"
         />
       ) : (
-        <div className="px-4 py-3">
+        <div className={`${INSET} py-3`}>
           <p className="text-base font-medium text-primary">{displayGroupName(group.name)}</p>
         </div>
       )}
 
-      <div className="px-4">
+      <div className={INSET}>
         <div className="mb-2">
           <p className="text-[10pt] text-tertiary">{members.length} members</p>
         </div>
@@ -465,10 +466,11 @@ export function ConversationInfoPanel({
 
   const screens: Record<string, StackScreen> = {
     root: isMobile
-      ? { title: rootTitle, headerLeft: sheetHeaderMenu, headerActions: donePill, render: () => rootBody }
-      : { title: rootTitle, headerLeft: groupEditPill, headerActions: donePill, footer: leftFooterNode, render: () => rootBody },
+      ? { title: rootTitle, flush: true, headerLeft: sheetHeaderMenu, headerActions: donePill, render: () => rootBody }
+      : { title: rootTitle, flush: true, headerLeft: groupEditPill, headerActions: donePill, footer: leftFooterNode, render: () => rootBody },
     add: {
       title: 'Add member',
+      flush: true,
       searchPlaceholder: 'Filter roster…',
       footer: (_p, nav) => (
         <FooterPill>

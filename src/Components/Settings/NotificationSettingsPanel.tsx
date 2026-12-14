@@ -5,11 +5,18 @@ import { usePushStore } from '../../stores/usePushStore'
 import { useUserProfile } from '../../Hooks/useUserProfile'
 import { useAuth } from '../../Hooks/useAuth'
 import { isMessageSoundsEnabled, setMessageSoundsEnabled } from '../../lib/soundService'
-import { SettingsToggleRow } from './SettingsToggleRow'
+import { SettingsRow, SettingsToggleRow } from './SettingsToggleRow'
+import { ToggleSwitch } from './ToggleSwitch'
 import { PlayingCardsFan } from '../navIcons'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { SectionCard } from '@/Components/primitives/Section'
 import { UI_TIMING } from '../../Utilities/constants'
+
+const TRACKING_KINDS = [
+  { key: 'checkin', label: 'New Casualty', subtitle: 'A casualty checks in' },
+  { key: 'move', label: 'Casualty Moved', subtitle: 'A casualty moves to a new station' },
+  { key: 'transit', label: 'Send Requested', subtitle: 'A station requests a casualty movement' },
+]
 
 export const NotificationSettingsPanel = () => {
   const { isSupported, isSubscribed, subscriptionInfo, loading, error: pushError, subscribe, unsubscribe } = usePushNotifications()
@@ -21,6 +28,7 @@ export const NotificationSettingsPanel = () => {
   const devAlerts = profile.notifyDevAlerts ?? false
   const calendarAssignments = profile.notifyCalendarAssignments ?? false
   const trackingBoard = profile.notifyTrackingBoard ?? false
+  const trackingKinds = profile.notifyTrackingKinds ?? TRACKING_KINDS.map(k => k.key)
   const [soundsEnabled, setSoundsEnabled] = useState(isMessageSoundsEnabled)
 
   const showSuccess = useCallback((msg: string) => {
@@ -101,6 +109,21 @@ export const NotificationSettingsPanel = () => {
     showSuccess(newValue ? 'Tracking board alerts enabled' : 'Tracking board alerts disabled')
   }, [isSubscribed, subscribe, updateProfile, syncProfileField, showSuccess, showError])
 
+  const handleTrackingKindToggle = useCallback((key: string) => {
+    const all = TRACKING_KINDS.map(k => k.key)
+    const next = trackingKinds.includes(key)
+      ? trackingKinds.filter(k => k !== key)
+      : all.filter(k => k === key || trackingKinds.includes(k))
+    if (next.length === 0) {
+      updateProfile({ notifyTrackingBoard: false, notifyTrackingKinds: all })
+      syncProfileField({ notify_tracking_board: false, notify_tracking_kinds: all })
+      showSuccess('Tracking board alerts disabled')
+      return
+    }
+    updateProfile({ notifyTrackingKinds: next })
+    syncProfileField({ notify_tracking_kinds: next })
+  }, [trackingKinds, updateProfile, syncProfileField, showSuccess])
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="px-5 pb-4 space-y-5 pt-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]">
@@ -160,11 +183,27 @@ export const NotificationSettingsPanel = () => {
                 <SettingsToggleRow
                   icon={PlayingCardsFan}
                   label="Tracking Board"
-                  subtitle="Get notified when your cluster checks in new tracking items"
+                  subtitle="Get notified of casualty activity in your cluster"
                   checked={trackingBoard}
                   onChange={() => handleTrackingBoardToggle(!trackingBoard)}
                   divided
                 />
+
+                {trackingBoard && TRACKING_KINDS.map(k => {
+                  const on = trackingKinds.includes(k.key)
+                  return (
+                    <SettingsRow
+                      key={k.key}
+                      label={k.label}
+                      subtitle={k.subtitle}
+                      on={on}
+                      onClick={() => handleTrackingKindToggle(k.key)}
+                      trailing={<ToggleSwitch checked={on} />}
+                      indent
+                      divided
+                    />
+                  )
+                })}
 
                 {isDevRole && (
                   <SettingsToggleRow

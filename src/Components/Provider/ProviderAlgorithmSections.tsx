@@ -7,6 +7,7 @@ import { PillButton } from '@/Components/primitives/HeaderPill';
 import { FooterPill } from '@/Components/primitives/FooterPill';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard';
+import { INSET } from '@/Components/primitives/rowDensity';
 import { QuestionCard } from '../QuestionCard';
 import { ScreenerDrawer } from '../ScreenerDrawer';
 import { AlgorithmTrace } from '../AlgorithmTrace';
@@ -84,16 +85,16 @@ function AlgorithmWalk({ edit }: { edit: AlgorithmEdit }) {
     const portalRoot = typeof document === 'undefined' ? null : document.getElementById('app-drawer-root');
 
     if (algorithmOptions.length === 0) {
-        return <p className="px-1 py-6 text-[10pt] text-tertiary">No algorithm found for this note.</p>;
+        return <p className={`${INSET} py-6 text-[10pt] text-tertiary`}>No algorithm found for this note.</p>;
     }
 
     return (
-        <div className="-mx-1">
+        <div>
             <AlgorithmTrace
                 nodes={traceNodes}
                 hold={false}
                 onReveal={() => {}}
-                innerClassName="flex flex-col px-3 pt-2 pb-6 space-y-1 w-full"
+                innerClassName={`flex flex-col ${INSET} pt-3 pb-6 space-y-1 w-full`}
             >
                 <QuestionCard
                     algorithmOptions={algorithmOptions}
@@ -143,7 +144,7 @@ function AlgorithmPicker({ currentCode, onPick }: { currentCode: string; onPick:
 
     return (
         <div>
-            <div className="px-1 pb-2">
+            <div className={`${INSET} pt-3 pb-2`}>
                 <SearchInput value={filter} onChange={setFilter} placeholder="Search algorithms" className="w-full" />
             </div>
             <div className="flex flex-col py-1">
@@ -154,7 +155,7 @@ function AlgorithmPicker({ currentCode, onPick }: { currentCode: string; onPick:
                             key={choice.code}
                             type="button"
                             onClick={() => onPick(choice)}
-                            className={`w-full flex items-center gap-2 py-2 pl-4 pr-4 text-left transition-colors border-l-2 ${
+                            className={`w-full flex items-center gap-2 py-2.5 ${INSET} text-left transition-colors border-l-2 ${
                                 selected ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
                             }`}
                         >
@@ -165,7 +166,7 @@ function AlgorithmPicker({ currentCode, onPick }: { currentCode: string; onPick:
                     );
                 })}
                 {shown.length === 0 && (
-                    <p className="px-4 py-4 text-[10pt] text-tertiary italic">No algorithm matches "{filter}"</p>
+                    <p className={`${INSET} py-4 text-[10pt] text-tertiary italic`}>No algorithm matches "{filter}"</p>
                 )}
             </div>
         </div>
@@ -244,28 +245,29 @@ export function useAlgorithmPaneScreens({ edit, onClose, onRemove, keyPrefix = '
     const screens: Record<string, StackScreen> = {
         [WALK_KEY]: {
             title,
+            flush: true,
             headerActions: <PillButton icon={Check} iconSize={18} accent="success" onClick={onClose} label="Done" />,
             footer: (_p: unknown, nav: StackNav) => (
                 <FooterPill side="left">
                     {onRemove
                         ? <ActionButton icon={Trash2} label="Remove algorithm" variant="danger" onClick={() => onRemove(nav)} />
-                        : <ActionButton icon={GitBranch} label="Change algorithm" onClick={() => nav.push(PICK_KEY)} />}
+                        : <ActionButton icon={GitBranch} label="Change algorithm" onClick={() => nav.push(PICK_KEY, { fromWalk: true })} />}
                 </FooterPill>
             ),
             render: () => <AlgorithmWalk key={edit.symptomCode} edit={edit} />,
         },
         [PICK_KEY]: {
             title: 'Change Algorithm',
-            render: (_p: unknown, nav: StackNav) => (
+            flush: true,
+            render: (params: { fromWalk?: boolean } | undefined, nav: StackNav) => (
                 <AlgorithmPicker
                     currentCode={edit.symptomCode}
                     onPick={(choice) => {
-                        const fresh = !edit.symptomCode || edit.algorithmOptions.length === 0;
                         if (choice.code !== edit.symptomCode) {
                             const options = AlgorithmData.find(a => a.id === choice.icon)?.options ?? [];
                             edit.onChange({ symptomCode: choice.code, algorithmOptions: options, cardStates: [], disposition: null });
                         }
-                        if (fresh) nav.replace(WALK_KEY); else nav.pop();
+                        if (params?.fromWalk) nav.pop(); else nav.push(WALK_KEY);
                     }}
                 />
             ),

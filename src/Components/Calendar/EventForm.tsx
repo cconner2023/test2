@@ -7,6 +7,7 @@ import { createEmptyFormData, EVENT_CATEGORIES, militaryToHHMM, hhmmToMilitary, 
 import { useCategoryColors } from '../../Hooks/useCategoryColors'
 import { TextInput, TextArea, PickerInput, DatePickerInput, TimePickerInput } from '@/Components/primitives/FormInputs'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ToggleSwitch } from '../Settings/ToggleSwitch'
 import { MedevacForm } from '../Medevac/MedevacForm'
 import { emptyMedevacRequest } from '../../Types/MedevacTypes'
@@ -209,7 +210,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
         )}
 
         <div className="border-b border-primary/6 last:border-b-0">
-          <div className="flex items-center gap-2 px-4 py-3">
+          <div className={`flex items-center gap-2 ${INSET} py-3`}>
             {(() => {
               const effective = form.color ?? resolveCategoryColor(form.category, null).id
               return CATEGORY_SWATCH_IDS.map(id => {
@@ -232,7 +233,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
         </div>
 
         {isEditing && (
-          <div className="px-4 py-3 border-b border-primary/6">
+          <div className={`${INSET} py-3 border-b border-primary/6`}>
             <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Status</span>
             <ChipBar className="mt-1.5">
               {STATUS_OPTIONS.map(opt => (
@@ -249,7 +250,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
         )}
 
         <label
-          className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer border-b border-primary/6"
+          className={`flex items-center justify-between gap-3 ${INSET} py-3 cursor-pointer border-b border-primary/6`}
           onClick={() => {
             const next = !form.all_day
             updateField('all_day', next)
@@ -286,7 +287,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
               </div>
             )}
           </div>
-          {errors.start_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.start_time}</p>}
+          {errors.start_time && <p className={`${INSET} py-2 text-[10pt] text-themeredred border-b border-primary/6`}>{errors.start_time}</p>}
         </div>
 
         <div className="flex items-stretch border-b border-primary/6">
@@ -309,7 +310,7 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             </div>
           )}
         </div>
-        {errors.end_time && <p className="px-4 py-2 text-[10pt] text-themeredred border-b border-primary/6">{errors.end_time}</p>}
+        {errors.end_time && <p className={`${INSET} py-2 text-[10pt] text-themeredred border-b border-primary/6`}>{errors.end_time}</p>}
 
         {overlayOptions && (
           <LocationPicker

@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { parsePEText, generatePEText } from '../PhysicalExam'
 import { MASTER_BLOCK_LIBRARY, stripSpecify, specifyHint, applySpecify } from '../../Data/PhysicalExamData'
 import { encodePEState, decodePEState } from '../../Utilities/peCodec'
-import type { PEState } from '../../Utilities/peCodec'
+import type { PEState } from '../../Types/PETypes'
 
 const abdState = (detail?: string): PEState => ({
   categoryLetter: 'A',
+  laterality: 'right',
+  spineRegion: 'lumbar',
   items: {
     abd: {
       status: 'abnormal',

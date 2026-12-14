@@ -60,6 +60,7 @@ export function DD1750Sheet({ isOpen, onClose, onCreate, zIndex, cardHost }: DD1
   const screens = {
     pick: {
       title: 'DD 1750',
+      flush: true,
       headerActions: (
         <PillButton icon={Check} iconSize={18} accent="success" onClick={create} label="Create" />
       ),

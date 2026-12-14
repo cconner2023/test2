@@ -1,5 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
+import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { SURFACE } from '@/Components/primitives/BaseOverlay'
 
 interface SheetMorphView {
   title?: string
@@ -37,14 +39,12 @@ export function SheetMorphSlot({ store, part }: { store: SheetMorphStore; part: 
     case 'back':
       return (
         <div className="flex items-center gap-2">
-          <button onClick={view.onBack} aria-label="Back" className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all">
-            <ChevronLeft size={20} />
-          </button>
+          <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={view.onBack} label="Back" /></HeaderPill>
           {view.headerLeft}
         </div>
       )
     case 'title':
-      return <span className="block truncate text-[13pt] font-semibold text-primary">{view.title}</span>
+      return <span className={`block ${SURFACE.TITLE.sheet}`}>{view.title}</span>
     case 'actions':
       return <>{view.headerActions}</>
     case 'right':

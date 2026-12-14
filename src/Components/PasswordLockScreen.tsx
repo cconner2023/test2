@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { Lightbulb, X, Check, ScanFace } from 'lucide-react'
+import { Lightbulb, X, Check, ScanFace, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { verifyPasswordLocally, storePasswordHash } from '../lib/authService'
 import { isBiometricAvailable, isBiometricEnrolled, verifyBiometric } from '../lib/biometricService'
@@ -255,10 +255,10 @@ export const PasswordLockScreen = ({ onUnlock, email, reason = 'inactivity' }: P
               </button>
               <button
                 type="submit"
-                disabled={submitting || isLockedOut}
-                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white disabled:opacity-30 active:scale-95 transition-all"
+                disabled={submitting}
+                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white active:scale-95 transition-all"
               >
-                <Check size={16} />
+                {submitting ? <RefreshCw size={14} className="animate-spin" /> : <Check size={16} />}
               </button>
             </div>
           </div>

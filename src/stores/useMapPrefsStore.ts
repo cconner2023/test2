@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { BearingReference } from '../lib/declination'
+import { isLowPowerRenderer } from '../Components/MapOverlay/renderTier'
 
 export type CoordDisplay = 'latlng' | 'mgrs' | 'utm'
 export type LabelMode = 'always' | 'selected'
@@ -29,7 +30,7 @@ export const useMapPrefsStore = create<MapPrefsState>()(
       coordDisplay: 'mgrs',
       basemapId: 'osm',
       labelMode: 'selected',
-      viewMode: '3d',
+      viewMode: isLowPowerRenderer() ? 'flat' : '3d',
       hiddenLayers: [],
       toggleLayer: (key) => set((s) => ({
         hiddenLayers: s.hiddenLayers.includes(key) ? s.hiddenLayers.filter(k => k !== key) : [...s.hiddenLayers, key],
@@ -40,6 +41,13 @@ export const useMapPrefsStore = create<MapPrefsState>()(
       setLabelMode: (labelMode) => set({ labelMode }),
       setViewMode: (viewMode) => set({ viewMode }),
     }),
-    { name: 'map-prefs' },
+    {
+      name: 'map-prefs',
+      merge: (persisted, current) => ({
+        ...current,
+        ...(persisted as Partial<MapPrefsState>),
+        ...(isLowPowerRenderer() ? { viewMode: 'flat' as const } : {}),
+      }),
+    },
   ),
 )

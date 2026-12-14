@@ -118,17 +118,17 @@ export const MainSettingsPanel = ({
                     <div key={section.label}>
                         <SectionHeader>{section.label}</SectionHeader>
                         <SectionCard>
-                            {section.items.map((item) => (
-                                <button
+                            {section.items.map((item) => {
+                                const Row = item.disabled ? 'div' : 'button'
+                                return (
+                                <Row
                                     key={item.key ?? item.id}
-                                    onClick={() => {
-                                        if (item.disabled) return;
+                                    onClick={item.disabled ? undefined : () => {
                                         item.action();
                                         onItemClick(item.id);
                                     }}
-                                    disabled={item.disabled}
                                     className={`flex items-center gap-3 w-full px-4 py-3.5 transition-all ${item.disabled
-                                            ? 'opacity-50 cursor-not-allowed'
+                                            ? ''
                                             : 'active:scale-95 hover:bg-themeblue2/5'
                                         } ${activeId != null && !item.disabled && PANEL_TARGET[item.id] === activeId && (item.activeWhen ?? true) ? 'bg-themeblue3/8' : ''}`}
                                 >
@@ -158,8 +158,9 @@ export const MainSettingsPanel = ({
                                     ) : (
                                         <ChevronRight size={16} className="text-tertiary shrink-0" />
                                     )}
-                                </button>
-                            ))}
+                                </Row>
+                                )
+                            })}
                         </SectionCard>
                     </div>
                 ))}

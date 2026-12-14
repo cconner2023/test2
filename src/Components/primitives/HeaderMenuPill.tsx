@@ -4,13 +4,14 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { singleMenuAction, type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
-export function HeaderMenuPill({ items, icon = MoreHorizontal, label = 'More actions', iconSize = 18, side = 'right' }: {
+export function HeaderMenuPill({ items: all, icon = MoreHorizontal, label = 'More actions', iconSize = 18, side = 'right' }: {
   items: ContextMenuItem[]
   icon?: LucideIcon
   label?: string
   iconSize?: number
   side?: 'left' | 'right'
 }) {
+  const items = all.filter((item) => !item.disabled)
   const ref = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const single = singleMenuAction(items)

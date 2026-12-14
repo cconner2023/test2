@@ -1414,6 +1414,7 @@ export type Database = {
           notify_clinic_notes: boolean | null
           notify_dev_alerts: boolean | null
           notify_tracking_board: boolean
+          notify_tracking_kinds: string[]
           overview_widgets: Json | null
           pin_hash: string | null
           pin_salt: string | null
@@ -1458,6 +1459,7 @@ export type Database = {
           notify_clinic_notes?: boolean | null
           notify_dev_alerts?: boolean | null
           notify_tracking_board?: boolean
+          notify_tracking_kinds?: string[]
           overview_widgets?: Json | null
           pin_hash?: string | null
           pin_salt?: string | null
@@ -1502,6 +1504,7 @@ export type Database = {
           notify_clinic_notes?: boolean | null
           notify_dev_alerts?: boolean | null
           notify_tracking_board?: boolean
+          notify_tracking_kinds?: string[]
           overview_widgets?: Json | null
           pin_hash?: string | null
           pin_salt?: string | null

@@ -1,16 +1,17 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Z, OverlayStackContext, STACK_BUMP, SHEET_FLOAT } from '@/Components/primitives/BaseOverlay';
 import { TOUCH_HIT } from '@/Components/primitives/HeaderPill';
 import { DRAWER_TIMING } from '@/Utilities/constants';
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
+import { useAnchorRect, opensUp } from '@/Components/primitives/useAnchorPlacement';
 
 export const ACCESSORY_BAR_H = 72;
 export const ANCHORED_MAX_H = 164;
 const ANCHOR_GAP = 6;
 
-export function useAccessoryZ() {
+function useAccessoryZ() {
     const ceiling = useContext(OverlayStackContext);
     return Math.max(ceiling + STACK_BUMP, Z.POPOVER);
 }
@@ -83,33 +84,10 @@ interface AnchoredPanelProps {
 
 export const AnchoredPanel = ({ anchorRef, estHeight, onDismiss, dismissLabel, children }: AnchoredPanelProps) => {
     const zIndex = useAccessoryZ();
-    const [box, setBox] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
-
-    useLayoutEffect(() => {
-        const anchor = anchorRef.current;
-        if (!anchor) return;
-        const place = () => {
-            const r = anchor.getBoundingClientRect();
-            const below = window.innerHeight - r.bottom - ANCHOR_GAP;
-            const up = below < estHeight && r.top - ANCHOR_GAP > below;
-            setBox({
-                left: r.left,
-                width: r.width,
-                top: up ? undefined : r.bottom + ANCHOR_GAP,
-                bottom: up ? window.innerHeight - r.top + ANCHOR_GAP : undefined,
-            });
-        };
-        place();
-        const ro = new ResizeObserver(place);
-        ro.observe(anchor);
-        window.addEventListener('resize', place, { passive: true });
-        window.addEventListener('scroll', place, { passive: true, capture: true });
-        return () => {
-            ro.disconnect();
-            window.removeEventListener('resize', place);
-            window.removeEventListener('scroll', place, true);
-        };
-    }, [anchorRef, estHeight]);
+    const rect = useAnchorRect(anchorRef, true);
+    const box = rect && (opensUp({ rect, need: estHeight + ANCHOR_GAP, vTop: 0, vBot: window.innerHeight })
+        ? { left: rect.left, width: rect.width, top: undefined, bottom: window.innerHeight - rect.top + ANCHOR_GAP }
+        : { left: rect.left, width: rect.width, top: rect.bottom + ANCHOR_GAP, bottom: undefined });
 
     if (!box) return null;
 

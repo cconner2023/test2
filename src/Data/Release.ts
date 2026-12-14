@@ -9,6 +9,10 @@ export interface ReleaseNoteTypes {
 }
 
 export const ReleaseNotes: ReleaseNoteTypes[] = [
+    { version: '2.8.1.4', type: 'bug', sectionId: 'app-content', text: 'Auto-fill notes updated content for easy editing variables' },
+    { version: '2.8.1.4', type: 'added', sectionId: 'property-book', text: 'MEDOs can import their PDF hand receipt. One file, choose locations. Mass upload.' },
+    { version: '2.8.1.4', type: 'bug', sectionId: 'map-overlays', text: 'DHA/NIPR doesn\'t cold-load vector images. Switched to raster' },
+    { version: '2.8.1.4', type: 'bug', text: 'DHA/NIPR doesn\'t do tap targets normally. In progress patch (property canvas, drag and drop in the note / map)' },
     { version: '2.8.1.4', type: 'added', sectionId: 'writing-notes', text: 'You can now modify or add algorithm from blank note' },
     { version: '2.8.1.4', type: 'changed', sectionId: 'team-readiness', text: 'Training Simplification' },
     { version: '2.8.1.4', type: 'bug', sectionId: 'clinic-management', text: 'Cold load pulled server data in loop. Fixed' },

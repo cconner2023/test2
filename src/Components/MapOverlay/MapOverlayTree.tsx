@@ -321,16 +321,17 @@ export function MapOverlayTree({
                         >
                           <X size={15} />
                         </button>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={commitRename}
-                          disabled={!renameValue.trim()}
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-themeblue2 active:scale-95 transition-all disabled:opacity-30"
-                          aria-label="Confirm rename"
-                        >
-                          <Check size={15} />
-                        </button>
+                        {renameValue.trim() && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={commitRename}
+                            className="w-9 h-9 rounded-full flex items-center justify-center text-themeblue2 active:scale-95 transition-all"
+                            aria-label="Confirm rename"
+                          >
+                            <Check size={15} />
+                          </button>
+                        )}
                       </>
                     ) : (
                       <button

@@ -163,6 +163,7 @@ export const TextExpanderEditPopover = ({
     const screens = {
         steps: {
             title: isNew ? 'New template' : 'Edit template',
+            flush: true,
             footer: (_p: unknown, nav: StackNav) => renderFooter([], nav),
             headerActions: !saveDisabled
                 ? <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />
@@ -174,6 +175,7 @@ export const TextExpanderEditPopover = ({
                 const last = p.path[p.path.length - 1];
                 return last ? `Path: ${last.option}` : 'Path';
             },
+            flush: true,
             footer: (p: { path: ListPath }, nav: StackNav) => renderFooter(p.path, nav),
             headerActions: (_p: { path: ListPath }, nav: StackNav) => (
                 <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={() => nav.pop()} />
@@ -186,6 +188,7 @@ export const TextExpanderEditPopover = ({
                 if (!node) return 'Step';
                 return `${p.fresh ? 'Insert' : 'Edit'} ${nodeTypeLabel(node.type)}`;
             },
+            flush: true,
             headerLeft: (p: StepParams, nav: StackNav) => (
                 <OverlayHeaderMenu
                     align="left"

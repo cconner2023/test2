@@ -2,24 +2,21 @@ import { HQ_SUB_CLUSTER_ID, formatMedicName } from '../../Settings/Supervisor/su
 import type { ChildClinicCard } from '../../../Hooks/useEchelonSummaries'
 import type { ClinicMedic } from '../../../Types/SupervisorTestTypes'
 import {
+  DIAL_R,
   DIAL_START,
-  PAD_H,
-  PAD_W,
+  KID_R,
+  PLATE,
   SELF_LEVEL,
   SUBORDINATE_LEVEL,
   type ChildRosterRow,
-  type EchelonScene,
-  type SceneGroup,
   type SceneLevel,
-  type SceneRect,
 } from './echelonScene'
-import type { IsoDial, IsoDialSeg, IsoDialTick, IsoTone } from './TrainingIsoCanvas'
+import type { IsoDial, IsoDialSeg, IsoDialTick, IsoTone } from './ringTypes'
 
 const TAU = Math.PI * 2
 
-const DIAL_RADIUS = 0.33
-const LEVEL_BAND = PAD_H
-const DIAL_BOX = 1.32
+const KID_STEP = 110
+const KID_ROW = 1.2
 const SEG_GAP = 0.05
 const MIN_SEG = 0.1
 
@@ -46,9 +43,14 @@ export interface RingSceneInput {
 }
 
 export interface RingScene {
-  scene: EchelonScene
+  levels: SceneLevel[]
   dials: IsoDial[]
-  fitKey: string
+}
+
+interface Spot {
+  x: number
+  y: number
+  r: number
 }
 
 interface DialPart {
@@ -59,12 +61,23 @@ interface DialPart {
   inert?: boolean
 }
 
-function cellOf(index: number, count: number, dy: number): SceneRect {
-  const cols = Math.max(1, Math.ceil(Math.sqrt(count)))
-  const rows = Math.max(1, Math.ceil(count / cols))
-  const w = PAD_W / cols
-  const h = PAD_H / rows
-  return { x: (index % cols) * w, y: dy + Math.floor(index / cols) * h, w, h }
+function kidSpots(n: number): Spot[] {
+  const cols = n <= 3 ? Math.max(1, n) : Math.ceil(Math.sqrt(n))
+  const rows = Math.max(1, Math.ceil(n / cols))
+  const step = Math.min(KID_STEP, 330 / cols)
+  const rowStep = step * KID_ROW
+  const r0 = Math.min(KID_R, step * 0.26)
+  const reachU = ((Math.min(n, cols) - 1) / 2) * step
+  const reachW = ((rows - 1) / 2) * rowStep
+  const room = PLATE * 2 - r0 * Math.SQRT2 - 8
+  const k = Math.min(1, room / Math.max(reachU + reachW, 1))
+  return Array.from({ length: n }, (_, i) => {
+    const row = Math.floor(i / cols)
+    const inRow = row === rows - 1 ? n - row * cols : cols
+    const u = ((i % cols) - (inRow - 1) / 2) * step * k
+    const w = (row - (rows - 1) / 2) * rowStep * k
+    return { x: (u + w) / 2, y: (w - u) / 2, r: r0 * Math.max(k, 0.6) }
+  })
 }
 
 function tickOf(input: { key: string; label: string; value: RingValue; at: number }): IsoDialTick {
@@ -115,46 +128,28 @@ function segsOf(parts: DialPart[], rollup: (values: RingValue[]) => RingValue): 
 function dialOf(input: {
   key: string
   level: number
-  cell: SceneRect
+  spot: Spot
   name: string
   centerCaption: string
   hub: RingValue
   parts: DialPart[]
   rollup: (values: RingValue[]) => RingValue
-  readOnly: boolean
   asOf: string | null
-  clinicId: string | null
-}): { dial: IsoDial; group: SceneGroup } {
-  const { key, level, cell, name, centerCaption, hub, parts, rollup, readOnly, asOf, clinicId } = input
-  const r = Math.min(cell.w, cell.h) * DIAL_RADIUS
-  const cx = cell.x + cell.w / 2
-  const cy = cell.y + cell.h / 2
-  const side = r * 2 * DIAL_BOX
+}): IsoDial {
+  const { key, level, spot, name, centerCaption, hub, parts, rollup, asOf } = input
   return {
-    dial: {
-      key,
-      level,
-      cx,
-      cy,
-      r,
-      v: Math.max(0, Math.min(1, hub.v)),
-      label: hub.label,
-      tone: hub.tone,
-      center: { value: hub.label, caption: centerCaption },
-      segs: segsOf(parts, rollup),
-    },
-    group: {
-      id: key,
-      level,
-      name,
-      clinicId,
-      readOnly,
-      asOf,
-      x: cx - side / 2,
-      y: cy - side / 2,
-      w: side,
-      h: side,
-    },
+    key,
+    level,
+    name,
+    asOf,
+    cx: spot.x,
+    cy: spot.y,
+    r: spot.r,
+    v: Math.max(0, Math.min(1, hub.v)),
+    label: hub.label,
+    tone: hub.tone,
+    center: { value: hub.label, caption: centerCaption },
+    segs: segsOf(parts, rollup),
   }
 }
 
@@ -217,24 +212,17 @@ export function buildRingScene(input: RingSceneInput): RingScene {
     caption: `${medics.length} PERS`,
     readOnly: false,
   }]
-  const groups: SceneGroup[] = []
-  const dials: IsoDial[] = []
-
-  const self = dialOf({
+  const dials: IsoDial[] = [dialOf({
     key: 'self',
     level: SELF_LEVEL,
-    cell: { x: 0, y: 0, w: PAD_W, h: PAD_H },
+    spot: { x: 0, y: 0, r: DIAL_R },
     name: selfName,
     centerCaption,
     hub: rollup(medics.map(m => soldierValue(m.id, null))),
     parts: selfParts,
     rollup,
-    readOnly: false,
     asOf: null,
-    clinicId: null,
-  })
-  groups.push(self.group)
-  dials.push(self.dial)
+  })]
 
   if (childClusters.length > 0) {
     levels.push({
@@ -244,6 +232,7 @@ export function buildRingScene(input: RingSceneInput): RingScene {
       caption: `${childClusters.length} ${childClusters.length === 1 ? 'UNIT' : 'UNITS'} · READ-ONLY`,
       readOnly: true,
     })
+    const spots = kidSpots(childClusters.length)
     childClusters.forEach((child, i) => {
       const roster = childRosters[child.clinicId] ?? []
       const nameById = new Map(roster.map(r => [r.id, r.name]))
@@ -257,25 +246,19 @@ export function buildRingScene(input: RingSceneInput): RingScene {
           value: soldierValue(row.user_id, child.clinicId),
         })),
       }]
-      const built = dialOf({
+      dials.push(dialOf({
         key: `child:${child.clinicId}`,
         level: SUBORDINATE_LEVEL,
-        cell: cellOf(i, childClusters.length, LEVEL_BAND),
+        spot: spots[i],
         name: child.clinicName.toUpperCase(),
         centerCaption,
         hub: childValue(child),
         parts,
         rollup,
-        readOnly: true,
         asOf: publishedAt(child.summary?.computed_at),
-        clinicId: child.clinicId,
-      })
-      groups.push(built.group)
-      dials.push(built.dial)
+      }))
     })
   }
 
-  const scene: EchelonScene = { levels, groups, buildings: [], stems: [] }
-  const fitKey = `rings:${levels.length}:${dials.map(d => `${d.key}@${d.segs.length}`).join('|')}`
-  return { scene, dials, fitKey }
+  return { levels, dials }
 }

@@ -11,6 +11,7 @@ import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen'
 import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
 import { insetScope } from '@/Components/primitives/rowDensity'
+import { SURFACE } from '@/Components/primitives/BaseOverlay'
 
 export type PaneSide = 'left' | 'right'
 
@@ -39,6 +40,7 @@ export interface PaneCardProps extends Omit<PaneSlotProps, 'children'> {
     isOpen: boolean
     onClose: () => void
     title: string
+    titleNode?: ReactNode
     children: ReactNode
     eyebrow?: ReactNode
     subtitle?: ReactNode
@@ -114,6 +116,7 @@ function usePaneDrag(mounted: boolean) {
 
 interface Held {
     title: string
+    titleNode?: ReactNode
     children: ReactNode
     eyebrow?: ReactNode
     subtitle?: ReactNode
@@ -129,12 +132,12 @@ interface Held {
 }
 
 export function PaneCard({
-    isOpen, onClose, title, children, eyebrow, subtitle, onBack, leading, rightContent, actions,
+    isOpen, onClose, title, titleNode, children, eyebrow, subtitle, onBack, leading, rightContent, actions,
     hideClose, ariaLabel, loading, fill, selfScroll, header, footer, keepMounted, closeOnEsc = true, anchor, interactive, anchorRef,
     side, inset, width, zIndex, hidden, offsetY, cascadeNested,
 }: PaneCardProps) {
     const card = useOverlay(isOpen)
-    const shown = useHeldWhileOpen<Held>(isOpen, { title, children, eyebrow, subtitle, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
+    const shown = useHeldWhileOpen<Held>(isOpen, { title, titleNode, children, eyebrow, subtitle, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
     const hint = shown.anchor
     const outerHost = usePaneHost()
     const [ownStore] = useState(createPaneHostStore)
@@ -165,13 +168,14 @@ export function PaneCard({
             subtitle={shown.subtitle}
             leading={shown.leading}
             title={shown.title}
+            titleNode={shown.titleNode}
             actions={hint ? undefined : (
                 <>
                     {shown.rightContent}
                     {!shown.hideClose && (
                         <HeaderPill>
                             {!loading && shown.actions}
-                            <PillButton icon={X} iconSize={18} onClick={onClose} label="Close" />
+                            <PillButton icon={X} iconSize={18} onClick={onClose} label="Close" hit />
                         </HeaderPill>
                     )}
                 </>
@@ -189,7 +193,7 @@ export function PaneCard({
             role={hint ? (interactive ? 'menu' : 'tooltip') : 'dialog'}
             aria-label={shown.ariaLabel || shown.title}
             aria-hidden={!card.open || undefined}
-            className={`relative flex flex-col min-h-0 ${scope} ${fill ? 'h-full' : 'max-h-full'} rounded-2xl bg-themewhite3 border border-primary/15 shadow-xl overflow-hidden surface-motion ${
+            className={`relative flex flex-col min-h-0 ${scope} ${fill ? 'h-full' : 'max-h-full'} ${SURFACE.PANE_SKIN} overflow-hidden surface-motion ${
                 card.open ? (hint && !interactive ? '' : 'pointer-events-auto') : 'surface-hidden-above'
             }`}
         >
@@ -241,43 +245,53 @@ export function PaneCard({
 
 const CLOSED_FALLBACK = { isOpen: false, onClose: () => {}, title: '', children: null }
 
-export const CASCADE_STEP = 24
+const CASCADE_STEP = 24
 
-interface PaneSurfaceProps extends Omit<PaneCardProps, 'selfScroll' | 'header' | 'keepMounted' | 'leading' | 'hideClose'> {
+interface PaneSurfaceProps extends Omit<PaneCardProps, 'selfScroll' | 'header' | 'keepMounted'> {
     maxHeight?: number
     minHeight?: number
     zIndex?: number
     desktopZIndex?: number
+    backdrop?: 'dismiss' | 'block' | 'none'
+    draggable?: boolean
+    maxBodyHeight?: number
+    onHeightChange?: (px: number) => void
 }
 
-export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZIndex, ...card }: PaneSurfaceProps) {
+export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZIndex, backdrop, draggable, maxBodyHeight, onHeightChange, ...card }: PaneSurfaceProps) {
     const isMobile = useIsMobile()
     const host = usePaneHost()
     const shown = useHeldWhileOpen(card.isOpen, card)
     if (!isMobile && host) return card.isOpen ? <PaneSurfacePublisher host={host} card={card} /> : null
     if (!isMobile) return <PaneCard {...card} zIndex={desktopZIndex} />
     const captioned = shown.eyebrow != null || shown.subtitle != null
+    const back = card.onBack ? (
+        <HeaderPill>
+            <PillButton icon={ChevronLeft} iconSize={18} onClick={card.onBack} label="Back" />
+        </HeaderPill>
+    ) : null
     return (
         <Sheet
             isOpen={card.isOpen}
             onClose={card.onClose}
             title={shown.title}
-            titleNode={captioned ? (
+            titleNode={shown.titleNode ?? (captioned ? (
                 <div className="min-w-0">
-                    {shown.eyebrow != null && <div className="truncate text-[9pt] text-tertiary mb-0.5">{shown.eyebrow}</div>}
-                    <div className="truncate text-[13pt] font-semibold text-primary">{shown.title}</div>
-                    {shown.subtitle != null && <div className="truncate text-[9pt] text-tertiary mt-0.5">{shown.subtitle}</div>}
+                    {shown.eyebrow != null && <div className={`${SURFACE.CAPTION} mb-0.5`}>{shown.eyebrow}</div>}
+                    <div className={SURFACE.TITLE.sheet}>{shown.title}</div>
+                    {shown.subtitle != null && <div className={`${SURFACE.CAPTION} mt-0.5`}>{shown.subtitle}</div>}
                 </div>
-            ) : undefined}
+            ) : undefined)}
             maxHeight={maxHeight}
             minHeight={minHeight}
+            maxBodyHeight={maxBodyHeight}
+            onHeightChange={onHeightChange}
+            backdrop={backdrop}
+            draggable={draggable}
+            hideClose={shown.hideClose}
             zIndex={zIndex}
             loading={card.loading}
-            leftContent={card.onBack ? (
-                <HeaderPill>
-                    <PillButton icon={ChevronLeft} iconSize={18} onClick={card.onBack} label="Back" />
-                </HeaderPill>
-            ) : undefined}
+            leftContent={back && shown.leading ? <div className="flex items-center gap-2">{back}{shown.leading}</div> : back ?? shown.leading}
             rightContent={shown.rightContent}
             actions={card.loading ? undefined : shown.actions}
             footer={card.loading ? undefined : shown.footer}
@@ -288,9 +302,13 @@ export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZ
 }
 
 function PaneSurfacePublisher({ host, card }: { host: PaneHost; card: Omit<PaneSurfaceProps, 'maxHeight' | 'zIndex' | 'desktopZIndex'> }) {
-    useEscBackout(!card.loading, card.onBack ?? card.onClose)
+    useEscBackout(card.closeOnEsc !== false && !card.loading, card.onBack ?? card.onClose)
     usePublishToPaneHost(host, {
         title: card.title,
+        titleNode: card.titleNode,
+        hideClose: card.hideClose,
+        width: card.width,
+        leading: card.leading,
         eyebrow: card.eyebrow,
         subtitle: card.subtitle,
         onBack: card.onBack,

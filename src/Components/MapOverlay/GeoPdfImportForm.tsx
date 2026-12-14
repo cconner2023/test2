@@ -204,14 +204,16 @@ export function GeoPdfImportForm({ onClose, onSubmit }: GeoPdfImportFormProps) {
           <p className="text-[10pt] text-themeredred">{error}</p>
         )}
 
-        <ActionPill>
-          <ActionButton
-            icon={FileText}
-            label="Import"
-            variant={file ? 'success' : 'disabled'}
-            onClick={handleSubmit}
-          />
-        </ActionPill>
+        {file && (
+          <ActionPill>
+            <ActionButton
+              icon={FileText}
+              label="Import"
+              variant="success"
+              onClick={handleSubmit}
+            />
+          </ActionPill>
+        )}
       </div>
   )
 }

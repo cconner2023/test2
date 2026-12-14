@@ -32,7 +32,7 @@ import type { TrackingLink } from '../../Hooks/useTrackingBoardData'
 import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import {
   positionOf, sinceAt, placeKey, samePlace, stationLabel, placeLabel, originUic,
-  destinationLabel, moveTargets, boardLayout, isComplete, isPending, COMPLETE,
+  destinationLabel, boardLayout, isComplete, isPending, COMPLETE,
   tintFor, tintForTarget, tintIndex, trackingMoveItems, buildTrackingMenuItems,
   type TrackingEntry, type TrackingComment, type TrackingTarget, type TrackingNetwork, type BoardGroupDef,
   type TrackingEditDraft,
@@ -306,6 +306,7 @@ function useGridMoveDrag(
           arm({ entry: g.entry, col, verb: d.verb, at: Date.now(), rect: cellRect(g.entry.id, seat) })
         },
         onCancel: stop,
+        trace: useAuthStore.getState().isDevRole,
       })
     },
   })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { KeyRound, X, Check } from 'lucide-react'
+import { KeyRound, X, Check, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../stores/useAuthStore'
 import { deriveAndStoreBackupKey, createBackup } from '../lib/signal/backupService'
@@ -130,10 +130,10 @@ export const SetPasswordScreen = ({ mode = 'recovery' }: SetPasswordScreenProps)
               </button>
               <button
                 type="submit"
-                disabled={!isValid || submitting}
-                className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white disabled:opacity-30 active:scale-95 transition-all"
+                disabled={submitting}
+                className={`shrink-0 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white overflow-hidden transition-all duration-300 ease-out active:scale-95 ${isValid ? 'w-9 opacity-100' : 'w-0 opacity-0 pointer-events-none'}`}
               >
-                <Check size={16} />
+                {submitting ? <RefreshCw size={14} className="animate-spin" /> : <Check size={16} />}
               </button>
             </div>
           </div>

@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import type { RefObject } from 'react'
 import { QrCode, Mail, Hash, Send } from 'lucide-react'
 import { PillButton } from '../primitives/HeaderPill'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { TextInput } from '../primitives/FormInputs'
 import { useBarcodeScanner } from '../../Hooks/useBarcodeScanner'
 import { supabase } from '../../lib/supabase'
@@ -165,7 +166,7 @@ export function useOffRosterAdd({
           <button
             key={row.key}
             onClick={row.onClick}
-            className="flex items-center w-full px-4 py-2.5 gap-3 text-left hover:bg-themewhite2 active:scale-95 transition-all"
+            className={`flex items-center w-full ${INSET} py-2.5 gap-3 text-left hover:bg-themewhite2 active:scale-95 transition-all`}
           >
             <div className="w-8 h-8 rounded-full bg-themewhite2 flex items-center justify-center shrink-0">
               <row.icon className="w-4 h-4 text-themeblue2" />
@@ -183,6 +184,7 @@ export function useOffRosterAdd({
   const screens: Record<string, StackScreen> = {
     addmethods: {
       title: methodsTitle,
+      flush: true,
       render: (_p, nav) => methodRows(nav),
     },
     addqr: {
@@ -207,6 +209,7 @@ export function useOffRosterAdd({
     },
     addemail: {
       title: 'Find by Email',
+      flush: true,
       onBack: (nav) => { setEmailValue(''); setEmailError(null); nav.pop() },
       headerActions: findAction(handleEmailLookup, !emailValue.trim() || emailLoading),
       render: () => (
@@ -225,6 +228,7 @@ export function useOffRosterAdd({
     },
     addcode: {
       title: 'Enter User Code',
+      flush: true,
       onBack: (nav) => { setCodeValue(''); setCodeError(null); nav.pop() },
       headerActions: findAction(handleCodeLookup, !codeValue.trim() || codeLoading),
       render: () => (

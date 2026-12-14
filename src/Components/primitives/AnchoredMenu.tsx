@@ -11,6 +11,7 @@ import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
 import { Scrim } from '@/Components/primitives/Scrim'
 import { FooterPill, FooterSlotReset } from '@/Components/primitives/FooterPill'
 import { useOverlay } from '@/Hooks/useOverlay'
+import { useAnchorRect, opensUp } from '@/Components/primitives/useAnchorPlacement'
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport'
 import { visibleBottom } from '@/lib/viewportInsets'
 import { MenuItemButton, contextMenuItemVariant, singleMenuAction, type ContextMenuItem, type MenuCardRow, type SearchLevelSpec } from '@/Components/primitives/ContextMenu'
@@ -108,14 +109,13 @@ function appCentreRect(): DOMRect {
 }
 
 export function MenuListRow({ item, onSelect }: { item: ContextMenuItem; onSelect: (item: ContextMenuItem) => void }) {
-  const variant = contextMenuItemVariant(item)
-  const isDisabled = variant === 'disabled'
-  const isDanger = variant === 'danger'
-  const toneCx = isDisabled ? 'text-tertiary' : isDanger ? 'text-themeredred' : item.tone ?? 'text-primary'
+  if (item.disabled) return null
+  const isDanger = contextMenuItemVariant(item) === 'danger'
+  const toneCx = isDanger ? 'text-themeredred' : item.tone ?? 'text-primary'
   const Icon = item.icon
-  const rowCx = `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors ${
+  const rowCx = `w-full flex items-center gap-3 py-2.5 px-4 text-left transition-colors active:bg-black/[0.06] ${
     item.selected ? 'bg-themeblue3/8' : ''
-  } ${isDisabled ? 'cursor-default' : 'active:bg-black/[0.06]'}`
+  }`
   const inner = (
     <>
       {item.node ? (
@@ -129,7 +129,7 @@ export function MenuListRow({ item, onSelect }: { item: ContextMenuItem; onSelec
       {item.selected && <SelectedCheck />}
     </>
   )
-  if (item.href && !isDisabled) {
+  if (item.href) {
     return (
       <a href={item.href} onClick={() => onSelect(item)} aria-label={item.label} className={rowCx}>
         {inner}
@@ -138,8 +138,7 @@ export function MenuListRow({ item, onSelect }: { item: ContextMenuItem; onSelec
   }
   return (
     <button
-      disabled={isDisabled}
-      onClick={() => { if (!isDisabled) onSelect(item) }}
+      onClick={() => onSelect(item)}
       aria-label={item.label}
       data-selected={item.selected || undefined}
       className={rowCx}
@@ -191,15 +190,14 @@ function MenuPersonnelListRow({ row, onSelect }: { row: MenuCardRow; onSelect: (
   )
 }
 
-export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, rootContent, centered = false, modal = true }: AnchoredMenuProps) {
+export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items: allItems, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, rootContent, centered = false, modal = true }: AnchoredMenuProps) {
+  const items = useMemo(() => allItems.filter((item) => !item.disabled), [allItems])
   const { mounted, open: visible } = useOverlay(isOpen)
   const [heldRect, setHeldRect] = useState<DOMRect | null>(anchorRectProp ?? null)
   if (anchorRectProp && anchorRectProp !== heldRect) setHeldRect(anchorRectProp)
-  const [liveRect, setLiveRect] = useState<DOMRect | null>(null)
   const [stack, setStack] = useState<Level[]>([])
   const kb = useKeyboardViewport(isOpen)
   const kbUp = !!kb
-  const hasRect = useRef(false)
   const [query, setQuery] = useState('')
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -220,7 +218,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   const searchActions = useMemo(() => searchSpec?.actions?.(query) ?? [], [searchSpec, query])
 
   const pushMenu = (title: string, sub: ContextMenuItem[]) =>
-    setStack((s) => [...s, { kind: 'menu', key: `m:${s.length}:${title}`, title, items: sub, reactRow: false, sectionHeader: false }])
+    setStack((s) => [...s, { kind: 'menu', key: `m:${s.length}:${title}`, title, items: sub.filter((item) => !item.disabled), reactRow: false, sectionHeader: false }])
   const pushSearch = (spec: SearchLevelSpec) =>
     setStack((s) => [...s, { kind: 'search', key: `s:${s.length}:${spec.title}`, spec }])
   const back = () => setStack((s) => s.slice(0, -1))
@@ -278,30 +276,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
     setContentH(undefined)
   }, [mounted])
 
-  useEffect(() => {
-    if (!isOpen || !anchorRef) return
-    const measure = () => {
-      const el = anchorRef.current
-      if (!el) return
-      hasRect.current = true
-      setLiveRect(el.getBoundingClientRect())
-    }
-    if (kbUp) { if (!hasRect.current) measure(); return }
-    measure()
-    const vvp = window.visualViewport
-    window.addEventListener('resize', measure, { passive: true })
-    window.addEventListener('scroll', measure, { passive: true, capture: true })
-    vvp?.addEventListener('resize', measure)
-    vvp?.addEventListener('scroll', measure)
-    return () => {
-      window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
-      vvp?.removeEventListener('resize', measure)
-      vvp?.removeEventListener('scroll', measure)
-    }
-  }, [isOpen, anchorRef, kbUp])
-
-  useEffect(() => { if (!isOpen) hasRect.current = false }, [isOpen])
+  const liveRect = useAnchorRect(anchorRef, isOpen, kbUp)
 
   const plainMenu = atRoot && !row && !rootSearch && !rootContent && !reactions?.length && !header
   const wasOpen = useRef(false)
@@ -369,10 +344,7 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
     lift = Math.min(desiredLift, maxLift)
     menuTop = anchorRect.bottom - lift + GAP
   } else {
-    const spaceBelow = vBot - anchorRect.bottom
-    openUp = direction === 'auto'
-      ? spaceBelow < stableH + GAP + SAFE && anchorRect.top - vTop > spaceBelow
-      : direction === 'up'
+    openUp = opensUp({ rect: anchorRect, need: stableH + GAP + SAFE, vTop, vBot, direction })
     menuTop = openUp ? anchorRect.top - GAP - menuH : anchorRect.bottom + GAP
     menuTop = Math.max(vTop + SAFE, Math.min(menuTop, vBot - stableH - SAFE))
   }

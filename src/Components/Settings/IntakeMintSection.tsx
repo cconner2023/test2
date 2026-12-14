@@ -25,6 +25,7 @@ import {
 } from '../../lib/oncallService'
 import { getWarmLines, setWarmLines } from '../../lib/messagingSettingsWarm'
 import { PageSectionHeader } from '@/Components/primitives/Section'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { SettingsToggleRow } from './SettingsToggleRow'
 import { IntakeLineCard } from './IntakeLineCard'
@@ -144,12 +145,15 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
   const mintScreens: Record<string, StackScreen> = {
     mint: {
       title: 'Mint a line',
+      flush: true,
       headerActions: mintName.trim().length > 0 && !busy ? (
         <PillButton icon={Check} label="Mint" accent="success" onClick={onMintConfirm} />
       ) : undefined,
       render: () => (
         <div>
-          <PageSectionHeader>Name</PageSectionHeader>
+          <div className={INSET}>
+            <PageSectionHeader>Name</PageSectionHeader>
+          </div>
           <TextInput
             value={mintName}
             onChange={setMintName}
@@ -157,7 +161,7 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
             ariaLabel="Line name"
           />
 
-          <div className="mt-4">
+          <div className={`mt-4 ${INSET}`}>
             <PageSectionHeader
               action={<PillButton icon={Dices} label="Random" compact onClick={fillMint} />}
             >
@@ -181,9 +185,10 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
             />
           </div>
 
-          <div className="mt-4">
+          <div className={`mt-4 ${INSET}`}>
             <PageSectionHeader>Channels</PageSectionHeader>
           </div>
+          <div className={INSET}>
           <div className="rounded-xl bg-themewhite2 overflow-hidden">
             <SettingsToggleRow
               icon={CalendarPlus}
@@ -236,10 +241,12 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
               activeBg="bg-themeblue3/15"
             />
           </div>
+          </div>
 
-          <div className="mt-4">
+          <div className={`mt-4 ${INSET}`}>
             <PageSectionHeader>Routing</PageSectionHeader>
           </div>
+          <div className={INSET}>
           <div className="-mx-3">
             <IntakeLineScopeEditor
               initial={mintScope.current}
@@ -247,7 +254,8 @@ export function IntakeMintSection({ clinicId, onLinesChanged }: IntakeMintSectio
               onChange={(next) => { mintScope.current = next }}
             />
           </div>
-          {formError && <p className="text-[10pt] text-themeredred pt-2">{formError}</p>}
+          </div>
+          {formError && <p className={`${INSET} text-[10pt] text-themeredred pt-2`}>{formError}</p>}
         </div>
       ),
     },

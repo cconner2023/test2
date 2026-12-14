@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useMemo } from 'react';
 import { Check, Plus, GripVertical, RotateCcw, Trash2, ChevronLeft, ChevronRight, Activity, Type } from 'lucide-react';
-import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
+import { PillButton } from '@/Components/primitives/HeaderPill';
 import { ListItemRow } from '@/Components/primitives/ListItemRow';
 import { EmptyState } from '@/Components/primitives/EmptyState';
 import { SectionHeader } from '@/Components/primitives/Section';
@@ -9,7 +9,7 @@ import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import type { ContextMenuItem, MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu';
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu';
 import { ExamBlockPreview, addCustomFinding, removeCustomFinding } from '../ExamBlockPreview';
-import { TextSectionEditor } from './ProviderPaneSections';
+import { TextSectionEditor, resetHeaderMenu } from './ProviderPaneSections';
 import { VitalSignsCalculator } from '../VitalSignsCalculator';
 import { generatePEText } from '../PhysicalExam';
 import { type StackScreen, type StackNav } from '../stackNav';
@@ -338,7 +338,7 @@ export function PEBody({ selectedBlockKeys, items, vitals = {}, onToggleSystem, 
       {blocks.length > 0 && (
         <PEDetailList blocks={blocks} items={items} onTap={onOpenBlock} onReorder={onReorder} />
       )}
-      {onOpenFreeText ? (
+      {onOpenFreeText && additional.trim() ? (
         <ListItemRow
           as="div"
           onClick={onOpenFreeText}
@@ -347,11 +347,16 @@ export function PEBody({ selectedBlockKeys, items, vitals = {}, onToggleSystem, 
           center={
             <>
               <p className="text-sm font-medium text-primary truncate">Additional Findings</p>
-              <p className={`text-[9pt] mt-0.5 whitespace-pre-line break-words ${additional.trim() ? 'text-primary' : 'text-tertiary/60 italic'}`}>
-                {additional.trim() || 'Tap to add free text'}
+              <p className="text-[9pt] mt-0.5 whitespace-pre-line break-words text-primary">
+                {additional.trim()}
               </p>
             </>
           }
+        />
+      ) : onOpenFreeText ? (
+        <EmptyState
+          title="Add additional findings"
+          action={{ icon: Plus, label: 'Add additional findings', onClick: onOpenFreeText }}
         />
       ) : blocks.length === 0 ? (
         <EmptyState
@@ -441,12 +446,8 @@ export function usePEPaneScreens({
   const screens: Record<string, StackScreen> = {
     [VITALS_KEY]: {
       title: 'Vital Signs',
-      headerLeft: (
-        <HeaderPill>
-          <PillButton icon={RotateCcw} iconSize={16} label="Reset vitals"
-            onClick={() => commit(base.items, selectedBlockKeys, emptyVitals())} />
-        </HeaderPill>
-      ),
+      flush: true,
+      headerLeft: resetHeaderMenu(!!summarizeVitals(base.vitals ?? {}), () => commit(base.items, selectedBlockKeys, emptyVitals()), 'Vitals actions'),
       headerActions: (
         <PillButton icon={Check} iconSize={18} accent="success" onClick={onClose} label="Done" />
       ),
@@ -459,12 +460,7 @@ export function usePEPaneScreens({
     },
     [FREETEXT_KEY]: {
       title: 'Additional Findings',
-      headerLeft: (
-        <HeaderPill>
-          <PillButton icon={RotateCcw} iconSize={16} label="Clear free text"
-            onClick={() => commit(base.items, selectedBlockKeys, base.vitals, '')} />
-        </HeaderPill>
-      ),
+      headerLeft: resetHeaderMenu(!!base.additional?.trim(), () => commit(base.items, selectedBlockKeys, base.vitals, ''), 'Findings actions'),
       headerActions: (
         <PillButton icon={Check} iconSize={18} accent="success" onClick={onClose} label="Done" />
       ),

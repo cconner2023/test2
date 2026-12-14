@@ -6,8 +6,8 @@ import { Check } from 'lucide-react'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import type { StackScreen, StackNav } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
-import { FooterPill } from '@/Components/primitives/FooterPill'
-import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { INSET, INSET_L } from '@/Components/primitives/rowDensity'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
 import { PickerInput, TextInput } from '@/Components/primitives/FormInputs'
 import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
@@ -172,19 +172,13 @@ export function AddMemberPopover({
   const screens: Record<string, StackScreen> = {
     lookup: {
       title: 'Add member',
-      rightFooter: (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Add"
-            variant={lookupLoading || !email.trim() ? 'disabled' : 'confirm'}
-            onClick={handleLookup}
-          />
-        </FooterPill>
-      ),
+      flush: true,
+      headerActions: email.trim() ? (
+        <PillButton icon={Check} iconSize={18} accent="success" busy={lookupLoading} onClick={handleLookup} label="Add" />
+      ) : undefined,
       render: () => (
         <div>
-          <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+          <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
             <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
             <TextInput
               bare
@@ -200,11 +194,11 @@ export function AddMemberPopover({
             />
           </div>
           {feedback?.type === 'error' && (
-            <div className="py-2">
+            <div className={`${INSET} py-2`}>
               <ErrorPill>{feedback.message}</ErrorPill>
             </div>
           )}
-          <p className="text-[9pt] text-tertiary text-center py-2">
+          <p className={`text-[9pt] text-tertiary text-center ${INSET} py-2`}>
             If no account exists for this email, you'll be prompted to create one.
           </p>
         </div>
@@ -212,24 +206,14 @@ export function AddMemberPopover({
     },
     create: {
       title: 'New user',
+      flush: true,
       onBack: (nav) => { setFeedback(null); nav.pop() },
-      rightFooter: (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Create & add"
-            variant={
-              submitting || !firstName.trim() || !lastName.trim() || tempPassword.length < 12
-                ? 'disabled'
-                : 'success'
-            }
-            onClick={handleCreate}
-          />
-        </FooterPill>
-      ),
+      headerActions: firstName.trim() && lastName.trim() && tempPassword.length >= 12 ? (
+        <PillButton icon={Check} iconSize={18} accent="success" busy={submitting} onClick={handleCreate} label="Create & add" />
+      ) : undefined,
       render: () => (
         <div>
-          <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+          <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
             <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
             <TextInput
               bare
@@ -241,7 +225,7 @@ export function AddMemberPopover({
             />
           </div>
           {feedback?.type === 'error' && (
-            <div className="py-2">
+            <div className={`${INSET} py-2`}>
               <ErrorPill>{feedback.message}</ErrorPill>
             </div>
           )}
@@ -328,14 +312,16 @@ function CreateForm(props: CreateFormProps) {
 
   const labelCx = 'text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0'
   const inputCx = 'flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-sm min-w-0'
+  const rowCx = `flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`
+  const pickerRowCx = `flex items-center gap-3 border-b border-primary/6 ${INSET_L}`
 
   return (
     <div>
-      <p className="text-[9pt] text-tertiary text-center py-2 border-b border-primary/6">
+      <p className={`text-[9pt] text-tertiary text-center ${INSET} py-2 border-b border-primary/6`}>
         No account found — fill out the form to create one
       </p>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={rowCx}>
         <span className={labelCx}>Password</span>
         <TextInput
           bare
@@ -347,7 +333,7 @@ function CreateForm(props: CreateFormProps) {
         />
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={rowCx}>
         <span className={labelCx}>First *</span>
         <TextInput
           bare
@@ -358,7 +344,7 @@ function CreateForm(props: CreateFormProps) {
         />
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={rowCx}>
         <span className={labelCx}>Last *</span>
         <TextInput
           bare
@@ -369,7 +355,7 @@ function CreateForm(props: CreateFormProps) {
         />
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={rowCx}>
         <span className={labelCx}>MI</span>
         <TextInput
           bare
@@ -381,7 +367,7 @@ function CreateForm(props: CreateFormProps) {
         />
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={pickerRowCx}>
         <span className={labelCx}>Credential</span>
         <div className="flex-1 min-w-0">
           <PickerInput
@@ -393,7 +379,7 @@ function CreateForm(props: CreateFormProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={pickerRowCx}>
         <span className={labelCx}>Component</span>
         <div className="flex-1 min-w-0">
           <PickerInput
@@ -405,7 +391,7 @@ function CreateForm(props: CreateFormProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={pickerRowCx}>
         <span className={labelCx}>Rank</span>
         <div className="flex-1 min-w-0">
           <PickerInput
@@ -417,14 +403,14 @@ function CreateForm(props: CreateFormProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+      <div className={rowCx}>
         <span className={labelCx}>UIC</span>
         <div className="flex-1 min-w-0">
           <UicPinInput value={props.uic} onChange={props.onUic} spread />
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3 py-3">
+      <div className={`flex items-center justify-between gap-3 ${INSET} py-3`}>
         <span className={labelCx}>Roles</span>
         <div className="flex items-center gap-3">
           {(['supervisor', 'provider'] as const).map((role) => {

@@ -32,7 +32,7 @@ import { StackPane, StackSheet } from '@/Components/primitives/PaneStack';
 import { useStack } from '@/Components/primitives/useStack';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { type StackNav, type StackScreen } from './stackNav';
-import { TextSectionEditor } from './Provider/ProviderPaneSections';
+import { TextSectionEditor, resetHeaderMenu } from './Provider/ProviderPaneSections';
 import { usePEPaneScreens, PECenter, makeTemplatePEState, defaultItemState } from './Provider/ProviderPESections';
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections';
 import { generatePEText, parsePEText } from './PhysicalExam';
@@ -311,6 +311,7 @@ export const WriteNotePage = ({
         ...planPaneScreens,
         's-cc': {
             title: 'Chief Complaint',
+            headerLeft: resetHeaderMenu(!!chiefComplaint.trim(), () => setChiefComplaint('')),
             headerActions: doneHeaderAction,
             render: () => (
                 <TextSectionEditor
@@ -323,6 +324,7 @@ export const WriteNotePage = ({
         },
         's-hpi': {
             title: 'History of Present Illness',
+            headerLeft: resetHeaderMenu(!!note.trim(), () => setNote('')),
             headerActions: doneHeaderAction,
             render: () => <TextSectionEditor value={note} onChange={setNote} placeholder="Chief complaint, onset, duration, character, associated symptoms..." />,
         },

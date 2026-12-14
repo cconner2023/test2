@@ -3,7 +3,7 @@ import { ScanLine, ArrowRightLeft, GitMerge, Check, MessageSquare, Pencil, Trash
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
-import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity'
+import { useRowDensity, ROW_META, INSET } from '@/Components/primitives/rowDensity'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
@@ -46,7 +46,7 @@ function QtyField({
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void
 }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 pr-(--inset-r)">
       <div className="flex-1 min-w-0">
         <TextInput
           value={value ? String(value) : ''}
@@ -199,7 +199,7 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
   const alreadyStaged = !!item.location_id && !!locations.find(l => l.id === item.location_id)?.is_turn_in_zone
 
   const mergeHint = splitMergeTarget ? (
-    <p className="text-[10pt] text-secondary">
+    <p className={`${INSET} text-[10pt] text-secondary`}>
       Will merge into existing <span className="font-medium">{splitMergeTarget.name}</span> (×{splitMergeTarget.quantity}) at that location
     </p>
   ) : null
@@ -286,6 +286,7 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
         screens={{
           split: {
             title: splitTitle,
+            flush: true,
             headerActions: splitTargetId ? (
               <PillButton
                 icon={Check}
@@ -333,7 +334,7 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
         width={320}
         actions={canExpend ? <PillButton icon={Check} accent="success" onClick={handleExpend} label="Expend" /> : undefined}
       >
-        <div className="px-4 py-3">
+        <div className="py-3">
           <QtyField
             value={expendQty}
             onChange={setExpendInput}

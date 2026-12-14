@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Ban, BookOpen, CalendarPlus, ChevronLeft, ClipboardCheck, Download, GraduationCap, Users, Shield } from 'lucide-react';
+import { Activity, Ban, BookOpen, CalendarPlus, ClipboardCheck, Download, GraduationCap, Users, Shield } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
@@ -8,12 +8,12 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
-import { Sheet } from '@/Components/primitives/Sheet'
-import { MAP_SHEET_VH, MAP_SHEET_BODY_PX } from '@/Components/primitives/mapSheet'
+import { PanelFade } from '@/Components/primitives/PanelFade'
 import { type SliderStop } from '@/Components/primitives/SliderRail'
 import { SkeletonRows, SkeletonSections } from '@/Components/primitives/Skeleton'
 import { useEscBackout } from '../../Hooks/useEscBackout'
-import { remeasureRestingBottoms } from '../../Hooks/useRestingBottom'
+import { remeasureRestingBottoms, useRestingBottom } from '../../Hooks/useRestingBottom'
+import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useSubClusters } from '../../Hooks/useSubClusters'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -21,10 +21,9 @@ import { useMedevacStore } from '../../stores/useMedevacStore'
 import { KB_TC3_MODE } from '../../lib/featureFlags'
 import { isEvaluableTaskId } from '../../Utilities/algorithmCompetency'
 import { listAllAlgorithms } from '../../Utilities/algorithmStp'
-import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
+import { useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import {
   formatMedicName,
-  HQ_SUB_CLUSTER_ID,
   isTrainingExempt,
   type FlatTask,
   type SoldierReadinessEntry,
@@ -49,7 +48,6 @@ import { kbDeepLink, kbScreenKey, kbScreenPath, type KbScreen } from './kbScreen
 import { TrainingDrillBody, TrainingStopList } from './TrainingCenterBody'
 import { TrainingPaneBody } from './TrainingPaneBody'
 import { TrainingCanvasHud } from './TrainingCanvasHud'
-import { TrainingHeaderRing } from './TrainingHeaderRing'
 import { TrainingRailHead } from './TrainingRailHead'
 import { TrainingScopeTree } from './TrainingScopeTree'
 import { SearchResults } from '../SearchResults'
@@ -65,27 +63,24 @@ import { useSupervisorActions } from './useSupervisorActions'
 import { useTrainingCanvas } from './useTrainingCanvas'
 import {
   isSupervisorStop,
-  orgParentCrumb,
-  paneSoldierOf,
   paneSubtitleOf,
   paneTitleOf,
   screenTitle,
   TRAINING_STOPS,
   TRAINING_STOP_TITLES,
   type CenterScreen,
-  type CrumbSpec,
-  type CrumbTarget,
   type PaneScreen,
   type SupervisorStop,
   type TrainingStop,
 } from './trainingScreens'
-import { subjectKey, subjectLevel, type TreeSelection } from './trainingSubject'
-import { TrainingIsoCanvas } from './iso/TrainingIsoCanvas'
-import { RING_TILT } from './iso/isoCamera'
-import { SELF_LEVEL, type SceneGroup } from './iso/echelonScene'
+import { subjectLevel, type TreeSelection } from './trainingSubject'
+import { TrainingRings } from './iso/TrainingRings'
+import { SELF_LEVEL } from './iso/echelonScene'
 
 type TrainingActionMode = 'evaluate' | 'schedule'
 type TrainingActionTarget = { kind: 'algorithm' | 'task'; id: string; name: string }
+
+const MOBILE_ANCHOR = 0.42
 
 const STOP_ICONS: Record<TrainingStop, ReactNode> = {
   lib: <GraduationCap className="w-5 h-5" />,
@@ -93,7 +88,6 @@ const STOP_ICONS: Record<TrainingStop, ReactNode> = {
   alg: <Activity className="w-5 h-5" />,
 }
 
-const DRILL_RESERVE = 432
 
 export interface TrainingPanelProps {
   isVisible: boolean
@@ -140,9 +134,6 @@ export function TrainingPanel({
   const [level, setLevel] = useState(SELF_LEVEL)
   const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const handleSheetHeight = useCallback(() => {
-    remeasureRestingBottoms()
-  }, [])
 
   const kbScreen = kbStack.length > 0 ? kbStack[kbStack.length - 1] : null
   const center = centerStack[centerStack.length - 1] ?? null
@@ -163,6 +154,20 @@ export function TrainingPanel({
   const openPane = useCallback((screen: PaneScreen) => { setPaneStack([screen]); setPaneError(null) }, [])
   const pushPane = useCallback((screen: PaneScreen) => { setPaneStack(prev => [...prev, screen]); setPaneError(null) }, [])
   const popPane = useCallback(() => { setPaneStack(prev => prev.slice(0, -1)); setPaneError(null) }, [])
+  const sheetPxRef = useRef(0)
+  const prevStopIndex = useRef(-1)
+  const layersElRef = useRef<HTMLDivElement | null>(null)
+  const layersRestRef = useRestingBottom<HTMLDivElement>()
+  const layersLiftRef = useCallback((el: HTMLDivElement | null) => {
+    layersElRef.current = el
+    layersRestRef(el)
+    el?.style.setProperty('--training-sheet-h', `${sheetPxRef.current}px`)
+  }, [layersRestRef])
+  const setSheetLift = useCallback((px: number) => {
+    sheetPxRef.current = px
+    remeasureRestingBottoms()
+    layersElRef.current?.style.setProperty('--training-sheet-h', `${px}px`)
+  }, [])
 
   const handleClose = useCallback(() => {
     if (stop === 'lib') resetMedevacReq()
@@ -405,13 +410,6 @@ export function TrainingPanel({
     })
   }, [canvasModel.childRosters, canvasModel.dials, scope.childClusters, selectSubject, subject])
 
-  const handleSelectGroup = useCallback((group: SceneGroup) => {
-    if (!group.clinicId) { selectSubject({ type: 'cluster' }); return }
-    const child = scope.childClusters.find(c => c.clinicId === group.clinicId)
-    if (!child) return
-    selectSubject({ type: 'child-cluster', clinicId: child.clinicId, name: child.clinicName })
-  }, [scope.childClusters, selectSubject])
-
   const handleToggleExplode = useCallback(() => {
     const next = !explode
     setExplode(next)
@@ -420,6 +418,7 @@ export function TrainingPanel({
 
   const handleSelectLevel = useCallback((next: number) => {
     setLevel(next)
+    setExplode(false)
     pointSubject({ type: 'cluster' })
   }, [pointSubject])
 
@@ -428,74 +427,6 @@ export function TrainingPanel({
   }, [pointSubject])
 
   const centerTitle = center && center.kind !== 'list' ? screenTitle(center) : scope.subjectLabel
-
-  const childLabel = useMemo(() => {
-    if (subject.type === 'child-cluster') return clusterLabel(subject.clinicId, subject.name)
-    if (subject.type === 'child-soldier') {
-      const child = scope.childClusters.find(c => c.clinicId === subject.clinicId)
-      return child ? clusterLabel(child.clinicId, child.clinicName) : null
-    }
-    return null
-  }, [subject, scope.childClusters])
-
-  const parentSubCluster = useMemo(() => {
-    if (subject.type !== 'soldier') return null
-    const medic = scope.medics.find(m => m.id === subject.soldierId)
-    const id = medic?.subClusterId
-    const named = id ? subClusters.find(sc => sc.id === id) : undefined
-    return named ?? { id: HQ_SUB_CLUSTER_ID, name: 'HQ' }
-  }, [subject, scope.medics, subClusters])
-
-  const orgCrumb = useMemo(
-    () => orgParentCrumb({
-      stop,
-      subject,
-      rootLabel: scope.clinicName ?? 'My Cluster',
-      childLabel,
-      parentSubCluster,
-    }),
-    [stop, subject, scope.clinicName, childLabel, parentSubCluster],
-  )
-
-  const crumb = useMemo<CrumbSpec | null>(() => {
-    const soldier = pane ? paneSoldierOf(pane) : null
-    if (soldier) {
-      const onSubject = subject.type === 'child-soldier' && subject.soldier.id === soldier.id
-      return {
-        key: `pane:${soldier.id}`,
-        label: formatMedicName(soldier),
-        target: {
-          kind: 'subject',
-          selection: onSubject ? subject : { type: 'soldier', soldierId: soldier.id },
-        },
-      }
-    }
-    if (!pane && center && center.kind !== 'list') {
-      return {
-        key: `subject:${subjectKey(subject)}`,
-        label: scope.subjectLabel,
-        target: { kind: 'subject', selection: subject },
-      }
-    }
-    return orgCrumb
-  }, [orgCrumb, pane, center, subject, scope.subjectLabel])
-
-  const goCrumb = useCallback((target: CrumbTarget) => {
-    setPaneStack([])
-    setPaneError(null)
-    selectSubject(target.selection)
-  }, [selectSubject])
-
-  const paneCrumbRow = !crumb ? undefined : (
-    <button
-      key={crumb.key}
-      type="button"
-      className="block max-w-full truncate text-left text-[8.5pt] font-mono tracking-wide text-tertiary hover:text-primary active:scale-95 transition-all"
-      onClick={() => goCrumb(crumb.target)}
-    >
-      {crumb.label}
-    </button>
-  )
 
   const personnel = useMemo<LibraryPersonnel[]>(() => {
     if (!scope.isSupervisor) return []
@@ -812,7 +743,6 @@ export function TrainingPanel({
     : drill === 'center' ? centerTitle
       : libChrome?.title ?? ''
 
-  const drillEyebrow = drill === 'kb' ? undefined : paneCrumbRow
   const drillSubtitle = pane ? paneSubtitleOf(pane) : undefined
   const drillActions = pane
     ? (pane.kind === 'week' ? null : recordHeaderActions)
@@ -823,8 +753,6 @@ export function TrainingPanel({
     : undefined
   const drillWidth = drill === 'kb' ? 440 : drill === 'center' ? 420 : 380
   const drillMaxHeight = pane?.kind === 'week' ? 60 : 92
-  const drillCapped = drill === 'center'
-  const drillSheetHeight = drillCapped ? MAP_SHEET_VH : pane?.kind === 'week' ? 60 : 85
 
   const closeDrill = useCallback(() => {
     if (pane) { closePane(); return }
@@ -944,9 +872,14 @@ export function TrainingPanel({
     </>
   )
 
+  const onLib = stop === 'lib'
+  const stopIndex = stops.findIndex(st => st.id === stop)
+  const stopDirection = stopIndex < prevStopIndex.current ? 'back' : 'forward'
+  useEffect(() => { prevStopIndex.current = stopIndex }, [stopIndex])
+
   const selfPlane = (
     <TrainingSelfPlane
-      insets={{ left: 96, right: 96, top: 44, bottom: 40 }}
+      shown={onLib}
       onSelectLane={scope.isSupervisor ? handleSelectLane : undefined}
     />
   )
@@ -964,39 +897,31 @@ export function TrainingPanel({
     />
   )
 
-  const isoInsets = { left: 60, right: DRILL_RESERVE, top: 24, bottom: 96 }
-  const headerDial = canvasModel.dials.find(d => d.level === level && (!canvasModel.selectedGroupId || d.key === canvasModel.selectedGroupId))
-    ?? canvasModel.dials.find(d => d.level === level)
-    ?? canvasModel.dials[0]
-    ?? null
-
   const canvas = (
-    <TrainingIsoCanvas
-      scene={canvasModel.scene}
+    <TrainingRings
+      label="Training rings. An echelon dial of training readiness by section, with subordinate units on a second layer."
+      levels={canvasModel.levels}
       level={level}
       explode={explode}
-      insets={isoInsets}
-      selectedGroupId={canvasModel.selectedGroupId}
       dials={canvasModel.dials}
       selectedRingKey={canvasModel.selectedRingKey}
-      callout={canvasModel.callout}
-      locked
-      tilt={RING_TILT}
-      fitKey={`${level}:${explode}:${canvasModel.fitKey}:${stop}`}
+      shown={!onLib}
+      anchorY={isMobile ? MOBILE_ANCHOR : 0.5}
       onSelectRing={handleSelectRing}
-      onSelectGroup={handleSelectGroup}
       onSelectLevel={handleSelectLevel}
       onBackdrop={handleCanvasBackdrop}
     />
   )
 
-  const hud = (
-    <TrainingCanvasHud
-      levels={canvasModel.scene.levels}
-      explode={explode}
-      onToggleExplode={handleToggleExplode}
-    />
-  )
+  const layersFab = !onLib && scope.isSupervisor && !scope.loading && canvasModel.levels.length > 1 ? (
+    <div
+      ref={layersLiftRef}
+      className="absolute left-4 transition-transform duration-300 ease-out"
+      style={{ transform: SHEET_LIFT_TRANSFORM('--training-sheet-h') }}
+    >
+      <TrainingCanvasHud explode={explode} onToggleExplode={handleToggleExplode} />
+    </div>
+  ) : null
 
   const island = stops.length > 1 ? (
     <BottomIsland
@@ -1006,7 +931,12 @@ export function TrainingPanel({
       activeId={stop}
       onSelect={handleSelectStop}
       stops={stops}
+      fab={layersFab}
     />
+  ) : layersFab ? (
+    <div className="absolute bottom-0 inset-x-0 z-20 pointer-events-none h-[calc(3.5rem+var(--sab,0px))]">
+      {layersFab}
+    </div>
   ) : null
 
   useEscBackout(!isMobile && !!drill, canBack ? handleBack : closeDrill)
@@ -1021,29 +951,27 @@ export function TrainingPanel({
         searchScope="training"
         header={headerConfig}
         glassHeader={isMobile}
-        scrollDisabled={!isMobile}
+        scrollDisabled={!isMobile || stop !== 'lib'}
         scrollResetKey={stop}
       >
         <ContentWrapper>
           {isMobile ? (
-            stop === 'lib' ? (
+            <PanelFade motionKey={stop} direction={stopDirection}>
+            {stop === 'lib' ? (
               <div className="pb-28">
                 {selfCorner}
                 {libraryRail(false)}
               </div>
             ) : (
-              <div className="relative min-h-full">
+              <div className="relative h-full">
                 {guardedMain(
-                  <div className="pl-3 pb-4">
-                    <TrainingHeaderRing
-                      dial={headerDial}
-                      selectedRingKey={canvasModel.selectedRingKey}
-                      onSelectRing={handleSelectRing}
-                    />
+                  <div className="absolute inset-0">
+                    {canvas}
                   </div>,
                 )}
               </div>
-            )
+            )}
+            </PanelFade>
           ) : (
             <div className="flex h-full relative">
               <DesktopRail>
@@ -1058,19 +986,18 @@ export function TrainingPanel({
               </DesktopRail>
 
               <div className="relative flex-1 min-w-0">
-                {stop === 'lib' ? selfPlane : guardedMain(
-                  <>
+                {selfPlane}
+                {(scope.isSupervisor && !scope.loading) || !onLib ? guardedMain(
+                  <div className={`absolute inset-0 transition-opacity duration-500 ease-out ${onLib ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
                     {canvas}
-                    {hud}
-                  </>,
-                )}
+                  </div>,
+                ) : null}
                 {island}
 
                 <PaneSurface
                   isOpen={!!drill}
                   onClose={closeDrill}
                   title={drillTitle}
-                  eyebrow={drillEyebrow}
                   subtitle={drillSubtitle}
                   onBack={canBack ? handleBack : undefined}
                   rightContent={drillRightContent}
@@ -1091,30 +1018,23 @@ export function TrainingPanel({
         {isMobile && island}
 
         {isMobile && (
-          <Sheet
+          <PaneSurface
             isOpen={isVisible && ((isSup && sheetOpen) || !!drill)}
             onClose={closeSheet}
             title={drill ? drillTitle : scope.subjectLabel}
             titleNode={drill && drill !== 'kb' ? (
               <div className="min-w-0">
-                {paneCrumbRow}
                 <div className="truncate text-[13pt] font-semibold text-primary">{drillTitle}</div>
                 {drillSubtitle && <div className="truncate text-[9pt] text-tertiary font-mono">{drillSubtitle}</div>}
               </div>
             ) : undefined}
-            maxHeight={drill ? drillSheetHeight : MAP_SHEET_VH}
-            maxBodyHeight={drillCapped ? MAP_SHEET_BODY_PX : undefined}
-            onHeightChange={handleSheetHeight}
-            backdrop={drill === 'kb' ? 'block' : 'none'}
-            draggable={!drill || drillCapped}
+            backdrop="none"
+            maxHeight={drill ? 80 : 50}
+            onHeightChange={setSheetLift}
             zIndex={1200}
-            leftContent={drill && canBack ? (
-              <HeaderPill>
-                <PillButton icon={ChevronLeft} iconSize={18} onClick={handleBack} label="Back" />
-              </HeaderPill>
-            ) : undefined}
+            onBack={drill && canBack ? handleBack : undefined}
             rightContent={drill === 'kb' ? drillRightContent : undefined}
-            actions={drillActions}
+            actions={drillActions ?? undefined}
           >
             {drill ? drillBody : (
               <>
@@ -1122,7 +1042,7 @@ export function TrainingPanel({
                 <div className="pt-3">{guardedRail(scopeTree)}</div>
               </>
             )}
-          </Sheet>
+          </PaneSurface>
         )}
 
         {isMobile && <LibraryCalculator isOpen={calculatorOpen} onClose={() => setCalculatorOpen(false)} />}

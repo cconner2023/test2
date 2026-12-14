@@ -12,7 +12,7 @@ import { copyText } from '../../Utilities/clipboardUtils';
 import { useMedevacStore } from '../../stores/useMedevacStore';
 import { buildMedevacFromPin } from '../../lib/medevacFromPin';
 import { MedevacForm } from '../Medevac/MedevacForm';
-import { Sheet } from '@/Components/primitives/Sheet';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { Z } from '@/Components/primitives/BaseOverlay';
 import { Siren, FileDown as FileDownStripMap } from 'lucide-react';
 import { computeLegs, type Pace } from '../../lib/stripMap/computeLegs';
@@ -335,14 +335,16 @@ export function FeatureEditor({ feature, onUpdate, waypoints = [], onFocusLeg, i
         </div>
       )}
 
-      <Sheet
+      <PaneSurface
         isOpen={medevacOpen}
         onClose={() => setMedevacOpen(false)}
         title="9-line MEDEVAC"
+        maxHeight={90}
         zIndex={Z.MODAL}
+        desktopZIndex={Z.MODAL}
       >
         <MedevacForm value={medevacReq} onChange={handleMedevacChange} />
-      </Sheet>
+      </PaneSurface>
 
       {isEditMode && (
         <div className="px-3 py-2 border-b border-primary/6 flex items-center gap-2">

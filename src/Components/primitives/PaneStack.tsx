@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react'
-import { ChevronLeft } from 'lucide-react'
-import { Sheet } from '@/Components/primitives/Sheet'
-import { PaneCard } from '@/Components/primitives/PaneCard'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { useStack, type StackController } from '@/Components/primitives/useStack'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
-import { usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
 import { StackNavContext, StackPadContext, type StackNav, type StackScreen } from '@/Components/stackNav'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 import { useIsMobile } from '../../Hooks/useIsMobile'
@@ -25,13 +22,12 @@ interface PaneStackProps {
   width?: number
 }
 
-const PANE_BODY_PAD = `${INSET} py-3 overflow-x-hidden`
-const SHEET_BODY_PAD = `${INSET} py-3 overflow-x-hidden`
+const BODY_PAD = `${INSET} py-3 overflow-x-hidden`
 
-export function StackBodyPad({ surface = 'pane', children }: { surface?: 'pane' | 'sheet'; children: ReactNode }) {
+export function StackBodyPad({ children, flush = false }: { children: ReactNode; flush?: boolean }) {
   return (
-    <StackPadContext.Provider value={surface}>
-      <div className={surface === 'sheet' ? SHEET_BODY_PAD : PANE_BODY_PAD}>{children}</div>
+    <StackPadContext.Provider value="pane">
+      <div className={flush ? `${INSET} overflow-x-hidden` : BODY_PAD}>{children}</div>
     </StackPadContext.Provider>
   )
 }
@@ -62,26 +58,42 @@ function stackBody(stack: StackController, loading?: boolean) {
   )
 }
 
-function PaneStackPublisher({ host, onClose, stack, loading, busy, body }: {
-  host: PaneHost
-  onClose: () => void
+function StackSurface({ stack, isOpen, onClose, loading, busy, maxHeight = 70, zIndex = 1250, desktopZIndex, width, children }: {
   stack: StackController
+  isOpen: boolean
+  onClose: () => void
   loading?: boolean
   busy?: boolean
-  body?: ReactNode
+  maxHeight?: number
+  zIndex?: number
+  desktopZIndex?: number
+  width?: number
+  children: ReactNode
 }) {
-  useEscBackout(!loading && !busy, () => (stack.onBack ?? onClose)())
-  usePublishToPaneHost(host, {
-    title: stack.title ?? '',
-    onBack: stack.onBack,
-    leading: stack.headerLeft,
-    actions: busy ? undefined : stack.headerActions,
-    footer: busy ? undefined : paneFooter(stack),
-    loading: busy,
-    onClose,
-    body: <StackBodyPad>{body ?? stackBody(stack, loading)}</StackBodyPad>,
-  })
-  return null
+  const isMobile = useIsMobile()
+  useEscBackout(!isMobile && isOpen && !loading && !busy, () => (stack.onBack ?? onClose)())
+  if (!stack.hasScreen) return null
+  return (
+    <PaneSurface
+      isOpen={isOpen}
+      onClose={onClose}
+      closeOnEsc={false}
+      title={stack.title ?? ''}
+      onBack={stack.onBack}
+      leading={stack.headerLeft}
+      rightContent={isMobile && !busy ? stack.rightFooter ?? undefined : undefined}
+      actions={stack.headerActions}
+      footer={busy ? undefined : isMobile ? (stack.footer ? <div className="flex items-center">{stack.footer}</div> : undefined) : paneFooter(stack)}
+      loading={busy}
+      draggable={!stack.onBack}
+      maxHeight={maxHeight}
+      zIndex={zIndex}
+      desktopZIndex={desktopZIndex}
+      width={width}
+    >
+      <StackBodyPad>{children}</StackBodyPad>
+    </PaneSurface>
+  )
 }
 
 export function StackPane({ stack, isOpen, onClose, loading, width, zIndex, children }: {
@@ -93,28 +105,10 @@ export function StackPane({ stack, isOpen, onClose, loading, width, zIndex, chil
   zIndex?: number
   children: ReactNode
 }) {
-  const host = usePaneHost()
-  if (!stack.hasScreen) return null
-  if (host) return isOpen ? <PaneStackPublisher host={host} onClose={onClose} stack={stack} loading={loading} body={children} /> : null
-  return (
-    <PaneCard
-      isOpen={isOpen}
-      onClose={onClose}
-      closeOnEsc={false}
-      title={stack.title ?? ''}
-      onBack={stack.onBack}
-      leading={stack.headerLeft}
-      actions={stack.headerActions}
-      footer={paneFooter(stack)}
-      width={width}
-      zIndex={zIndex}
-    >
-      <StackBodyPad>{children}</StackBodyPad>
-    </PaneCard>
-  )
+  return <StackSurface stack={stack} isOpen={isOpen} onClose={onClose} loading={loading} width={width} desktopZIndex={zIndex}>{children}</StackSurface>
 }
 
-export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 1250, busy, children }: {
+export function StackSheet({ stack, isOpen, onClose, maxHeight, zIndex, busy, children }: {
   stack: StackController
   isOpen: boolean
   onClose: () => void
@@ -123,75 +117,16 @@ export function StackSheet({ stack, isOpen, onClose, maxHeight = 70, zIndex = 12
   busy?: boolean
   children: ReactNode
 }) {
-  const drilled = !!stack.onBack
-  return (
-    <Sheet
-      isOpen={isOpen}
-      onClose={onClose}
-      maxHeight={maxHeight}
-      zIndex={zIndex}
-      loading={busy}
-      draggable={!drilled}
-      title={stack.title}
-      leftContent={drilled ? (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={stack.onBack}
-            aria-label="Back"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
-          >
-            <ChevronLeft size={20} />
-          </button>
-          {stack.headerLeft}
-        </div>
-      ) : stack.headerLeft}
-      rightContent={busy ? undefined : stack.rightFooter ?? undefined}
-      actions={busy ? undefined : stack.headerActions}
-      footer={stack.footer ? <div className="flex items-center">{stack.footer}</div> : undefined}
-    >
-      <StackBodyPad surface="sheet">{children}</StackBodyPad>
-    </Sheet>
-  )
+  return <StackSurface stack={stack} isOpen={isOpen} onClose={onClose} maxHeight={maxHeight} zIndex={zIndex} busy={busy}>{children}</StackSurface>
 }
 
 export function PaneStack({
-  isOpen, onClose, initial, screens, navRef, loading, busy, maxHeight = 70, zIndex = 1250, desktopZIndex, width,
+  isOpen, onClose, initial, screens, navRef, loading, busy, maxHeight, zIndex, desktopZIndex, width,
 }: PaneStackProps) {
-  const isMobile = useIsMobile()
-  const host = usePaneHost()
   const stack = useStack({ isOpen, initial, screens, navRef })
-  useEscBackout(!isMobile && !host && isOpen && !loading && !busy, () => (stack.onBack ?? onClose)())
-
-  if (!stack.hasScreen) return null
-
-  if (isMobile) {
-    return (
-      <StackSheet stack={stack} isOpen={isOpen} onClose={onClose} maxHeight={maxHeight} zIndex={zIndex} busy={busy}>
-        {stackBody(stack, loading)}
-      </StackSheet>
-    )
-  }
-
-  if (host) {
-    return isOpen ? <PaneStackPublisher host={host} onClose={onClose} stack={stack} loading={loading} busy={busy} /> : null
-  }
-
   return (
-    <PaneCard
-      isOpen={isOpen}
-      onClose={onClose}
-      closeOnEsc={false}
-      title={stack.title ?? ''}
-      onBack={stack.onBack}
-      leading={stack.headerLeft}
-      actions={busy ? undefined : stack.headerActions}
-      footer={busy ? undefined : paneFooter(stack)}
-      width={width}
-      zIndex={desktopZIndex}
-      loading={busy}
-    >
-      <StackBodyPad>{stackBody(stack, loading)}</StackBodyPad>
-    </PaneCard>
+    <StackSurface stack={stack} isOpen={isOpen} onClose={onClose} loading={loading} busy={busy} maxHeight={maxHeight} zIndex={zIndex} desktopZIndex={desktopZIndex} width={width}>
+      {stackBody(stack, loading)}
+    </StackSurface>
   )
 }

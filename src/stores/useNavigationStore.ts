@@ -425,7 +425,6 @@ export const useNavigationStore = create<NavigationStore>()((set, get) => ({
         get().handleNavigation({
             type: 'CC',
             id: symptom.id,
-            icon: symptom.icon,
             text: symptom.text,
             data: {
                 categoryId: category.id,

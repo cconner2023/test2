@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
+import { WidgetIconButton } from './WidgetIconButton'
 import { useTrackingBoardData } from '../../Hooks/useTrackingBoardData'
 import { useTrackingWrite } from '../../Hooks/useTrackingWrite'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -102,14 +103,13 @@ export function TrackingWidget() {
               <span className="truncate">{e.transit ? destinationLabel(net, e.transit.to) : placeLabel(net, e)}</span>
               <span className="shrink-0 tabular-nums">{stamp(sinceAt(e), todayStart)}</span>
             </button>
-            <button
-              type="button"
-              onClick={(ev) => setEllipsisMenu({ entry: e, rect: ev.currentTarget.getBoundingClientRect() })}
-              aria-label="BRN actions"
-              className="w-7 h-7 mr-2 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-            >
-              <MoreHorizontal size={15} />
-            </button>
+            <span className="mr-2 shrink-0 inline-flex">
+              <WidgetIconButton
+                icon={MoreHorizontal}
+                onClick={(ev) => setEllipsisMenu({ entry: e, rect: ev.currentTarget.getBoundingClientRect() })}
+                label="BRN actions"
+              />
+            </span>
           </div>
         ))}
       </div>

@@ -241,7 +241,7 @@ export function AdminDrawer({ isVisible, onClose }: AdminDrawerProps) {
     const back = useCallback(() => guard(pop), [guard, pop])
     const dismiss = useCallback(() => guard(clearDetail), [guard, clearDetail])
 
-    const live = useCallback(<T extends { id: string }>(e: T | null): T | null =>
+    const live = useCallback(<T extends AdminUser | AdminClinic | AdminLocation>(e: T | null): T | null =>
         (e ? ((patched[e.id] as T | undefined) ?? e) : null), [patched])
     const onPatched = useCallback((e: AdminUser | AdminClinic | AdminLocation) =>
         setPatched(m => ({ ...m, [e.id]: e })), [])

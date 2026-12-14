@@ -2,34 +2,37 @@ import type { ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { TOUCH_HIT } from '@/Components/primitives/HeaderPill'
 import { HEADER_INSET } from '@/Components/primitives/rowDensity'
+import { SURFACE } from '@/Components/primitives/BaseOverlay'
 
 interface PaneHeaderProps {
     title?: ReactNode
+    titleNode?: ReactNode
     eyebrow?: ReactNode
     subtitle?: ReactNode
     onBack?: () => void
     backLabel?: string
     leading?: ReactNode
     actions?: ReactNode
+    variant?: 'pane' | 'sheet'
     className?: string
 }
 
-const CAPTION = 'truncate text-[9pt] text-tertiary'
-
 export function PaneHeader({
     title,
+    titleNode,
     eyebrow,
     subtitle,
     onBack,
     backLabel = 'Back',
     leading,
     actions,
+    variant = 'pane',
     className = '',
 }: PaneHeaderProps) {
     const hasLabel = title != null || eyebrow != null || subtitle != null
 
     return (
-        <div className={`shrink-0 flex items-center gap-2 ${HEADER_INSET} py-2 border-b border-tertiary/10 ${className}`}>
+        <div className={`shrink-0 flex items-center gap-2 ${HEADER_INSET} ${SURFACE.HEADER_PAD[variant]} ${SURFACE.DIVIDER} ${className}`}>
             {onBack && (
                 <button
                     type="button"
@@ -41,11 +44,13 @@ export function PaneHeader({
                 </button>
             )}
             {leading}
-            {hasLabel ? (
+            {titleNode != null ? (
+                <div className="flex-1 min-w-0">{titleNode}</div>
+            ) : hasLabel ? (
                 <div className="flex-1 min-w-0">
-                    {eyebrow != null && <div className={`${CAPTION} mb-0.5`}>{eyebrow}</div>}
-                    {title != null && <div className="truncate text-[10pt] font-semibold text-primary">{title}</div>}
-                    {subtitle != null && <div className={`${CAPTION} mt-0.5`}>{subtitle}</div>}
+                    {eyebrow != null && <div className={`${SURFACE.CAPTION} mb-0.5`}>{eyebrow}</div>}
+                    {title != null && <div className={SURFACE.TITLE[variant]}>{title}</div>}
+                    {subtitle != null && <div className={`${SURFACE.CAPTION} mt-0.5`}>{subtitle}</div>}
                 </div>
             ) : (
                 <div className="flex-1" />

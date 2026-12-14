@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
 import { PasswordInput } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { PASSWORD_RULES } from '../../lib/constants'
 
 interface ResetPasswordFormProps {
@@ -35,7 +36,7 @@ export function ResetPasswordForm({ value, onChange, minLength = 12 }: ResetPass
         onChange={onChange}
         placeholder={`New password (min ${minLength} chars)`}
       />
-      <div className="px-4 pt-3">
+      <div className={`${INSET} pt-3`}>
         <PasswordRulesList value={value} />
       </div>
     </>

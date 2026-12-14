@@ -39,6 +39,7 @@
     "src"
   ],
   "exclude": [
-    "src/sw.ts"
+    "src/sw.ts",
+    "src/lib/splashTheme.ts"
   ]
 }

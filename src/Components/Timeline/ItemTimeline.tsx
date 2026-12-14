@@ -128,6 +128,7 @@ export const ItemTimeline = forwardRef<ItemTimelineHandle, ItemTimelineProps>(fu
         screens={{
           history: {
             title,
+            flush: true,
             render: (_: unknown, nav: StackNav) => (
               <AuditHistoryList
                 events={events}

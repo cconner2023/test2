@@ -22,7 +22,7 @@ import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { uploadRecordDoc, DOC_UPLOAD_ERROR } from '../../lib/recordDoc'
 import type { PmcsDoc } from '../../lib/propertyService'
-import { useRowDensity } from '@/Components/primitives/rowDensity'
+import { useRowDensity, INSET } from '@/Components/primitives/rowDensity'
 import { createLogger } from '../../Utilities/Logger'
 import { getErrorMessage } from '../../Utilities/errorUtils'
 
@@ -171,22 +171,23 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
         externalPlaceholder="Off-roster mechanic…"
       />
 
-      <div className={`flex items-center gap-2 ${rowPad}`}>
+      <div className={`flex items-center gap-2 pr-(--inset-r) ${rowPad}`}>
         <div className="flex-1 min-w-0">
           <TextInput value={desc} onChange={setDesc} placeholder="Report a fault" />
         </div>
-        <button
-          type="button"
-          onClick={addFault}
-          disabled={!desc.trim()}
-          className="shrink-0 w-9 h-9 rounded-full bg-themeblue3 text-white flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
-        >
-          <Plus size={18} />
-        </button>
+        {desc.trim() && (
+          <button
+            type="button"
+            onClick={addFault}
+            className="shrink-0 w-9 h-9 rounded-full bg-themeblue3 text-white flex items-center justify-center active:scale-95 transition-all"
+          >
+            <Plus size={18} />
+          </button>
+        )}
       </div>
 
       {newFaults.map((f) => (
-        <div key={f.id} className={`flex items-center gap-3 ${rowPad}`}>
+        <div key={f.id} className={`flex items-center gap-3 ${INSET} ${rowPad}`}>
           <p className="flex-1 min-w-0 text-sm font-medium text-themered truncate">{f.description}</p>
           <button
             type="button"
@@ -202,7 +203,7 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
       {openFaults.map((f) => {
         const marked = markedCorrect.has(f.id)
         return (
-          <div key={f.id} className={`flex items-center gap-3 ${rowPad}`}>
+          <div key={f.id} className={`flex items-center gap-3 ${INSET} ${rowPad}`}>
             <p className={`flex-1 min-w-0 text-sm font-medium truncate ${marked ? 'text-themegreen line-through' : 'text-themered'}`}>{f.description}</p>
             <button
               type="button"
@@ -219,7 +220,7 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
       {docFile && (
         <AttachedDocRow name={docFile.name} onRemove={() => setDocFile(null)} busy={busy} />
       )}
-      {docError && <p className="pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
+      {docError && <p className={`${INSET} pb-2 text-[9pt] font-medium text-themered`}>{docError}</p>}
     </div>
   )
 
@@ -238,6 +239,7 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
   const screens = {
     check: {
       title: 'PMCS',
+      flush: true,
       headerActions: !busy && canSubmit ? (
         <PillButton icon={Check} iconSize={18} accent="success" onClick={handleRecord} label="Record PMCS" />
       ) : undefined,
@@ -280,6 +282,7 @@ export function PmcsSheet({ isOpen, onClose, subjectType = 'item', subjectId, cl
     },
     history: {
       title: 'PMCS history',
+      flush: true,
       render: (_: unknown, nav: StackNav) => (
         <AuditHistoryList
           events={pmcsEvents}

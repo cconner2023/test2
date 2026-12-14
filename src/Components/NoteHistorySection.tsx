@@ -1,9 +1,7 @@
 import { useRef, useState, type ReactNode, type SetStateAction } from 'react';
-import { GripVertical, RotateCcw } from 'lucide-react';
+import { GripVertical } from 'lucide-react';
 import { ListItemRow } from '@/Components/primitives/ListItemRow';
-import { ActionButton } from '@/Components/primitives/ActionButton';
-import { FooterPill } from '@/Components/primitives/FooterPill';
-import { TextSectionEditor } from './Provider/ProviderPaneSections';
+import { TextSectionEditor, resetHeaderMenu } from './Provider/ProviderPaneSections';
 import { type StackScreen } from './stackNav';
 import { HISTORY_FIELDS, orderedHistoryFields, type NoteHistory, type HistoryKey } from '../Utilities/noteHistory';
 import { beginPointerDrag } from '@/Utilities/GestureUtils';
@@ -112,11 +110,7 @@ export function historyPaneScreen(value: NoteHistory, onChange: SetHistory, head
     return {
         title: (p: { key: HistoryKey }) => HISTORY_FIELDS.find(f => f.key === p.key)?.label ?? 'History',
         headerActions,
-        footer: (p: { key: HistoryKey }) => value[p.key].trim() ? (
-            <FooterPill side="left">
-                <ActionButton icon={RotateCcw} label="Reset" onClick={() => set(p.key, '')} />
-            </FooterPill>
-        ) : undefined,
+        headerLeft: (p: { key: HistoryKey }) => resetHeaderMenu(!!value[p.key].trim(), () => set(p.key, ''), 'History actions'),
         render: (p: { key: HistoryKey }) => (
             <TextSectionEditor
                 value={value[p.key]}

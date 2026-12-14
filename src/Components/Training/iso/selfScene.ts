@@ -1,5 +1,5 @@
-import { PAD_H, PAD_W, SELF_LEVEL, type EchelonScene, type SceneGroup } from './echelonScene'
-import type { IsoRing, IsoRingPlan, IsoTone } from './TrainingIsoCanvas'
+import { SELF_LEVEL, type SceneLevel } from './echelonScene'
+import type { IsoRing, IsoRingPlan, IsoTone } from './ringTypes'
 
 export type SelfLaneKey = 'trn' | 'alg'
 
@@ -20,9 +20,8 @@ export interface SelfLaneInput {
 }
 
 export interface SelfScene {
-  scene: EchelonScene
+  levels: SceneLevel[]
   ringPlan: IsoRingPlan
-  fitKey: string
 }
 
 function laneTone(lane: SelfLaneInput): IsoTone {
@@ -33,19 +32,6 @@ function laneTone(lane: SelfLaneInput): IsoTone {
 export function buildSelfScene(input: { label: string; caption: string; lanes: SelfLaneInput[] }): SelfScene {
   const { label, caption, lanes } = input
   const name = (label || 'My Readiness').toUpperCase()
-
-  const group: SceneGroup = {
-    id: 'self',
-    level: SELF_LEVEL,
-    name,
-    clinicId: null,
-    readOnly: false,
-    asOf: null,
-    x: 3,
-    y: 3,
-    w: PAD_W - 6,
-    h: PAD_H - 6,
-  }
 
   const rings: IsoRing[] = lanes.map(lane => ({
     key: lane.key,
@@ -60,7 +46,7 @@ export function buildSelfScene(input: { label: string; caption: string; lanes: S
     ? Math.round(lanes.reduce((sum, l) => sum + Math.min(100, Math.max(0, l.pct)), 0) / lanes.length)
     : 0
 
-  const scene: EchelonScene = {
+  return {
     levels: [{
       index: SELF_LEVEL,
       id: 'self',
@@ -68,14 +54,6 @@ export function buildSelfScene(input: { label: string; caption: string; lanes: S
       caption: caption.toUpperCase(),
       readOnly: false,
     }],
-    groups: [group],
-    buildings: [],
-    stems: [],
-  }
-
-  return {
-    scene,
     ringPlan: { rings, center: { value: `${overall}%`, caption: 'COMPLETE' } },
-    fitKey: `self:${lanes.map(l => l.key).join('-')}`,
   }
 }

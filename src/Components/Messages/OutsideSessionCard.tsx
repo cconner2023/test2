@@ -111,8 +111,8 @@ export function OutsideSessionCard({ content, messageId, onLongPress }: Props) {
               <button
                 type="button"
                 onClick={() => void onSend()}
-                disabled={sending || text.trim().length === 0}
-                className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white transition-all active:scale-95 ${text.trim().length === 0 ? 'opacity-40' : 'opacity-100'}`}
+                disabled={sending}
+                className={`shrink-0 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white overflow-hidden transition-all duration-300 ease-out active:scale-95 ${text.trim().length > 0 ? 'w-9 opacity-100' : 'w-0 opacity-0 pointer-events-none'}`}
                 aria-label="Send reply"
               >
                 {sending ? <RefreshCw size={15} className="animate-spin" /> : <Send size={15} />}

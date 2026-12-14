@@ -7,7 +7,7 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { ListItemRow } from '@/Components/primitives/ListItemRow';
 import { PillButton } from '@/Components/primitives/HeaderPill';
 import { TextInput, TextArea, PickerInput } from '@/Components/primitives/FormInputs';
-import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity';
+import { useRowDensity, ROW_META, INSET } from '@/Components/primitives/rowDensity';
 import { SettingsToggleRow } from './SettingsToggleRow';
 
 
@@ -388,7 +388,7 @@ function BranchFields({
                         <ListItemRow
                             key={option}
                             onClick={() => onDrill(option)}
-                            className="px-4 py-3 active:bg-themeblue3/5 transition-colors"
+                            className={`${INSET} py-3 active:bg-themeblue3/5 transition-colors`}
                             left={
                                 <span className="w-7 h-7 rounded-full bg-themepurple/15 text-themepurple flex items-center justify-center shrink-0">
                                     <GitBranch size={12} />

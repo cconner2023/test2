@@ -1,6 +1,6 @@
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { useState, useCallback, useEffect } from 'react'
-import { Radio, ChevronRight } from 'lucide-react'
+import { Radio, ChevronRight, RefreshCw } from 'lucide-react'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackScreen } from '@/Components/stackNav'
 import { SettingsRow } from './SettingsToggleRow'
@@ -102,9 +102,11 @@ export function LineOncallRow({
                   onClick={() => void toggleMember(id)}
                   disabled={pending === id}
                   aria-label={isOn ? 'On duty' : 'Off duty'}
-                  className={`shrink-0 active:scale-95 transition-all ${pending === id ? 'opacity-50' : ''}`}
+                  className="shrink-0 active:scale-95 transition-all"
                 >
-                  <ToggleSwitch checked={isOn} />
+                  {pending === id
+                    ? <RefreshCw size={16} className="animate-spin text-tertiary" />
+                    : <ToggleSwitch checked={isOn} />}
                 </button>
               </div>
             )

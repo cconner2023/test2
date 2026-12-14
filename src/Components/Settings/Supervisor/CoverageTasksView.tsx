@@ -304,11 +304,12 @@ export function CoverageTasksView({
                 </button>
               )}
 
-              {onAlgorithm && group.tasks.map((prereq, ti) => (
-                <button
+              {onAlgorithm && group.tasks.map((prereq, ti) => {
+                const Row = prereq.evaluable ? 'button' : 'div'
+                return (
+                <Row
                   key={prereq.taskId}
-                  disabled={!prereq.evaluable}
-                  onClick={() => onSelect?.({
+                  onClick={prereq.evaluable ? () => onSelect?.({
                     kind: 'ictl',
                     task: {
                       taskId: prereq.taskId,
@@ -317,11 +318,11 @@ export function CoverageTasksView({
                       levelName: '',
                       areaName: group.id,
                     },
-                  })}
+                  }) : undefined}
                   className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all
                     ${prereq.evaluable
                       ? 'hover:bg-themeblue2/5 active:scale-95'
-                      : 'opacity-40 cursor-not-allowed'}
+                      : ''}
                     ${ti === 0 ? '' : 'border-t border-tertiary/8'}`}
                 >
                   <div className="min-w-0 flex-1">
@@ -351,8 +352,9 @@ export function CoverageTasksView({
                       <ChevronRight size={16} className="text-tertiary shrink-0" />
                     </>
                   )}
-                </button>
-              ))}
+                </Row>
+                )
+              })}
             </div>
           ))}
         </div>
@@ -371,13 +373,13 @@ export function CoverageTasksView({
             {soldierStatuses.map(({ soldier, status, exempt }) => {
               const cfg = exempt ? null : statusConfig[status]
               const ratable = testable && !exempt
+              const Row = ratable ? 'button' : 'div'
               return (
-                <button
+                <Row
                   key={soldier.id}
-                  onClick={e => ratable && openSheet(soldier, task, e.currentTarget)}
-                  disabled={!ratable}
+                  onClick={ratable ? (e: React.MouseEvent<HTMLElement>) => openSheet(soldier, task, e.currentTarget) : undefined}
                   className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all
-                    ${ratable ? 'hover:bg-themeblue2/5 active:scale-95' : 'opacity-50 cursor-not-allowed'}`}
+                    ${ratable ? 'hover:bg-themeblue2/5 active:scale-95' : ''}`}
                 >
                   <span className="text-sm text-primary min-w-0 truncate flex-1">
                     {formatMedicName(soldier)}
@@ -393,7 +395,7 @@ export function CoverageTasksView({
                   {ratable && (
                     <ChevronRight size={16} className="text-tertiary shrink-0" />
                   )}
-                </button>
+                </Row>
               )
             })}
           </div>
@@ -427,11 +429,12 @@ export function CoverageTasksView({
 
         {!preSelectedSoldier && algorithmStatuses.length > 0 && (
           <div>
-            {algorithmStatuses.map(({ soldier, comp, exempt }) => (
-              <button
+            {algorithmStatuses.map(({ soldier, comp, exempt }) => {
+              const Row = actionable ? 'button' : 'div'
+              return (
+              <Row
                 key={soldier.id}
-                onClick={e => actionable && setAlgoSheet({ soldier, ...liftSnapshot(e.currentTarget) })}
-                disabled={!actionable}
+                onClick={actionable ? (e: React.MouseEvent<HTMLElement>) => setAlgoSheet({ soldier, ...liftSnapshot(e.currentTarget) }) : undefined}
                 className={`w-full flex items-center gap-3 px-4 py-3 text-left border-t border-tertiary/8 first:border-t-0
                   ${actionable ? 'transition-all hover:bg-themeblue2/5 active:scale-95' : ''}`}
               >
@@ -451,8 +454,9 @@ export function CoverageTasksView({
                   ))}
                 </span>
                 {actionable && <ChevronRight size={16} className="text-tertiary shrink-0" />}
-              </button>
-            ))}
+              </Row>
+              )
+            })}
           </div>
         )}
 

@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react';
+import { RefreshCw, type LucideIcon } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -14,7 +14,7 @@ interface SettingsRowProps {
     tone?: SettingsRowTone;
     onClick?: () => void;
     trailing?: ReactNode;
-    disabled?: boolean;
+    busy?: boolean;
     indent?: boolean;
     divided?: boolean;
     onColor?: string;
@@ -31,7 +31,7 @@ export function SettingsRow({
     tone = 'default',
     onClick,
     trailing,
-    disabled = false,
+    busy = false,
     indent = false,
     divided = false,
     onColor = 'text-themeblue2',
@@ -58,7 +58,7 @@ export function SettingsRow({
                 : on ? 'text-primary' : 'text-tertiary';
 
     const border = divided ? 'border-t border-tertiary/10' : '';
-    const interactive = onClick && !disabled
+    const interactive = onClick && !busy
         ? `cursor-pointer ${danger ? 'hover:bg-themeredred/5' : 'hover:bg-themeblue2/5'} ${d.press}`
         : '';
     const pad = indent ? `${d.indentPad} bg-tertiary/5` : d.pad;
@@ -82,13 +82,13 @@ export function SettingsRow({
                     <span className={`block ${ROW_META} mt-0.5`}>{subtitle}</span>
                 )}
             </span>
-            {trailing}
+            {busy ? <RefreshCw size={16} className="shrink-0 animate-spin text-tertiary" /> : trailing}
         </>
     );
 
-    const classes = `flex items-center gap-3 w-full transition-all ${pad} ${border} ${interactive} ${disabled ? 'opacity-50' : ''} ${className}`;
+    const classes = `flex items-center gap-3 w-full transition-all ${pad} ${border} ${interactive} ${className}`;
 
-    return onClick && !disabled
+    return onClick && !busy
         ? <button ref={ref} type="button" onClick={onClick} className={classes}>{body}</button>
         : <div className={classes}>{body}</div>;
 }
@@ -99,7 +99,7 @@ interface SettingsToggleRowProps {
     subtitle?: ReactNode;
     checked: boolean;
     onChange: () => void;
-    disabled?: boolean;
+    busy?: boolean;
     divided?: boolean;
     card?: boolean;
     activeColor?: string;
@@ -112,7 +112,7 @@ export const SettingsToggleRow = ({
     subtitle,
     checked,
     onChange,
-    disabled = false,
+    busy = false,
     divided = false,
     card = false,
     activeColor,
@@ -124,7 +124,7 @@ export const SettingsToggleRow = ({
         subtitle={subtitle}
         on={checked}
         onClick={onChange}
-        disabled={disabled}
+        busy={busy}
         divided={divided}
         onColor={activeColor}
         onBg={activeBg}

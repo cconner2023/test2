@@ -723,12 +723,12 @@ describe('useNavigationStore', () => {
     })
 
     it('columnAPanel is 1 after navigating to a category', () => {
-      getState().handleNavigation({ type: 'category', id: mockCategory.id, icon: '', text: '', data: { categoryRef: mockCategory as any } })
+      getState().handleNavigation({ type: 'category', id: mockCategory.id, text: '', data: { categoryRef: mockCategory as any } })
       expect(getState().columnAPanel).toBe(1)
     })
 
     it('columnAPanel is 2 after navigating to a CC', () => {
-      getState().handleNavigation({ type: 'CC', id: mockSymptom.id, icon: '', text: '', data: { categoryRef: mockCategory as any, symptomRef: mockSymptom as any, categoryId: mockCategory.id, symptomId: mockSymptom.id } })
+      getState().handleNavigation({ type: 'CC', id: mockSymptom.id, text: '', data: { categoryRef: mockCategory as any, symptomRef: mockSymptom as any, categoryId: mockCategory.id, symptomId: mockSymptom.id } })
       expect(getState().columnAPanel).toBe(2)
     })
   })

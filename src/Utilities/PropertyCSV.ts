@@ -71,9 +71,10 @@ export interface ParsedRow {
   unitOfIssue: UnitOfIssue | null
   packSize: number | null
   expiryDate: string
+  linTitle?: string
 }
 
-type CsvColumn = Exclude<keyof ParsedRow, 'itemId'>
+type CsvColumn = Exclude<keyof ParsedRow, 'itemId' | 'linTitle'>
 
 const COLUMN_ALIASES: Record<CsvColumn, string[]> = {
   name: ['item name', 'name'],
@@ -317,6 +318,7 @@ export interface Deauthorize {
 
 export interface ReconcilePlan {
   linContainers: string[]
+  linNames: Record<string, string>
   creates: ParsedRow[]
   merges: MergeUpdate[]
   deauthorizes: Deauthorize[]
@@ -334,15 +336,19 @@ function pushKey(map: Map<string, LocalPropertyItem[]>, key: string, item: Local
   else map.set(key, [item])
 }
 
+function nsnNorm(s: string | null | undefined): string {
+  return norm(s).replace(/[^0-9a-z]/g, '')
+}
+
 function identOf(nsn: string | null | undefined, name: string): string {
-  const n = norm(nsn)
+  const n = nsnNorm(nsn)
   return n ? 'nsn:' + n : 'name:' + norm(name)
 }
 
 export function reconcileImport(
   rows: ParsedRow[],
   existing: LocalPropertyItem[],
-  opts: { mergeMode: MergeMode } = { mergeMode: 'set' },
+  opts: { mergeMode: MergeMode; deauthorize?: boolean } = { mergeMode: 'set' },
 ): ReconcilePlan {
   const live = existing.filter((it) => !it.deleted_at && !it.turned_in_at)
 
@@ -381,12 +387,17 @@ export function reconcileImport(
   }
 
   const consumed = new Set<string>()
-  const takeFirst = (map: Map<string, LocalPropertyItem[]>, key: string): LocalPropertyItem | null => {
+  const takeFirst = (map: Map<string, LocalPropertyItem[]>, key: string, nsn = ''): LocalPropertyItem | null => {
     if (!key) return null
     const arr = map.get(key)
     if (!arr) return null
-    for (const it of arr) if (!consumed.has(it.id)) return it
-    return null
+    let fallback: LocalPropertyItem | null = null
+    for (const it of arr) {
+      if (consumed.has(it.id)) continue
+      if (!nsn || nsnNorm(it.nsn) === nsn) return it
+      fallback ??= it
+    }
+    return fallback
   }
 
   const creates: ParsedRow[] = []
@@ -403,7 +414,7 @@ export function reconcileImport(
     const serial = norm(row.serialNumber)
     const key = rowScope(row) + '||' + identOf(row.nsn, row.name)
     const match = serial
-      ? takeFirst(bySerial, serial)
+      ? takeFirst(bySerial, serial, nsnNorm(row.nsn))
       : row.quantityAuthorized != null
         ? takeFirst(tracked, key)
         : takeFirst(loose, key)
@@ -426,18 +437,21 @@ export function reconcileImport(
   }
 
   const linContainers: string[] = []
+  const linNames: Record<string, string> = {}
   const seenLin = new Set<string>()
   for (const row of creates) {
     const l = norm(row.lin)
     if (!l || containerByLin.has(l) || seenLin.has(l)) continue
     seenLin.add(l)
     linContainers.push(row.lin.trim())
+    const title = row.linTitle?.trim()
+    if (title) linNames[row.lin.trim()] = title
   }
 
   const authScopes = new Set<string>()
   for (const row of rows) if (!row.itemId && row.quantityAuthorized != null) authScopes.add(rowScope(row))
   const deauthorizes: Deauthorize[] = []
-  if (authScopes.size > 0) {
+  if (authScopes.size > 0 && opts.deauthorize !== false) {
     for (const it of live) {
       if (isLinContainer(it) || isZoneShadow(it)) continue
       if (it.is_serialized || norm(it.serial_number)) continue
@@ -447,6 +461,6 @@ export function reconcileImport(
     }
   }
 
-  return { linContainers, creates, merges, deauthorizes, updates }
+  return { linContainers, linNames, creates, merges, deauthorizes, updates }
 }
 

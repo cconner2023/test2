@@ -16,6 +16,7 @@ import {
   type ParsedRow,
   type MergeMode,
 } from '../../Utilities/PropertyCSV'
+import { isPdfFile, parseHandReceiptPdf, handReceiptRows, type HandReceiptDoc } from '../../Utilities/handReceiptPdf'
 import type { ItemType, UnitOfIssue, LocalPropertyItem } from '../../Types/PropertyTypes'
 import { ROOT_LOCATION_NAME } from '../../Types/PropertyTypes'
 
@@ -170,11 +171,12 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
   const [mergeMode, setMergeMode] = useState<MergeMode>('set')
   const [appliedCount, setAppliedCount] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [receipt, setReceipt] = useState<HandReceiptDoc | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const plan = useMemo(
-    () => reconcileImport(rows, items, { mergeMode }),
-    [rows, items, mergeMode],
+    () => reconcileImport(rows, items, { mergeMode, deauthorize: !receipt }),
+    [rows, items, mergeMode, receipt],
   )
   const createSet = useMemo(() => new Set<ParsedRow>(plan.creates), [plan])
   const newZoneCount = useMemo(() => {
@@ -207,16 +209,35 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     setMergeMode('set')
     setContextLin('')
     setAppliedCount(0)
+    setReceipt(null)
     onClose()
   }, [startInGrid, seedRows, onClose])
 
   const handleFileChange = useCallback(async (file: File | null | undefined) => {
     if (!file) return
+    if (fileInputRef.current) fileInputRef.current.value = ''
+    if (isPdfFile(file)) {
+      const doc = await parseHandReceiptPdf(file).catch(() => null)
+      if (!doc || doc.groups.length === 0) {
+        setReceipt(null)
+        setRows([])
+        setParseErrors(['No hand receipt data found in this PDF. Use the GCSS-Army hand receipt PDF.'])
+        setStep('preview')
+        return
+      }
+      setReceipt(doc)
+      setMergeMode('set')
+      setRows(handReceiptRows(doc, items, seedLocationName).map(r => ({ ...r, _rid: crypto.randomUUID() })))
+      setParseErrors([])
+      setStep('preview')
+      return
+    }
     const result = await parsePropertyCSV(file)
+    setReceipt(null)
     setRows(result.rows.map(r => ({ ...r, _rid: crypto.randomUUID() })))
     setParseErrors(result.errors)
     setStep('preview')
-  }, [])
+  }, [items, seedLocationName])
 
   const updateRow = useCallback((rid: string, patch: Partial<ParsedRow>) => {
     setRows(prev => prev.map(r => (r._rid === rid ? { ...r, ...patch } : r)))
@@ -258,7 +279,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
       ...(editMode
         ? []
         : [bulk
-            ? { key: 'import', label: 'Import CSV', icon: Upload, onAction: () => fileInputRef.current?.click() }
+            ? { key: 'import', label: 'Import CSV or hand receipt', icon: Upload, onAction: () => fileInputRef.current?.click() }
             : { key: 'replace', label: 'Replace file', icon: Upload, onAction: () => fileInputRef.current?.click() }]),
       { key: 'template', label: 'Download template', icon: Download, onAction: downloadCSVTemplate },
     ],
@@ -280,7 +301,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv"
+        accept=".csv,.pdf,application/pdf"
         className="hidden"
         onChange={e => handleFileChange(e.target.files?.[0])}
       />
@@ -304,7 +325,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
             className="rounded-2xl border-2 border-dashed border-tertiary/30 flex flex-col items-center justify-center gap-3 py-12 px-6 w-full active:opacity-70 transition-opacity"
           >
             <Upload className="w-8 h-8 text-tertiary" />
-            <span className="text-sm text-secondary">Drop a CSV or tap to browse</span>
+            <span className="text-sm text-secondary">Drop a CSV or hand receipt PDF, or tap to browse</span>
           </button>
           <div className="flex justify-center">
             <button
@@ -320,6 +341,13 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
 
       {step === 'preview' && (
         <div className="flex flex-col gap-4">
+          {receipt && (
+            <div className="rounded-xl bg-themewhite2 text-[10pt] text-secondary p-3 flex flex-col gap-0.5">
+              <span className="text-primary font-medium">Hand receipt {receipt.uic}{receipt.storageLocation ? ` · ${receipt.storageLocation}` : ''}</span>
+              {receipt.unit && <span>{receipt.unit}</span>}
+              <span>{receipt.groups.filter(g => g.lin).length} LINs · {receipt.groups.reduce((n, g) => n + g.lines.length, 0)} NSNs{receipt.date ? ` · ${receipt.date}` : ''}</span>
+            </div>
+          )}
           {parseErrors.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl text-[10pt] text-amber-800 p-3 flex gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />

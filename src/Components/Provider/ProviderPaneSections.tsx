@@ -1,5 +1,17 @@
+import { RotateCcw } from 'lucide-react';
 import { ExpandableInput } from '@/Components/primitives/ExpandableInput';
+import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu';
 import { useMergedNoteContent } from '../../Hooks/useMergedNoteContent';
+
+export function resetHeaderMenu(populated: boolean, onReset: () => void, label = 'Section actions') {
+  return populated ? (
+    <OverlayHeaderMenu
+      items={[{ key: 'reset', label: 'Reset', icon: RotateCcw, destructive: true, onAction: onReset }]}
+      align="left"
+      label={label}
+    />
+  ) : null;
+}
 
 const INPUT_BASE =
   'w-full bg-transparent text-base md:text-sm text-primary placeholder:text-tertiary ' +
@@ -27,6 +39,7 @@ export function TextSectionEditor({
         expanders={expanders}
         multiline={multiline}
         hideClear
+        triggerFlush
         className={flush ? INPUT_CLASS_FLUSH : INPUT_CLASS}
         placeholder={placeholder}
       />

@@ -2,9 +2,8 @@ import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { useState, useEffect, useCallback } from 'react'
 import { clusterLabel } from '../../../Utilities/clusterLabel'
 import { Plus, Pencil, UserMinus, KeyRound } from 'lucide-react'
-import { Sheet } from '@/Components/primitives/Sheet'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { PaneCard } from '@/Components/primitives/PaneCard'
+import { PaneCard, PaneSurface } from '@/Components/primitives/PaneCard'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { RowMoreButton } from '@/Components/primitives/ListItemRow'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -174,7 +173,7 @@ export function ChildClinicRosterSheet({
   const [addOpen, setAddOpen] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   return (
-    <Sheet
+    <PaneSurface
       isOpen
       onClose={onClose}
       title={clusterLabel(clinicId, clinicName)}
@@ -199,7 +198,7 @@ export function ChildClinicRosterSheet({
           setReloadToken((t) => t + 1)
         }}
       />
-    </Sheet>
+    </PaneSurface>
   )
 }
 

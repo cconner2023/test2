@@ -210,7 +210,7 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
     ]
 
     const dataItems: ContextMenuItem[] = [
-        { key: 'import-csv', label: 'Import CSV', onAction: () => importTriggerRef.current?.() },
+        { key: 'import-csv', label: 'Import CSV or hand receipt', onAction: () => importTriggerRef.current?.() },
         { key: 'export-csv', label: 'Export CSV', onAction: () => exportPropertyCSV(items, store.locations) },
         { key: 'print-labels', label: 'Print labels', onAction: () => setShowLabelSheet(true) },
     ]

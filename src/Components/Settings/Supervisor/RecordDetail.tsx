@@ -89,12 +89,11 @@ export function RecordDetail({
     })
     return (
       <>
-        {editing && (
+        {editing && dirty && (
           <PillButton
             icon={Check}
             iconSize={18}
             accent="success"
-            disabled={!dirty}
             onClick={() => onSaveAssignment?.(record, dueDate, notes)}
             label="Save assignment"
           />

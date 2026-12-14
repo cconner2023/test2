@@ -13,11 +13,12 @@ interface FooterActionsProps {
 }
 
 export function FooterActions({
-  items,
+  items: all,
   collapseIcon = MoreHorizontal,
   collapseLabel = 'More actions',
   className = '',
 }: FooterActionsProps) {
+  const items = all.filter((item) => !item.disabled)
   const anchorRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
 

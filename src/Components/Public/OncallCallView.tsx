@@ -203,7 +203,6 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
               <button
                 type="button"
                 onClick={() => void placeCall()}
-                disabled={name.trim().length === 0}
                 className={`shrink-0 h-9 rounded-full flex items-center justify-center bg-themeblue3 text-white overflow-hidden transition-all duration-300 ease-out active:scale-95 ${name.trim().length > 0 ? 'w-9 opacity-100' : 'w-0 opacity-0 pointer-events-none'}`}
                 aria-label="Call now"
               >

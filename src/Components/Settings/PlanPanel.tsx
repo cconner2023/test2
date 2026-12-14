@@ -6,7 +6,7 @@ import type { PlanBlockKey, PlanOrderSet, PlanOrderTags } from '../../Data/User'
 import { PLAN_ORDER_CATEGORIES } from '../../Data/User';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { PillButton } from '@/Components/primitives/HeaderPill';
-import { useRowDensity, ROW_META } from '@/Components/primitives/rowDensity';
+import { useRowDensity, ROW_META, INSET } from '@/Components/primitives/rowDensity';
 import { ActionButton } from '@/Components/primitives/ActionButton';
 import { FooterPill } from '@/Components/primitives/FooterPill';
 import { ListItemRow } from '@/Components/primitives/ListItemRow';
@@ -331,6 +331,7 @@ function OrderSetView({ orderSet, onClose, items, cardHost }: {
                 view: {
                     title: orderSet?.name ?? 'Order set',
                     headerLeft: <OverlayHeaderMenu items={items} align="left" />,
+                    flush: true,
                     render: () => {
                         const keys = orderSet ? ALL_KEYS.filter(k => (orderSet.presets[k]?.length ?? 0) > 0) : [];
                         if (keys.length === 0) return <p className="text-[10pt] text-tertiary py-6 text-center">No tags in this order set</p>;
@@ -342,7 +343,7 @@ function OrderSetView({ orderSet, onClose, items, cardHost }: {
                                             <ListGroupLabel>{CATEGORY_META[k].label}</ListGroupLabel>
                                         </div>
                                         {orderSet!.presets[k]!.map(tag => (
-                                            <p key={tag} className="px-4 py-2 text-sm text-primary break-words border-b border-primary/6 last:border-0">
+                                            <p key={tag} className={`${INSET} py-2 text-sm text-primary break-words border-b border-primary/6 last:border-0`}>
                                                 {planTagDisplay(k, tag)}
                                             </p>
                                         ))}
@@ -514,6 +515,7 @@ function TagEditPopover({ state, onClose, onSubmitGroups, onRename, cardHost }: 
             screens={{
                 edit: {
                     title,
+                    flush: true,
                     footer: !isEdit && liveValid ? (
                         <FooterPill>
                             <ActionButton icon={Plus} label="Add another" onClick={stage} />
@@ -670,7 +672,7 @@ function OrderSetEditPopover({
             {selectedFlat.length > 0 && (
                 <div className="border-b border-primary/6">
                     <ListGroupLabel>Selected</ListGroupLabel>
-                    <div className="px-4 pb-2">
+                    <div className={`${INSET} pb-2`}>
                         {selectedFlat.map(({ catKey, tag }) => (
                             <div key={`${catKey}-${tag}`} className="flex items-center gap-2 py-1">
                                 <span className="flex-1 text-sm text-primary break-words min-w-0">{planTagDisplay(catKey, tag)}</span>
@@ -686,7 +688,7 @@ function OrderSetEditPopover({
                     </div>
                 </div>
             )}
-            <div className="px-4">
+            <div className={INSET}>
                 <PlanAllBlocksPreview
                     categories={categories}
                     filter={filter}
@@ -706,6 +708,7 @@ function OrderSetEditPopover({
             screens={{
                 edit: {
                     title: osTitle,
+                    flush: true,
                     headerActions: canSave && <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />,
                     render: () => <LocalSearch placeholder="Search tags" pinned={nameField} count={poolCount}>{renderList}</LocalSearch>,
                 },
@@ -725,7 +728,7 @@ function LocalSearch({ placeholder, pinned, count, children }: {
         <>
             <div className="sticky top-0 z-10 bg-themewhite3">
                 {show && (
-                    <div className="px-3 py-2">
+                    <div className={`${INSET} py-2`}>
                         <SearchInput value={query} onChange={setQuery} placeholder={placeholder} />
                     </div>
                 )}

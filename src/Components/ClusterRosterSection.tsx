@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Check, Trash2, Layers } from 'lucide-react'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { FooterPill } from '@/Components/primitives/FooterPill'
+import { PillButton } from '@/Components/primitives/HeaderPill'
 import { SectionMenu } from '@/Components/primitives/SectionMenu'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
@@ -158,20 +159,15 @@ export function ClusterRosterSection<T>({
   const paneScreens: Record<string, StackScreen> = {
     add: {
       title: 'New sub-unit',
-      rightFooter: draft.trim() && !busy ? (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Add"
-            variant="confirm"
-            onClick={() => void saveAdd()}
-          />
-        </FooterPill>
+      flush: true,
+      headerActions: draft.trim() && !busy ? (
+        <PillButton icon={Check} iconSize={18} accent="success" onClick={() => void saveAdd()} label="Add" />
       ) : undefined,
       render: () => nameField(() => void saveAdd()),
     },
     edit: {
       title: 'Sub-unit',
+      flush: true,
       footer: (
         <FooterPill>
           <ActionButton
@@ -182,15 +178,8 @@ export function ClusterRosterSection<T>({
           />
         </FooterPill>
       ),
-      rightFooter: draft.trim() && !busy ? (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Save"
-            variant="confirm"
-            onClick={() => void saveEdit()}
-          />
-        </FooterPill>
+      headerActions: draft.trim() && !busy ? (
+        <PillButton icon={Check} iconSize={18} accent="success" onClick={() => void saveEdit()} label="Save" />
       ) : undefined,
       render: () => nameField(() => void saveEdit()),
     },

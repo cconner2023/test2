@@ -103,6 +103,7 @@ export interface UserTypes {
     notifyDevAlerts?: boolean;
     notifyCalendarAssignments?: boolean;
     notifyTrackingBoard?: boolean;
+    notifyTrackingKinds?: string[];
     customPEBlocks?: CustomPEBlock[];
     customExamTemplates?: CustomExamTemplate[];
     comprehensivePETemplate?: ComprehensivePETemplate;

@@ -1,4 +1,5 @@
-import { Sheet } from '@/Components/primitives/Sheet';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
+import { Z } from '@/Components/primitives/BaseOverlay';
 import { SymptomGuidelines } from './CategoryList';
 import type { GuidelineItemData } from './CategoryList';
 import type { catDataTypes, subCatDataTypes, SearchResultType } from '../Types/CatTypes';
@@ -42,11 +43,12 @@ export function SymptomInfoDrawer({
     });
 
     return (
-        <Sheet
+        <PaneSurface
             isOpen={isVisible}
             onClose={onClose}
             title={selectedSymptom.text || 'Symptom Info'}
             maxHeight={90}
+            zIndex={Z.SHEET}
         >
             <div className="px-4 pb-6">
                 <SymptomGuidelines
@@ -56,6 +58,6 @@ export function SymptomInfoDrawer({
                     guidelineToResult={guidelineToResult}
                 />
             </div>
-        </Sheet>
+        </PaneSurface>
     );
 }

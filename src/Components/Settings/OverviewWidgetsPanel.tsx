@@ -100,8 +100,7 @@ export function OverviewWidgetsPanel() {
                                 <SettingsRow
                                     key={id}
                                     label={meta.label}
-                                    onClick={() => { if (!meta.disabled) toggleWidget(id) }}
-                                    disabled={!!meta.disabled && !isOn}
+                                    onClick={meta.disabled ? undefined : () => toggleWidget(id)}
                                     trailing={meta.disabled
                                         ? <MetaBadge>Soon</MetaBadge>
                                         : <ToggleSwitch checked={isOn} />}

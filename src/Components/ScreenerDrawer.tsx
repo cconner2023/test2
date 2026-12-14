@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay';
 import { useIsMobile } from '@/Hooks/useIsMobile';
 import { DRAWER_TIMING } from '@/Utilities/constants';
@@ -163,15 +163,14 @@ export function ScreenerDrawer({
     }, [allComplete, showExtension, extendedScreener, ext, baseResponses, extResponses, screenerConfig.id, followUpIdx, onComplete, closeAfterSlide]);
 
     return (
-        <BaseDrawer
-            isVisible={isVisible}
+        <PaneSurface
+            isOpen={isVisible}
             onClose={() => closeAfterSlide(onClose)}
-            header={{ title: activeScreener.title }}
-            fullHeight="90dvh"
-            contentPadding="compact"
-            desktopSize="half"
+            title={activeScreener.title}
+            maxHeight={90}
+            width={480}
         >
-            <div>
+            <div className="px-4 pb-6">
                 <p className="text-[10pt] text-secondary py-3 border-b border-tertiary/10">
                     {screenerConfig.instruction}
                 </p>
@@ -320,19 +319,16 @@ export function ScreenerDrawer({
                     </div>
                 )}
 
-                <button
-                    onClick={handleComplete}
-                    disabled={!allComplete}
-                    className={`w-full mt-5 py-3 rounded-lg text-sm font-medium transition-all ${
-                        allComplete
-                            ? 'bg-themeblue3 text-white active:scale-95'
-                            : 'bg-tertiary/20 text-tertiary cursor-not-allowed'
-                    }`}
-                >
-                    Complete Screening
-                </button>
+                {allComplete && (
+                    <button
+                        onClick={handleComplete}
+                        className="w-full mt-5 py-3 rounded-lg text-sm font-medium transition-all bg-themeblue3 text-white active:scale-95"
+                    >
+                        Complete Screening
+                    </button>
+                )}
             </div>
-        </BaseDrawer>
+        </PaneSurface>
     );
 }
 

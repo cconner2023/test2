@@ -36,7 +36,7 @@ export const TimeInput = ({
   }
 
   return (
-    <div className={`flex items-center justify-between border-b border-primary/6 last:border-0 ${isMobile ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
+    <div className={`flex items-center justify-between border-b border-primary/6 last:border-0 ${INSET} py-3`}>
       {label && (
         <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{label}</span>
       )}
@@ -478,7 +478,7 @@ export const PickerInput = ({
   clearable?: boolean
 }) => {
   const stackNav = useContext(StackNavContext)
-  const { isMobile, trailingInset } = useRowDensity()
+  const { trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -531,6 +531,7 @@ export const PickerInput = ({
     } else if (stackNav) {
       stackNav.pushScreen({
         title: placeholder,
+        flush: true,
         render: (_p, nav) => <SelectScreen source={source} onPicked={nav.pop} />,
       })
     } else {
@@ -547,7 +548,7 @@ export const PickerInput = ({
           onClick={open}
           aria-haspopup={asMenu ? 'listbox' : undefined}
           aria-expanded={asMenu ? visible : undefined}
-          className={`w-full bg-transparent ${isMobile ? 'pl-4 py-3' : 'pl-3 py-2.5'} ${trailingInset} text-left text-base md:text-sm
+          className={`w-full bg-transparent ${INSET_L} ${trailingInset} py-3 text-left text-base md:text-sm
                      flex items-center justify-between gap-3 focus:outline-none ${
                        value ? 'text-primary' : 'text-tertiary'
                      }`}
@@ -1377,7 +1378,7 @@ export const MultiPickerInput = ({
   label?: string
 }) => {
   const stackNav = useContext(StackNavContext)
-  const { isMobile, trailingInset } = useRowDensity()
+  const { trailingInset } = useRowDensity()
   const [visible, setVisible] = useState(false)
   const close = useCallback(() => setVisible(false), [])
 
@@ -1414,6 +1415,7 @@ export const MultiPickerInput = ({
     if (stackNav) {
       stackNav.pushScreen({
         title: placeholder,
+        flush: true,
         rightFooter: (_p, nav) => (
           <FooterPill side="right">
             <ActionButton icon={Check} label="Done" onClick={nav.pop} />

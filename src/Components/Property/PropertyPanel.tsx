@@ -31,7 +31,6 @@ import { LocationActionMenu, type LocationActionMenuHandle } from './LocationAct
 import { PropertyItemForm, type PropertyItemFormHandle } from './PropertyItemForm'
 import { PropertyLocationMap, type MapNavHandle } from './PropertyLocationMap'
 import { collectHolderZoneIds, itemIsMine } from '../../Utilities/subCluster'
-import { Sheet } from '@/Components/primitives/Sheet'
 import { useStack } from '@/Components/primitives/useStack'
 import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { StackBodyPad } from '@/Components/primitives/PaneStack'
@@ -54,7 +53,7 @@ import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
-import { PaneCard, PaneSlot, type PaneSide } from '@/Components/primitives/PaneCard'
+import { PaneCard, PaneSlot, PaneSurface, type PaneSide } from '@/Components/primitives/PaneCard'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 
 
@@ -1090,12 +1089,12 @@ export const PropertyPanel = memo(function PropertyPanel({
   const formStack = useStack({
     isOpen: activeForm != null,
     initial: { key: formKey },
-    screens: { [formKey]: { render: () => activeForm } },
+    screens: { [formKey]: { render: () => activeForm, flush: true } },
   })
   const formDrilled = activeForm != null && formStack.canBack
   const formBody = (
     <StackNavContext.Provider value={formStack.nav}>
-      <StackBodyPad surface={isMobile ? 'sheet' : 'pane'}>
+      <StackBodyPad flush>
         <LayeredStackBody frames={formStack.frames} searchPlaceholder={formStack.searchPlaceholder} />
       </StackBodyPad>
     </StackNavContext.Provider>
@@ -1300,7 +1299,7 @@ export const PropertyPanel = memo(function PropertyPanel({
                 </HeaderPill>
               )
             : undefined,
-        title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : 'Import Property CSV',
+        title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : 'Import property',
         actions: (
           <>
             {authForm && <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />}
@@ -1311,7 +1310,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       } : {
         leading: (
           <HeaderPill>
-            <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import from CSV" />
+            <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import CSV or hand receipt" />
           </HeaderPill>
         ),
         title: 'Authorized items',
@@ -1368,7 +1367,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         : undefined,
     } : importOpen ? {
       key: 'import',
-      title: importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import Property CSV',
+      title: importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import property',
       onBack: csvImportInPreview ? handleImportBack : undefined,
       onClose: () => setImportOpen(false),
       actions: csvImportReady
@@ -1539,15 +1538,18 @@ export const PropertyPanel = memo(function PropertyPanel({
         )}
       </div>
 
-      <Sheet
+      <PaneSurface
         loading={formSaving}
         isOpen={((showLocations || detailOpen || custodyStep) && !drawingZone) || sheetMorphActive}
-        onClose={() => { sheetMorph.get()?.onClose(); closeMobileForm(); setMobileItem(null); closeLocationDetail(); closeRosterDetail(); setSignOutOpen(false); setImportOpen(false); setAuthorizedOpen(false); clearDA2062Preview(); setShowLocations(false); setPropertyTab('map') }}
+        onClose={() => {
+          if (!sheetMorphActive && !formDrilled && mobileForm) { closeMobileForm(); return }
+          if (!sheetMorphActive && !formDrilled && da2062Editing) { setReceiptEditingId(null); return }
+          sheetMorph.get()?.onClose(); closeMobileForm(); setMobileItem(null); closeLocationDetail(); closeRosterDetail(); setSignOutOpen(false); setImportOpen(false); setAuthorizedOpen(false); clearDA2062Preview(); setShowLocations(false); setPropertyTab('map') }}
         title={
           sheetMorphActive
-            ? undefined
+            ? ''
             : formDrilled
-            ? formStack.title
+            ? (formStack.title ?? '')
             : treeStep
             ? 'Locations'
             : custodyStep
@@ -1555,9 +1557,9 @@ export const PropertyPanel = memo(function PropertyPanel({
             : da2062Preview
             ? da2062Preview.filename
             : importOpen
-            ? (importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import Property CSV')
+            ? (importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import property')
             : authorizedOpen
-            ? (authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import Property CSV' : 'Authorized items')
+            ? (authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import property' : 'Authorized items')
             : signOutOpen
             ? 'New DA 2062'
             : selectedReceipt
@@ -1610,16 +1612,11 @@ export const PropertyPanel = memo(function PropertyPanel({
         backdrop={da2062Preview || signOutOpen || importOpen || authorizedOpen ? 'block' : 'none'}
         zIndex={1200}
         draggable={!formDrilled && !sheetMorphActive}
-        leftContent={
+        onBack={!sheetMorphActive && formDrilled ? formStack.onBack : undefined}
+        leading={
           sheetMorphActive ? (
             <SheetMorphSlot store={sheetMorph} part="back" />
-          ) : formDrilled ? (
-            <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={formStack.onBack} label="Back" /></HeaderPill>
-          ) : da2062Editing ? (
-            <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={() => setReceiptEditingId(null)} label="Cancel" /></HeaderPill>
-          ) : mobileForm ? (
-            <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={closeMobileForm} label="Cancel" /></HeaderPill>
-          ) : importOpen ? (
+          ) : formDrilled || da2062Editing || mobileForm ? undefined : importOpen ? (
             csvImportInPreview ? (
               <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={handleImportBack} label="Back" /></HeaderPill>
             ) : undefined
@@ -1642,7 +1639,7 @@ export const PropertyPanel = memo(function PropertyPanel({
               )
             ) : (
               <HeaderPill>
-                <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import from CSV" />
+                <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import CSV or hand receipt" />
               </HeaderPill>
             )
           ) : (mobileItem || selectedLocation || selectedReceipt || selectedRecord) ? (
@@ -1838,7 +1835,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         ) : null}
         </div>
         {sheetMorphActive && <SheetMorphSlot store={sheetMorph} part="body" />}
-      </Sheet>
+      </PaneSurface>
 
       {locationActionMenuEl}
       {turnIn3161PreviewEl}

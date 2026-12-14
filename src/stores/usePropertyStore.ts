@@ -385,7 +385,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     }
     const containerRows = await createItemsBatch(
       plan.linContainers.map(lin => ({
-        clinic_id: clinicId, name: lin, nomenclature: null, nsn: null, lin,
+        clinic_id: clinicId, name: plan.linNames[lin] ?? lin, nomenclature: null, nsn: null, lin,
         condition_code: 'serviceable' as const, location_id: null, current_holder_id: null,
         parent_item_id: null, expiry_date: null, notes: null, is_serialized: false, serial_number: null,
         quantity: 0, location_tag_id: null, photo_url: null, visual_fingerprint: null, sub_cluster_id: null,

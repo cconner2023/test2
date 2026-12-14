@@ -297,7 +297,7 @@ export const PinSetupPanel = () => {
                   subtitle="Unlock with your face or fingerprint"
                   checked={bioEnrolled}
                   onChange={handleBiometricToggle}
-                  disabled={bioLoading}
+                  busy={bioLoading}
                   divided
                 />
               )}

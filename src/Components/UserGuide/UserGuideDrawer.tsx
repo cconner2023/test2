@@ -3,7 +3,7 @@ import { X, List, BookOpenText } from 'lucide-react';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
-import { Sheet } from '@/Components/primitives/Sheet';
+import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { useIsMobile } from '@/Hooks/useIsMobile';
 import { USER_GUIDE_VERSION } from '@/Data/UserGuide';
 import { UserGuideTree } from './UserGuideTree';
@@ -142,7 +142,7 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
                 )}
 
             {isMobile && (
-                <Sheet
+                <PaneSurface
                     isOpen={tocOpen}
                     onClose={() => setTocOpen(false)}
                     title="Contents"
@@ -160,7 +160,7 @@ export function UserGuideDrawer({ isVisible, onClose, onAction }: UserGuideDrawe
                             onJump={handleJump}
                         />
                     </div>
-                </Sheet>
+                </PaneSurface>
             )}
             </BaseDrawer>
         </>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   Camera, Images, Check, Trash2, ScanLine, ArrowRight,
-  Crop, Wand2, Palette, Contrast, SunMedium,
+  Crop, Wand2, Palette, Contrast, SunMedium, RefreshCw,
 } from 'lucide-react'
 import {
   fileToCanvas, detectDocumentQuad, warpQuad, outputSizeForQuad, applyFilter,
@@ -159,13 +159,15 @@ export function DocScanner({ isOpen, onClose, onComplete, formLabel }: DocScanne
       title: 'Scan',
       footer: (_: unknown, nav: StackNav) => (
         <FooterPill>
-          <ActionButton icon={Camera} label="Camera" variant={busy ? 'disabled' : 'default'} onClick={() => nav.push('camera')} />
-          <ActionButton icon={Images} label="Photos" variant={busy ? 'disabled' : 'default'} onClick={() => libraryInputRef.current?.click()} />
+          <ActionButton icon={Camera} label="Camera" busy={busy} onClick={() => nav.push('camera')} />
+          <ActionButton icon={Images} label="Photos" busy={busy} onClick={() => libraryInputRef.current?.click()} />
         </FooterPill>
       ),
       rightFooter: (
         <FooterPill side="right">
-          <PillButton icon={Check} iconSize={16} accent="success" disabled={!pages.length || busy} onClick={handleSave} label="Save document" />
+          {pages.length > 0 && (
+            <PillButton icon={Check} iconSize={16} accent="success" busy={busy} onClick={handleSave} label="Save document" />
+          )}
         </FooterPill>
       ),
       render: () => (
@@ -334,8 +336,10 @@ function CameraView({ onCapture, onError }: {
           onClick={shoot}
           disabled={!ready}
           aria-label="Capture"
-          className="w-16 h-16 rounded-full bg-white ring-4 ring-white/40 active:scale-95 transition-all disabled:opacity-40"
-        />
+          className="w-16 h-16 rounded-full bg-white ring-4 ring-white/40 active:scale-95 transition-all flex items-center justify-center"
+        >
+          {!ready && <RefreshCw size={24} className="animate-spin text-black/60" />}
+        </button>
       </div>
     </div>
   )

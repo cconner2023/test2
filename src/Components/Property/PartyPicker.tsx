@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, UserPlus } from 'lucide-react'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { INSET } from '@/Components/primitives/rowDensity'
 import type { MenuCardRow, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 
 export type Party =
@@ -89,7 +90,7 @@ export function PartyPicker({
         onClick={() => setOpen(true)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
+        className={`w-full bg-transparent ${INSET} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
           label ? 'text-primary' : 'text-tertiary'
         }`}
       >

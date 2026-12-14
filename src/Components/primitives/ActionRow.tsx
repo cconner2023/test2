@@ -1,12 +1,11 @@
-import type { LucideIcon } from 'lucide-react'
+import { RefreshCw, type LucideIcon } from 'lucide-react'
 import { INSET } from '@/Components/primitives/rowDensity'
 
-export type ActionRowTone = 'default' | 'danger' | 'disabled' | 'success' | 'confirm'
+export type ActionRowTone = 'default' | 'danger' | 'success' | 'confirm'
 
 const TONE: Record<ActionRowTone, string> = {
   default:  'text-tertiary',
   danger:   'text-themeredred',
-  disabled: 'text-tertiary cursor-default',
   success:  'text-themeblue2',
   confirm:  'text-themegreen',
 }
@@ -23,6 +22,7 @@ export interface ActionRowProps {
   className?: string
   href?: string
   external?: boolean
+  busy?: boolean
 }
 
 export function ActionRow({
@@ -37,16 +37,17 @@ export function ActionRow({
   className = '',
   href,
   external,
+  busy,
 }: ActionRowProps) {
-  const cx = `w-full min-w-0 bg-transparent ${pad} text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none transition-all ${press} ${TONE[tone]} ${divider ? 'border-b border-primary/6 last:border-b-0' : ''} ${className}`
+  const cx = `w-full min-w-0 bg-transparent ${pad} text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none transition-all ${busy ? 'pointer-events-none' : press} ${TONE[tone]} ${divider ? 'border-b border-primary/6 last:border-b-0' : ''} ${className}`
   const content = (
     <>
       <span className="truncate">{label}</span>
-      <Icon size={iconSize} className="shrink-0" />
+      {busy ? <RefreshCw size={iconSize} className="shrink-0 animate-spin" /> : <Icon size={iconSize} className="shrink-0" />}
     </>
   )
 
-  if (href && tone !== 'disabled') {
+  if (href && !busy) {
     return (
       <a
         href={href}
@@ -61,7 +62,7 @@ export function ActionRow({
     )
   }
   return (
-    <button type="button" disabled={tone === 'disabled'} onClick={onClick} title={label} className={cx}>
+    <button type="button" disabled={busy} aria-busy={busy || undefined} onClick={onClick} title={label} className={cx}>
       {content}
     </button>
   )

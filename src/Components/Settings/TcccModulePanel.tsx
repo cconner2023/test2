@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SectionHeader, CardLabel } from '@/Components/primitives/Section'
-import { Sheet } from '@/Components/primitives/Sheet'
+import { Z } from '@/Components/primitives/BaseOverlay'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
@@ -31,16 +31,16 @@ function TcccList({
                 <div>
                     {modules.map((m, idx) => {
                         const ready = !m.pending
+                        const Row = ready ? 'button' : 'div'
                         return (
-                            <button
+                            <Row
                                 key={m.key}
-                                onClick={() => ready && onSelectModule(m.key)}
-                                disabled={!ready}
+                                onClick={ready ? () => onSelectModule(m.key) : undefined}
                                 className={`flex items-center gap-3 w-full px-4 py-3.5 text-left transition-all
                                     ${idx > 0 ? 'border-t border-tertiary/8' : ''}
                                     ${ready
                                         ? 'active:scale-95 hover:bg-themeblue2/5 cursor-pointer'
-                                        : 'opacity-50 cursor-not-allowed'
+                                        : ''
                                     }`}
                             >
                                 <div className="flex-1 min-w-0">
@@ -50,7 +50,7 @@ function TcccList({
                                     {m.module && <p className="text-[9pt] text-tertiary mt-0.5">{m.module}</p>}
                                 </div>
                                 {ready && <ChevronRight size={16} className="text-tertiary shrink-0" />}
-                            </button>
+                            </Row>
                         )
                     })}
                 </div>
@@ -100,9 +100,9 @@ function CheckOnLearning({ items }: { items: { q: string; a: string }[] }) {
             </div>
 
             {isMobile ? (
-                <Sheet isOpen={open} onClose={() => setOpen(false)} titleNode={heading} title={current.q} actions={nav}>
+                <PaneSurface isOpen={open} onClose={() => setOpen(false)} title={current.q} titleNode={heading} maxHeight={90} zIndex={Z.SHEET} actions={nav}>
                     {answer}
-                </Sheet>
+                </PaneSurface>
             ) : (
                 <PaneSurface
                     isOpen={open}

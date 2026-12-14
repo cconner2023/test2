@@ -42,12 +42,11 @@ export function EvaluationStep({
     onSubmit(stepResults, notes)
   }, [taskData, gradedSet, results, notes, onSubmit])
 
-  const headerActions = useMemo(() => taskData ? (
+  const headerActions = useMemo(() => taskData && allEvaluated ? (
     <PillButton
       icon={hasNext ? ChevronRight : Check}
       iconSize={18}
       accent="success"
-      disabled={!allEvaluated}
       onClick={handleSubmit}
       label={hasNext ? 'Next' : 'Submit evaluation'}
     />

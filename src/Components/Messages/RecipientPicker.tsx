@@ -44,6 +44,7 @@ export function RecipientPicker({
         pick: {
           title,
           searchPlaceholder,
+          flush: true,
           render: (_p, _nav, filter) => {
             const filtered = applyFilter(filter)
             if (filtered.length === 0) {

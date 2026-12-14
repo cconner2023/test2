@@ -20,7 +20,7 @@ import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { uploadRecordDoc, DOC_UPLOAD_ERROR } from '../../lib/recordDoc'
 import type { PmcsDoc } from '../../lib/propertyService'
 import { DISPATCH_EVENT_TYPES, foldOpenDispatches, type DispatchStatus } from '../../lib/dispatchFold'
-import { useRowDensity } from '@/Components/primitives/rowDensity'
+import { useRowDensity, INSET } from '@/Components/primitives/rowDensity'
 import { createLogger } from '../../Utilities/Logger'
 import { getErrorMessage } from '../../Utilities/errorUtils'
 import { toDateKey, formatShortDate } from '../../Utilities/dates'
@@ -133,7 +133,7 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
   const currentBody = (
     current ? (
     <div className="divide-y divide-tertiary/8">
-      <div className={`flex items-center gap-3 ${rowPad}`}>
+      <div className={`flex items-center gap-3 ${INSET} ${rowPad}`}>
         <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${statusBg(current.status)}`}>
           <CalendarClock size={14} />
         </div>
@@ -145,13 +145,13 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
         </div>
       </div>
 
-      <div className="pt-2.5 pb-1 text-[8.5pt] font-semibold text-tertiary tracking-widest uppercase">
+      <div className={`${INSET} pt-2.5 pb-1 text-[8.5pt] font-semibold text-tertiary tracking-widest uppercase`}>
         Return
       </div>
       <DatePickerInput value={returnDate} onChange={setReturnDate} placeholder="Return date (today)" />
       <TextInput value={odoIn} onChange={(v) => setOdoIn(v.replace(/[^\d]/g, ''))} inputMode="numeric" placeholder="Odometer in" />
       {returnDocFile && <AttachedDocRow name={returnDocFile.name} onRemove={() => setReturnDocFile(null)} busy={busy} />}
-      {docError && <p className="pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
+      {docError && <p className={`${INSET} pb-2 text-[9pt] font-medium text-themered`}>{docError}</p>}
     </div>
   ) : (
     <div className="divide-y divide-tertiary/8">
@@ -172,7 +172,7 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
         externalPlaceholder="Off-roster TC…"
       />
       {openDocFile && <AttachedDocRow name={openDocFile.name} onRemove={() => setOpenDocFile(null)} busy={busy} />}
-      {docError && <p className="pb-2 text-[9pt] font-medium text-themered">{docError}</p>}
+      {docError && <p className={`${INSET} pb-2 text-[9pt] font-medium text-themered`}>{docError}</p>}
     </div>
     )
   )
@@ -194,6 +194,7 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
   const screens = {
     current: {
       title: 'Dispatch',
+      flush: true,
       headerActions: busy ? undefined : current ? (
         <PillButton icon={Check} iconSize={18} accent="success" onClick={handleReturn} label="Return" />
       ) : expDate ? (
@@ -229,6 +230,7 @@ export function DispatchSheet({ isOpen, onClose, subjectId, clinicId, cardHost }
     },
     history: {
       title: 'Dispatch history',
+      flush: true,
       render: (_: unknown, nav: StackNav) => (
         <AuditHistoryList
           events={events}

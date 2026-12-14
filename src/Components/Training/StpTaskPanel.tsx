@@ -124,14 +124,15 @@ function TaskRow({
         return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
     }
 
+    const Row = hasData ? 'button' : 'div'
+
     return (
-        <button
-            onClick={() => hasData && onClick()}
-            disabled={!hasData}
+        <Row
+            onClick={hasData ? onClick : undefined}
             className={`flex items-center gap-3 w-full px-4 py-3.5 text-left transition-all
                 ${hasData
                     ? 'active:scale-95 hover:bg-themeblue2/5 cursor-pointer'
-                    : 'opacity-50 cursor-not-allowed'
+                    : ''
                 }`}
         >
             <div className="flex-1 min-w-0">
@@ -168,7 +169,7 @@ function TaskRow({
                     <ChevronRight size={16} className="text-tertiary shrink-0" />
                 ) : null}
             </div>
-        </button>
+        </Row>
     )
 }
 

@@ -76,7 +76,7 @@ export function PdfCanvasView({ bytes, className = '', scroll = true }: PdfCanva
     return () => {
       cancelled = true
       try { renderTask?.cancel?.() } catch { }
-      doc?.destroy?.()
+      doc?.loadingTask.destroy()
     }
   }, [bytes, renderWidth])
 

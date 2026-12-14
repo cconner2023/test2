@@ -48,7 +48,7 @@ function SheetStackPublisher({ stack, host, sheet, onClose, loading }: {
         <StackNavContext.Provider value={stack.nav}>
           <div className="relative">
             <LoadingOverlay visible={!!loading} />
-            <StackBodyPad surface="sheet">
+            <StackBodyPad>
               <LayeredStackBody frames={stack.frames} searchPlaceholder={stack.searchPlaceholder} />
             </StackBodyPad>
           </div>
@@ -81,13 +81,13 @@ function CardStackShell({ stack, host, onClose, loading }: {
         ariaLabel={stack.title}
         header={
           <PaneHeader
-            onBack={stack.onBack ?? onClose}
+            onBack={stack.onBack}
             leading={stack.headerLeft}
             title={stack.title}
             actions={
               <HeaderPill>
                 {stack.headerActions}
-                <PillButton icon={X} iconSize={18} onClick={onClose} label="Close" />
+                <PillButton icon={X} iconSize={18} onClick={onClose} label="Close" hit />
               </HeaderPill>
             }
           />

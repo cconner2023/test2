@@ -49,16 +49,16 @@ function IctlList({
                         <div>
                             {tasks.map((task, idx) => {
                                 const hasData = !!getIctlTaskData(task.taskId)
+                                const Row = hasData ? 'button' : 'div'
                                 return (
-                                    <button
+                                    <Row
                                         key={task.taskId}
-                                        onClick={() => hasData && onSelectTask(task.taskId)}
-                                        disabled={!hasData}
+                                        onClick={hasData ? () => onSelectTask(task.taskId) : undefined}
                                         className={`flex items-center gap-3 w-full px-4 py-3.5 text-left transition-all
                                             ${idx > 0 ? 'border-t border-tertiary/8' : ''}
                                             ${hasData
                                                 ? 'active:scale-95 hover:bg-themeblue2/5 cursor-pointer'
-                                                : 'opacity-50 cursor-not-allowed'
+                                                : ''
                                             }`}
                                     >
                                         <div className="flex-1 min-w-0">
@@ -73,7 +73,7 @@ function IctlList({
                                             )}
                                         </div>
                                         {hasData && <ChevronRight size={16} className="text-tertiary shrink-0" />}
-                                    </button>
+                                    </Row>
                                 )
                             })}
                         </div>

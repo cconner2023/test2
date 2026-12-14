@@ -1,6 +1,6 @@
 import { useCallback, useState, useEffect, useRef, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Pin, Plus, Trash2, MessageSquare, Map as MapIcon, Package } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Pin, Plus, Trash2, Map as MapIcon, Package } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '../../Hooks/useAuth'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -16,7 +16,7 @@ import { useCalendarWrite } from '../../Hooks/useCalendarWrite'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import type { OverviewWidgetId } from '../../Data/User'
 import { OVERVIEW_WIDGET_META } from '../../Data/User'
-import { GESTURE_THRESHOLDS } from '../../Utilities/GestureUtils'
+import { GESTURE_THRESHOLDS, beginPointerDrag } from '../../Utilities/GestureUtils'
 import { useMessagingStore } from '../../stores/useMessagingStore'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { useClinicMedics } from '../../Hooks/useClinicMedics'
@@ -40,7 +40,7 @@ import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { useRowDensity, type RowDensity } from '@/Components/primitives/rowDensity'
 import { SavedNoteRow } from '../SavedNoteRow'
-import { SectionMenu } from '@/Components/primitives/SectionMenu'
+import { WidgetIconButton } from './WidgetIconButton'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { SkeletonRows } from '@/Components/primitives/Skeleton'
 import { GradientBorderCard } from '@/Components/primitives/GradientBorderCard'
@@ -251,14 +251,13 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
                 {content}
               </ConvRow>
             </div>
-            <button
-              type="button"
-              onClick={(e) => setEllipsisMenu({ items, rect: e.currentTarget.getBoundingClientRect() })}
-              aria-label="Conversation actions"
-              className="w-7 h-7 mr-2 shrink-0 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
-            >
-              <MoreHorizontal size={15} />
-            </button>
+            <span className="mr-2 shrink-0 inline-flex">
+              <WidgetIconButton
+                icon={MoreHorizontal}
+                onClick={(e) => setEllipsisMenu({ items, rect: e.currentTarget.getBoundingClientRect() })}
+                label="Conversation actions"
+              />
+            </span>
           </div>
         )
       })}
@@ -447,35 +446,37 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     const el = weekViewElRef.current
     if (!el) return
     let startX = 0, startY = 0, active = false, locked: boolean | null = null
+    let off: (() => void) | null = null
     const onPointerDown = (e: PointerEvent) => {
+      off?.(); off = null
       startX = e.clientX; startY = e.clientY; active = true; locked = null
     }
     const onPointerMove = (e: PointerEvent) => {
       if (!active) return
-      const dx = Math.abs(e.clientX - startX), dy = Math.abs(e.clientY - startY)
-      if (locked === null && (dx > GESTURE_THRESHOLDS.DIRECTION_LOCK || dy > GESTURE_THRESHOLDS.DIRECTION_LOCK)) {
+      if (locked === null) {
+        const dx = Math.abs(e.clientX - startX), dy = Math.abs(e.clientY - startY)
+        if (dx <= GESTURE_THRESHOLDS.DIRECTION_LOCK && dy <= GESTURE_THRESHOLDS.DIRECTION_LOCK) return
         locked = dx > dy
+        if (!locked) { active = false; return }
+        off = beginPointerDrag(e, {
+          onEnd: (x) => {
+            active = false; off = null
+            const swipe = x - startX
+            if (Math.abs(swipe) > GESTURE_THRESHOLDS.PAGE_SWIPE_THRESHOLD) {
+              setSelectedDate(d => offsetDate(d, swipe > 0 ? -7 : 7))
+            }
+          },
+          onCancel: () => { active = false; off = null },
+        })
       }
       if (locked) e.stopPropagation()
     }
-    const onPointerUp = (e: PointerEvent) => {
-      if (!active || !locked) { active = false; return }
-      const dx = e.clientX - startX
-      active = false
-      if (Math.abs(dx) > GESTURE_THRESHOLDS.PAGE_SWIPE_THRESHOLD) {
-        setSelectedDate(d => offsetDate(d, dx > 0 ? -7 : 7))
-      }
-    }
-    const onPointerCancel = () => { active = false }
     el.addEventListener('pointerdown', onPointerDown)
     el.addEventListener('pointermove', onPointerMove)
-    el.addEventListener('pointerup', onPointerUp)
-    el.addEventListener('pointercancel', onPointerCancel)
     return () => {
+      off?.()
       el.removeEventListener('pointerdown', onPointerDown)
       el.removeEventListener('pointermove', onPointerMove)
-      el.removeEventListener('pointerup', onPointerUp)
-      el.removeEventListener('pointercancel', onPointerCancel)
     }
   }, [weekViewMounted])
 
@@ -692,7 +693,7 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
       case 'week-view':
         return { icon: Plus, label: 'New Event', onClick: requestNewCalendarEvent }
       case 'messages':
-        return { icon: MessageSquare, label: 'Open Messages', onClick: () => setShowMessagesDrawer(true) }
+        return { icon: Plus, label: 'Open Messages', onClick: () => setShowMessagesDrawer(true) }
       case 'map-overlay':
         return { icon: MapIcon, label: 'Open Map', onClick: () => setShowMapOverlayDrawer(true, missionOverlayId) }
       case 'property':
@@ -704,36 +705,32 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
     }
   }
 
-  const widgetMenuItems = (id: OverviewWidgetId): ContextMenuItem[] => {
+  const headerAction = (id: OverviewWidgetId) => {
     const action = widgetAction(id)
-    if (!action) return []
-    return [{ key: id, label: action.label, icon: action.icon, onAction: action.onClick }]
+    if (!action) return null
+    return <WidgetIconButton icon={action.icon} onClick={action.onClick} label={action.label} />
   }
 
   const tileHeader = (id: OverviewWidgetId) => (
-    <div className="flex items-center justify-between gap-2 h-[34px] px-3 border-b border-themeblue3/8">
-      <span className="text-[9pt] font-semibold text-primary uppercase tracking-wider truncate">{OVERVIEW_WIDGET_META[id].label}</span>
-      <SectionMenu compact items={widgetMenuItems(id)} />
+    <div className="flex items-center justify-between gap-2 h-11 pl-3 pr-2 border-b border-themeblue3/8">
+      <span className="text-[10pt] font-semibold text-primary uppercase tracking-wider truncate">{OVERVIEW_WIDGET_META[id].label}</span>
+      {headerAction(id)}
     </div>
   )
 
   const dateNavRow = (
-    <div className="flex items-center gap-0.5 h-[34px] px-2 border-b border-themeblue3/8">
+    <div className="flex items-center gap-0.5 h-11 pl-2 pr-2 border-b border-themeblue3/8">
       <span className="flex-1 min-w-0 flex items-center gap-0.5">
-        <button className="p-1 rounded active:bg-themeblue2/10 text-tertiary" onClick={() => navigate(-1)}>
-          <ChevronLeft size={13} />
-        </button>
+        <WidgetIconButton icon={ChevronLeft} onClick={() => navigate(-1)} label="Previous day" />
         <button
-          className="text-[10pt] font-medium text-primary py-0.5 px-1 rounded active:bg-themeblue2/10 whitespace-nowrap"
+          className="text-[10pt] font-medium text-primary h-8 px-2 rounded-full active:bg-themeblue2/10 hover:bg-themeblue2/8 whitespace-nowrap"
           onClick={() => openCalendarOnDate(selectedDate)}
         >
           {isToday ? 'Today' : formatShortDayLabel(selectedDate)}
         </button>
-        <button className="p-1 rounded active:bg-themeblue2/10 text-tertiary" onClick={() => navigate(1)}>
-          <ChevronRight size={13} />
-        </button>
+        <WidgetIconButton icon={ChevronRight} onClick={() => navigate(1)} label="Next day" />
       </span>
-      <SectionMenu compact items={widgetMenuItems('week-view')} />
+      {headerAction('week-view')}
     </div>
   )
 

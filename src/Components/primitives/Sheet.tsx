@@ -6,9 +6,10 @@ import { HeaderPill, PillButton, DesktopChrome } from '@/Components/primitives/H
 import { HudLoader } from '@/Components/primitives/HudLoader';
 import { useLoadingMorph } from '@/Components/primitives/useLoadingMorph';
 import { DRAWER_TIMING } from '@/Utilities/constants';
-import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP, SHEET_FLOAT } from '@/Components/primitives/BaseOverlay';
+import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP, SHEET_FLOAT, SURFACE } from '@/Components/primitives/BaseOverlay';
+import { PaneHeader } from '@/Components/primitives/PaneHeader';
 import { Scrim } from '@/Components/primitives/Scrim';
-import { HEADER_INSET, insetScope } from '@/Components/primitives/rowDensity';
+import { insetScope } from '@/Components/primitives/rowDensity';
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
 import { useShellCard } from '@/Components/primitives/ComponentCard';
 import { SHELL_HOST_ID } from '@/stores/useShellStore';
@@ -273,27 +274,27 @@ export function Sheet({
                 onTouchMove={draggable ? onTouchMove : undefined}
                 onTouchEnd={draggable ? onTouchEnd : undefined}
             >
-                {draggable && <div className="mx-auto w-9 h-1 rounded-full bg-primary/20" />}
+                {draggable && <div className={`mx-auto ${SURFACE.GRIP}`} />}
             </div>
             {(title || titleNode || leftContent || rightContent || actions || !hideClose) && (
                 <DesktopChrome>
-                    <div className={`flex items-center justify-between gap-2 ${HEADER_INSET} pt-1 pb-2 border-b border-tertiary/10`}>
-                        <div className="flex items-center gap-2 min-w-0">
-                            {leftContent && <div className="shrink-0">{leftContent}</div>}
-                            {titleNode
-                                ? <div className="min-w-0 flex-1">{titleNode}</div>
-                                : title && <span className="truncate text-[13pt] font-semibold text-primary min-w-0">{title}</span>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                            {rightContent}
-                            {!hideClose && (
-                                <HeaderPill>
-                                    {actions}
-                                    <PillButton icon={X} onClick={handleClose} label="Close" />
-                                </HeaderPill>
-                            )}
-                        </div>
-                    </div>
+                    <PaneHeader
+                        variant="sheet"
+                        leading={leftContent ? <div className="shrink-0">{leftContent}</div> : undefined}
+                        title={title || undefined}
+                        titleNode={titleNode}
+                        actions={rightContent || !hideClose ? (
+                            <div className="flex items-center gap-2 shrink-0">
+                                {rightContent}
+                                {!hideClose && (
+                                    <HeaderPill>
+                                        {actions}
+                                        <PillButton icon={X} onClick={handleClose} label="Close" hit />
+                                    </HeaderPill>
+                                )}
+                            </div>
+                        ) : undefined}
+                    />
                 </DesktopChrome>
             )}
         </div>

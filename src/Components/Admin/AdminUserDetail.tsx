@@ -624,7 +624,7 @@ export function AdminUserDetail({
             type="button"
             role="option"
             onClick={() => onPick(c.id)}
-            className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2"
+            className={`w-full text-left ${INSET} py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2`}
           >
             <span className="w-7 h-7 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
               <Building2 size={14} className="text-themeblue2" />
@@ -842,6 +842,7 @@ export function AdminUserDetail({
         screens={{
           pick: {
             title: 'Set home cluster',
+            flush: true,
             searchPlaceholder: 'Search by name or UIC...',
             render: (_p, _nav, filter) => clusterPickList(
               filter,
@@ -862,6 +863,7 @@ export function AdminUserDetail({
         screens={{
           pick: {
             title: 'Add loan cluster',
+            flush: true,
             searchPlaceholder: 'Search by name or UIC...',
             render: (_p, _nav, filter) => clusterPickList(
               filter,

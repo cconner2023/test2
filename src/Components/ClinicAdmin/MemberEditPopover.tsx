@@ -17,6 +17,7 @@ import { PickerInput, TextInput } from '@/Components/primitives/FormInputs'
 import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
 import { Skeleton } from '@/Components/primitives/Skeleton'
 import { ResetPasswordForm } from '../Admin/ResetPasswordForm'
+import { INSET, INSET_L } from '@/Components/primitives/rowDensity'
 import {
   getMemberProfile,
   updateMemberProfile,
@@ -543,7 +544,8 @@ export function MemberEditPopover({
       <ActionButton
         icon={Check}
         label="Save"
-        variant={saving ? 'disabled' : 'confirm'}
+        variant="confirm"
+        busy={saving}
         onClick={handleSave}
       />
     </FooterPill>
@@ -557,13 +559,13 @@ export function MemberEditPopover({
                 { label: 'Credential', value: profile.credential || '—' },
                 { label: 'UIC', value: profile.uic || '—' },
               ].map((row) => (
-                <div key={row.label} className="flex items-center justify-between border-b border-primary/6 py-3">
+                <div key={row.label} className={`flex items-center justify-between border-b border-primary/6 ${INSET} py-3`}>
                   <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">{row.label}</span>
                   <span className="text-sm text-primary truncate ml-3">{row.value}</span>
                 </div>
               ))}
 
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+              <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${INSET} py-3`}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
                 {editMode ? (
                   <TextInput
@@ -579,7 +581,7 @@ export function MemberEditPopover({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+              <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${editMode ? INSET_L : `${INSET} py-3`}`}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Component</span>
                 {editMode ? (
                   <div className="flex-1 min-w-0 max-w-[200px]">
@@ -598,7 +600,7 @@ export function MemberEditPopover({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+              <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${editMode && component && ranksByComponent ? INSET_L : `${INSET} py-3`}`}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Rank</span>
                 {editMode ? (
                   component && ranksByComponent ? (
@@ -618,7 +620,7 @@ export function MemberEditPopover({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-b border-primary/6 py-3">
+              <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${INSET} py-3`}>
                 <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Roles</span>
                 {editMode ? (
                   <div className="flex items-center gap-3">
@@ -649,7 +651,7 @@ export function MemberEditPopover({
               </div>
 
               {sectionApplicable && (
-                <div className="flex items-center justify-between gap-3 border-t border-primary/6 py-3">
+                <div className={`flex items-center justify-between gap-3 border-t border-primary/6 ${editMode ? INSET_L : `${INSET} py-3`}`}>
                   <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Section</span>
                   {editMode ? (
                     <div className="flex-1 min-w-0 max-w-[200px]">
@@ -669,7 +671,7 @@ export function MemberEditPopover({
               )}
 
               {error && (
-                <div className="py-2">
+                <div className={`${INSET} py-2`}>
                   <ErrorPill>{error}</ErrorPill>
                 </div>
               )}
@@ -682,8 +684,8 @@ export function MemberEditPopover({
           <div>
             {associatedClinics && associatedClinics.length > 0 && (
               <div className="border-b border-primary/6">
-                <p className="pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Associated</p>
-                <div className="px-2 pb-2 space-y-1">
+                <p className={`${INSET} pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest`}>Associated</p>
+                <div className="ml-(--inset-l) mr-(--inset-r) px-2 pb-2 space-y-1">
                   {associatedClinics.map((c) => {
                     const busy = pickingClinicId === c.clinicId
                     const disabled = !!pickingClinicId && !busy
@@ -694,7 +696,7 @@ export function MemberEditPopover({
                         disabled={disabled}
                         onClick={() => pickAssociatedClinic(c.clinicId)}
                         className={`w-full flex items-center gap-3 py-2 px-2 rounded-lg text-left transition-all ${
-                          disabled ? 'opacity-40' : 'hover:bg-secondary/5 active:scale-95'
+                          disabled ? '' : 'hover:bg-secondary/5 active:scale-95'
                         }`}
                       >
                         <div className="w-8 h-8 rounded-full flex items-center justify-center bg-tertiary/10 shrink-0">
@@ -716,7 +718,7 @@ export function MemberEditPopover({
                 </div>
               </div>
             )}
-            <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+            <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
               <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Code</span>
               <TextInput
                 bare
@@ -732,7 +734,7 @@ export function MemberEditPopover({
             </div>
 
             {scanning && (
-              <div className="py-3">
+              <div className={`${INSET} py-3`}>
                 <div className="relative w-full aspect-4/3 rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
                   <video
                     ref={videoRef}
@@ -750,10 +752,10 @@ export function MemberEditPopover({
             )}
 
             {(moveError || scanError) && (
-              <p className="py-2 text-[10pt] text-themeredred">{moveError ?? scanError}</p>
+              <p className={`${INSET} py-2 text-[10pt] text-themeredred`}>{moveError ?? scanError}</p>
             )}
 
-            <p className="py-2 text-[9pt] text-tertiary border-t border-primary/6">
+            <p className={`${INSET} py-2 text-[9pt] text-tertiary border-t border-primary/6`}>
               Enter or scan the destination cluster’s code. The soldier’s home cluster changes and every active loan ends.
             </p>
           </div>
@@ -761,11 +763,11 @@ export function MemberEditPopover({
 
   const loansBody = (
           <div>
-            <p className="pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">
+            <p className={`${INSET} pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest`}>
               {`Loans (${postSaveCount}/4)`}
             </p>
             {homeClinicId && homeClinicName && (
-              <div className="px-2 pb-1">
+              <div className="ml-(--inset-l) mr-(--inset-r) px-2 pb-1">
                 <div className="w-full flex items-center gap-3 py-2 px-2 rounded-lg bg-themeblue3/5">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-primary truncate">{clusterLabel(homeClinicId, homeClinicName)}</p>
@@ -775,9 +777,9 @@ export function MemberEditPopover({
               </div>
             )}
             {loanRows.length === 0 ? (
-              <p className="py-3 text-[10pt] text-tertiary">No clusters available. Use the code field below to loan to an unrelated cluster.</p>
+              <p className={`${INSET} py-3 text-[10pt] text-tertiary`}>No clusters available. Use the code field below to loan to an unrelated cluster.</p>
             ) : (
-              <div className="px-2 pb-2 space-y-1">
+              <div className="ml-(--inset-l) mr-(--inset-r) px-2 pb-2 space-y-1">
                 {loanRows.map((c) => {
                   const checked = selectedLoanIds.has(c.clinicId)
                   const toggleable = canToggleRow(c.clinicId)
@@ -801,7 +803,7 @@ export function MemberEditPopover({
                         }
                       }}
                       className={`w-full flex items-center gap-3 py-2 px-2 rounded-lg text-left transition-all ${
-                        toggleable ? 'cursor-pointer hover:bg-secondary/5 active:scale-95' : 'opacity-60'
+                        toggleable ? 'cursor-pointer hover:bg-secondary/5 active:scale-95' : ''
                       } ${checked ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3' : ''}`}
                     >
                       <div className="w-8 h-8 rounded-full flex items-center justify-center bg-tertiary/10 shrink-0">
@@ -828,8 +830,8 @@ export function MemberEditPopover({
 
             {!isLoanedInView && (
               <div className="border-t border-primary/6">
-                <p className="pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Add by code</p>
-                <div className="flex items-center border-b border-primary/6 py-3">
+                <p className={`${INSET} pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest`}>Add by code</p>
+                <div className={`flex items-center border-b border-primary/6 ${INSET} py-3`}>
                   <TextInput
                     bare
                     value={pendingCode}
@@ -842,12 +844,12 @@ export function MemberEditPopover({
                   {rowState.get('__pending__') === 'busy' && <Skeleton className="w-14 h-2.5 rounded-full ml-2 shrink-0" />}
                 </div>
                 {rowError.get('__pending__') && (
-                  <p className="py-2 text-[10pt] text-themeredred">{rowError.get('__pending__')}</p>
+                  <p className={`${INSET} py-2 text-[10pt] text-themeredred`}>{rowError.get('__pending__')}</p>
                 )}
               </div>
             )}
 
-            <p className="py-2 text-[9pt] text-tertiary border-t border-primary/6">
+            <p className={`${INSET} py-2 text-[9pt] text-tertiary border-t border-primary/6`}>
               {isLoanedInView
                 ? 'You can only end the loan from your own cluster. The home-cluster supervisor manages other loans.'
                 : 'Toggle a row to add or end a loan. Save applies changes one at a time; failed rows show their error.'}
@@ -859,7 +861,7 @@ export function MemberEditPopover({
           <div>
             <ResetPasswordForm value={resetPw.value} onChange={resetPw.setValue} />
             {resetError && (
-              <div className="py-2">
+              <div className={`${INSET} py-2`}>
                 <ErrorPill>{resetError}</ErrorPill>
               </div>
             )}
@@ -869,6 +871,7 @@ export function MemberEditPopover({
   const screens = {
     detail: {
       title,
+      flush: true,
       headerLeft: detailHeaderLeft,
       rightFooter: detailRightFooter,
       render: () => (
@@ -889,22 +892,25 @@ export function MemberEditPopover({
     },
     loans: {
       title: 'Loans',
+      flush: true,
       previewMaxHeight: '60dvh',
       onBack: (nav: StackNav) => { if (!loansApplying) { setLoansMode(false); nav.pop() } },
-      rightFooter: (
+      rightFooter: !overCap ? (
         <FooterPill side="right">
           <ActionButton
             icon={Check}
-            label={overCap ? `Over limit (${postSaveCount}/4)` : 'Save'}
-            variant={overCap || loansApplying ? 'disabled' : 'confirm'}
+            label="Save"
+            variant="confirm"
+            busy={loansApplying}
             onClick={applyLoanChanges}
           />
         </FooterPill>
-      ),
+      ) : undefined,
       render: () => loansBody,
     },
     transfer: {
       title: 'Transfer to cluster',
+      flush: true,
       previewMaxHeight: '60dvh',
       onBack: (nav: StackNav) => { closeMove(); nav.pop() },
       footer: (
@@ -917,20 +923,22 @@ export function MemberEditPopover({
           />
         </FooterPill>
       ),
-      rightFooter: (
+      rightFooter: moveCode ? (
         <FooterPill side="right">
           <ActionButton
             icon={Check}
             label="Transfer"
-            variant={!moveCode || moveSaving ? 'disabled' : 'confirm'}
+            variant="confirm"
+            busy={moveSaving}
             onClick={() => submitMove(moveCode)}
           />
         </FooterPill>
-      ),
+      ) : undefined,
       render: () => transferBody,
     },
     reset: {
       title: 'Reset password',
+      flush: true,
       maxWidth: 380,
       onBack: (nav: StackNav) => { closeReset(); nav.pop() },
       headerActions: memberId && !resetPw.processing && resetPw.valid ? (

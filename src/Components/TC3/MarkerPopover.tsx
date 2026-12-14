@@ -1,14 +1,12 @@
-import { memo, type ReactNode } from 'react'
+import { memo } from 'react'
 import { useTC3Store } from '../../stores/useTC3Store'
-import { SectionHeader } from '@/Components/primitives/Section'
-import { DatePickerInput, PickerInput, TimePickerInput } from '@/Components/primitives/FormInputs'
-import { Segmented } from '@/Components/primitives/Chip'
+import { DatePickerInput, PickerInput, TextInput, TimePickerInput } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import type { TC3Marker, MedRoute } from '../../Types/TC3Types'
 import { getRegionLabel } from '../../Utilities/bodyRegionMap'
 import { hhmmToMilitary, militaryToHHMM, toDateKey } from '../../Utilities/dates'
 import { O2_METHODS, isAirwayMarker, isO2Marker, markerDetail, markerLabel, stackOnAccess } from '../../Utilities/tc3MarkerCatalog'
-import { TourniquetEditor, DressingEditor } from './TreatmentEditors'
-
+import { TourniquetEditor, DressingEditor, FlushSegmented } from './TreatmentEditors'
 
 const ROUTE_OPTIONS: { value: MedRoute; label: string }[] =
   (['IV', 'IM', 'IO', 'PO', 'IN', 'PR', 'topical'] as MedRoute[]).map(r => ({ value: r, label: r }))
@@ -16,19 +14,6 @@ const ROUTE_OPTIONS: { value: MedRoute; label: string }[] =
 const EYE_SIDES: ('R' | 'L' | 'both')[] = ['R', 'L', 'both']
 
 const O2_METHOD_OPTIONS = O2_METHODS.map(m => ({ value: m, label: m }))
-
-
-function FieldRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between border-b border-primary/6 px-1 py-2">
-      <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{label}</span>
-      <div className="flex-1 min-w-0 flex justify-end">{children}</div>
-    </div>
-  )
-}
-
-const textCx = 'w-full text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-[10pt]'
-
 
 export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: TC3Marker }) {
   const updateMarker = useTC3Store((s) => s.updateMarker)
@@ -53,155 +38,117 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
     }))
 
   return (
-    <div className="py-2 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+    <div onClick={(e) => e.stopPropagation()}>
+      {marker.kind === 'intervention' && (
+        <TextInput
+          value={marker.gauge}
+          onChange={(v) => updateMarker(marker.id, { gauge: v })}
+          placeholder="Gauge (e.g. 18g)"
+        />
+      )}
 
-      <div className="mx-3 mb-3 mt-1 space-y-3">
+      {isEyeShield && (
+        <FlushSegmented
+          options={EYE_SIDES}
+          value={marker.side || 'R'}
+          onChange={(v) => updateMarker(marker.id, { side: v })}
+        />
+      )}
 
-        {marker.kind === 'intervention' && (
-          <FieldRow label="Gauge">
-            <input
-              type="text"
-              value={marker.gauge}
-              onChange={(e) => updateMarker(marker.id, { gauge: e.target.value })}
-              placeholder="e.g. 18g"
-              className={textCx}
+      {marker.kind === 'med' && (
+        <div className="flex items-stretch border-b border-primary/6">
+          <div className="flex-1 min-w-0">
+            <TextInput
+              value={marker.dose}
+              onChange={(v) => updateMarker(marker.id, { dose: v })}
+              placeholder="Dose (e.g. 50mg)"
             />
-          </FieldRow>
-        )}
-
-        {isEyeShield && (
-          <FieldRow label="Side">
-            <Segmented
-              options={EYE_SIDES}
-              value={marker.side || 'R'}
-              onChange={(v) => updateMarker(marker.id, { side: v })}
-              layout="fixed"
-            />
-          </FieldRow>
-        )}
-
-        {marker.kind === 'med' && (
-          <>
-            <FieldRow label="Dose">
-              <input
-                type="text"
-                value={marker.dose}
-                onChange={(e) => updateMarker(marker.id, { dose: e.target.value })}
-                placeholder="e.g. 50mg"
-                className={textCx}
-              />
-            </FieldRow>
-            <FieldRow label="Route">
-              <PickerInput
-                value={marker.route}
-                onChange={(v) => updateMarker(marker.id, { route: v as MedRoute })}
-                options={ROUTE_OPTIONS}
-                placeholder="Route"
-              />
-            </FieldRow>
-          </>
-        )}
-
-        {isProduct && (
-          <>
-            <FieldRow label="Volume">
-              <input
-                type="text"
-                value={marker.volume}
-                onChange={(e) => updateMarker(marker.id, { volume: e.target.value })}
-                placeholder="e.g. 1 unit"
-                className={textCx}
-              />
-            </FieldRow>
-            <FieldRow label="Access">
-              <PickerInput
-                value={marker.accessId}
-                onChange={(id) => {
-                  const access = markers.find(m => m.id === id)
-                  if (!access) return
-                  updateMarker(marker.id, {
-                    ...stackOnAccess(access, markers, marker.id),
-                    accessId: id,
-                    route: access.code as MedRoute,
-                  })
-                }}
-                options={accessOptions}
-                placeholder="IV / IO"
-              />
-            </FieldRow>
-          </>
-        )}
-
-        {isAirwayMarker(marker) && (
-          <FieldRow label="Type">
-            <input
-              type="text"
-              value={marker.detail}
-              onChange={(e) => updateMarker(marker.id, { detail: e.target.value })}
-              placeholder="e.g. 28Fr NPA, i-gel #4"
-              className={textCx}
-            />
-          </FieldRow>
-        )}
-
-        {isO2Marker(marker) && (
-          <FieldRow label="Method">
+          </div>
+          <div className="flex-1 min-w-0 border-l border-primary/6">
             <PickerInput
-              value={marker.detail}
-              onChange={(v) => updateMarker(marker.id, { detail: v })}
-              options={O2_METHOD_OPTIONS}
-              placeholder="Delivery"
+              value={marker.route}
+              onChange={(v) => updateMarker(marker.id, { route: v as MedRoute })}
+              options={ROUTE_OPTIONS}
+              placeholder="Route"
             />
-          </FieldRow>
-        )}
-
-        {linkedTQ && (
-          <div className="space-y-1">
-            <div className="px-1"><SectionHeader>Tourniquet</SectionHeader></div>
-            <TourniquetEditor id={linkedTQ.id} showLocation={false} />
           </div>
-        )}
-
-        {linkedDressing && (
-          <div className="space-y-1">
-            <div className="px-1"><SectionHeader>Dressing</SectionHeader></div>
-            <DressingEditor id={linkedDressing.id} showLocation={false} />
-          </div>
-        )}
-      </div>
-
-      <div className="mx-3 mb-2 mt-1">
-        <div className="px-1 pb-1.5">
-          <SectionHeader>Date / Time</SectionHeader>
         </div>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <DatePickerInput
-              value={marker.dateTime.slice(0, 10)}
-              onChange={(date) => {
-                const time = marker.dateTime.slice(11, 16) || '00:00'
-                updateMarker(marker.id, { dateTime: `${date}T${time}` })
-              }}
-              placeholder="Date"
+      )}
+
+      {isProduct && (
+        <div className="flex items-stretch border-b border-primary/6">
+          <div className="flex-1 min-w-0">
+            <TextInput
+              value={marker.volume}
+              onChange={(v) => updateMarker(marker.id, { volume: v })}
+              placeholder="Volume (e.g. 1 unit)"
             />
           </div>
-          <div className="flex-1">
-            <TimePickerInput
-              value={marker.dateTime.slice(11, 16) ? hhmmToMilitary(marker.dateTime.slice(11, 16)) : ''}
-              onChange={(mil) => {
-                const date = marker.dateTime.slice(0, 10) || toDateKey(new Date())
-                updateMarker(marker.id, { dateTime: `${date}T${militaryToHHMM(mil)}` })
+          <div className="flex-1 min-w-0 border-l border-primary/6">
+            <PickerInput
+              value={marker.accessId}
+              onChange={(id) => {
+                const access = markers.find(m => m.id === id)
+                if (!access) return
+                updateMarker(marker.id, {
+                  ...stackOnAccess(access, markers, marker.id),
+                  accessId: id,
+                  route: access.code as MedRoute,
+                })
               }}
-              placeholder="Time"
+              options={accessOptions}
+              placeholder="Access (IV / IO)"
             />
           </div>
+        </div>
+      )}
+
+      {isAirwayMarker(marker) && (
+        <TextInput
+          value={marker.detail}
+          onChange={(v) => updateMarker(marker.id, { detail: v })}
+          placeholder="Type (e.g. 28Fr NPA, i-gel #4)"
+        />
+      )}
+
+      {isO2Marker(marker) && (
+        <PickerInput
+          value={marker.detail}
+          onChange={(v) => updateMarker(marker.id, { detail: v })}
+          options={O2_METHOD_OPTIONS}
+          placeholder="Delivery method"
+        />
+      )}
+
+      {linkedTQ && <TourniquetEditor id={linkedTQ.id} />}
+
+      {linkedDressing && <DressingEditor id={linkedDressing.id} />}
+
+      <div className="flex items-stretch border-b border-primary/6">
+        <div className="flex-1 min-w-0">
+          <DatePickerInput
+            value={marker.dateTime.slice(0, 10)}
+            onChange={(date) => {
+              const time = marker.dateTime.slice(11, 16) || '00:00'
+              updateMarker(marker.id, { dateTime: `${date}T${time}` })
+            }}
+            placeholder="Date"
+          />
+        </div>
+        <div className="flex-1 min-w-0 border-l border-primary/6">
+          <TimePickerInput
+            value={marker.dateTime.slice(11, 16) ? hhmmToMilitary(marker.dateTime.slice(11, 16)) : ''}
+            onChange={(mil) => {
+              const date = marker.dateTime.slice(0, 10) || toDateKey(new Date())
+              updateMarker(marker.id, { dateTime: `${date}T${militaryToHHMM(mil)}` })
+            }}
+            placeholder="Time"
+          />
         </div>
       </div>
 
       {marker.description && (
-        <div className="mx-4 mb-2">
-          <p className="text-[9pt] text-tertiary italic">{marker.description}</p>
-        </div>
+        <p className={`${INSET} py-3 text-[10pt] text-tertiary border-b border-primary/6`}>{marker.description}</p>
       )}
     </div>
   )

@@ -6,6 +6,7 @@ import { PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { StackNavContext } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ToggleSwitch } from '../Settings/ToggleSwitch'
 import { SignaturePad } from '@/Components/primitives/SignaturePad'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
@@ -103,6 +104,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
       stackNav.pushScreen({
         title: 'Items',
         searchPlaceholder: 'Search items…',
+        flush: true,
         rightFooter: (_p, nav) => (
           <FooterPill side="right">
             <PillButton icon={Check} iconSize={18} accent="success" label="Done" onClick={nav.pop} />
@@ -219,7 +221,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           <button
             type="button"
             onClick={openItems}
-            className={`w-full bg-transparent px-4 py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
+            className={`w-full bg-transparent ${INSET} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
               itemsLabel ? 'text-primary' : 'text-tertiary'
             }`}
           >
@@ -232,7 +234,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           <button
             type="button"
             onClick={() => setMoveToZone((v) => !v)}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0"
+            className={`w-full flex items-center gap-3 ${INSET} py-3 text-left border-b border-primary/6 last:border-b-0`}
           >
             <span className="flex-1 min-w-0">
               <span className="block text-base md:text-sm text-primary">Move to recipient's zone</span>
@@ -253,6 +255,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
           items: {
             title: 'Items',
             searchPlaceholder: 'Search items…',
+            flush: true,
             render: (_p, _nav, filter) => (
               <ItemRows
                 items={signableItems}

@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom'
 import { Check, X, type LucideIcon } from 'lucide-react'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import type { ContextMenuAction } from '@/Components/primitives/ContextMenu'
-import { Sheet } from '@/Components/primitives/Sheet'
+import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { PaneHeader } from '@/Components/primitives/PaneHeader'
+import { insetScope } from '@/Components/primitives/rowDensity'
 import { useTC3Detail } from './TC3DetailContext'
 import { useEscBackout } from '../../Hooks/useEscBackout'
 
@@ -85,20 +86,20 @@ export function TC3EditorSurface(props: Props) {
             </div>
           }
         />
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 py-1">{body}</div>
+        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${insetScope(!!props.actions?.some((a) => a.icon))}`}>{body}</div>
       </div>,
       detail.paneRef.current,
     )
   }
 
   return (
-    <Sheet
+    <PaneSurface
       isOpen={isOpen}
       onClose={onClose}
-      title={props.title}
+      title={props.title ?? ''}
       zIndex={1200}
       maxHeight={60}
-      leftContent={<LeftAction actions={props.actions} onClose={onClose} />}
+      leading={<LeftAction actions={props.actions} onClose={onClose} />}
       rightContent={props.headerActions ? <div className="flex items-center gap-2">{props.headerActions}</div> : undefined}
       actions={
         saveAction ? (
@@ -112,7 +113,7 @@ export function TC3EditorSurface(props: Props) {
       }
     >
       {body}
-    </Sheet>
+    </PaneSurface>
   )
 }
 
@@ -205,17 +206,16 @@ function useEditorBody({
               placeholder={addPlaceholder}
             />
           </div>
-          <button
-            type="button"
-            onClick={handleAdd}
-            disabled={!addValue.trim()}
-            className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition-all shrink-0 ${
-              addValue.trim() ? 'bg-themegreen/15' : 'bg-tertiary/8'
-            }`}
-            aria-label="Add"
-          >
-            <Check size={16} className={addValue.trim() ? 'text-themegreen' : 'text-tertiary'} />
-          </button>
+          {addValue.trim() && (
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition-all shrink-0 bg-themegreen/15"
+              aria-label="Add"
+            >
+              <Check size={16} className="text-themegreen" />
+            </button>
+          )}
         </div>
       )}
 

@@ -12,6 +12,7 @@ import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackScreen } from '@/Components/stackNav'
 import { TextInput } from '@/Components/primitives/FormInputs'
 import { SectionCard, PageSectionHeader } from '@/Components/primitives/Section'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { validatePasswordComplexity } from '../../lib/constants'
 import { generatePassphrase } from '../../lib/intakePassphrase'
 import { copyText } from '../../Utilities/clipboardUtils'
@@ -183,12 +184,15 @@ export function IntakeLineCard({
   const editScreens: Record<string, StackScreen> = {
     edit: {
       title: 'Edit',
+      flush: true,
       headerActions: draftName.trim().length > 0 && !busy ? (
         <PillButton icon={Check} label="Save" accent="success" onClick={onEditConfirm} />
       ) : undefined,
       render: () => (
         <div>
-          <PageSectionHeader>Name</PageSectionHeader>
+          <div className={INSET}>
+            <PageSectionHeader>Name</PageSectionHeader>
+          </div>
           <TextInput
             value={draftName}
             onChange={setDraftName}
@@ -196,9 +200,10 @@ export function IntakeLineCard({
             ariaLabel="Line name"
           />
 
-          <div className="mt-4">
+          <div className={`mt-4 ${INSET}`}>
             <PageSectionHeader>Channels</PageSectionHeader>
           </div>
+          <div className={INSET}>
           <div className="rounded-xl bg-themewhite2 overflow-hidden">
             <SettingsToggleRow
               icon={CalendarPlus}
@@ -208,7 +213,7 @@ export function IntakeLineCard({
                 : 'Outside parties cannot submit event requests'}
               checked={intakeEnabled}
               onChange={() => void toggleChannel('intake_enabled', intakeEnabled, setLineIntakeEnabled)}
-              disabled={channelBusy === 'intake_enabled'}
+              busy={channelBusy === 'intake_enabled'}
               activeColor="text-themeblue3"
               activeBg="bg-themeblue3/15"
             />
@@ -221,7 +226,7 @@ export function IntakeLineCard({
                 : 'Outside callers cannot request a live call'}
               checked={oncallEnabled}
               onChange={() => void toggleChannel('oncall_enabled', oncallEnabled, setLineOncallEnabled)}
-              disabled={channelBusy === 'oncall_enabled'}
+              busy={channelBusy === 'oncall_enabled'}
               divided
               activeColor="text-themeblue3"
               activeBg="bg-themeblue3/15"
@@ -235,7 +240,7 @@ export function IntakeLineCard({
                 : 'Outside senders cannot message this line'}
               checked={messageEnabled}
               onChange={() => void toggleChannel('outside_message_enabled', messageEnabled, setLineMessageEnabled)}
-              disabled={channelBusy === 'outside_message_enabled'}
+              busy={channelBusy === 'outside_message_enabled'}
               divided
               activeColor="text-themeblue3"
               activeBg="bg-themeblue3/15"
@@ -249,16 +254,18 @@ export function IntakeLineCard({
                 : 'Members cannot start outbound outside contact'}
               checked={outboundEnabled}
               onChange={() => void toggleChannel('outbound_enabled', outboundEnabled, setLineOutboundEnabled)}
-              disabled={channelBusy === 'outbound_enabled'}
+              busy={channelBusy === 'outbound_enabled'}
               divided
               activeColor="text-themeblue3"
               activeBg="bg-themeblue3/15"
             />
           </div>
+          </div>
 
-          <div className="mt-4">
+          <div className={`mt-4 ${INSET}`}>
             <PageSectionHeader>Routing</PageSectionHeader>
           </div>
+          <div className={INSET}>
           <div className="-mx-3">
             <IntakeLineScopeEditor
               initial={{
@@ -270,7 +277,8 @@ export function IntakeLineCard({
               onChange={(next) => { draftScope.current = next }}
             />
           </div>
-          {formError && <p className="text-[10pt] text-themeredred pt-2">{formError}</p>}
+          </div>
+          {formError && <p className={`${INSET} text-[10pt] text-themeredred pt-2`}>{formError}</p>}
         </div>
       ),
     },
@@ -325,16 +333,19 @@ export function IntakeLineCard({
   const rotateScreens: Record<string, StackScreen> = {
     rotate: {
       title: 'Rotate passphrase',
+      flush: true,
       headerActions: !busy ? (
         <PillButton icon={Check} label="Rotate" accent="success" onClick={onRotatePassphraseConfirm} />
       ) : undefined,
       render: () => (
         <div>
-          <PageSectionHeader
-            action={<PillButton icon={Dices} label="Random" compact onClick={fillRotate} />}
-          >
-            Passphrase
-          </PageSectionHeader>
+          <div className={INSET}>
+            <PageSectionHeader
+              action={<PillButton icon={Dices} label="Random" compact onClick={fillRotate} />}
+            >
+              Passphrase
+            </PageSectionHeader>
+          </div>
           <div className="space-y-2">
             <TextInput
               value={rotPass1}
@@ -351,7 +362,7 @@ export function IntakeLineCard({
               hint={rotPass2.length > 0 && rotPass1 !== rotPass2 ? 'Passphrases do not match' : null}
             />
           </div>
-          {formError && <p className="text-[10pt] text-themeredred pt-2">{formError}</p>}
+          {formError && <p className={`${INSET} text-[10pt] text-themeredred pt-2`}>{formError}</p>}
         </div>
       ),
     },

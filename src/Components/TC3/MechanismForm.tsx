@@ -4,7 +4,8 @@ import { useTC3Store } from '../../stores/useTC3Store'
 import { TC3EditorSurface } from './TC3EditorSurface'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { TextInput } from '@/Components/primitives/FormInputs'
-import { Chip, ChipBar } from '@/Components/primitives/Chip'
+import { PersonnelRow } from '@/Components/primitives/PersonnelRow'
+import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
 import type { MechanismType } from '../../Types/TC3Types'
 
 const MECHANISM_OPTIONS: { type: MechanismType; label: string }[] = [
@@ -115,20 +116,19 @@ export const MechanismForm = memo(function MechanismForm() {
         title="Mechanism"
         preview={
           <div>
-            <div className={`px-4 py-3${showOther ? ' border-b border-primary/6' : ''}`}>
-              <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest">Mechanism</span>
-              <ChipBar className="mt-1.5">
-                {MECHANISM_OPTIONS.map((opt) => (
-                  <Chip
+            <div className={showOther ? 'border-b border-primary/6' : ''}>
+              {MECHANISM_OPTIONS.map((opt) => {
+                const selected = draftTypes.includes(opt.type)
+                return (
+                  <PersonnelRow
                     key={opt.type}
-                    active={draftTypes.includes(opt.type)}
-                    title={`Mechanism: ${opt.label}`}
+                    name={opt.label}
+                    selected={selected}
+                    trailing={selected ? <SelectedCheck /> : undefined}
                     onClick={() => handleToggleDraft(opt.type)}
-                  >
-                    {opt.label}
-                  </Chip>
-                ))}
-              </ChipBar>
+                  />
+                )
+              })}
             </div>
 
             {showOther && (

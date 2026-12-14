@@ -16,9 +16,8 @@ function waypointGlyphIcon(type: WaypointType): LucideIcon {
 import { LoadingOverlay } from '@/Components/primitives/LoadingOverlay';
 import { SkeletonRows } from '@/Components/primitives/Skeleton';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
-import { Sheet } from '@/Components/primitives/Sheet';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { PaneCard, type PaneCardProps } from '@/Components/primitives/PaneCard';
+import { PaneCard, PaneSurface, type PaneCardProps } from '@/Components/primitives/PaneCard';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper';
 import { useEscBackout } from '../../Hooks/useEscBackout';
@@ -2553,7 +2552,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
               />
 
               {isMobile && (
-                <Sheet
+                <PaneSurface
                   isOpen={geoPdfFormOpen}
                   onClose={() => setGeoPdfFormOpen(false)}
                   title="Import geo-PDF"
@@ -2564,11 +2563,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   <div className="px-4 py-3 pb-8">
                     <GeoPdfImportForm onClose={() => setGeoPdfFormOpen(false)} onSubmit={handleGeoPdfSubmit} />
                   </div>
-                </Sheet>
+                </PaneSurface>
               )}
 
               {isMobile && (
-                <Sheet
+                <PaneSurface
                   isOpen={showMobileTree || !!selectedFeature}
                   onClose={handleCloseFeatureEditor}
                   loading={savingOverlay}
@@ -2604,18 +2603,9 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                       </div>
                     ) : undefined
                   }
-                  leftContent={
-                    mobileTreeStep ? undefined
-                    : isFeatureEditMode ? (
-                      <button
-                        type="button"
-                        onClick={handleToggleFeatureEditMode}
-                        aria-label="Back"
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary active:scale-95 transition-all"
-                      >
-                        <ChevronLeft size={20} />
-                      </button>
-                    ) : selectedFeature ? (
+                  onBack={!mobileTreeStep && isFeatureEditMode ? handleToggleFeatureEditMode : undefined}
+                  leading={
+                    !mobileTreeStep && !isFeatureEditMode && selectedFeature ? (
                       <OverlayHeaderMenu items={featureMenuItems} align="left" />
                     ) : undefined
                   }
@@ -2693,11 +2683,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                       isEditMode={isFeatureEditMode && !selectedIsViewOnly}
                     />
                   ) : null}
-                </Sheet>
+                </PaneSurface>
               )}
 
               {isMobile && (
-                <Sheet
+                <PaneSurface
                   isOpen={showMyLocation && !selectedFeature && !tempPoint && !tempRoute}
                   onClose={handleCloseLocation}
                   maxHeight={MAP_SHEET_VH}
@@ -2706,7 +2696,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   backdrop="none"
                   zIndex={1200}
                   title={locationTitle}
-                  leftContent={locationHeaderMenu}
+                  leading={locationHeaderMenu}
                 >
                   <LocationBody
                     fix={position}
@@ -2714,11 +2704,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                     label={subjectMarker ? subjectMarker.label : myPresenceLabel}
                     marker={subjectMarker}
                   />
-                </Sheet>
+                </PaneSurface>
               )}
 
               {isMobile && (
-                <Sheet
+                <PaneSurface
                   isOpen={!!tempPoint && !selectedFeature}
                   onClose={handleCloseTempPoint}
                   maxHeight={MAP_SHEET_VH}
@@ -2742,11 +2732,11 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   {tempPoint && (
                     <TempPointBody lat={tempPoint.lat} lng={tempPoint.lng} />
                   )}
-                </Sheet>
+                </PaneSurface>
               )}
 
               {isMobile && (
-                <Sheet
+                <PaneSurface
                   isOpen={!!tempRoute && !tempPoint && !selectedFeature}
                   onClose={handleCloseTempRoute}
                   maxHeight={MAP_SHEET_VH}
@@ -2785,7 +2775,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   )}
                 >
                   {tempRoute && <TempRouteBody points={tempRoute.points} closed={tempRoute.closed} features={features} onRemoveVertex={handleRemoveTempRouteVertex} onAddVertex={handleAddTempRouteVertex} />}
-                </Sheet>
+                </PaneSurface>
               )}
 
               <div
@@ -2809,14 +2799,15 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                   const glyphs = PIN_GLYPHS.slice(page * 3, page * 3 + 3);
                   return (
                     <ActionPill className="pointer-events-auto">
-                      <button
-                        onClick={() => setPinPickerPage(Math.max(0, page - 1))}
-                        disabled={page === 0}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary disabled:opacity-30 active:scale-95 transition-all"
-                        aria-label="Previous icons"
-                      >
-                        <ChevronLeft size={14} />
-                      </button>
+                      {page > 0 && (
+                        <button
+                          onClick={() => setPinPickerPage(page - 1)}
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
+                          aria-label="Previous icons"
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                      )}
                       {glyphs.map((wt) => {
                         const active = pinType === wt;
                         return (
@@ -2837,14 +2828,15 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
                           </button>
                         );
                       })}
-                      <button
-                        onClick={() => setPinPickerPage(Math.min(pageCount - 1, page + 1))}
-                        disabled={page >= pageCount - 1}
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary disabled:opacity-30 active:scale-95 transition-all"
-                        aria-label="Next icons"
-                      >
-                        <ChevronRight size={14} />
-                      </button>
+                      {page < pageCount - 1 && (
+                        <button
+                          onClick={() => setPinPickerPage(page + 1)}
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-tertiary hover:text-primary active:scale-95 transition-all"
+                          aria-label="Next icons"
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      )}
                     </ActionPill>
                   );
                 })()}

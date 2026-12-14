@@ -120,8 +120,7 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
 
         <button
           onClick={handleAccept}
-          disabled={!canAccept}
-            className="w-full py-2.5 px-4 rounded-full bg-themeblue3 text-white text-sm font-medium active:scale-95 transition-all disabled:opacity-30"
+          className={`w-full px-4 rounded-full bg-themeblue3 text-white text-sm font-medium overflow-hidden transition-all duration-300 ease-out active:scale-95 ${canAccept ? 'max-h-12 py-2.5 opacity-100' : 'max-h-0 py-0 opacity-0 pointer-events-none'}`}
         >
           Continue
         </button>

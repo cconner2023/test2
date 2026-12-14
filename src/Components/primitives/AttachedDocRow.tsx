@@ -1,4 +1,5 @@
 import { FileText, RefreshCw, X } from 'lucide-react'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 export function AttachedDocRow({
   name,
@@ -21,7 +22,7 @@ export function AttachedDocRow({
 }) {
   const press = 'shrink-0 w-8 h-8 rounded-full bg-tertiary/8 flex items-center justify-center active:scale-95 transition-all disabled:opacity-40'
   return (
-    <div className={`flex items-center gap-3 px-4 py-3 ${divider ? 'border-b border-primary/6 last:border-b-0' : ''}`}>
+    <div className={`flex items-center gap-3 ${INSET} py-3 ${divider ? 'border-b border-primary/6 last:border-b-0' : ''}`}>
       <button
         type="button"
         onClick={onOpen}

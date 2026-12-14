@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useImperativeHandle, forwardRef, memo } from 'react'
 import { usePropertyPhotoMap } from '../../lib/propertyPhotoService'
 import { flushSync } from 'react-dom'
-import { Pencil, Check, PenTool, Minus, Scissors, Merge, X, Copy, Trash2, Plus, Activity } from 'lucide-react'
+import { Pencil, Check, PenTool, Minus, Scissors, Merge, X, Copy, Trash2, Plus, Activity, Move } from 'lucide-react'
 import { PropertyIsoView, IsoItemMarker, WORLD_ASPECT } from './PropertyIsoView'
 import type { IsoViewHandle, Cam } from './PropertyIsoView'
 import { computeDispatchIssues, computeItemIssues, computeVehicleIssues } from '../../lib/propertyIssues'
@@ -58,24 +58,25 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
   }, [])
 
   const handlePointerUp = useCallback((clientX: number, clientY: number) => {
-    if (!dragState.current) return
-    const wasMoved = dragState.current.moved
+    const ds = dragState.current
+    if (!ds) return
     dragState.current = null
     setDragOffset(null)
-    if (!wasMoved) { onToggleSelect(item); return }
+    if (!ds.moved) { onToggleSelect(item); return }
 
     const container = containerRef.current
     if (!container) return
     const rect = container.getBoundingClientRect()
-    const newX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-    const newY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+    if (rect.width <= 0 || rect.height <= 0) return
+    const newX = Math.max(0, Math.min(1, pin.x + (clientX - ds.startX) / rect.width))
+    const newY = Math.max(0, Math.min(1, pin.y + (clientY - ds.startY) / rect.height))
     onMove(pin.target_id, newX, newY)
-  }, [onMove, pin.target_id, containerRef, onToggleSelect, item])
+  }, [onMove, pin.target_id, pin.x, pin.y, containerRef, onToggleSelect, item])
 
   live.current = { move: handlePointerMove, up: handlePointerUp }
 
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    if (!draggable) return
+  const handleGripPointerDown = useCallback((e: React.PointerEvent) => {
+    if (!draggable || e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     dragState.current = { startX: e.clientX, startY: e.clientY, moved: false }
@@ -91,16 +92,27 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
   return (
     <div
       data-item-pin
-      className={['absolute z-30 select-none pointer-events-auto', draggable ? 'touch-none' : '', isDragging ? 'cursor-grabbing' : draggable ? 'cursor-grab' : 'cursor-pointer'].join(' ')}
+      className="absolute z-30 select-none pointer-events-auto cursor-pointer"
       style={{
         left: `${pin.x * 100}%`,
         top: `${pin.y * 100}%`,
         transform: dragOffset ? `translate(${dragOffset.dx}px, ${dragOffset.dy}px)` : undefined,
       }}
-      onPointerDown={handlePointerDown}
-      onClick={draggable ? undefined : (e) => { e.stopPropagation(); onToggleSelect(item) }}
+      onClick={(e) => { e.stopPropagation(); onToggleSelect(item) }}
     >
       <IsoItemMarker item={item} issue={issue} mine={mine} selected={selected} dragging={isDragging} goLeft={pin.x > 0.55} />
+      {draggable && (
+        <div
+          className={`absolute left-0 top-0 -translate-x-1/2 translate-y-1 w-11 h-11 flex items-center justify-center touch-none ${isDragging ? 'cursor-grabbing' : 'cursor-move'}`}
+          style={{ touchAction: 'none' }}
+          onPointerDown={handleGripPointerDown}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="w-7 h-7 rounded-full bg-themeyellow text-white flex items-center justify-center shadow-md pointer-events-none">
+            <Move size={14} />
+          </div>
+        </div>
+      )}
     </div>
   )
 })
@@ -1055,11 +1067,13 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     setEditCanvasId(null)
     setEditItemPins([])
     setSelectedItemIds(new Set())
-    if (drawOnce) {
-      setDrawOnce(false)
-      onDrawingChangeRef.current?.(false)
-    }
+    if (drawOnce) setDrawOnce(false)
+    onDrawingChangeRef.current?.(false)
   }, [drawOnce])
+
+  useEffect(() => {
+    if (isEditing) onDrawingChangeRef.current?.(true)
+  }, [isEditing])
 
   const handleZoneSelectionChange = useCallback((count: number) => {
     setEditSelectionCount(count)

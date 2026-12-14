@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { Check } from 'lucide-react'
 import { CounterInput } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import type { LocalPropertyItem } from '../../Types/PropertyTypes'
 
 export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locationName, showQuantity = true }: {
@@ -36,7 +37,7 @@ export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locati
         return (
           <div
             key={i.id}
-            className="w-full flex items-center gap-3 px-4 py-3 active:bg-tertiary/5 border-b border-primary/6 last:border-b-0"
+            className={`w-full flex items-center gap-3 ${INSET} py-3 active:bg-tertiary/5 border-b border-primary/6 last:border-b-0`}
           >
             <button
               type="button"
@@ -81,7 +82,7 @@ export function ItemRows({ items, filter, quantities, onToggle, onSetQty, locati
           </div>
         )
       })}
-      {shown.length === 0 && <p className="px-4 py-3 text-[10pt] text-tertiary">No items match.</p>}
+      {shown.length === 0 && <p className={`${INSET} py-3 text-[10pt] text-tertiary`}>No items match.</p>}
     </div>
   )
 }

@@ -44,6 +44,7 @@ export function SystemMessageComposePopover({ anchorRect, title, onClose, onSend
       screens={{
         compose: {
           title,
+          flush: true,
           headerActions: canSend ? (
             <PillButton icon={Check} label="Send" accent="success" onClick={handleSend} />
           ) : undefined,

@@ -15,6 +15,7 @@ import { OverlayStack, type CardMorphHost } from '@/Components/primitives/Overla
 import type { StackNav, StackScreen } from '@/Components/stackNav';
 import { TextInput } from '@/Components/primitives/FormInputs';
 import { FooterPill } from '@/Components/primitives/FooterPill'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 function mergeLegacyText(
     abbrs: string[] | undefined,
@@ -152,6 +153,7 @@ export function useProviderTemplateEditorScreens({
     const screens: Record<string, StackScreen> = {
         editor: {
             title: isEdit ? 'Edit template' : 'New template',
+            flush: true,
             headerActions: canSave
                 ? <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={handleSave} />
                 : null,
@@ -243,10 +245,10 @@ function RowTextarea({
 }) {
     return (
         <div className="border-b border-primary/6 last:border-b-0">
-            <div className="px-4 pt-2.5 text-[9pt] font-semibold text-tertiary uppercase tracking-wider">
+            <div className={`${INSET} pt-2.5 text-[9pt] font-semibold text-tertiary uppercase tracking-wider`}>
                 {label}
             </div>
-            <div className="px-4">
+            <div className={INSET}>
                 <TextSectionEditor
                     value={value}
                     onChange={onChange}
@@ -268,7 +270,7 @@ function DrillRow({
         <button
             type="button"
             onClick={onTap}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue3/5 transition-colors"
+            className={`w-full flex items-center gap-3 ${INSET} py-3 text-left border-b border-primary/6 last:border-b-0 active:bg-themeblue3/5 transition-colors`}
         >
             <div className="flex-1 min-w-0">
                 <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider">{label}</p>

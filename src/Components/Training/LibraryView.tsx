@@ -334,6 +334,7 @@ export function LibraryCalculator({ isOpen, onClose }: { isOpen: boolean; onClos
             screens={{
                 conversions: {
                     title: 'Conversions',
+                    flush: true,
                     headerActions: (
                         <PillButton icon={RotateCcw} label="Clear" onClick={() => vsRef.current?.reset()} />
                     ),
@@ -567,7 +568,7 @@ function KBHome({
     const rowClass = (active: boolean, disabled = false) =>
         `w-full ${density.pad} text-left border-l-2 transition-colors ${
             disabled
-                ? 'opacity-40 cursor-not-allowed border-l-transparent'
+                ? 'border-l-transparent'
                 : active
                     ? 'border-l-themeblue3 bg-themeblue3/8 cursor-pointer'
                     : 'border-l-transparent hover:bg-secondary/5 cursor-pointer'
@@ -596,14 +597,17 @@ function KBHome({
         />
     )
 
-    const renderCatButton = (cat: KBCategory) => (
+    const renderCatButton = (cat: KBCategory) => cat.comingSoon ? (
+        <div key={cat.id} className={rowClass(false, true)}>
+            {rowBody(cat.icon, cat.label, cat.description, { disabled: true })}
+        </div>
+    ) : (
         <button
             key={cat.id}
-            disabled={cat.comingSoon}
             onClick={() => onCategoryClick(cat)}
-            className={rowClass(activeId === cat.id, cat.comingSoon)}
+            className={rowClass(activeId === cat.id)}
         >
-            {rowBody(cat.icon, cat.label, cat.description, { disabled: cat.comingSoon })}
+            {rowBody(cat.icon, cat.label, cat.description)}
         </button>
     )
 

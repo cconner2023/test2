@@ -23,7 +23,7 @@ const place = (el: HTMLElement, r: Rect) =>
 const geo = (ms: number, ease: string) => GEO.map(p => `${p} ${ms}ms ${ease}`).join(',')
 const later = (ms: number) => new Promise<void>(res => setTimeout(res, ms))
 
-export interface CardMorphSheetProps {
+interface CardMorphSheetProps {
   faceId: string | null
   face: (id: string) => HTMLElement | null
   open: boolean

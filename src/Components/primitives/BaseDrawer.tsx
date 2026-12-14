@@ -10,7 +10,7 @@ import { useIsMobile } from '@/Hooks/useIsMobile';
 import { drawerShift, useDrawerPushStore, type DrawerSide } from '@/stores/useDrawerPushStore';
 import { ComponentCard, ShellCardContext } from '@/Components/primitives/ComponentCard';
 import type { ShellSearchScope } from '@/Hooks/search/searchScope';
-import { DrawerTravelContext, type DrawerTravel } from '@/Components/primitives/BaseOverlay';
+import { DrawerTravelContext, SURFACE, type DrawerTravel } from '@/Components/primitives/BaseOverlay';
 import { HeaderSearch, type HeaderSearchConfig } from '@/Components/primitives/HeaderSearch';
 
 type DrawerRenderProp = (handleClose: () => void) => ReactNode;
@@ -53,14 +53,14 @@ function DrawerHeader({
             : (glass ? 'pb-4' : 'pb-2.5'))
         : (glass ? 'pt-2.5 pb-4' : 'py-2.5');
     const horizontalPad = isMobile ? 'px-4' : 'px-5';
-    const desktopBorder = !isMobile && !glass && !headerFaded ? ' border-b border-tertiary/10' : '';
+    const desktopBorder = !isMobile && !glass && !headerFaded ? ` ${SURFACE.DIVIDER}` : '';
     const showSearch = !!search && !isMobile;
     return (
         <div className={`shrink-0 ${glass || showSearch ? 'relative' : ''}${glass ? '' : ' bg-themewhite'}${showSearch ? ' z-30' : ''}${desktopBorder}`}>
             {glass && <GlassBand edge="top" className="inset-0" />}
             {isMobile && !mobileFullScreen && (
                 <div className="flex justify-center pt-1.5 pb-1" data-drag-zone style={{ touchAction: 'none' }}>
-                    <div className="w-9 h-1 rounded-full bg-tertiary/25" />
+                    <div className={SURFACE.GRIP} />
                 </div>
             )}
             <div
@@ -91,7 +91,7 @@ function DrawerHeader({
                                 </HeaderPill>
                             </div>
                             {titleNode ?? (
-                                <h2 className={`truncate ${isMobile ? 'text-[13pt] font-semibold text-primary' : 'text-[11pt] font-medium text-primary'}`}>
+                                <h2 className={isMobile ? SURFACE.TITLE.sheet : SURFACE.TITLE.module}>
                                     {title}
                                 </h2>
                             )}
@@ -106,7 +106,7 @@ function DrawerHeader({
                             {rightContent}
                             {!hideDefaultClose && (
                                 <HeaderPill>
-                                    <PillButton icon={X} onClick={onClose} label="Close" />
+                                    <PillButton icon={X} onClick={onClose} label="Close" hit />
                                 </HeaderPill>
                             )}
                         </div>

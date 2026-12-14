@@ -261,6 +261,8 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const tileTheme = getTileTheme(themeName, theme);
   const gridTheme = getGridTheme(themeName, theme);
   const useCache = !!(overlayId && tilesCached);
+  const baked = isLowPowerRenderer() && !is3d;
+  const bakedHiddenKey = baked ? hiddenLayers.join(',') : '';
 
   const clearGroup = useCallback((g: MarkerGroup) => {
     markersRef.current[g]?.forEach(m => m.remove());
@@ -556,7 +558,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     const map = mapRef.current;
     if (!map || !styleReady) return;
     const src = getTileSource(basemapId);
-    applyBasemap(map, { basemapId, theme: tileTheme, overlayId, useCache, below: 'hillshade', labelsBelow: 'grid' });
+    applyBasemap(map, { basemapId, theme: tileTheme, overlayId, useCache, below: 'hillshade', labelsBelow: 'grid', baked, hidden: hiddenLayers });
     (map.getSource('contours') as RasterTileSource | undefined)?.setTiles([contourTileUrl(tileTheme)]);
     const dark = theme === 'dark';
     const fg = tileTheme.foreground.join(','), ac = tileTheme.accent.join(','), bg = tileTheme.background.join(',');
@@ -576,9 +578,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       'atmosphere-blend': 0,
     });
     map.setMaxZoom(Math.max(src.maxZoom, 19) - 1);
-    applyLayerVisibility(map, useMapPrefsStore.getState().hiddenLayers);
+    applyLayerVisibility(map, hiddenLayers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [styleReady, theme, themeName, basemapId, overlayId, useCache]);
+  }, [styleReady, theme, themeName, basemapId, overlayId, useCache, baked, bakedHiddenKey]);
 
   useEffect(() => {
     const map = mapRef.current;

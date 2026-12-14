@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
+import { INSET } from '@/Components/primitives/rowDensity'
 
 export const BloodPressureInput = ({
   value,
@@ -242,7 +243,7 @@ export function MgrsGridInput({ value, onChange, onComplete }: {
 export function FuelMeter({ value, onChange }: { value: number | null; onChange: (v: number) => void }) {
   const segments = Array.from({ length: 10 }, (_, i) => (i + 1) * 10)
   return (
-    <div className="px-4 py-3">
+    <div className={`${INSET} py-3`}>
       <div className="flex items-center justify-between mb-2">
         <span className="text-sm font-medium text-secondary">Fuel level</span>
         <span className="text-sm font-semibold text-primary tabular-nums">

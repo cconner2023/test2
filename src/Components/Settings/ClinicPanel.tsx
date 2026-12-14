@@ -49,6 +49,8 @@ import { IntakeMintSection } from './IntakeMintSection'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import type { StackScreen } from '@/Components/stackNav'
 import { ActionButton } from '@/Components/primitives/ActionButton'
+import { PillButton } from '@/Components/primitives/HeaderPill'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { RowMoreButton } from '@/Components/primitives/ListItemRow'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -613,6 +615,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
   const assocScreens: Record<string, StackScreen> = {
     info: {
       title: assocInfo?.clinicName ?? '',
+      flush: true,
       footer: assocInfo ? (
         <FooterPill>
           <ActionButton
@@ -628,15 +631,15 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
       ) : undefined,
       render: () => assocInfo ? (
         <div>
-          <div className="flex items-center justify-between border-b border-primary/6 py-3">
+          <div className={`flex items-center justify-between border-b border-primary/6 ${INSET} py-3`}>
             <FieldLabel className="w-20">UICs</FieldLabel>
             <span className="text-sm text-primary truncate ml-3">{assocInfo.uics.join(', ') || '—'}</span>
           </div>
-          <div className="flex items-center justify-between border-b border-primary/6 py-3">
+          <div className={`flex items-center justify-between border-b border-primary/6 ${INSET} py-3`}>
             <FieldLabel className="w-20">Location</FieldLabel>
             <span className="text-sm text-primary truncate ml-3">{assocInfo.location || '—'}</span>
           </div>
-          <div className="flex items-center justify-between gap-3 py-3">
+          <div className={`flex items-center justify-between gap-3 ${INSET} py-3`}>
             <FieldLabel className="w-20">Code</FieldLabel>
             {assocCodeLoading ? (
               <Skeleton className="h-3 w-24 rounded-full" />
@@ -658,6 +661,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
     },
     add: {
       title: 'Associate a clinic',
+      flush: true,
       footer: (
         <FooterPill>
           <ActionButton
@@ -673,19 +677,12 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
           />
         </FooterPill>
       ),
-      rightFooter: joinCode && !assocSaving ? (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Associate"
-            variant="confirm"
-            onClick={() => redeemAssocCode(joinCode)}
-          />
-        </FooterPill>
+      headerActions: joinCode && !assocSaving ? (
+        <PillButton icon={Check} iconSize={18} accent="success" onClick={() => redeemAssocCode(joinCode)} label="Associate" />
       ) : undefined,
       render: () => (
         <div>
-          <div className="flex items-center gap-3 border-b border-primary/6 py-3">
+          <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
             <FieldLabel className="w-20">Code</FieldLabel>
             <input
               type="text"
@@ -711,7 +708,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
           />
 
           {scanning && (
-            <div className="py-3">
+            <div className={`${INSET} py-3`}>
               <div className="relative w-full aspect-4/3 rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
                 <video
                   ref={videoRef}
@@ -729,7 +726,7 @@ const clinicCardRef = useRef<HTMLDivElement>(null)
           )}
 
           {(joinFeedback?.type === 'error' || scanError) && (
-            <div className="py-2">
+            <div className={`${INSET} py-2`}>
               <ErrorPill>{joinFeedback?.message || scanError}</ErrorPill>
             </div>
           )}

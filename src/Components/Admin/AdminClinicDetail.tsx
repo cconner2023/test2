@@ -347,16 +347,17 @@ const AdminClinicDetail = ({
     }] as ContextMenuItem[] : []),
     ...(clinic.location_id ? [{
       key: 'rescue',
-      label: rescuing ? 'Rescuing peers…' : 'Rescue peer associations at this location',
+      label: 'Rescue peer associations at this location',
       icon: RefreshCw,
-      variant: rescuing ? 'disabled' : 'default',
+      disabled: rescuing,
       onAction: handleRescueAssociations,
     }] as ContextMenuItem[] : []),
     ...(vaultMissing ? [{
       key: 'provision',
-      label: vaultProvisioning ? 'Provisioning vault…' : "Provision this cluster's encryption identity",
-      icon: vaultProvisioning ? RefreshCw : Key,
-      variant: vaultProvisioning ? 'disabled' : 'danger',
+      label: "Provision this cluster's encryption identity",
+      icon: Key,
+      variant: 'danger',
+      disabled: vaultProvisioning,
       onAction: handleProvisionVault,
     }] as ContextMenuItem[] : []),
     ...(onDeleted ? [{
@@ -661,7 +662,7 @@ const AdminClinicDetail = ({
                   type="button"
                   onClick={() => canAssign ? handleAssignSuggestedUser(u.id) : onSelectUser?.(u)}
                   disabled={canAssign ? assigningUserId !== null : !onSelectUser}
-                  className="w-full text-left text-[9pt] text-primary hover:text-themeblue2 transition-colors disabled:opacity-50 disabled:cursor-default"
+                  className="w-full text-left text-[9pt] text-primary hover:text-themeblue2 transition-colors disabled:cursor-default"
                 >
                   {assigningUserId === u.id ? 'Assigning… ' : ''}
                   {[u.rank, u.first_name, u.last_name].filter(Boolean).join(' ') || u.email}
@@ -754,7 +755,12 @@ const AdminClinicDetail = ({
           </div>
         ) : null}
         </div>
-        {(rescueResult || vaultResult) && (
+        {(rescuing || vaultProvisioning) ? (
+          <p className={`${INSET} mt-1 text-[9pt] text-themeblue2 flex items-center gap-1.5`}>
+            <RefreshCw size={12} className="animate-spin shrink-0" />
+            {rescuing ? 'Rescuing peers…' : 'Provisioning vault…'}
+          </p>
+        ) : (rescueResult || vaultResult) && (
           <p className={`${INSET} mt-1 text-[9pt] text-themeblue2`}>{rescueResult || vaultResult}</p>
         )}
       </div>
@@ -802,7 +808,7 @@ const AdminClinicDetail = ({
             {relatedClusters.length === 0 ? (
               <div className={`${INSET} py-3.5 text-[10pt] text-tertiary`}>No related clusters.</div>
             ) : (
-              relatedClusters.map(({ clinic: node, rel: kind }, idx) => {
+              relatedClusters.map(({ clinic: node, rel: kind }) => {
                 const chip =
                   kind === 'parent' ? { label: 'parent', cls: 'bg-themeblue3/10 text-themeblue3 border-themeblue3/30', Icon: ArrowUp }
                   : kind === 'child' ? { label: 'child', cls: 'bg-themeblue2/10 text-themeblue2 border-themeblue2/30', Icon: ArrowDown }
@@ -891,6 +897,7 @@ const AdminClinicDetail = ({
               relAction?.kind === 'add-child' ? 'Add child cluster' :
               relAction?.kind === 'add-assoc' ? 'Add associated cluster' :
               '',
+            flush: true,
             searchPlaceholder: 'Search by name or UIC...',
             render: (_p, _nav, filter) => {
               if (!relAction || !clinic) return null
@@ -928,7 +935,7 @@ const AdminClinicDetail = ({
                       type="button"
                       role="option"
                       onClick={() => onPick(c.id)}
-                      className="w-full text-left px-3.5 py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2"
+                      className={`w-full text-left ${INSET} py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2`}
                     >
                       <div className="flex-1 min-w-0">
                         <p className="text-sm text-primary truncate">{c.name}</p>

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
-import { ArrowUp, X, Plus, Mic, Copy, Pencil, Download, Reply, Trash2, Forward, CalendarPlus, ScanLine, Calendar, Package, Map as MapIcon, Building2, FileText, Share2, ExternalLink, type LucideIcon } from 'lucide-react'
+import { ArrowUp, Check, RefreshCw, X, Plus, Mic, Copy, Pencil, Download, Reply, Trash2, Forward, CalendarPlus, ScanLine, Calendar, Package, Map as MapIcon, Building2, FileText, Share2, ExternalLink, type LucideIcon } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { GlassBand } from '@/Components/primitives/GlassBand'
 import { PaneStack } from '@/Components/primitives/PaneStack'
@@ -22,7 +22,7 @@ import { emitErrorToast } from '../lib/errorFeedback'
 import { ErrorDisplay } from './primitives/ErrorDisplay'
 import { packBundle, bundleSourceToBundle, type BundleSource } from '../lib/objectBundle'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { AnchoredMenu, MenuListRow } from '@/Components/primitives/AnchoredMenu'
 import { ReactionGlyph, REACTION_CODES, REACTION_LABELS } from './Messages/ReactionGlyphs'
 import { useMessagesContext } from '../Hooks/MessagesContext'
 import { RecipientPicker } from './Messages/RecipientPicker'
@@ -600,32 +600,15 @@ export function ChatDetailView({
   })()
 
 
+  const requestItems: ContextMenuItem[] = requestFlow?.status === 'received' ? [
+    { key: 'accept', label: 'Accept', icon: Check, onAction: requestFlow.onAccept },
+    { key: 'decline', label: 'Decline', icon: X, destructive: true, onAction: requestFlow.onDecline },
+  ] : []
+
   const renderInputArea = () => {
     if (blockedReason) return null
 
-    if (requestFlow?.status === 'received') {
-      return (
-        <div className="shrink-0 px-4 py-3">
-          <p className="text-sm text-center text-tertiary mb-2">
-            {requestFlow.peerName ?? 'This user'} wants to message you
-          </p>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={requestFlow.onDecline}
-              className="flex-1 py-2.5 rounded-full border border-primary/15 text-sm font-medium text-tertiary active:scale-95 transition-all"
-            >
-              Decline
-            </button>
-            <button
-              onClick={requestFlow.onAccept}
-              className="flex-1 py-2.5 rounded-full bg-themeblue3 text-sm font-medium text-white active:scale-95 transition-all"
-            >
-              Accept
-            </button>
-          </div>
-        </div>
-      )
-    }
+    if (requestFlow?.status === 'received') return null
 
     return (
       <div className="absolute inset-x-0 bottom-0 z-10 pb-[max(0rem,var(--sab,0px))]">
@@ -698,7 +681,7 @@ export function ChatDetailView({
                   ref={attachBtnRef}
                   onClick={() => sendStructured ? setAttachOpen(true) : media.pickPhoto()}
                   disabled={sending}
-                  className={`w-10 h-10 rounded-full bg-themewhite2/90 dark:bg-themewhite3/90 flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all shrink-0
+                  className={`w-10 h-10 rounded-full bg-themewhite2/90 dark:bg-themewhite3/90 flex items-center justify-center active:scale-95 transition-all shrink-0
                               ${attachOpen ? 'rotate-45' : ''}`}
                 >
                   <Plus size={18} className="text-tertiary" />
@@ -727,15 +710,15 @@ export function ChatDetailView({
                   onClick={handleSend}
                   aria-label="Send"
                   disabled={inputDisabled}
-                  className="animate-spring-in w-10 h-10 rounded-full bg-themeblue3 flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all shrink-0"
+                  className="animate-spring-in w-10 h-10 rounded-full bg-themeblue3 flex items-center justify-center active:scale-95 transition-all shrink-0"
                 >
-                  <ArrowUp size={18} className="text-white" />
+                  {sending ? <RefreshCw size={18} className="text-white animate-spin" /> : <ArrowUp size={18} className="text-white" />}
                 </button>
               ) : canSendVoice && !fileUpload.task ? (
                 <button
                   onClick={startRecording}
                   disabled={inputDisabled}
-                  className="w-10 h-10 rounded-full bg-themewhite2/90 dark:bg-themewhite3/90 flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all shrink-0"
+                  className="w-10 h-10 rounded-full bg-themewhite2/90 dark:bg-themewhite3/90 flex items-center justify-center active:scale-95 transition-all shrink-0"
                 >
                   <Mic size={18} className="text-tertiary" />
                 </button>
@@ -891,6 +874,18 @@ export function ChatDetailView({
             <div className={`flex px-1 mt-0.5 ${listMsgs.length === 0 ? 'justify-center'
               : listMsgs[listMsgs.length - 1].senderId === userId ? 'justify-end' : 'justify-start'}`}>
               <p className="text-[9pt] text-tertiary max-w-[80%]">{blockedReason}</p>
+            </div>
+          )}
+          {requestFlow?.status === 'received' && !pinnedRoot && (
+            <div className="flex justify-start mt-2">
+              <div className="w-64 max-w-[80%] rounded-2xl bg-themewhite border border-tertiary/15 shadow-lg overflow-hidden divide-y divide-primary/6">
+                <p className="px-4 py-2.5 text-[9pt] text-tertiary">
+                  {requestFlow.peerName ?? 'This user'} wants to message you
+                </p>
+                {requestItems.map(item => (
+                  <MenuListRow key={item.key} item={item} onSelect={i => i.onAction?.()} />
+                ))}
+              </div>
             </div>
           )}
         </div>

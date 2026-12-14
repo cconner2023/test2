@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronLeft } from 'lucide-react'
 import { DesktopChrome, PillButton } from '@/Components/primitives/HeaderPill'
 import { GlassBand } from '@/Components/primitives/GlassBand'
-import { DrawerTravelContext, type DrawerTravel } from '@/Components/primitives/BaseOverlay'
+import { DrawerTravelContext, SURFACE, type DrawerTravel } from '@/Components/primitives/BaseOverlay'
 import { useNavigationStore } from '@/stores/useNavigationStore'
 import { SHELL_HOST_ID, useShellStore } from '@/stores/useShellStore'
 import type { ShellSearchScope } from '@/Hooks/search/searchScope'
@@ -36,7 +36,7 @@ export function ShellGrabber() {
   return (
     <div
       aria-hidden
-      className="absolute left-1/2 top-[7px] -ml-[19px] w-[38px] h-[5px] rounded-full bg-tertiary/25"
+      className={`absolute left-1/2 top-[7px] -translate-x-1/2 ${SURFACE.GRIP}`}
     />
   )
 }
