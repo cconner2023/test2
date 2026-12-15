@@ -38,7 +38,6 @@ export function TextSectionEditor({
         onChange={onChange}
         expanders={expanders}
         multiline={multiline}
-        hideClear
         triggerFlush
         className={flush ? INPUT_CLASS_FLUSH : INPUT_CLASS}
         placeholder={placeholder}

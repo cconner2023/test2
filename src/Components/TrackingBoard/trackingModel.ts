@@ -210,6 +210,9 @@ export function moveData(d: TrackingData, target: TrackingTarget, at: number): T
   return { ...d, transit: null, transit_at: at, moves: [...d.moves, { id: newId(), to, at, ...(complete ? { complete } : {}) }] }
 }
 
+export const movePush = (e: TrackingEntry, target: TrackingTarget): 'move' | undefined =>
+  isPending(e) || target === COMPLETE ? undefined : 'move'
+
 export const transitData = (d: TrackingData, to: LinkedFeatureRef | null, by: string, at: number): TrackingData =>
   ({ ...d, transit: to ? { to, by, at } : null, transit_at: at })
 

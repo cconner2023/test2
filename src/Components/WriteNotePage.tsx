@@ -31,7 +31,8 @@ import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { StackPane, StackSheet } from '@/Components/primitives/PaneStack';
 import { useStack } from '@/Components/primitives/useStack';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
-import { type StackNav, type StackScreen } from './stackNav';
+import { type StackScreen } from './stackNav';
+import { usePaneRetarget, type PaneTarget } from '@/Hooks/usePaneRetarget';
 import { TextSectionEditor, resetHeaderMenu } from './Provider/ProviderPaneSections';
 import { usePEPaneScreens, PECenter, makeTemplatePEState, defaultItemState } from './Provider/ProviderPESections';
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections';
@@ -249,13 +250,8 @@ export const WriteNotePage = ({
         setCustomDdx(next.custom);
     }, [setSelectedDdx, setCustomDdx]);
 
-    const [paneScreen, setPaneScreen] = useState<{ key: string; params?: unknown } | null>(null);
-    const paneNavRef = useRef<StackNav | null>(null);
-    const openPane = useCallback((next: { key: string; params?: unknown }) => {
-        const nav = paneNavRef.current;
-        if (nav && paneScreen?.key === next.key) { nav.reset(); nav.replace(next.key, next.params); }
-        setPaneScreen(next);
-    }, [paneScreen]);
+    const [paneScreen, setPaneScreen] = useState<PaneTarget | null>(null);
+    const paneNavRef = usePaneRetarget(paneScreen);
     const closePane = useCallback(() => setPaneScreen(null), []);
     const paneVisible = isVisible && paneScreen !== null && currentPageId === 'edit';
     useEffect(() => {
@@ -455,7 +451,7 @@ export const WriteNotePage = ({
                                     <TextSectionCard
                                         addLabel="Add chief complaint"
                                         value={chiefComplaint}
-                                        onOpen={() => openPane({ key: 's-cc' })}
+                                        onOpen={() => setPaneScreen({ key: 's-cc' })}
                                     />
                                 </div>
 
@@ -464,12 +460,12 @@ export const WriteNotePage = ({
                                     <TextSectionCard
                                         addLabel="Add HPI"
                                         value={note}
-                                        onOpen={() => openPane({ key: 's-hpi' })}
+                                        onOpen={() => setPaneScreen({ key: 's-hpi' })}
                                     />
                                     <NoteHistorySection
                                         value={history}
                                         onChange={setHistory}
-                                        onOpenPane={(key) => openPane({ key: 's-hx', params: { key } })}
+                                        onOpenPane={(key) => setPaneScreen({ key: 's-hx', params: { key } })}
                                     />
                                 </div>
 
@@ -478,18 +474,18 @@ export const WriteNotePage = ({
                                     items={peState?.items ?? {}}
                                     vitals={peState?.vitals ?? {}}
                                     onToggleSystem={togglePeSystem}
-                                    onOpenBlock={(blockKey) => openPane({ key: 's-pe-block', params: { blockKey } })}
-                                    onOpenVitals={() => openPane({ key: 's-pe-vitals' })}
+                                    onOpenBlock={(blockKey) => setPaneScreen({ key: 's-pe-block', params: { blockKey } })}
+                                    onOpenVitals={() => setPaneScreen({ key: 's-pe-vitals' })}
                                     onReorder={reorderPe}
                                     additional={peState?.additional ?? ''}
-                                    onOpenFreeText={() => openPane({ key: 's-pe-freetext' })}
+                                    onOpenFreeText={() => setPaneScreen({ key: 's-pe-freetext' })}
                                 />
 
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>Differential Diagnosis</p>
                                     {(selectedDdx.length > 0 || customDdx.length > 0) ? (
                                         <div
-                                            onClick={() => openPane({ key: 's-ddx' })}
+                                            onClick={() => setPaneScreen({ key: 's-ddx' })}
                                             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
                                         >
                                             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
@@ -502,7 +498,7 @@ export const WriteNotePage = ({
                                             action={{
                                                 icon: Plus,
                                                 label: 'Add differential',
-                                                onClick: () => openPane({ key: 's-ddx' }),
+                                                onClick: () => setPaneScreen({ key: 's-ddx' }),
                                             }}
                                         />
                                     )}
@@ -512,7 +508,7 @@ export const WriteNotePage = ({
                                     <p className={SECTION_LABEL_CLASS}>Plan</p>
                                     {planNote ? (
                                         <div
-                                            onClick={() => openPane({ key: 's-plan' })}
+                                            onClick={() => setPaneScreen({ key: 's-plan' })}
                                             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
                                         >
                                             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
@@ -522,7 +518,7 @@ export const WriteNotePage = ({
                                     ) : (
                                         <EmptyState
                                             title="Add plan"
-                                            action={{ icon: Plus, label: 'Add plan', onClick: () => openPane({ key: 's-plan' }) }}
+                                            action={{ icon: Plus, label: 'Add plan', onClick: () => setPaneScreen({ key: 's-plan' }) }}
                                         />
                                     )}
                                 </div>

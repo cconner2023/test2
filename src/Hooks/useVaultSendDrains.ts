@@ -26,4 +26,14 @@ export function useVaultSendDrains(): void {
     window.addEventListener('online', drain)
     return () => window.removeEventListener('online', drain)
   }, [userId, clinicId, supervisingClinicId, localDeviceId, clinicDeviceId])
+
+  useEffect(() => {
+    if (!userId || !clinicId || !clinicDeviceId) return
+    const host = window as unknown as { __migrateClinicAudit?: (opts?: { dryRun?: boolean }) => Promise<unknown> }
+    host.__migrateClinicAudit = async (opts) => {
+      const { migrateClinicAuditToVault } = await import('../lib/auditVaultMigration')
+      return migrateClinicAuditToVault(clinicId, userId, opts)
+    }
+    return () => { delete host.__migrateClinicAudit }
+  }, [userId, clinicId, clinicDeviceId])
 }

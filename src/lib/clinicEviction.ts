@@ -2,7 +2,7 @@
 import { clearClinicVaultKey } from './signal/clinicVaultDevice'
 import { deleteCalendarEventsForClinic } from './calendarEventStore'
 import { purgeClinicScopedData } from './offlineDb'
-import { clearPendingPropertySendsForClinic } from './propertyEventStore'
+import { clearPendingPropertySendsForClinic, clearPendingAuditSendsForClinic } from './propertyEventStore'
 import { destroyOutsideEntityChannels } from './outsideEntityChannelStore'
 import { clearHeartbeatClinicDevice } from './activityHeartbeat'
 import { clearClinicUsersCache } from './clinicUsersCache'
@@ -26,6 +26,7 @@ export async function evictClinicData(clinicId: string): Promise<void> {
     deleteCalendarEventsForClinic(clinicId),
     purgeClinicScopedData(clinicId),
     clearPendingPropertySendsForClinic(clinicId),
+    clearPendingAuditSendsForClinic(clinicId),
     destroyOutsideEntityChannels(),
   ])
 

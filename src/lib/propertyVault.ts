@@ -9,7 +9,7 @@ import {
 import { pruneClinicSessions } from './signal/clinicSession'
 import { serializeContent } from './signal/messageContent'
 import type { PropertyEventContent, PropertyEventPayload, PropertyEntity } from './signal/messageContent'
-import { encryptForAllClinicDevices, fanOutToClinics, VAULT_DEVICE_ID, type FanOutOutcome } from './clinicFanOut'
+import { encryptForAllClinicDevices, fanOutToClinics, withClinicSendLock, VAULT_DEVICE_ID, type FanOutOutcome } from './clinicFanOut'
 
 const logger = createLogger('PropertyVault')
 
@@ -124,52 +124,55 @@ export async function sendPropertyEventsBatch(
 
   for (const [targetClinicId, clinicEvents] of byClinic) {
     const landedHere = new Set<string>()
-    try {
-      const devicesResult = await fetchPeerDevices(targetClinicId)
-      if (!devicesResult.ok || devicesResult.data.length === 0) {
-        logger.warn(`No clinic devices for property batch fan-out to ${targetClinicId}`)
-        for (const p of clinicEvents) markFailed(p.originId, targetClinicId)
-        continue
-      }
-      await pruneClinicSessions(targetClinicId, new Set(devicesResult.data.map(d => d.deviceId)))
-      const targetDevices = devicesResult.data.filter(d => d.deviceId !== clinicDeviceId)
-      if (targetDevices.length === 0) {
-        logger.warn(`No peer devices for property batch fan-out to ${targetClinicId}`)
-        for (const p of clinicEvents) markFailed(p.originId, targetClinicId)
-        continue
-      }
-      const vaultTargeted = targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID)
+    await withClinicSendLock(targetClinicId, async () => {
+      try {
+        const devicesResult = await fetchPeerDevices(targetClinicId)
+        if (!devicesResult.ok || devicesResult.data.length === 0) {
+          logger.warn(`No clinic devices for property batch fan-out to ${targetClinicId}`)
+          for (const p of clinicEvents) markFailed(p.originId, targetClinicId)
+          return
+        }
+        await pruneClinicSessions(targetClinicId, new Set(devicesResult.data.map(d => d.deviceId)))
+        const targetDevices = devicesResult.data.filter(d => d.deviceId !== clinicDeviceId)
+        if (targetDevices.length === 0) {
+          logger.warn(`No peer devices for property batch fan-out to ${targetClinicId}`)
+          for (const p of clinicEvents) markFailed(p.originId, targetClinicId)
+          return
+        }
+        const vaultTargeted = targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID)
 
-      const sends: Promise<{ originId: string; ok: boolean }>[] = []
-      for (const p of clinicEvents) {
-        const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, p.serialized, userId)
-        if (inputs.length === 0) {
-          markFailed(p.originId, targetClinicId)
-          continue
-        }
-        if (vaultTargeted && missingDeviceIds.includes(VAULT_DEVICE_ID)) {
-          logger.warn(`Property batch fan-out to ${targetClinicId} could not reach the clinic vault`)
-          markFailed(p.originId, targetClinicId)
-          continue
-        }
-        sends.push(
-          sendMessageFanOut(userId, clinicDeviceId, targetClinicId, inputs, targetClinicId, p.originId, true)
+        const sends: Promise<{ originId: string; ok: boolean }>[] = []
+        for (const p of clinicEvents) {
+          const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, p.serialized, userId)
+          if (inputs.length === 0) {
+            markFailed(p.originId, targetClinicId)
+            continue
+          }
+          if (vaultTargeted && missingDeviceIds.includes(VAULT_DEVICE_ID)) {
+            logger.warn(`Property batch fan-out to ${targetClinicId} could not reach the clinic vault`)
+            markFailed(p.originId, targetClinicId)
+            continue
+          }
+          const send = sendMessageFanOut(userId, clinicDeviceId, targetClinicId, inputs, targetClinicId, p.originId, true)
             .then(res => ({ originId: p.originId, ok: res.ok }))
-            .catch(() => ({ originId: p.originId, ok: false })),
-        )
-      }
-      for (const r of await Promise.all(sends)) {
-        if (r.ok) {
-          sentOriginIds.add(r.originId)
-          landedHere.add(r.originId)
-        } else {
-          markFailed(r.originId, targetClinicId)
+            .catch(() => ({ originId: p.originId, ok: false }))
+          sends.push(send)
+          const opensMemberSession = inputs.some(i => i.messageType === 'initial' && i.recipientDeviceId !== VAULT_DEVICE_ID)
+          if (opensMemberSession) await send
         }
+        for (const r of await Promise.all(sends)) {
+          if (r.ok) {
+            sentOriginIds.add(r.originId)
+            landedHere.add(r.originId)
+          } else {
+            markFailed(r.originId, targetClinicId)
+          }
+        }
+      } catch (e) {
+        logger.warn(`Failed property batch fan-out to ${targetClinicId}:`, e instanceof Error ? e.message : e)
+        for (const p of clinicEvents) if (!landedHere.has(p.originId)) markFailed(p.originId, targetClinicId)
       }
-    } catch (e) {
-      logger.warn(`Failed property batch fan-out to ${targetClinicId}:`, e instanceof Error ? e.message : e)
-      for (const p of clinicEvents) if (!landedHere.has(p.originId)) markFailed(p.originId, targetClinicId)
-    }
+    })
   }
   return sentOriginIds
 }

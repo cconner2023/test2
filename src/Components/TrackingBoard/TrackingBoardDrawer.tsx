@@ -35,7 +35,7 @@ import {
     draftFromEntry, draftIsValid, draftIsDirty, emptyDraft, type TrackingEditDraft, TrackingBoardScope,
 } from './TrackingBoardPanel'
 import {
-    boardEntries, moveData, transitData, draftData, newTrackingData, originUic, placeLabel,
+    boardEntries, moveData, movePush, transitData, draftData, newTrackingData, originUic, placeLabel,
     buildTrackingMenuItems,
     type TrackingTarget,
 } from './trackingModel'
@@ -102,7 +102,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const deleteEntry = (entry: TrackingEntry) => removeEntry(entry.id)
 
     const moveEntry = (entry: TrackingEntry, to: TrackingTarget, at = Date.now()) =>
-        updateEntry(entry.id, d => moveData(d, to, at), 'move')
+        updateEntry(entry.id, d => moveData(d, to, at), movePush(entry, to))
     const transitEntry = (entry: TrackingEntry, to: LinkedFeatureRef | null, at = Date.now()) =>
         updateEntry(entry.id, d => transitData(d, to, me, at), to ? 'transit' : undefined)
 

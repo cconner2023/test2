@@ -615,7 +615,7 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
   }
 
   const drive = useRef<{
-    move: (x: number, y: number, ev: PointerEvent) => void
+    move: (x: number, y: number, id: number) => void
     end: (x: number, y: number, id: number, cancelled: boolean) => void
   }>({ move: () => {}, end: () => {} })
 
@@ -634,18 +634,18 @@ export const PropertyIsoView = forwardRef<IsoViewHandle, PropertyIsoViewProps>(f
       cancelCamera()
     }
     beginPointerDrag(e, {
-      onMove: (x, y, ev) => drive.current.move(x, y, ev),
+      onMove: (x, y) => drive.current.move(x, y, id),
       onEnd: (x, y) => drive.current.end(x, y, id, false),
       onCancel: (x, y) => drive.current.end(x, y, id, true),
     })
   }
 
-  const driveMove = (x: number, y: number, ev: PointerEvent) => {
+  const driveMove = (x: number, y: number, id: number) => {
     const g = gestureRef.current
-    if (!g || !pointersRef.current.has(ev.pointerId)) return
-    const prev = pointersRef.current.get(ev.pointerId)!
+    if (!g || !pointersRef.current.has(id)) return
+    const prev = pointersRef.current.get(id)!
     const p = local({ clientX: x, clientY: y })
-    pointersRef.current.set(ev.pointerId, p)
+    pointersRef.current.set(id, p)
     if (pointersRef.current.size >= 2) {
       const [a, b] = [...pointersRef.current.values()]
       const dist = Math.hypot(a.x - b.x, a.y - b.y)

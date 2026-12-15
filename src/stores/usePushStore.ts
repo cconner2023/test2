@@ -32,6 +32,7 @@ interface PushState {
 }
 
 let foregroundTimer: ReturnType<typeof setTimeout> | null = null
+const foregroundQueue: ForegroundPush[] = []
 
 export const usePushStore = create<PushState>()((set, get) => ({
   isSupported: false,
@@ -71,12 +72,12 @@ export const usePushStore = create<PushState>()((set, get) => ({
   },
 
   showForegroundPush: (push) => {
-    if (foregroundTimer) clearTimeout(foregroundTimer)
+    if (foregroundTimer) {
+      foregroundQueue.push(push)
+      return
+    }
     set({ foregroundPush: push })
-    foregroundTimer = setTimeout(() => {
-      set({ foregroundPush: null })
-      foregroundTimer = null
-    }, 6000)
+    foregroundTimer = setTimeout(() => get().dismissForegroundPush(), 6000)
   },
 
   dismissForegroundPush: () => {
@@ -85,6 +86,8 @@ export const usePushStore = create<PushState>()((set, get) => ({
       clearTimeout(foregroundTimer)
       foregroundTimer = null
     }
+    const next = foregroundQueue.shift()
+    if (next) get().showForegroundPush(next)
   },
 }))
 
@@ -117,6 +120,7 @@ export function initPushRouting(): void {
         }
         else if (view === 'clinicNotes') nav.setShowProviderDrawer(true)
         else if (view === 'calendar') nav.setShowCalendarDrawer(true)
+        else if (view === 'tracking') nav.setShowTrackingBoardDrawer(true)
         else if (view === 'oncall' || view === 'voicemail') nav.setShowMessagesDrawer(true)
       } else {
         useNavigationStore.getState().setShowMessagesDrawer(true)

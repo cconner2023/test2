@@ -19,6 +19,30 @@ const logger = createLogger('ClinicFanOut')
 
 export const VAULT_DEVICE_ID = 'vault'
 
+const SEND_LOCK_MAX_WAIT_MS = 30_000
+const clinicSendLocks = new Map<string, Promise<void>>()
+
+export async function withClinicSendLock<T>(clinicId: string, fn: () => Promise<T>): Promise<T> {
+  const prior = clinicSendLocks.get(clinicId)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  clinicSendLocks.set(clinicId, held)
+  try {
+    if (prior) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        prior,
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, SEND_LOCK_MAX_WAIT_MS) }),
+      ])
+      clearTimeout(timer)
+    }
+    return await fn()
+  } finally {
+    if (clinicSendLocks.get(clinicId) === held) clinicSendLocks.delete(clinicId)
+    release()
+  }
+}
+
 export interface ClinicEncryptResult {
   inputs: FanOutMessageInput[]
   missingDeviceIds: string[]
@@ -102,41 +126,43 @@ export async function fanOutToClinics(
   const landed: string[] = []
   const failed: string[] = []
   for (const targetClinicId of targetClinics) {
-    try {
-      const devicesResult = await fetchPeerDevices(targetClinicId)
-      if (!devicesResult.ok || devicesResult.data.length === 0) {
-        logger.warn(`No clinic devices found for ${what} fan-out to ${targetClinicId}`)
+    await withClinicSendLock(targetClinicId, async () => {
+      try {
+        const devicesResult = await fetchPeerDevices(targetClinicId)
+        if (!devicesResult.ok || devicesResult.data.length === 0) {
+          logger.warn(`No clinic devices found for ${what} fan-out to ${targetClinicId}`)
+          failed.push(targetClinicId)
+          return
+        }
+        await pruneClinicSessions(targetClinicId, new Set(devicesResult.data.map(d => d.deviceId)))
+        const targetDevices = devicesResult.data.filter(d => d.deviceId !== clinicDeviceId)
+        if (targetDevices.length === 0) {
+          logger.warn(`No peer devices for ${what} fan-out to ${targetClinicId}`)
+          failed.push(targetClinicId)
+          return
+        }
+        const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, serialized, userId)
+        if (inputs.length === 0) {
+          failed.push(targetClinicId)
+          return
+        }
+        const vaultMissing =
+          targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID) && missingDeviceIds.includes(VAULT_DEVICE_ID)
+        const res = await sendMessageFanOut(userId, clinicDeviceId, targetClinicId, inputs, targetClinicId, originId, true)
+        if (res.ok && vaultMissing) {
+          logger.warn(`Fan-out of ${what} to ${targetClinicId} reached members but not the clinic vault`)
+          failed.push(targetClinicId)
+        } else if (res.ok) {
+          landed.push(targetClinicId)
+        } else {
+          logger.warn(`Fan-out of ${what} to ${targetClinicId} failed:`, res.error)
+          failed.push(targetClinicId)
+        }
+      } catch (e) {
+        logger.warn(`Failed to send ${what} to ${targetClinicId}:`, e instanceof Error ? e.message : e)
         failed.push(targetClinicId)
-        continue
       }
-      await pruneClinicSessions(targetClinicId, new Set(devicesResult.data.map(d => d.deviceId)))
-      const targetDevices = devicesResult.data.filter(d => d.deviceId !== clinicDeviceId)
-      if (targetDevices.length === 0) {
-        logger.warn(`No peer devices for ${what} fan-out to ${targetClinicId}`)
-        failed.push(targetClinicId)
-        continue
-      }
-      const { inputs, missingDeviceIds } = await encryptForAllClinicDevices(targetClinicId, targetDevices, serialized, userId)
-      if (inputs.length === 0) {
-        failed.push(targetClinicId)
-        continue
-      }
-      const vaultMissing =
-        targetDevices.some(d => d.deviceId === VAULT_DEVICE_ID) && missingDeviceIds.includes(VAULT_DEVICE_ID)
-      const res = await sendMessageFanOut(userId, clinicDeviceId, targetClinicId, inputs, targetClinicId, originId, true)
-      if (res.ok && vaultMissing) {
-        logger.warn(`Fan-out of ${what} to ${targetClinicId} reached members but not the clinic vault`)
-        failed.push(targetClinicId)
-      } else if (res.ok) {
-        landed.push(targetClinicId)
-      } else {
-        logger.warn(`Fan-out of ${what} to ${targetClinicId} failed:`, res.error)
-        failed.push(targetClinicId)
-      }
-    } catch (e) {
-      logger.warn(`Failed to send ${what} to ${targetClinicId}:`, e instanceof Error ? e.message : e)
-      failed.push(targetClinicId)
-    }
+    })
   }
   return { landed, failed }
 }

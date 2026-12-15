@@ -99,13 +99,15 @@ self.addEventListener('push', (event) => {
   const title = (raw.title || data.title || notif.title || 'ADTMC') as string;
   const body = (raw.body || data.body || notif.body || '') as string;
   const url = (raw.url || data.url || notif.url || '/test2/?view=admin') as string;
+  const tag = typeof data.tag === 'string' ? data.tag : null;
 
-  const options: NotificationOptions = {
+  const options: NotificationOptions & { renotify?: boolean } = {
     body,
     icon: '/test2/icon-192.png',
     badge: '/test2/icon-144.png',
     data: { url },
-    tag: 'adtmc-push',
+    tag: tag ?? 'adtmc-push',
+    ...(tag ? { renotify: true } : {}),
   };
 
   event.waitUntil(

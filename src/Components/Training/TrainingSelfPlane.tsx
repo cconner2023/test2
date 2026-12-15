@@ -44,7 +44,7 @@ export function TrainingSelfPlane({ shown = true, onSelectLane }: TrainingSelfPl
         level={0}
         ringPlan={model.ringPlan}
         selectedRingKey={lane}
-        tilt={shown ? 0 : 1}
+        flat
         shown={shown}
         onSelectRing={handleSelectRing}
         onBackdrop={clear}

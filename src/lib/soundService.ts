@@ -29,15 +29,49 @@ const BED_TREMOLO = 7.1
 const BED_LENGTH = 0.42
 const BED_LEVELS = [0.5, 0.35, 0.38, 0.8, 1, 0.42, 0.26, 0.24, 0.26, 0.14]
 
+const RESUME_LIMIT_MS = 500
+const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const
+
 let ctx: AudioContext | null = null
 
-function getContext(): AudioContext | null {
+function isRunning(ac: AudioContext): boolean {
+  return ac.state === 'running'
+}
+
+function getContext(): AudioContext {
+  if (!ctx || ctx.state === 'closed') ctx = new AudioContext()
+  return ctx
+}
+
+function unlock(): void {
   try {
-    if (!ctx) ctx = new AudioContext()
-    if (ctx.state === 'suspended') ctx.resume()
-    return ctx
+    if (!isMessageSoundsEnabled()) return
+    const ac = getContext()
+    if (!isRunning(ac)) ac.resume().catch(() => {})
   } catch {
-    return null
+  }
+}
+
+if (typeof window !== 'undefined') {
+  for (const type of UNLOCK_EVENTS) {
+    window.addEventListener(type, unlock, { capture: true, passive: true })
+  }
+}
+
+function play(schedule: (ac: AudioContext, at: number) => void): void {
+  try {
+    if (!isMessageSoundsEnabled()) return
+    const ac = getContext()
+    if (isRunning(ac)) {
+      schedule(ac, ac.currentTime)
+      return
+    }
+    const requested = performance.now()
+    ac.resume().then(() => {
+      if (!isRunning(ac) || performance.now() - requested > RESUME_LIMIT_MS) return
+      schedule(ac, ac.currentTime)
+    }).catch(() => {})
+  } catch {
   }
 }
 
@@ -102,29 +136,17 @@ function bed(ac: AudioContext, at: number): void {
 }
 
 export function playSendSound(): void {
-  try {
-    if (!isMessageSoundsEnabled()) return
-    const ac = getContext()
-    if (!ac) return
-
-    const t = ac.currentTime
-    bed(ac, t)
-    ping(ac, t, 1)
-  } catch {
-  }
+  play((ac, at) => {
+    bed(ac, at)
+    ping(ac, at, 1)
+  })
 }
 
 export function playReceiveSound(): void {
-  try {
-    if (!isMessageSoundsEnabled()) return
-    const ac = getContext()
-    if (!ac) return
-
-    const t = ac.currentTime
-    bed(ac, t)
+  play((ac, at) => {
+    bed(ac, at)
     for (let i = 0; i < RECEIVE_LEVELS.length; i++) {
-      ping(ac, t + i * RECEIVE_GRID, RECEIVE_LEVELS[i])
+      ping(ac, at + i * RECEIVE_GRID, RECEIVE_LEVELS[i])
     }
-  } catch {
-  }
+  })
 }

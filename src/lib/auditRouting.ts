@@ -140,6 +140,7 @@ function foldLiveIds(rows: LocalAuditLog[]): Set<string> {
 
   for (const r of rows) {
     const p = r.payload ?? {}
+    if (r.event_type === 'item.created') live.add(r.id)
     if (r.event_type === 'fault.opened' && !correctedFaultIds.has(r.id)) live.add(r.id)
     if (r.event_type === 'dispatch.opened' && !closedDispatchIds.has(r.id)) live.add(r.id)
     if (r.event_type === 'pmcs.clear' && Array.isArray(p.faultsOpened)) {
@@ -152,20 +153,26 @@ function foldLiveIds(rows: LocalAuditLog[]): Set<string> {
   return live
 }
 
+export function retainAuditRows(rows: LocalAuditLog[], windowDays = AUDIT_SNAPSHOT_WINDOW_DAYS): LocalAuditLog[] {
+  const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000
+  const live = foldLiveIds(rows)
+  return rows.filter(r =>
+    r.domain !== 'property' || new Date(r.occurred_at).getTime() >= cutoff || live.has(r.id),
+  )
+}
+
 export async function snapshotAuditEvents(
   clinicId: string,
   vaultLiveIds?: Set<string>,
   windowDays = AUDIT_SNAPSHOT_WINDOW_DAYS,
 ): Promise<LocalAuditLog[]> {
   const all = (await getAllLocalAuditLogs()).filter(r => !_auditTombstones.has(r.id) && inClinic(clinicId, r))
-  const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000
-  const live = foldLiveIds(all)
-  return all.filter(r => {
-    if (vaultLiveIds && r.originId && !vaultLiveIds.has(r.id)) return false
-    if (new Date(r.occurred_at).getTime() >= cutoff) return true
-    if (r.domain !== 'property') return true
-    return live.has(r.id)
-  })
+  const kept = retainAuditRows(all, windowDays)
+  if (vaultLiveIds) {
+    const restored = kept.filter(r => !vaultLiveIds.has(r.id)).length
+    if (restored > 0) logger.info(`Audit snapshot restores ${restored} row(s) absent from the vault`)
+  }
+  return kept
 }
 
 export async function loadSnapshotAuditEvents(rows: LocalAuditLog[]): Promise<void> {

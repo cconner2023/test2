@@ -366,7 +366,6 @@ function CropView({ draft, onQuad }: {
   }
 
   const onPointerDown = (idx: number) => (e: React.PointerEvent) => {
-    e.preventDefault()
     dragIdx.current = idx
     beginPointerDrag(e, {
       onMove: (x, y) => live.current.move(x, y),

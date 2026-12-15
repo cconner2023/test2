@@ -256,6 +256,19 @@ export async function clearPendingAuditSend(key: string, queuedAt?: number): Pro
   }
 }
 
+export async function clearPendingAuditSendsForClinic(clinicId: string): Promise<void> {
+  try {
+    const db = await getDb()
+    const all = await db.getAll('pendingAuditSends')
+    const stale = all.filter((s) => s.authoringClinicId === clinicId)
+    if (stale.length === 0) return
+    const tx = db.transaction('pendingAuditSends', 'readwrite')
+    await Promise.all([...stale.map((s) => tx.store.delete(s.key)), tx.done])
+  } catch (e) {
+    logger.warn('Failed to clear pending audit sends for clinic:', e)
+  }
+}
+
 export async function clearAllPendingAuditSends(): Promise<void> {
   try {
     const db = await getDb()

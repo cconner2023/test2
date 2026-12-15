@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { ScanLine, X, LayoutTemplate, Pencil, Check, ChevronRight, ListOrdered, Plus, Save, GitBranch } from 'lucide-react'
 import { ImportResultPopover } from './ImportResultPopover'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
@@ -16,6 +16,7 @@ import { PaneCard, PaneSurface } from '@/Components/primitives/PaneCard'
 import { useStack } from '@/Components/primitives/useStack'
 import { StackSheet, StackBodyPad, paneFooter } from '@/Components/primitives/PaneStack'
 import { type StackNav, type StackScreen } from './stackNav'
+import { usePaneRetarget, type PaneTarget } from '@/Hooks/usePaneRetarget'
 import { useIsMobile } from '../Hooks/useIsMobile'
 import { useEscBackout } from '../Hooks/useEscBackout'
 import { useBarcodeImport } from '../Hooks/useBarcodeImport'
@@ -61,7 +62,6 @@ import { SAVED_NOTES_CAP } from '../lib/savedNotesDb'
 import { emitCopied } from '../lib/copyFeedback'
 import { logError } from '../Utilities/ErrorHandler'
 
-type PaneScreen = { key: string; params?: unknown }
 
 const ADD_PROVIDER_PART_LABELS: Record<MedicField, string> = {
   hpi: 'Add provider HPI',
@@ -186,7 +186,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     ? templates.find(t => t.id === selectedTemplateId) ?? null
     : null
 
-  const [paneScreen, setPaneScreen] = useState<PaneScreen | null>(null)
+  const [paneScreen, setPaneScreen] = useState<PaneTarget | null>(null)
   const paneOpen = paneScreen !== null
 
   const [templateEditState, setTemplateEditState] = useState<TemplateEditState | null>(null)
@@ -861,17 +861,7 @@ export function ProviderDrawer({ isVisible, onClose }: ProviderDrawerProps) {
     },
   }
 
-  const paneNavRef = useRef<StackNav | null>(null)
-  const prevPaneRef = useRef<PaneScreen | null>(null)
-  useLayoutEffect(() => {
-    const prev = prevPaneRef.current
-    prevPaneRef.current = paneScreen
-    const nav = paneNavRef.current
-    if (nav && prev && paneScreen && prev !== paneScreen && prev.key === paneScreen.key) {
-      nav.reset()
-      nav.replace(paneScreen.key, paneScreen.params)
-    }
-  }, [paneScreen])
+  const paneNavRef = usePaneRetarget(paneScreen)
 
   const paneStack = useStack({
     isOpen: paneOpen && !outputOpen,

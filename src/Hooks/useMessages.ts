@@ -273,6 +273,7 @@ export function useMessages(): UseMessagesReturn {
   const mutualRepairedRef = useRef(false)
   const hydrated = useMessagingStore(s => s.hydrated)
   const storeLocalDeviceId = useMessagingStore(s => s.localDeviceId)
+  const storeClinicDeviceId = useMessagingStore(s => s.clinicDeviceId)
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -518,7 +519,7 @@ export function useMessages(): UseMessagesReturn {
     localDeviceId: useMessagingStore.getState().localDeviceId,
     clinicId: clinicId ?? null,
     surrogateClinicIds,
-    clinicDeviceId: useMessagingStore.getState().clinicDeviceId,
+    clinicDeviceId: storeClinicDeviceId,
     isDevRole,
     isAuthenticated: isAuthenticated && !!useMessagingStore.getState().localDeviceId,
     isPageVisible,

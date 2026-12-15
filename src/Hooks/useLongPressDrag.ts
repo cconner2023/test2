@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { beginPointerDrag } from '../Utilities/GestureUtils'
 
 export interface DragState {
   isDragging: boolean
@@ -146,27 +147,35 @@ export function useLongPressDrag({
       startPointRef.current = { x: e.clientX, y: e.clientY }
       activeEventIdRef.current = eventId
 
-      const onPointerMove = (ev: PointerEvent) => {
-        if (isDraggingRef.current) {
-          handleDragMove(ev.clientX, ev.clientY)
-        } else if (startPointRef.current) {
-          const dx = Math.abs(ev.clientX - startPointRef.current.x)
-          const dy = Math.abs(ev.clientY - startPointRef.current.y)
-          if (dx > 8 || dy > 8) {
-            clearPressTimer()
-            activeEventIdRef.current = null
-            document.removeEventListener('pointermove', onPointerMove)
-            document.removeEventListener('pointerup', onPointerUp)
+      const off = beginPointerDrag({
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        currentTarget: null,
+      }, {
+        onMove: (x, y) => {
+          if (isDraggingRef.current) {
+            handleDragMove(x, y)
+          } else if (startPointRef.current) {
+            const dx = Math.abs(x - startPointRef.current.x)
+            const dy = Math.abs(y - startPointRef.current.y)
+            if (dx > 8 || dy > 8) {
+              clearPressTimer()
+              activeEventIdRef.current = null
+              off()
+            }
           }
-        }
-      }
-
-      const onPointerUp = (ev: PointerEvent) => {
-        clearPressTimer()
-        handleDragEnd(ev.clientX, ev.clientY)
-        document.removeEventListener('pointermove', onPointerMove)
-        document.removeEventListener('pointerup', onPointerUp)
-      }
+        },
+        onEnd: (x, y) => {
+          clearPressTimer()
+          handleDragEnd(x, y)
+        },
+        onCancel: () => {
+          if (isDraggingRef.current) cancelDrag()
+          else clearPressTimer()
+        },
+      })
 
       pressTimerRef.current = setTimeout(() => {
         if (!activeEventIdRef.current) return
@@ -180,13 +189,10 @@ export function useLongPressDrag({
         })
         onDragStart?.(eventId)
       }, longPressThreshold)
-
-      document.addEventListener('pointermove', onPointerMove)
-      document.addEventListener('pointerup', onPointerUp, { once: true })
     }
 
     return { onTouchStart, onTouchMove, onTouchEnd, onPointerDown }
-  }, [clearPressTimer, getDropTarget, longPressThreshold, onDragCancel, onDragStart, onDrop])
+  }, [cancelDrag, clearPressTimer, getDropTarget, longPressThreshold, onDragCancel, onDragStart, onDrop])
 
   return { dragState, getDragHandlers, cancelDrag }
 }

@@ -17,7 +17,7 @@ export interface TrainingRingsProps {
   ringPlan?: IsoRingPlan | null
   selectedRingKey: string | null
   intensity?: number
-  tilt?: number
+  flat?: boolean
   shown?: boolean
   anchorY?: number
   onSelectRing: (key: string) => void
@@ -34,7 +34,7 @@ export function TrainingRings({
   ringPlan = null,
   selectedRingKey,
   intensity = 0.5,
-  tilt = 1,
+  flat = false,
   shown = true,
   anchorY = 0.5,
   onSelectRing,
@@ -71,7 +71,7 @@ export function TrainingRings({
   }, [])
 
   useEffect(() => {
-    engineRef.current?.sync({ levels, level, explode, dials, ringPlan, selectedRingKey, intensity, tilt, shown, anchorY })
+    engineRef.current?.sync({ levels, level, explode, dials, ringPlan, selectedRingKey, intensity, flat, shown, anchorY })
   })
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {

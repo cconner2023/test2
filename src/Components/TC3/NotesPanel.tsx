@@ -61,7 +61,6 @@ export const NotesPanel = memo(function NotesPanel() {
               onChange={setNotes}
               expanders={expanders}
               multiline
-              hideClear
               placeholder="e.g. handoff at 1430, mechanism details…"
               className="w-full min-h-[10rem] bg-transparent py-2 text-base md:text-sm text-primary placeholder:text-tertiary focus:outline-none resize-none leading-6"
             />

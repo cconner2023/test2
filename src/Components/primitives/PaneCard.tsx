@@ -91,7 +91,6 @@ function usePaneDrag(mounted: boolean) {
             minX: offset.x + p.left - r.left, maxX: offset.x + p.right - r.right,
             minY: offset.y + p.top - r.top, maxY: offset.y + p.bottom - r.bottom,
         }
-        e.preventDefault()
         setDragging(true)
         beginPointerDrag(e, {
             onMove: (x, y) => {

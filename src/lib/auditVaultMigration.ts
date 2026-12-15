@@ -3,7 +3,9 @@ import { createLogger } from '../Utilities/Logger'
 import { getErrorMessage } from '../Utilities/errorUtils'
 import { decryptAuditPayload } from './cryptoService'
 import { saveLocalAuditLog, getLocalAuditLog, type LocalAuditLog } from './offlineDb'
-import { AUDIT_SNAPSHOT_WINDOW_DAYS, getAuditTombstones } from './auditRouting'
+import { AUDIT_SNAPSHOT_WINDOW_DAYS, getAuditTombstones, retainAuditRows } from './auditRouting'
+import { getItemTombstones } from './propertyEventRouting'
+import { processClinicVaultMessages } from './signal/clinicVaultDevice'
 import { fanAuditEvent } from './auditVault'
 import { invalidate } from '../stores/useInvalidationStore'
 import type { AuditDomain, AuditSubjectType } from './auditTypes'
@@ -30,15 +32,17 @@ export interface AuditMigrationReport {
   serverRows: number
   retained: number
   imported: number
-  fanned: number
   skippedAlreadyLocal: number
   failed: number
+  pullComplete: boolean
+  snapshotWritten: boolean
 }
 
 const DOMAINS: AuditDomain[] = ['property', 'training']
 
-async function pullAll(clinicId: string): Promise<ServerAuditRow[]> {
+async function pullAll(clinicId: string): Promise<{ rows: ServerAuditRow[]; complete: boolean }> {
   const out = new Map<string, ServerAuditRow>()
+  let complete = true
   for (const domain of DOMAINS) {
     let since = 0
     for (;;) {
@@ -52,6 +56,7 @@ async function pullAll(clinicId: string): Promise<ServerAuditRow[]> {
       const { data, error } = await supabase.rpc('read_audit', args as never)
       if (error) {
         logger.warn(`read_audit(${domain}) failed:`, error.message)
+        complete = false
         break
       }
       const rows = (data ?? []) as ServerAuditRow[]
@@ -65,52 +70,18 @@ async function pullAll(clinicId: string): Promise<ServerAuditRow[]> {
       since = maxSeq
     }
   }
-  return Array.from(out.values())
+  return { rows: Array.from(out.values()), complete }
 }
 
-function retainForWindow(rows: LocalAuditLog[], windowDays: number): LocalAuditLog[] {
-  const cutoff = Date.now() - windowDays * 24 * 60 * 60 * 1000
-  const correctedFaultIds = new Set<string>()
-  const closedDispatchIds = new Set<string>()
-  const newestPmcsBySubject = new Map<string, LocalAuditLog>()
-
-  for (const r of rows) {
-    const p = r.payload ?? {}
-    if (r.event_type === 'fault.corrected' && typeof p.corrects === 'string') correctedFaultIds.add(p.corrects)
-    if (r.event_type === 'pmcs.clear' && Array.isArray(p.faultsCorrected)) {
-      for (const f of p.faultsCorrected) {
-        const id = (f as { id?: unknown })?.id
-        if (typeof id === 'string') correctedFaultIds.add(id)
-      }
-    }
-    if (r.event_type === 'dispatch.closed' && typeof p.dispatches === 'string') closedDispatchIds.add(p.dispatches)
-    if (r.event_type === 'pmcs.clear') {
-      const prev = newestPmcsBySubject.get(r.subject_id)
-      if (!prev || new Date(prev.occurred_at).getTime() < new Date(r.occurred_at).getTime()) {
-        newestPmcsBySubject.set(r.subject_id, r)
-      }
-    }
-  }
-
-  const live = new Set<string>()
-  for (const r of newestPmcsBySubject.values()) live.add(r.id)
-  for (const r of rows) {
-    const p = r.payload ?? {}
-    if (r.event_type === 'fault.opened' && !correctedFaultIds.has(r.id)) live.add(r.id)
-    if (r.event_type === 'dispatch.opened' && !closedDispatchIds.has(r.id)) live.add(r.id)
-    if (r.event_type === 'pmcs.clear' && Array.isArray(p.faultsOpened)) {
-      for (const f of p.faultsOpened) {
-        const id = (f as { id?: unknown })?.id
-        if (typeof id === 'string' && !correctedFaultIds.has(id)) { live.add(r.id); break }
-      }
-    }
-  }
-
-  return rows.filter(r => {
-    if (new Date(r.occurred_at).getTime() >= cutoff) return true
-    if (r.domain !== 'property') return true
-    return live.has(r.id)
-  })
+async function snapshotVersion(clinicId: string): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('signal_backups')
+    .select('backup_version')
+    .eq('user_id', clinicId)
+    .order('backup_version', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  return error ? null : (data?.backup_version ?? 0)
 }
 
 export async function migrateClinicAuditToVault(
@@ -120,16 +91,19 @@ export async function migrateClinicAuditToVault(
 ): Promise<AuditMigrationReport> {
   const windowDays = opts.windowDays ?? AUDIT_SNAPSHOT_WINDOW_DAYS
   const report: AuditMigrationReport = {
-    clinicId, serverRows: 0, retained: 0, imported: 0, fanned: 0, skippedAlreadyLocal: 0, failed: 0,
+    clinicId, serverRows: 0, retained: 0, imported: 0, skippedAlreadyLocal: 0, failed: 0,
+    pullComplete: false, snapshotWritten: false,
   }
 
-  const serverRows = await pullAll(clinicId)
+  const { rows: serverRows, complete } = await pullAll(clinicId)
+  report.pullComplete = complete
   report.serverRows = serverRows.length
   const tombstones = getAuditTombstones()
+  const itemTombstones = getItemTombstones()
 
   const decoded: LocalAuditLog[] = []
   for (const r of serverRows) {
-    if (tombstones.has(r.id)) continue
+    if (tombstones.has(r.id) || itemTombstones.has(r.subject_id)) continue
     let payload: Record<string, unknown> | null = null
     if (r.payload_enc) {
       payload = await decryptAuditPayload<Record<string, unknown>>(clinicId, r.payload_enc).catch(() => null)
@@ -155,7 +129,7 @@ export async function migrateClinicAuditToVault(
     })
   }
 
-  const retained = retainForWindow(decoded, windowDays)
+  const retained = retainAuditRows(decoded, windowDays)
   report.retained = retained.length
   if (opts.dryRun) return report
 
@@ -168,26 +142,34 @@ export async function migrateClinicAuditToVault(
       } else {
         report.skippedAlreadyLocal++
       }
-      const payload: AuditEventPayload = {
-        id: row.id,
-        clinic_id: row.clinic_id,
-        target_clinic_ids: [row.clinic_id],
-        originId: row.id,
-        actor_id: row.actor_id,
-        domain: row.domain,
-        event_type: row.event_type as AuditEventPayload['event_type'],
-        subject_type: row.subject_type,
-        subject_id: row.subject_id,
-        occurred_at: row.occurred_at,
-        created_at: row.created_at,
-        payload: row.payload ?? null,
-      }
-      const r = await fanAuditEvent(userId, 'c', payload, [row.clinic_id])
-      if (r && r.outcome.landed.length > 0) report.fanned++
-      else report.failed++
     } catch (err) {
       report.failed++
       logger.warn(`migrate ${row.id} failed:`, getErrorMessage(err, String(err)))
+    }
+  }
+
+  const row = retained[retained.length - 1]
+  if (row) {
+    const payload: AuditEventPayload = {
+      id: row.id,
+      clinic_id: row.clinic_id,
+      target_clinic_ids: [row.clinic_id],
+      originId: row.id,
+      actor_id: row.actor_id,
+      domain: row.domain,
+      event_type: row.event_type as AuditEventPayload['event_type'],
+      subject_type: row.subject_type,
+      subject_id: row.subject_id,
+      occurred_at: row.occurred_at,
+      created_at: row.created_at,
+      payload: row.payload ?? null,
+    }
+    const before = await snapshotVersion(clinicId)
+    const sent = await fanAuditEvent(userId, 'c', payload, [row.clinic_id])
+    if (sent && sent.outcome.landed.length > 0) {
+      await processClinicVaultMessages(clinicId)
+      const after = await snapshotVersion(clinicId)
+      report.snapshotWritten = before !== null && after !== null && after > before
     }
   }
 

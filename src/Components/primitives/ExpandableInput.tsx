@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { X, Brackets } from 'lucide-react';
+import { Brackets } from 'lucide-react';
 import { useTextExpander } from '@/Hooks/useTextExpander';
 import { useTemplateSession } from '@/Hooks/useTemplateSession';
 import { TextExpanderSuggestion, EXPANDER_LIST_ID, EXPANDER_BAR_H, expanderOptionId } from '@/Components/TextExpanderSuggestion';
@@ -19,7 +19,6 @@ interface ExpandableInputProps {
     className?: string;
     multiline?: boolean;
     onClick?: (e: React.MouseEvent) => void;
-    hideClear?: boolean;
     triggerFlush?: boolean;
 }
 
@@ -31,7 +30,6 @@ export function ExpandableInput({
     className,
     multiline = false,
     onClick,
-    hideClear = false,
     triggerFlush = false,
 }: ExpandableInputProps) {
     const [cursorPosition, setCursorPosition] = useState(0);
@@ -56,8 +54,6 @@ export function ExpandableInput({
     } = useTemplateSession();
 
     const hasSuggestions = focused && suggestions.length > 0 && !templateSession.isActive;
-    const hasValue = value.trim().length > 0;
-    const showClose = focused || hasValue;
     const showTemplatesTrigger = multiline && expanders.length > 0 && !templateSession.isActive;
 
     const applyCursor = useCallback((pos: number) => {
@@ -171,13 +167,6 @@ export function ExpandableInput({
         value, cursorPosition, stepStartRef, fillCurrentAndAdvance, dismissDropdown,
         selectNextChoice, selectPrevChoice, endSession, onChange, applyCursor]);
 
-    const handleClose = useCallback(() => {
-        onChange('');
-        setFocused(false);
-        if (templateSession.isActive) endSession();
-        inputRef.current?.blur();
-    }, [onChange, templateSession.isActive, endSession]);
-
     const handleFocus = useCallback(() => setFocused(true), []);
     const handleBlur = useCallback(() => {
         if (templateSession.isActive) endSession();
@@ -227,21 +216,6 @@ export function ExpandableInput({
                         ref={inputRef as React.RefObject<HTMLInputElement>}
                         {...sharedProps}
                     />
-                )}
-                {!hideClear && (
-                    <div className={`transition-all duration-200 overflow-hidden ${
-                        showClose ? 'w-9 opacity-100' : 'w-0 opacity-0'
-                    }`}>
-                        <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={handleClose}
-                            className="w-9 h-9 rounded-full flex items-center justify-center bg-tertiary/10 active:scale-95 shrink-0"
-                            aria-label="Clear"
-                        >
-                            <X size={16} className="text-tertiary" />
-                        </button>
-                    </div>
                 )}
             </div>
             {hasSuggestions && (

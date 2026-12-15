@@ -775,6 +775,8 @@ export async function deleteLocation(
       id, clinic_id: clinicId ?? undefined, target_clinic_ids: targets, originId, data: { id },
     }, [], clinicId)
 
+    await deleteAuditEventsBySubject(id, userId, { clinicId: clinicId ?? undefined })
+
     return succeed()
   } catch (err) {
     return fail(String(err))
@@ -839,6 +841,7 @@ export async function cascadeDeleteLocation(
       await fanProperty(userId, 'd', 'zone', {
         id: locId, clinic_id: loc?.clinic_id ?? clinicId ?? undefined, target_clinic_ids: targets, originId, data: { id: locId },
       }, [], loc?.clinic_id ?? clinicId)
+      await deleteAuditEventsBySubject(locId, userId, { clinicId: loc?.clinic_id ?? clinicId })
     }
 
     return succeed()

@@ -78,7 +78,6 @@ const EditItemPin = memo(function EditItemPin({ pin, item, issue, mine, containe
   const handleGripPointerDown = useCallback((e: React.PointerEvent) => {
     if (!draggable || e.button !== 0) return
     e.stopPropagation()
-    e.preventDefault()
     dragState.current = { startX: e.clientX, startY: e.clientY, moved: false }
     setDragOffset({ dx: 0, dy: 0 })
     beginPointerDrag(e, {

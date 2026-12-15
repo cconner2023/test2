@@ -3237,8 +3237,8 @@ export type Database = {
           depth: number
         }[]
       }
-      tracking_push_bump: { Args: { p_clinic_id: string }; Returns: undefined }
-      tracking_push_claim: { Args: never; Returns: { n: number; user_id: string }[] }
+      tracking_push_bump: { Args: { p_clinic_id: string; p_kind?: string }; Returns: undefined }
+      tracking_push_claim: { Args: never; Returns: { n: number; n_checkin: number; n_move: number; n_transit: number; user_id: string }[] }
       tracking_push_flush: { Args: never; Returns: undefined }
       tracking_cluster_directory: {
         Args: { p_clinic_id: string }

@@ -7,7 +7,7 @@ import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useCalendarStore } from '../../stores/useCalendarStore'
 import {
-  boardEntries, sinceAt, isComplete, moveData, transitData, placeLabel, destinationLabel,
+  boardEntries, sinceAt, isComplete, moveData, movePush, transitData, placeLabel, destinationLabel,
   tintFor, buildTrackingMenuItems,
   type TrackingEntry,
 } from '../TrackingBoard/trackingModel'
@@ -77,7 +77,7 @@ export function TrackingWidget() {
 
   const menuItems = (e: TrackingEntry) => buildTrackingMenuItems(e, {
     onEdit: x => openTrackingEntry(x.id),
-    onMove: (x, to) => { void updateEntry(x.id, d => moveData(d, to, Date.now()), 'move') },
+    onMove: (x, to) => { void updateEntry(x.id, d => moveData(d, to, Date.now()), movePush(x, to)) },
     onTransit: (x, to) => { void updateEntry(x.id, d => transitData(d, to, me, Date.now()), to ? 'transit' : undefined) },
     onDelete: setPendingDelete,
     net,

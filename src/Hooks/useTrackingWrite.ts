@@ -127,7 +127,9 @@ export function useTrackingWrite(): UseTrackingWriteResult {
     if (getTombstones().has(id)) return
     const prev = findTracking(id)
     if (!prev?.tracking_data) return
-    await send({ ...prev, tracking_data: mutate(prev.tracking_data) }, prev)
+    const next = mutate(prev.tracking_data)
+    if (next === prev.tracking_data) return
+    await send({ ...prev, tracking_data: next }, prev)
     if (push) bumpPush(prev.clinic_id, push)
   }, [send])
 
