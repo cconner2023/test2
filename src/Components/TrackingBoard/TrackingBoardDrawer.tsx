@@ -40,6 +40,7 @@ import {
     type TrackingTarget,
 } from './trackingModel'
 import { SearchResults } from '../SearchResults'
+import { SyncNotice, useSyncNotice } from '../SyncNotice'
 import type { SearchResultType } from '../../Types/CatTypes'
 import { TrackingCardSheet } from './TrackingCardSheet'
 import { BrnCacScanner } from './BrnCacScanner'
@@ -56,6 +57,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const isMobile = useIsMobile()
     const { viewerId, origins, originFilter, net, events, links, setLink, relatedIds } = useTrackingBoardData(isVisible)
     const hydrated = useCalendarStore(s => s.hydrated)
+    const syncNotice = useSyncNotice(isVisible)
     const trackingClusterFilter = useCalendarStore(s => s.trackingClusterFilter)
     const setTrackingClusterFilter = useCalendarStore(s => s.setTrackingClusterFilter)
     const now = useMemo(() => Date.now(), [isVisible, events]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -347,7 +349,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
     const openCheckIn = () => { clear(); setShowSettings(false); setCheckInQueue([]); setCheckInSeq(n => n + 1); setCheckInDraft(emptyDraft()) }
 
     const emptyPane = (shown: number) => {
-        if (!hydrated || shown > 0) return null
+        if (!hydrated || syncNotice.isOpen || shown > 0) return null
         const narrowed = board.length > 0
         return (
             <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
@@ -440,6 +442,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                 </div>
                 {cardSheet}
                 {moreMenu}
+                <SyncNotice {...syncNotice} label="Syncing tracking board…" />
                 {settingsSurface}
                 {checkInSurface}
             </div>
@@ -511,6 +514,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                 </div>
             </div>
             {moreMenu}
+            <SyncNotice {...syncNotice} label="Syncing tracking board…" />
             {deleteConfirm}
             {discardConfirm}
         </BaseDrawer>

@@ -865,7 +865,10 @@ export const useAuthStore = create<AuthState & AuthActions>()((set, get) => {
 
               const { anyFailed } = await provisionClinicVaults(
                 userId, initResult.deviceId, clinicIds, { publishReconcile: true },
-              )
+              ).catch(e => {
+                diag('error', 'clinic vault provision failed', e)
+                return { anyFailed: true }
+              })
 
               if (anyFailed) {
                 useCalendarStore.setState({ hydrationError: true })

@@ -20,6 +20,7 @@ import { useClinicMedics } from '../Hooks/useClinicMedics'
 import { useClinicGroupedMedics } from '../Hooks/useClinicGroupedMedics'
 import { getDisplayName } from '../Utilities/nameUtils'
 import { SearchResults } from './SearchResults'
+import { SyncNotice, useSyncNotice } from './SyncNotice'
 import { CategoryColorSettings } from './Calendar/CategoryColorSettings'
 import { SupervisorClinicFilterPanel, ClusterFilterPanel } from './SupervisorClinicSwitcher'
 import { useScopedSupervisingClinic } from '../Hooks/useScopedSupervisingClinic'
@@ -41,6 +42,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
     useScopedSupervisingClinic()
     const isMobile = useIsMobile()
     const { isSupervisorRole } = useAuth()
+    const syncNotice = useSyncNotice(isVisible)
 
     const {
         events, personnelFilter, togglePersonnelFilter, togglePersonnelGroup, clearPersonnelFilter,
@@ -293,6 +295,8 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
                     onChange={handleMobileDateSelect}
                     title="Jump to date"
                 />
+
+                <SyncNotice {...syncNotice} label="Syncing calendar…" />
 
                 <PaneSurface
                     isOpen={showSettings}

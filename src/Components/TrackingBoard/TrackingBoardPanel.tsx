@@ -8,6 +8,7 @@ import { INSET, ROW_META, useRowDensity } from '@/Components/primitives/rowDensi
 import { PersonnelGroupBand } from '@/Components/primitives/PersonnelRow'
 import { BrnPinInput, BRN_PATTERN } from '@/Components/DomainInputs'
 import { AnchoredMenu, MenuListRow } from '@/Components/primitives/AnchoredMenu'
+import { TimerLine } from '@/Components/primitives/TimerLine'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { SwipeActionRow, type SwipeSide } from '@/Components/primitives/SwipeActionRow'
@@ -116,23 +117,13 @@ interface GridDragState {
 }
 
 function GridUndoRow({ ms, accent, onUndo }: { ms: number; accent: Accent; onUndo: () => void }) {
-  const [run, setRun] = useState(false)
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setRun(true))
-    return () => cancelAnimationFrame(id)
-  }, [])
   return (
     <div className="relative">
       <MenuListRow
         item={{ key: 'undo', label: 'Undo', tone: accent.text, onAction: onUndo }}
         onSelect={it => it.onAction?.()}
       />
-      <span className="absolute bottom-0 inset-x-0 h-[3px] bg-primary/5">
-        <span
-          className={`block h-full ${accent.bg}`}
-          style={{ width: run ? '100%' : '0%', transition: `width ${ms}ms linear` }}
-        />
-      </span>
+      <TimerLine ms={ms} bar={accent.bg} />
     </div>
   )
 }

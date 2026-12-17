@@ -255,7 +255,6 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
     personnelFilter,
     setMonthLabel,
     selectedDateStr, storeSetSelectedDate,
-    vaultReplayDone,
     hydrationError, clearHydrationError,
     clusterFilter,
   } = useCalendarStore(useShallow(s => ({
@@ -270,7 +269,6 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
     setMonthLabel: s.setMonthLabel,
     selectedDateStr: s.selectedDate,
     storeSetSelectedDate: s.setSelectedDate,
-    vaultReplayDone: s.vaultReplayDone,
     hydrationError: s.hydrationError,
     clearHydrationError: s.clearHydrationError,
     clusterFilter: s.clusterFilter,
@@ -910,9 +908,6 @@ export function CalendarPanel({ scrollNonce, onOpenControls, actionsRef }: Calen
   return (
     <>
       <div className="relative h-full flex">
-        {!vaultReplayDone && (
-          <ErrorDisplay type="sync" strip message="Syncing calendar…" className="absolute top-0 inset-x-0 z-30" />
-        )}
         {hydrationError && (
           <ErrorDisplay
             type="warning"

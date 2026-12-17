@@ -9,6 +9,11 @@ export interface ReleaseNoteTypes {
 }
 
 export const ReleaseNotes: ReleaseNoteTypes[] = [
+    { version: '2.8.1.5', type: 'bug', sectionId: 'app-content', text: 'Auto-fill notes fill as variables so you know what got put in. You can turn these on in your settings, app content.' },
+    { version: '2.8.1.5', type: 'added', sectionId: 'tracking-board', text: 'improved open sync and notification types so you can be aware of what is happening in your group' },
+    { version: '2.8.1.5', type: 'bug', sectionId: 'team-readiness', text: 'finalizing grading scope and excluding provider roles from statistics' },
+    { version: '2.8.1.5', type: 'changed', sectionId: 'messaging', text: 'messaging sound update' },
+    { version: '2.8.1.5', type: 'changed', sectionId: 'property-book', text: 'improved edit canvas with proper tap targets' },
     { version: '2.8.1.4', type: 'bug', sectionId: 'app-content', text: 'Auto-fill notes updated content for easy editing variables' },
     { version: '2.8.1.4', type: 'added', sectionId: 'property-book', text: 'MEDOs can import their PDF hand receipt. One file, choose locations. Mass upload.' },
     { version: '2.8.1.4', type: 'bug', sectionId: 'map-overlays', text: 'DHA/NIPR doesn\'t cold-load vector images. Switched to raster' },
