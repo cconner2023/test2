@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { TaskRecords } from '../Settings/Supervisor/TaskRecords'
 import { RecordDetail } from '../Settings/Supervisor/RecordDetail'
@@ -18,7 +19,9 @@ export interface TrainingPaneBodyProps {
   actions: SupervisorActions
   paneError: string | null
   listError: string | null
-  onOpenWeekRowMenu: (record: TaskRecord, rect: DOMRect) => void
+  historyRecords: TaskRecord[]
+  historySingle: boolean
+  onOpenRowMenu: (record: TaskRecord, rect: DOMRect) => void
   onHeaderActions: (node: ReactNode) => void
 }
 
@@ -29,12 +32,14 @@ export function TrainingPaneBody({
   actions,
   paneError,
   listError,
-  onOpenWeekRowMenu,
+  historyRecords,
+  historySingle,
+  onOpenRowMenu,
   onHeaderActions,
 }: TrainingPaneBodyProps) {
   const errorBanner = paneError ? (
     <ErrorDisplay
-      className="mx-4 mt-4"
+      className="ml-(--inset-l) mr-(--inset-r) mt-4"
       title={paneError}
       message="Nothing was recorded. The grades below are still here — submit again."
     />
@@ -44,7 +49,7 @@ export function TrainingPaneBody({
     return (
       <div className="pb-4">
         {actions.weekSuperseded > 0 && (
-          <p className="px-4 mt-4 text-[9pt] text-tertiary leading-snug">
+          <p className={`${INSET} mt-4 text-[9pt] text-tertiary leading-snug`}>
             {actions.weekSuperseded} earlier {actions.weekSuperseded === 1 ? 'entry' : 'entries'} from this week
             {actions.weekSuperseded === 1 ? ' was' : ' were'} recorded again later — the graph still
             counts the work, but the record now sits under the newer date.
@@ -52,13 +57,26 @@ export function TrainingPaneBody({
         )}
         <TaskRecords
           records={actions.weekRecords}
-          onOpen={actions.handleOpenWeekRecord}
-          onOpenMenu={onOpenWeekRowMenu}
+          onOpen={actions.handleOpenRecord}
+          onOpenMenu={onOpenRowMenu}
           error={listError}
           hideSoldier={subject.type === 'soldier'}
           emptyLabel="Every record from this week has since been re-recorded — nothing stands here now."
         />
       </div>
+    )
+  }
+
+  if (pane.kind === 'history') {
+    return (
+      <TaskRecords
+        records={historyRecords}
+        onOpen={actions.handleOpenRecord}
+        onOpenMenu={onOpenRowMenu}
+        error={listError}
+        hideSoldier={historySingle}
+        emptyLabel="No record yet."
+      />
     )
   }
 

@@ -76,6 +76,7 @@ export function TrainingScopeTree({
     return (
       <PersonnelRow
         key={medic.id}
+        bandDepth={grouped ? 1 : 0}
         name={formatMedicName(medic)}
         sub={[medic.credential, loan].filter(Boolean).join(' · ') || undefined}
         selected={selection.type === 'soldier' && selection.soldierId === medic.id}

@@ -37,7 +37,6 @@ export interface SupervisorActions {
   handleScheduleAlgorithm: (soldier: ClinicMedic, algorithmId: string, algorithmName: string) => void
   handleOpenRecord: (record: TaskRecord) => void
   handleSelectWeek: (start: number) => void
-  handleOpenWeekRecord: (record: TaskRecord) => void
   handleReEvaluateRecord: (record: TaskRecord) => void
   handleSaveAssignment: (record: TaskRecord, dueDate: string, notes: string) => Promise<void>
   deleteRecord: (record: TaskRecord, fromTerminal: boolean) => Promise<void>
@@ -123,16 +122,12 @@ export function useSupervisorActions(deps: SupervisorActionDeps): SupervisorActi
   }, [refreshData, closePane])
 
   const handleOpenRecord = useCallback((record: TaskRecord) => {
-    openPane({ kind: 'record', record })
-  }, [openPane])
+    pushPane({ kind: 'record', record })
+  }, [pushPane])
 
   const handleSelectWeek = useCallback((start: number) => {
     openPane({ kind: 'week', start })
   }, [openPane])
-
-  const handleOpenWeekRecord = useCallback((record: TaskRecord) => {
-    pushPane({ kind: 'record', record })
-  }, [pushPane])
 
   const openWeek = useMemo(() => {
     const step = paneStack.find(s => s.kind === 'week')
@@ -214,7 +209,6 @@ export function useSupervisorActions(deps: SupervisorActionDeps): SupervisorActi
     handleScheduleAlgorithm,
     handleOpenRecord,
     handleSelectWeek,
-    handleOpenWeekRecord,
     handleReEvaluateRecord,
     handleSaveAssignment,
     deleteRecord,

@@ -1,8 +1,14 @@
 import { useMemo, type ReactNode } from 'react'
-import { Clock, UserCheck, HelpCircle, MessageSquare, Lightbulb, Star, type LucideIcon } from 'lucide-react'
+import { Clock, UserCheck, HelpCircle, MessageSquare, Lightbulb, RefreshCw, Star, type LucideIcon } from 'lucide-react'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { ListGroupLabel } from '@/Components/primitives/Section'
 import { EmptyState } from '@/Components/primitives/EmptyState'
+import { SkeletonRows } from '@/Components/primitives/Skeleton'
+import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
+import { ActionButton } from '@/Components/primitives/ActionButton'
+import { INSET } from '@/Components/primitives/rowDensity'
+import { invalidate } from '../../stores/useInvalidationStore'
+import { adminRowCls } from './adminUtils'
 import { getDisplayName } from '../../Utilities/nameUtils'
 import { SYSTEM_USER_ID } from '../../lib/signal/systemIdentity'
 import { selectFeedItems, type AdminInbox as InboxData, type FeedItem } from '../../Hooks/useAdminInbox'
@@ -95,9 +101,7 @@ export function AdminInbox({
       left={left}
       center={center}
       right={right}
-      className={`px-4 py-3 border-l-2 transition-colors select-none ${
-        activeKey === key ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
-      }`}
+      className={adminRowCls(activeKey === key)}
     />
   )
 
@@ -156,12 +160,23 @@ export function AdminInbox({
       <span className="text-[9pt] text-tertiary shrink-0">{formatTimestamp(t.lastMessage.createdAt)}</span>)
   }
 
+  const loadError = inbox.failed && (
+    <div className={`${INSET} py-3`}>
+      <ErrorDisplay
+        message="Part of the inbox did not load."
+        action={<ActionButton icon={RefreshCw} label="Retry" onClick={() => invalidate('requests')} />}
+      />
+    </div>
+  )
+
   if (requests.length + feedback.length + visibleThreads.length === 0) {
-    return inbox.loaded ? <EmptyState title={q ? 'No matches' : 'Inbox is clear'} bordered={false} /> : null
+    if (!inbox.loaded) return <SkeletonRows count={5} variant="avatar" divided={false} />
+    return loadError || <EmptyState title={q ? 'No matches' : 'Inbox is clear'} bordered={false} />
   }
 
   return (
     <>
+      {loadError}
       {requests.length > 0 && <ListGroupLabel>Requests</ListGroupLabel>}
       {requests.map(feedRow)}
       {feedback.length > 0 && <ListGroupLabel>Feedback</ListGroupLabel>}

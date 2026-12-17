@@ -3,7 +3,6 @@ import { ArrowUpDown, CalendarDays, Eye, EyeOff, ChevronDown, Check, ChevronLeft
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { AnchoredMenu, PopoverHeader } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
-import { PillButton } from '@/Components/primitives/HeaderPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { useIsMobile } from '@/Hooks/useIsMobile'
@@ -316,12 +315,15 @@ function getOptionHint(opt?: PickerOption): string | undefined {
   return opt && typeof opt !== 'string' ? opt.hint : undefined
 }
 
-const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, emptyText, onClear }: {
+function getOptionSub(opt: PickerOption): string | undefined {
+  return typeof opt !== 'string' && typeof opt.sublabel === 'string' ? opt.sublabel : undefined
+}
+
+const PickerRows = ({ options, isSelected, onSelect, ariaLabel, leading, emptyText, onClear }: {
   options: readonly PickerOption[]
   isSelected: (val: string) => boolean
   onSelect: (opt: PickerOption) => void
   ariaLabel?: string
-  multi?: boolean
   leading?: ReactNode
   emptyText?: string
   onClear?: () => void
@@ -340,7 +342,7 @@ const PickerRows = ({ options, isSelected, onSelect, ariaLabel, multi, leading, 
     {options.length === 0 && emptyText ? (
       <p className={`${INSET} py-3 text-sm text-tertiary`}>{emptyText}</p>
     ) : (
-      <div className="py-1" role="listbox" aria-label={ariaLabel} aria-multiselectable={multi || undefined}>
+      <div className="py-1" role="listbox" aria-label={ariaLabel}>
         {options.map((opt, i) => {
           const optVal = getOptionValue(opt)
           const optLbl = getOptionLabel(opt)
@@ -427,8 +429,6 @@ interface SingleSelectSource extends PickerSource<string> {
   getSearchable: () => boolean
   getClearable: () => boolean
 }
-
-type MultiSelectSource = PickerSource<string[]>
 
 function SelectScreen({ source, onPicked }: {
   source: SingleSelectSource
@@ -518,8 +518,8 @@ export const PickerInput = ({
         rows: (filter) => {
           const q = filter.trim().toLowerCase()
           return options
-            .filter((o) => !q || getOptionLabel(o).toLowerCase().includes(q))
-            .map((o) => ({ id: getOptionValue(o), label: getOptionLabel(o), selected: getOptionValue(o) === value }))
+            .filter((o) => !q || getOptionHaystack(o).toLowerCase().includes(q))
+            .map((o) => ({ id: getOptionValue(o), label: getOptionLabel(o), sub: getOptionSub(o), selected: getOptionValue(o) === value }))
         },
         onPick: (row) => onChange(row.id),
       }
@@ -1352,113 +1352,3 @@ export const PasswordInput = ({
     </label>
   )
 }
-
-function MultiSelectScreen({ source }: {
-  source: MultiSelectSource
-}) {
-  const sel = useSyncExternalStore(source.subscribe, source.get)
-  const options = useSyncExternalStore(source.subscribe, source.getOptions)
-  const placeholder = useSyncExternalStore(source.subscribe, source.getPlaceholder)
-  return <PickerRows options={options} isSelected={(v) => sel.includes(v)} onSelect={source.select} ariaLabel={placeholder} multi />
-}
-
-export const MultiPickerInput = ({
-  value,
-  onChange,
-  options,
-  placeholder,
-  required = false,
-  label,
-}: {
-  value: string[]
-  onChange: (val: string[]) => void
-  options: readonly PickerOption[]
-  placeholder?: string
-  required?: boolean
-  label?: string
-}) => {
-  const stackNav = useContext(StackNavContext)
-  const { trailingInset } = useRowDensity()
-  const [visible, setVisible] = useState(false)
-  const close = useCallback(() => setVisible(false), [])
-
-  const displayLabel = value.length > 0
-    ? options
-        .filter(o => value.includes(getOptionValue(o)))
-        .map(o => getOptionLabel(o))
-        .join(', ')
-    : ''
-
-  const toggleOption = useCallback((opt: PickerOption) => {
-    const optVal = getOptionValue(opt)
-    if (value.includes(optVal)) {
-      onChange(value.filter(v => v !== optVal))
-    } else {
-      onChange([...value, optVal])
-    }
-  }, [value, onChange])
-
-  const live = useRef({ value, options, placeholder, toggleOption })
-  live.current = { value, options, placeholder, toggleOption }
-  const subs = useRef(new Set<() => void>()).current
-  const source = useRef<MultiSelectSource>({
-    get: () => live.current.value,
-    getOptions: () => live.current.options,
-    getPlaceholder: () => live.current.placeholder,
-    select: (opt) => live.current.toggleOption(opt),
-    subscribe: (fn) => { subs.add(fn); return () => { subs.delete(fn) } },
-  }).current
-
-  useEffect(() => { subs.forEach(fn => fn()) }, [value, options, placeholder, subs])
-
-  const open = () => {
-    if (stackNav) {
-      stackNav.pushScreen({
-        title: placeholder,
-        flush: true,
-        rightFooter: (_p, nav) => (
-          <FooterPill side="right">
-            <ActionButton icon={Check} label="Done" onClick={nav.pop} />
-          </FooterPill>
-        ),
-        render: () => <MultiSelectScreen source={source} />,
-      })
-    } else {
-      setVisible(true)
-    }
-  }
-
-  return (
-    <div className="block border-b border-primary/6 last:border-b-0">
-      <div className="relative">
-        <button
-          type="button"
-          onClick={open}
-          className={`w-full bg-transparent ${INSET_L} ${trailingInset} py-3 text-left text-base md:text-sm
-                     flex items-center justify-between gap-3 focus:outline-none ${
-                       value.length > 0 ? 'text-primary' : 'text-tertiary'
-                     }`}
-        >
-          <span className="truncate">{displayLabel || placeholder || label || 'Select...'}</span>
-          <ChevronDown size={16} className="shrink-0 text-tertiary" />
-        </button>
-        {required && value.length === 0 && (
-          <input tabIndex={-1} className="absolute inset-0 opacity-0 pointer-events-none" required value="" onChange={() => {}} />
-        )}
-      </div>
-
-      {!stackNav && (
-        <PaneSurface
-          isOpen={visible}
-          onClose={close}
-          width={280}
-          title={placeholder ?? label ?? ''}
-          actions={<PillButton icon={Check} onClick={close} label="Done" accent="success" />}
-        >
-          <PickerRows options={options} isSelected={(v) => value.includes(v)} onSelect={toggleOption} ariaLabel={placeholder} multi />
-        </PaneSurface>
-      )}
-    </div>
-  )
-}
-

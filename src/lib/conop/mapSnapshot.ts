@@ -6,6 +6,7 @@ import { resolveColor, type OverlayFeature } from '../../Types/MapOverlayTypes'
 type RecolorFn = (data: Uint8ClampedArray, theme: TileTheme) => void
 
 const TILE_PX = 256
+const STREET_ZOOM = 17
 
 export function lngToWorldX(lng: number, z: number): number {
   return ((lng + 180) / 360) * Math.pow(2, z) * TILE_PX
@@ -81,19 +82,25 @@ async function resolveTileUrl(
   z: number,
   x: number,
   y: number,
-): Promise<{ url: string; revoke: boolean } | null> {
+): Promise<{ url: string; revoke: boolean; dz: number } | null> {
   for (const overlayId of overlayIds) {
     const cached = await getTileFromCache(overlayId, z, x, y, basemapId)
-    if (cached) return { url: URL.createObjectURL(cached), revoke: true }
+    if (cached) return { url: URL.createObjectURL(cached), revoke: true, dz: 0 }
   }
   if (source.getBlob) {
     const blob = await source.getBlob(z, x, y)
-    return blob ? { url: URL.createObjectURL(blob), revoke: true } : null
+    return blob ? { url: URL.createObjectURL(blob), revoke: true, dz: 0 } : null
   }
   try {
     const res = await fetch(source.url(z, x, y))
-    if (res.ok) return { url: URL.createObjectURL(await res.blob()), revoke: true }
+    if (res.ok) return { url: URL.createObjectURL(await res.blob()), revoke: true, dz: 0 }
   } catch {
+  }
+  for (let dz = 1; z - dz >= source.cacheZoomMin; dz++) {
+    for (const overlayId of overlayIds) {
+      const parent = await getTileFromCache(overlayId, z - dz, x >> dz, y >> dz, basemapId)
+      if (parent) return { url: URL.createObjectURL(parent), revoke: true, dz }
+    }
   }
   return null
 }
@@ -120,7 +127,10 @@ async function drawTile(
     scratch.height = TILE_PX
     const sctx = scratch.getContext('2d')
     if (!sctx) return
-    sctx.drawImage(img, 0, 0, TILE_PX, TILE_PX)
+    const parts = 2 ** resolved.dz
+    const sw = img.width / parts
+    const sh = img.height / parts
+    sctx.drawImage(img, (x % parts) * sw, (y % parts) * sh, sw, sh, 0, 0, TILE_PX, TILE_PX)
     if (source.category === 'street') {
       try {
         const data = sctx.getImageData(0, 0, TILE_PX, TILE_PX)
@@ -181,21 +191,19 @@ export async function renderConopMapSnapshot(
   const backingOverlayIds = overlayIds?.length ? overlayIds : overlayId ? [overlayId] : []
 
   const drawable = features.filter((f) => f.geometry && f.geometry.length > 0)
-  const rawBbox = computeOverlayBbox(drawable)
+  const rawBbox = computeOverlayBbox(drawable, 0)
   if (!rawBbox) return null
   const bbox = padBbox(rawBbox, padFrac)
 
   let effectiveBasemap = basemapId
-  let cacheZoomCap = 17
   for (const oid of backingOverlayIds) {
     const meta = await getTileMeta(oid)
     if (!meta) continue
     if (!effectiveBasemap && meta.sourceId) effectiveBasemap = meta.sourceId
-    if (typeof meta.zoomMax === 'number') cacheZoomCap = Math.min(cacheZoomCap, meta.zoomMax)
   }
 
   const source = getTileSource(effectiveBasemap)
-  const maxZoom = Math.min(source.maxZoom, cacheZoomCap)
+  const maxZoom = Math.min(source.maxZoom, STREET_ZOOM)
   const z = fitZoom(bbox, width, height, maxZoom, source.minZoom)
   const { recolorPixels } = await import('../../Components/MapOverlay/ThemedTileLayer')
 

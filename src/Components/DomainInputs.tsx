@@ -146,6 +146,9 @@ function CodePinInput({ slots, value, base, onChange, spread, label, placeholder
           />
         </div>
       </div>
+      {!focused && value.length > 0 && value.length < n && (
+        <span className={`block ${INSET} pb-2 text-[10pt] text-themeredred`}>Enter all {n} characters.</span>
+      )}
     </label>
   )
 }

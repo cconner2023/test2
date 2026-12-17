@@ -277,14 +277,16 @@ export const UserGuide: GuideChapter[] = [
                     { kind: 'sub', text: 'Work a gap' },
                     { kind: 'steps', items: [
                         'On the Training stop, tap a subject area. Rows read passed / total, or a percentage when you are scoped above one soldier.',
-                        'Tap a task for its roster, sorted NO GO first, then untested, then GO.',
-                        'Open a roster row\'s menu: Evaluate and Assign Task on a task, Evaluate and Schedule Training on an algorithm.',
+                        'Tap a task. Tap Personnel to pick a person. The list runs NO GO first, then untested, then GO. People who are not rated are not in the list.',
+                        'A menu opens for that person. Tap Evaluate Soldier or Schedule Training.',
+                        'To drill down to a related item, tap Prerequisite tasks or Algorithms.',
                         'Evaluate walks the Standards and Performance Steps, taking GO or NO GO on each, plus Supervisor notes.',
                         'Tap Submit evaluation.',
                     ] },
                     { kind: 'note', text: 'A task marked Not testable cannot be evaluated.' },
-                    { kind: 'note', text: 'Assign Task and Schedule Training write a calendar event and close the drawer. The event is titled after the task or the algorithm.' },
-                    { kind: 'note', text: ['The header ', { btn: 'more-horizontal' }, ' menu holds Reference, Export completions, Evaluate, Schedule Training, and Assign Task.'] },
+                    { kind: 'note', text: 'Schedule Training writes a calendar event and closes the drawer. The event is titled after the task or the algorithm.' },
+                    { kind: 'note', text: ['The header ', { btn: 'more-horizontal' }, ' menu holds Reference, Export completions, Evaluate Soldier, and Schedule Training.'] },
+                    { kind: 'note', text: 'Tap History at the bottom of the pane to see the records. The list follows your selection: the person, the task, the algorithm, the subject area, or the stop.' },
                     { kind: 'sub', text: 'Your own readiness' },
                     { kind: 'p', text: 'The Library stop carries your own readiness: your training and algorithms, read-only.' },
                 ],
@@ -470,7 +472,7 @@ export const UserGuide: GuideChapter[] = [
                 summary: 'Assemble a documentation note from the encounter.',
                 blocks: [
                     { kind: 'image', src: 'note-builder.png', srcMobile: 'note-builder-mobile.png', alt: 'Note builder', caption: 'Assembling a note.', side: 'left' },
-                    { kind: 'p', text: 'The algorithm path seeds the history, exam, and plan. You fill in the rest. Write Note holds the section cards; Full Note is the assembled result.' },
+                    { kind: 'p', text: 'The algorithm path seeds the history, exam, and plan. You fill in the rest. Each seeded item shows as a chip. If you go back and change an answer, the chips change and your own text stays. Write Note holds the section cards; Full Note is the assembled result.' },
                     { kind: 'steps', items: [
                         'Fill the section cards.',
                         ['Tap ', { btn: 'chevron-right' }, ' Next. If there is decision-making content, choose Include DM or Exclude DM.'],
@@ -576,7 +578,6 @@ export const UserGuide: GuideChapter[] = [
                         'Record vitals as timestamped entries. They build the trend over the length of care.',
                         'Tap Export Note & Barcode to hand the card off.',
                     ] },
-                    { kind: 'note', text: 'To tie a card to a point on the map, use a waypoint\'s "Link active casualty card".' },
                     { kind: 'note', text: 'The Heat Category calculator is in the knowledge base if you need WBGT guidance alongside a card.' },
                 ],
                 subsections: [
@@ -989,6 +990,8 @@ export const UserGuide: GuideChapter[] = [
                 blocks: [
                     { kind: 'image', src: 'map-overlay.png', srcMobile: 'map-overlay-mobile.png', alt: 'Map overlay', caption: 'A navigation overlay.', side: 'left' },
                     { kind: 'p', text: 'An overlay is one set of pins, routes, and areas. Open the map from Map Overlay in the side navigation (desktop: Ctrl+Alt+O).' },
+                    { kind: 'note', text: 'On a phone, tap Overlays at the lower left of the map to open the overlay list. On desktop the list is in the left rail.' },
+                    { kind: 'note', text: 'Tap Map type at the lower left to change the basemap or to turn 3D view on or off.' },
                     { kind: 'sub', text: 'Create an overlay' },
                     { kind: 'steps', items: [
                         ['Tap ', { btn: 'plus' }, ' (Add to map).'],
@@ -1022,7 +1025,7 @@ export const UserGuide: GuideChapter[] = [
                     { kind: 'image', src: 'map-coordinates.png', srcMobile: 'map-coordinates-mobile.png', alt: 'Coordinate readout and go-to card', caption: 'Coordinates and go-to.', side: 'right' },
                     { kind: 'sub', text: 'Set the formats' },
                     { kind: 'steps', items: [
-                        ['Open the header ', { btn: 'more-horizontal' }, ' (More actions) menu, then Settings. On a phone the item reads Overlays & settings.'],
+                        ['Open the header ', { btn: 'more-horizontal' }, ' (More actions) menu, then Settings.'],
                         'Coordinate display sets the readout format. The buttons read MGRS, UTM, and LL (lat / long).',
                         'Bearing reference sets north. The buttons read T (true), G (grid), and M (magnetic). Declination is handled for you.',
                         'MGRS grid draws a coordinate grid over the map.',
@@ -1186,7 +1189,7 @@ export const UserGuide: GuideChapter[] = [
                             { kind: 'p', text: 'This list is your hand receipt: the LINs you are signed for, and under each one the items that make it up. You build it yourself. There is no catalog to sync.' },
                             { kind: 'steps', items: [
                                 'Tap the Cluster Hand Receipt row. The pane is titled Authorized items, with All and Short tabs across the top.',
-                                'Tap Add authorized item.',
+                                'Tap the menu in the header, then Add authorized item.',
                                 'Pick the LIN. With none yet, choose "+ New LIN (top-level)" and give it a Set name and a LIN number. A LIN is a header, not a counted item.',
                                 'With a LIN picked, fill the component: Component role (Tourniquet, say), Product name (CAT), Material/NSN, and Authorized qty (BOM).',
                                 'Tap Save.',
@@ -1194,8 +1197,8 @@ export const UserGuide: GuideChapter[] = [
                             { kind: 'note', text: 'Those field names are the grey placeholder text inside each empty box. They disappear as you type.' },
                             { kind: 'note', text: 'On hand rolls up on its own from stock already in the book: anything filed under the same LIN with the same NSN. A component row reads on-hand / authorized; the LIN header carries a fill bar.' },
                             { kind: 'note', text: 'Choose "+ Custom item (wishlist)" for something you want stocked but are not signed for. It asks for a Desired qty (par) instead of an authorized quantity.' },
-                            { kind: 'note', text: 'A row\'s menu offers View, Edit, and Delete. Deleting a LIN moves its items to Unassigned and keeps them on hand.' },
-                            { kind: 'note', text: 'Import from CSV, at the top of the pane, seeds the whole hand receipt at once. The authorized column is headed Auth.' },
+                            { kind: 'note', text: 'A row\'s menu offers View, Edit, and Delete. Delete on a component takes it off the LIN and keeps its stock on hand. Deleting a LIN moves its items to Unassigned and keeps them on hand. Deleting an item from the map, the zones, or its own pane removes the item and does not change the LIN.' },
+                            { kind: 'note', text: 'Import CSV or hand receipt, in the header menu, seeds the whole hand receipt at once. The authorized column is headed Auth.' },
                         ],
                     },
                     {
@@ -1208,7 +1211,7 @@ export const UserGuide: GuideChapter[] = [
                                 'Open the Cluster Hand Receipt and tap the Short tab.',
                                 'Each group header is a LIN, now carrying the total gap instead of its fill bar. Each row under it is a short line, with its own gap on the right.',
                                 'Tap a row for its detail; the On hand section there lists the stock you do hold, and each entry taps through to the map.',
-                                'Tap the annex button in the header for the DA 2062 shortage annex.',
+                                'Tap the menu in the header, then DA 2062 shortage annex.',
                             ] },
                             { kind: 'list', items: [
                                 'A line is short when on-hand falls below authorized. An item with no authorized quantity is never short.',

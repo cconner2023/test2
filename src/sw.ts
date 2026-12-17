@@ -6,6 +6,7 @@ import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { createHandlerBoundToURL } from 'workbox-precaching';
+import { bumpAppBadge } from './lib/appBadge';
 
 declare let self: ServiceWorkerGlobalScope;
 declare const __BUILD_ID__: string;
@@ -123,7 +124,12 @@ self.addEventListener('push', (event) => {
           );
           return;
         }
-        return self.registration.showNotification(title, options);
+        const shown = self.registration.showNotification(title, options);
+        if (!url.includes('view=messages')) return shown;
+        const badged = bumpAppBadge()
+          .then(() => clients.forEach((c) => c.postMessage({ type: 'BADGE_SYNC' })))
+          .catch(() => { });
+        return Promise.all([shown, badged]).then(() => undefined);
       })
   );
 });

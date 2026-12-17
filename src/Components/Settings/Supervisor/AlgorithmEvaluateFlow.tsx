@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { EvaluationStep } from './EvaluationStep'
 import { listAlgorithmEvalUnits } from '../../../Utilities/algorithmCompetency'
 import type { StepResult } from '../../../Types/SupervisorTestTypes'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ListGroupLabel } from '@/Components/primitives/Section'
 
 interface AlgorithmEvaluateFlowProps {
@@ -22,7 +23,7 @@ export function AlgorithmEvaluateFlow({
 
   if (units.length === 0) {
     return (
-      <div className="px-4 py-12 text-center text-tertiary">
+      <div className={`${INSET} py-12 text-center text-tertiary`}>
         No evaluable components for {algorithmId}.
       </div>
     )
@@ -42,7 +43,7 @@ export function AlgorithmEvaluateFlow({
 
   return (
     <>
-      <div className="px-4 pt-4 pb-3 border-b border-tertiary/10">
+      <div className={`${INSET} pt-4 pb-3 border-b border-tertiary/10`}>
         <ListGroupLabel inset={false}>{unit.title}</ListGroupLabel>
         <div className="flex items-center gap-2 mt-1.5">
           <div className="flex-1 h-1.5 rounded-full bg-tertiary/10 overflow-hidden">

@@ -249,7 +249,7 @@ export function createRingEngine(host: HTMLElement, svg: SVGSVGElement, handlers
       const body = [line(track, DIM, LO, w)]
       if (s.v > 0.002) body.push(valueArc(arc(d.cx, d.cy, d.r, s.a0, s.a0 + (s.a1 - s.a0) * s.v, 48), on ? SEL : INK, w))
       if (hit) body.push(hitArc(track))
-      if (active && !lift) body.push(...s.ticks.map(t => tickMark(d.cx, d.cy, d.r, t, d.r * TICK)))
+      if (active && on && !lift) body.push(...s.ticks.map(t => tickMark(d.cx, d.cy, d.r, t, d.r * TICK)))
       bodies.push(mover(`b:${s.key}`, -lift, own && !on ? 0.45 : 1, body.join(''), hit ? ` data-ring="${esc(s.key)}"` : ''))
       if (!active) continue
       labels.push(mover(`l:${s.key}`, -lift, 1,
@@ -275,7 +275,7 @@ export function createRingEngine(host: HTMLElement, svg: SVGSVGElement, handlers
       if (lift) ghosts.push(ghost(d.key, track, FEET.map(a => on2(d.cx, d.cy, d.r, a)), lift))
       const body = [`<path d="${track}Z" style="fill:${PLATE_FILL};${sk(DIM, LO)}" stroke-width="${f2(w)}"/>`]
       if (d.v > 0.002) body.push(valueArc(arc(d.cx, d.cy, d.r, DIAL_START, DIAL_START + TAU * d.v, 40), on ? SEL : INK, w, ' stroke-linecap="round"'))
-      if (active && !lift) body.push(...ticks.map(t => tickMark(d.cx, d.cy, d.r, t, d.r * KID_TICK)))
+      if (active && on && !lift) body.push(...ticks.map(t => tickMark(d.cx, d.cy, d.r, t, d.r * KID_TICK)))
       const ring = active ? ` data-ring="${esc(d.key)}"` : ''
       bodies.push(mover(`b:${d.key}`, -lift, own && !on ? 0.5 : 1, body.join(''), ring))
       if (!active) continue

@@ -198,7 +198,20 @@ export default defineConfig({
             label: 'ADTMC Mobile'
           }
         ],
-        shortcuts: []
+        shortcuts: [
+          {
+            name: 'Messages',
+            short_name: 'Messages',
+            url: '/test2/?view=messages',
+            icons: [{ src: '/test2/icon-192.png', sizes: '192x192', type: 'image/png' }]
+          },
+          {
+            name: 'Tracking Board',
+            short_name: 'Tracking',
+            url: '/test2/?view=tracking',
+            icons: [{ src: '/test2/icon-192.png', sizes: '192x192', type: 'image/png' }]
+          }
+        ]
       } as Partial<ManifestOptions> & { gcm_sender_id: string },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mp3,pdf}'],

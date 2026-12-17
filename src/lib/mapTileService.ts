@@ -102,6 +102,7 @@ function latToTileY(lat: number, zoom: number): number {
 
 export function computeOverlayBbox(
   features: Array<{ geometry: [number, number][] }>,
+  bufferDeg: number = BUFFER_DEG,
 ): [number, number, number, number] | null {
   let minLat = Infinity, maxLat = -Infinity
   let minLng = Infinity, maxLng = -Infinity
@@ -120,10 +121,10 @@ export function computeOverlayBbox(
   if (!hasPoints) return null
 
   return [
-    Math.max(-180, minLng - BUFFER_DEG),
-    Math.max(-90,  minLat - BUFFER_DEG),
-    Math.min(180,  maxLng + BUFFER_DEG),
-    Math.min(90,   maxLat + BUFFER_DEG),
+    Math.max(-180, minLng - bufferDeg),
+    Math.max(-90,  minLat - bufferDeg),
+    Math.min(180,  maxLng + bufferDeg),
+    Math.min(90,   maxLat + bufferDeg),
   ]
 }
 

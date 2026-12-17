@@ -119,7 +119,6 @@ function lngLat(geometry: [number, number][]): [number, number][] {
   return geometry.map(([lat, lng]) => [lng, lat]);
 }
 
-export const HOT_ZONE_COLOR = 'var(--color-themeredred)';
 const VERTEX_BG = 'rgba(10,20,30,0.9)';
 
 function tileImage(cssSize: number, draw: (ctx: CanvasRenderingContext2D, px: number) => void): ImageData | null {
@@ -133,10 +132,12 @@ function tileImage(cssSize: number, draw: (ctx: CanvasRenderingContext2D, px: nu
   return ctx.getImageData(0, 0, px, px);
 }
 
-function ensureZoneImages(map: MapLibreMap): void {
-  if (!map.hasImage('zone-hatch')) {
+const hatchId = (color: string) => `zone-hatch:${color}`;
+
+function ensureHatchImage(map: MapLibreMap, color: string): void {
+  if (!map.hasImage(hatchId(color))) {
     const img = tileImage(8, (ctx, px) => {
-      ctx.strokeStyle = glColor(HOT_ZONE_COLOR);
+      ctx.strokeStyle = color;
       ctx.globalAlpha = 0.35;
       ctx.lineWidth = 2.4;
       for (const k of [-px, 0, px]) {
@@ -146,8 +147,11 @@ function ensureZoneImages(map: MapLibreMap): void {
         ctx.stroke();
       }
     });
-    if (img) map.addImage('zone-hatch', img, { pixelRatio: 2 });
+    if (img) map.addImage(hatchId(color), img, { pixelRatio: 2 });
   }
+}
+
+function ensureZoneImages(map: MapLibreMap): void {
   if (!map.hasImage('zone-vertex')) {
     const img = tileImage(8, (ctx, px) => {
       ctx.fillStyle = '#fff';
@@ -169,12 +173,11 @@ export function featureCollections(features: OverlayFeature[], selectedId?: stri
     if (f.type === 'area' && f.geometry.length >= 3) {
       const ring = lngLat(f.geometry);
       ring.push(ring[0]);
-      const hot = f.style?.color === HOT_ZONE_COLOR;
       const dim = hasSelection && !selected ? 0.5 : 1;
-      const lineOpacity = (selected ? 0.95 : hot ? 0.7 : 0.5) * dim * opacity;
+      const lineOpacity = (selected ? 0.95 : 0.5) * dim * opacity;
       areas.features.push({
         type: 'Feature',
-        properties: { id: f.id, color, opacity: lineOpacity, dim, weight: selected ? 1.8 : 1.1, dashed: !!f.style?.dash, selected, hot },
+        properties: { id: f.id, color, opacity: lineOpacity, dim, weight: selected ? 1.8 : 1.1, dashed: !!f.style?.dash, selected, hatch: hatchId(color) },
         geometry: { type: 'Polygon', coordinates: [ring] },
       });
     } else if (f.type === 'route' && f.geometry.length >= 2) {
@@ -203,14 +206,13 @@ export function addOverlayLayers(map: MapLibreMap, prefix: string, opts: { readO
     paint: {
       'fill-color': ['get', 'color'],
       'fill-opacity': opts.readOnly
-        ? ['case', ['get', 'hot'], 0, 0.02]
-        : ['*', ['get', 'dim'], ['case', ['get', 'hot'], 0, ['get', 'selected'], 0.12, 0.035]],
+        ? 0.02
+        : ['*', ['get', 'dim'], ['case', ['get', 'selected'], 0.12, 0.035]],
     },
   });
   map.addLayer({
     id: `${prefix}-area-hatch`, type: 'fill', source: `${prefix}-areas`,
-    filter: ['==', ['get', 'hot'], true],
-    paint: { 'fill-pattern': 'zone-hatch', 'fill-opacity': ['*', ['get', 'dim'], op] },
+    paint: { 'fill-pattern': ['get', 'hatch'], 'fill-opacity': ['*', ['get', 'dim'], op] },
   });
   map.addLayer({
     id: `${prefix}-area-glow`, type: 'line', source: `${prefix}-areas`,
@@ -275,6 +277,7 @@ export function addOverlayLayers(map: MapLibreMap, prefix: string, opts: { readO
 
 export function setOverlayData(map: MapLibreMap, prefix: string, features: OverlayFeature[], selectedId?: string | null): void {
   const { areas, routes, vertices } = featureCollections(features, selectedId);
+  for (const a of areas.features) ensureHatchImage(map, a.properties.color as string);
   (map.getSource(`${prefix}-areas`) as GeoJSONSource | undefined)?.setData(areas as never);
   (map.getSource(`${prefix}-routes`) as GeoJSONSource | undefined)?.setData(routes as never);
   (map.getSource(`${prefix}-vertices`) as GeoJSONSource | undefined)?.setData(vertices as never);

@@ -3,8 +3,10 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 
 
 function bandIndent(depth: number): string {
-  return `${16 + depth * 16}px`
+  return `${14 + depth * 16}px`
 }
+
+const BAND_LABEL_OFFSET = 30
 
 interface PersonnelRowProps {
   name: string
@@ -12,20 +14,22 @@ interface PersonnelRowProps {
   selected?: boolean
   onClick?: () => void
   trailing?: ReactNode
+  bandDepth?: number
 }
 
-export function PersonnelRow({ name, sub, selected, onClick, trailing }: PersonnelRowProps) {
+export function PersonnelRow({ name, sub, selected, onClick, trailing, bandDepth }: PersonnelRowProps) {
   return (
     <button
       type="button"
       disabled={!onClick}
       onClick={onClick}
-      className={`w-full flex items-center gap-3 py-2.5 px-4 text-left border-l-2 transition-colors
+      className={`w-full flex items-center gap-3 py-2.5 pl-3.5 pr-4 text-left border-l-2 transition-colors
         disabled:cursor-default enabled:active:scale-[0.99] ${
         selected
           ? 'border-l-themeblue3 bg-themeblue3/8'
           : 'border-l-transparent enabled:hover:bg-secondary/5'
       }`}
+      style={bandDepth != null ? { paddingLeft: `calc(${bandIndent(bandDepth)} + ${BAND_LABEL_OFFSET}px)` } : undefined}
     >
       <div className="flex-1 min-w-0">
         <p className="text-[10pt] text-secondary truncate">{name}</p>

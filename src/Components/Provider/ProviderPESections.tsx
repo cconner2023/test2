@@ -26,6 +26,8 @@ import {
 import type { MasterPEBlock, PEBlock, Laterality } from '../../Data/PhysicalExamData';
 import type { PEState, PEItemState } from '../../Types/PETypes';
 import { beginPointerDrag } from '@/Utilities/GestureUtils';
+import { peItemStatus } from '../../Utilities/noteSeed';
+import { SEED_CHIP_CLASS } from '../MarkedText';
 
 export function defaultItemState(): PEItemState {
   return { status: 'not-examined', selectedNormals: [], selectedAbnormals: [], specifyDetails: {}, findings: '' };
@@ -43,11 +45,6 @@ function toViewBlock(block: MasterPEBlock): PEBlock {
   return { key: block.key, label: block.label, findings: block.findings.map(({ key, normal, abnormals }) => ({ key, normal, abnormals })), ...(block.lateral && { lateral: true as const }) };
 }
 
-function recomputeStatus(selectedNormals: string[], selectedAbnormals: string[], findings: string): PEItemState['status'] {
-  const hasAbnormal = selectedAbnormals.length > 0 || findings.trim().length > 0;
-  return hasAbnormal ? 'abnormal' : selectedNormals.length > 0 ? 'normal' : 'not-examined';
-}
-
 function toggleNormal(state: PEItemState, block: PEBlock, findingKey: string): PEItemState {
   const wasSelected = state.selectedNormals.includes(findingKey);
   const selectedNormals = wasSelected
@@ -61,7 +58,7 @@ function toggleNormal(state: PEItemState, block: PEBlock, findingKey: string): P
       selectedAbnormals = selectedAbnormals.filter(k => !abnKeys.has(k));
     }
   }
-  return { ...state, selectedNormals, selectedAbnormals, status: recomputeStatus(selectedNormals, selectedAbnormals, state.findings) };
+  return { ...state, selectedNormals, selectedAbnormals, status: peItemStatus(selectedNormals, selectedAbnormals, state.findings) };
 }
 
 function toggleAbnormal(state: PEItemState, block: PEBlock, abnormalKey: string): PEItemState {
@@ -74,7 +71,7 @@ function toggleAbnormal(state: PEItemState, block: PEBlock, abnormalKey: string)
     const finding = block.findings.find(f => f.abnormals.some(a => a.key === abnormalKey));
     if (finding?.normal) selectedNormals = selectedNormals.filter(k => k !== finding.key);
   }
-  return { ...state, selectedNormals, selectedAbnormals, status: recomputeStatus(selectedNormals, selectedAbnormals, state.findings) };
+  return { ...state, selectedNormals, selectedAbnormals, status: peItemStatus(selectedNormals, selectedAbnormals, state.findings) };
 }
 
 function setLaterality(state: PEItemState, lat: Laterality): PEItemState {
@@ -82,23 +79,26 @@ function setLaterality(state: PEItemState, lat: Laterality): PEItemState {
 }
 
 function setFindings(state: PEItemState, findings: string): PEItemState {
-  return { ...state, findings, status: recomputeStatus(state.selectedNormals, state.selectedAbnormals, findings) };
+  return { ...state, findings, status: peItemStatus(state.selectedNormals, state.selectedAbnormals, findings) };
 }
 
 function setSpecify(state: PEItemState, abnormalKey: string, value: string): PEItemState {
   return { ...state, specifyDetails: { ...(state.specifyDetails ?? {}), [abnormalKey]: value } };
 }
 
-function summarize(block: PEBlock, state: PEItemState): { normals: string[]; abnormals: string[] } {
-  const normals: string[] = [];
-  const abnormals: string[] = [];
+interface SummaryItem { text: string; seeded: boolean }
+
+function summarize(block: PEBlock, state: PEItemState, seeded: string[] = []): { normals: SummaryItem[]; abnormals: SummaryItem[] } {
+  const normals: SummaryItem[] = [];
+  const abnormals: SummaryItem[] = [];
   for (const finding of block.findings) {
-    if (finding.normal && state.selectedNormals.includes(finding.key)) normals.push(finding.normal);
+    const linked = seeded.includes(finding.key);
+    if (finding.normal && state.selectedNormals.includes(finding.key)) normals.push({ text: finding.normal, seeded: linked });
     for (const abn of finding.abnormals) {
-      if (state.selectedAbnormals.includes(abn.key)) abnormals.push(applySpecify(abn.label, state.specifyDetails?.[abn.key]));
+      if (state.selectedAbnormals.includes(abn.key)) abnormals.push({ text: applySpecify(abn.label, state.specifyDetails?.[abn.key]), seeded: linked });
     }
   }
-  if (state.findings.trim()) abnormals.push(state.findings.trim());
+  if (state.findings.trim()) abnormals.push({ text: state.findings.trim(), seeded: false });
   return { normals, abnormals };
 }
 
@@ -138,16 +138,30 @@ function usePESystemPicker(selectedBlockKeys: string[], onToggleSystem: (key: st
   return useMemo(() => peSystemPickerSpec(selectedBlockKeys, onToggleSystem), [selectedBlockKeys, onToggleSystem]);
 }
 
-function PEDetailRow({ block, state, index, isDragging, dragOffset, onDragStart, onTap }: {
+function SummaryList({ items }: { items: SummaryItem[] }) {
+  return (
+    <>
+      {items.map((item, i) => (
+        <span key={i}>
+          {i > 0 && ', '}
+          <span className={item.seeded ? SEED_CHIP_CLASS : undefined}>{item.text}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+function PEDetailRow({ block, state, seeded, index, isDragging, dragOffset, onDragStart, onTap }: {
   block: PEBlock;
   state: PEItemState;
+  seeded?: string[];
   index: number;
   isDragging: boolean;
   dragOffset: number;
   onDragStart: (index: number, e: React.PointerEvent) => void;
   onTap: (blockKey: string) => void;
 }) {
-  const { normals, abnormals } = summarize(block, state);
+  const { normals, abnormals } = summarize(block, state, seeded);
   const hasSummary = state.status !== 'not-examined' && (normals.length > 0 || abnormals.length > 0);
   return (
     <div
@@ -172,9 +186,9 @@ function PEDetailRow({ block, state, index, isDragging, dragOffset, onDragStart,
             <p className="text-sm font-medium text-primary truncate">{lateralLabel(block.label, block.lateral ? state.laterality : undefined)}</p>
             {hasSummary && (
               <p className="text-[9pt] mt-0.5 whitespace-normal break-words">
-                {normals.length > 0 && <span className="text-tertiary">{normals.join(', ')}</span>}
+                {normals.length > 0 && <span className="text-tertiary"><SummaryList items={normals} /></span>}
                 {normals.length > 0 && abnormals.length > 0 && <span className="text-tertiary"> · </span>}
-                {abnormals.length > 0 && <span className="text-primary font-medium">{abnormals.join(', ')}</span>}
+                {abnormals.length > 0 && <span className="text-primary font-medium"><SummaryList items={abnormals} /></span>}
               </p>
             )}
           </>
@@ -184,9 +198,10 @@ function PEDetailRow({ block, state, index, isDragging, dragOffset, onDragStart,
   );
 }
 
-function PEDetailList({ blocks, items, onTap, onReorder }: {
+function PEDetailList({ blocks, items, seeded, onTap, onReorder }: {
   blocks: MasterPEBlock[];
   items: Record<string, PEItemState>;
+  seeded?: Record<string, string[]>;
   onTap: (blockKey: string) => void;
   onReorder: (keys: string[]) => void;
 }) {
@@ -237,6 +252,7 @@ function PEDetailList({ blocks, items, onTap, onReorder }: {
           key={block.key}
           block={toViewBlock(block)}
           state={items[block.key] ?? defaultItemState()}
+          seeded={seeded?.[block.key]}
           index={i}
           isDragging={dragIndex === i}
           dragOffset={dragIndex === i ? dragOffset : 0}
@@ -268,6 +284,7 @@ function summarizeVitals(vitals: Record<string, string>): string {
 interface PEBodyProps {
   selectedBlockKeys: string[];
   items: Record<string, PEItemState>;
+  seeded?: Record<string, string[]>;
   vitals?: Record<string, string>;
   onToggleSystem: (key: string) => void;
   onOpenBlock: (blockKey: string) => void;
@@ -312,7 +329,7 @@ export function PECenter(body: PEBodyProps) {
   );
 }
 
-export function PEBody({ selectedBlockKeys, items, vitals = {}, onToggleSystem, onOpenBlock, onOpenVitals, onReorder, additional = '', onOpenFreeText }: PEBodyProps) {
+export function PEBody({ selectedBlockKeys, items, seeded, vitals = {}, onToggleSystem, onOpenBlock, onOpenVitals, onReorder, additional = '', onOpenFreeText }: PEBodyProps) {
   const blocks = getBlocksForTemplate(selectedBlockKeys);
   const vitalsSummary = summarizeVitals(vitals);
   const [pickerRect, setPickerRect] = useState<DOMRect | null>(null);
@@ -336,7 +353,7 @@ export function PEBody({ selectedBlockKeys, items, vitals = {}, onToggleSystem, 
       />
       )}
       {blocks.length > 0 && (
-        <PEDetailList blocks={blocks} items={items} onTap={onOpenBlock} onReorder={onReorder} />
+        <PEDetailList blocks={blocks} items={items} seeded={seeded} onTap={onOpenBlock} onReorder={onReorder} />
       )}
       {onOpenFreeText && additional.trim() ? (
         <ListItemRow

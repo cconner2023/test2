@@ -54,11 +54,12 @@ export function TrainingSubordinateNode({
         <SkeletonRows count={2} variant="text" divided={false} />
       )}
       {expanded && members !== null && rows.length === 0 && (
-        <p className="text-[9pt] text-tertiary py-2 px-4">No members assigned.</p>
+        <p className="text-[9pt] text-tertiary py-2 pl-[62px] pr-4">No members assigned.</p>
       )}
       {expanded && rows.map((m) => (
         <PersonnelRow
           key={m.id}
+          bandDepth={1}
           name={clinicMemberName(m)}
           sub={m.credential}
           selected={selection.type === 'child-soldier' && selection.soldier.id === m.id}

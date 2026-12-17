@@ -8,6 +8,8 @@ import {
   migrateOldSubscription,
   type SubscriptionInfo,
 } from '../lib/pushNotificationService'
+import { setAppBadgeCount } from '../lib/appBadge'
+import { useMessagingStore, selectTotalUnread } from './useMessagingStore'
 import { useNavigationStore } from './useNavigationStore'
 import { invalidate } from './useInvalidationStore'
 
@@ -91,6 +93,44 @@ export const usePushStore = create<PushState>()((set, get) => ({
   },
 }))
 
+export function openPushView(view: string | null): void {
+  const nav = useNavigationStore.getState()
+  if (view === 'messages') nav.setShowMessagesDrawer(true)
+  else if (view === 'admin') {
+    invalidate('requests')
+    nav.setShowAdminDrawer(true)
+  }
+  else if (view === 'clinicNotes') nav.setShowProviderDrawer(true)
+  else if (view === 'calendar') nav.setShowCalendarDrawer(true)
+  else if (view === 'tracking') nav.setShowTrackingBoardDrawer(true)
+  else if (view === 'oncall' || view === 'voicemail') nav.setShowMessagesDrawer(true)
+}
+
+function syncBadge(): void {
+  const state = useMessagingStore.getState()
+  if (state.hydrated) void setAppBadgeCount(selectTotalUnread(state))
+}
+
+function startBadgeSync(): void {
+  syncBadge()
+  useMessagingStore.subscribe((state, prev) => {
+    if (!state.hydrated) {
+      if (prev.hydrated) void setAppBadgeCount(0)
+      return
+    }
+    if (
+      state.hydrated === prev.hydrated &&
+      state.unreadCounts === prev.unreadCounts &&
+      state.systemGroupIds === prev.systemGroupIds
+    ) return
+    const total = selectTotalUnread(state)
+    if (!prev.hydrated || total !== selectTotalUnread(prev)) void setAppBadgeCount(total)
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncBadge()
+  })
+}
+
 let pushRoutingStarted = false
 
 export function initPushRouting(): void {
@@ -110,24 +150,16 @@ export function initPushRouting(): void {
     } else if (event.data?.type === 'NOTIFICATION_CLICK') {
       const url = event.data.url as string | undefined
       if (url?.includes('view=')) {
-        const params = new URLSearchParams(url.split('?')[1] || '')
-        const view = params.get('view')
-        const nav = useNavigationStore.getState()
-        if (view === 'messages') nav.setShowMessagesDrawer(true)
-        else if (view === 'admin') {
-          invalidate('requests')
-          nav.setShowAdminDrawer(true)
-        }
-        else if (view === 'clinicNotes') nav.setShowProviderDrawer(true)
-        else if (view === 'calendar') nav.setShowCalendarDrawer(true)
-        else if (view === 'tracking') nav.setShowTrackingBoardDrawer(true)
-        else if (view === 'oncall' || view === 'voicemail') nav.setShowMessagesDrawer(true)
+        openPushView(new URLSearchParams(url.split('?')[1] || '').get('view'))
       } else {
         useNavigationStore.getState().setShowMessagesDrawer(true)
       }
+    } else if (event.data?.type === 'BADGE_SYNC') {
+      syncBadge()
     }
   }
   navigator.serviceWorker?.addEventListener('message', handler)
+  startBadgeSync()
 
   const store = usePushStore.getState()
   const supported = isPushSupported()

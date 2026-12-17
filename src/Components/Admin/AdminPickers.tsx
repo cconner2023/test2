@@ -1,58 +1,34 @@
 import { useMemo } from 'react'
 import { PickerInput } from '@/Components/primitives/FormInputs'
 import type { AdminClinic, AdminLocation } from '../../lib/adminService'
+import { descendantIds } from '../../lib/adminModel'
 import { LocationBreadcrumb } from './LocationBreadcrumb'
-
-
-function UicChip({ uic }: { uic: string }) {
-  return (
-    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9pt] font-medium border bg-themeyellow/10 text-themeyellow border-themeyellow/30">
-      {uic}
-    </span>
-  )
-}
 
 
 export const ClinicPickerInput = ({
   value,
   onChange,
   allClinics,
-  placeholder = 'Select clinic...',
-  label,
-  excludeId,
+  placeholder = 'Select cluster',
+  excludeIds,
 }: {
   value: string
   onChange: (id: string) => void
   allClinics: AdminClinic[]
   placeholder?: string
-  label?: string
-  excludeId?: string
+  excludeIds?: readonly string[]
 }) => {
   const options = useMemo(() => allClinics
-    .filter(c => c.id !== excludeId)
+    .filter(c => !excludeIds?.includes(c.id))
     .map(c => ({
       value: c.id,
       label: c.name,
-      hint: c.uics.length > 0 ? c.uics.join(' · ') : undefined,
+      sublabel: c.uics.join(' · ') || undefined,
       keywords: c.uics.join(' '),
-      sublabel: c.uics.length > 0
-        ? <span className="flex flex-wrap gap-1">{c.uics.map(uic => <UicChip key={uic} uic={uic} />)}</span>
-        : undefined,
-    })), [allClinics, excludeId])
+    })), [allClinics, excludeIds])
 
-  return (
-    <PickerInput
-      pane
-      searchable
-      value={value}
-      onChange={onChange}
-      options={options}
-      placeholder={placeholder}
-      label={label}
-    />
-  )
+  return <PickerInput searchable value={value} onChange={onChange} options={options} placeholder={placeholder} />
 }
-
 
 export const LocationPickerInput = ({
   value,
@@ -60,7 +36,6 @@ export const LocationPickerInput = ({
   allLocations,
   placeholder = 'Select location...',
   label,
-  excludeId,
   excludeDescendantsOf,
 }: {
   value: string | null
@@ -68,26 +43,11 @@ export const LocationPickerInput = ({
   allLocations: AdminLocation[]
   placeholder?: string
   label?: string
-  excludeId?: string | null
   excludeDescendantsOf?: string | null
 }) => {
-  const blockedIds = useMemo(() => {
-    const blocked = new Set<string>()
-    if (excludeId) blocked.add(excludeId)
-    if (!excludeDescendantsOf) return blocked
-    blocked.add(excludeDescendantsOf)
-    let added = true
-    while (added) {
-      added = false
-      for (const l of allLocations) {
-        if (l.parent_id && blocked.has(l.parent_id) && !blocked.has(l.id)) {
-          blocked.add(l.id)
-          added = true
-        }
-      }
-    }
-    return blocked
-  }, [allLocations, excludeId, excludeDescendantsOf])
+  const blockedIds = useMemo(() => excludeDescendantsOf
+    ? descendantIds(allLocations, excludeDescendantsOf, l => l.parent_id)
+    : new Set<string>(), [allLocations, excludeDescendantsOf])
 
   const options = useMemo(() => allLocations
     .filter(l => !blockedIds.has(l.id))

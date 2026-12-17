@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { weekAxisLabel, type TrainingActivityWeek } from './supervisorHelpers'
 
 type Series = 'evaluated' | 'ran'
@@ -40,7 +41,7 @@ export function TrainingTimeline({
   if (max === 0) return null
 
   return (
-    <div className={bare ? 'px-3 py-3' : 'px-4 py-3'}>
+    <div className={`${INSET} py-3`}>
       <div className="flex items-end gap-1" style={{ height }}>
         {weeks.map((w) => {
           const total = totalOf(w)

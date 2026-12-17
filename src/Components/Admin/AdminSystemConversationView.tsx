@@ -1,9 +1,10 @@
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { HeaderPill } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
+import { useConfirmAction } from '../../Hooks/useConfirmAction'
+import { fail, succeed } from '../../lib/result'
 import { ChatDetailView, type ParticipantStatus } from '../ChatDetailView'
 import { UserAvatar } from '../Settings/UserAvatar'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
@@ -82,26 +83,28 @@ export function AdminSystemConversationView({ peerId, onBack, onHeaderActions, o
     )
   }, [peerProfile])
 
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const handleDelete = useCallback(async () => {
-    if (!ctx) return
-    setDeleting(true)
-    const ids = filteredMessages.map(m => m.id)
-    if (ids.length > 0) await ctx.deleteMessages(peerId, ids)
-    setDeleting(false)
-    setConfirmDelete(false)
-    onDeleted?.()
-  }, [ctx, filteredMessages, peerId, onDeleted])
+  const { request: requestDelete, dialog: deleteDialog } = useConfirmAction<string[]>({
+    title: () => 'Delete this system thread?',
+    subtitle: 'Removes the thread from both sides. Permanent.',
+    confirmLabel: 'Delete',
+    run: async ids => {
+      if (!ctx) return fail('Messaging is not ready.')
+      if (ids.length > 0) await ctx.deleteMessages(peerId, ids)
+      return succeed()
+    },
+    onDone: onDeleted,
+  })
+  const messageIdsRef = useRef<string[]>([])
+  messageIdsRef.current = filteredMessages.map(m => m.id)
 
   useEffect(() => {
     onHeaderActions?.(ctx ? (
       <HeaderPill>
-        <OverlayHeaderMenu items={[{ key: 'delete', label: 'Delete thread', icon: Trash2, destructive: true, onAction: () => setConfirmDelete(true) }]} />
+        <OverlayHeaderMenu items={[{ key: 'delete', label: 'Delete thread', icon: Trash2, destructive: true, onAction: () => requestDelete(messageIdsRef.current) }]} />
       </HeaderPill>
     ) : null)
     return () => onHeaderActions?.(null)
-  }, [ctx, onHeaderActions])
+  }, [ctx, requestDelete, onHeaderActions])
 
   return (
     <>
@@ -128,16 +131,7 @@ export function AdminSystemConversationView({ peerId, onBack, onHeaderActions, o
       mobileHeader={null}
       desktopHeader={null}
     />
-    <ConfirmDialog
-      visible={confirmDelete}
-      title="Delete this system thread?"
-      subtitle="Removes the thread from both sides. Permanent."
-      confirmLabel="Delete"
-      variant="danger"
-      processing={deleting}
-      onConfirm={handleDelete}
-      onCancel={() => setConfirmDelete(false)}
-    />
+    {deleteDialog}
     </>
   )
 }

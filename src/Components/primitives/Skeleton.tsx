@@ -76,7 +76,7 @@ export function SkeletonSections({
     <div className={`space-y-4 ${className}`} aria-hidden="true">
       {sections.map((n, s) => (
         <div key={s}>
-          <Skeleton className="h-2.5 w-20 mx-4 mb-1 rounded-full" />
+          <Skeleton className="h-2.5 w-20 ml-(--inset-l) mb-1 rounded-full" />
           <div className="divide-y divide-tertiary/8">
             {Array.from({ length: n }).map((_, i) => (
               <SkeletonRow key={i} variant={variant} index={i + s} />

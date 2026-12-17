@@ -22,7 +22,7 @@ const WORLD = 1e-9
 function mercatorY(lat: number): number {
   const clamped = Math.max(-85, Math.min(85, lat))
   const rad = (clamped * Math.PI) / 180
-  return Math.log(Math.tan(Math.PI / 4 + rad / 2))
+  return (Math.log(Math.tan(Math.PI / 4 + rad / 2)) * 180) / Math.PI
 }
 
 export function OverlaySnapshot({
@@ -46,7 +46,7 @@ export function OverlaySnapshot({
   )
 
   const scene = useMemo(() => {
-    const bbox = computeOverlayBbox(feats)
+    const bbox = computeOverlayBbox(feats, 0)
     if (!bbox) return null
     const [minLng, minLat, maxLng, maxLat] = bbox
 
@@ -61,8 +61,8 @@ export function OverlaySnapshot({
     const usableW = Math.max(1, width - pad * 2)
     const usableH = Math.max(1, height - pad * 2)
     const scale = Math.min(usableW / xRange, usableH / yRange)
-    const drawnW = xRange * scale
-    const drawnH = yRange * scale
+    const drawnW = (xMax - xMin) * scale
+    const drawnH = (yMax - yMin) * scale
     const offX = pad + (usableW - drawnW) / 2
     const offY = pad + (usableH - drawnH) / 2
 

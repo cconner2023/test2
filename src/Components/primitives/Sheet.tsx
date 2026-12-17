@@ -8,6 +8,7 @@ import { useLoadingMorph } from '@/Components/primitives/useLoadingMorph';
 import { DRAWER_TIMING } from '@/Utilities/constants';
 import { Z, OverlayStackContext, DrawerTravelContext, STACK_BUMP, SHEET_FLOAT, SURFACE } from '@/Components/primitives/BaseOverlay';
 import { PaneHeader } from '@/Components/primitives/PaneHeader';
+import { CardWatermark } from '@/Components/primitives/CardWatermark';
 import { Scrim } from '@/Components/primitives/Scrim';
 import { insetScope } from '@/Components/primitives/rowDensity';
 import { useKeyboardViewport } from '@/Hooks/useKeyboardViewport';
@@ -32,6 +33,7 @@ interface SheetProps {
     rightContent?: ReactNode;
     actions?: ReactNode;
     footer?: ReactNode;
+    watermark?: ReactNode;
 
     backdrop?: SheetBackdrop;
 
@@ -57,6 +59,7 @@ export function Sheet({
     rightContent,
     actions,
     footer,
+    watermark,
     backdrop = 'dismiss',
     draggable = true,
     zIndex = Z.SHEET,
@@ -307,6 +310,7 @@ export function Sheet({
             {children}
         </div>
     );
+    const mark = watermark ? <CardWatermark>{watermark}</CardWatermark> : null;
     const fitFooter = footer ? <div className="shrink-0">{footer}</div> : null;
 
     return createPortal(
@@ -346,9 +350,10 @@ export function Sheet({
                     >
                         <animated.div
                             ref={morphContentRef}
-                            className={`flex flex-col ${scope}`}
+                            className={`${watermark ? 'relative isolate' : ''} flex flex-col ${scope}`}
                             style={{ opacity: contentFade.opacity, maxHeight: heightCap }}
                         >
+                            {mark}
                             {fitChrome}
                             {fitBody}
                             {fitFooter}
@@ -368,7 +373,7 @@ export function Sheet({
             ) : (
                 <div
                     ref={cardRef}
-                    className={`fixed ${cardSkin} ${scope} text-primary flex flex-col overflow-hidden pointer-events-auto ${
+                    className={`fixed ${watermark ? 'isolate' : ''} ${cardSkin} ${scope} text-primary flex flex-col overflow-hidden pointer-events-auto ${
                         holdTransition ? '' : 'transition-[transform,height,bottom,max-height] duration-300 ease-out'
                     }`}
                     style={{
@@ -387,6 +392,7 @@ export function Sheet({
                     aria-modal="true"
                     aria-label={title}
                 >
+                    {mark}
                     {fitChrome}
                     {fitBody}
                     {fitFooter}

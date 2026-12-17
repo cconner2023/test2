@@ -1,9 +1,13 @@
 
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { KeyRound, LogOut, Mail, MessageSquare, Eye, Pencil, Trash2, Check } from 'lucide-react'
-import { forceLogoutUser } from '../../lib/adminService'
+import { KeyRound, LogOut, Mail, MessageSquare, Pencil, Trash2, Check } from 'lucide-react'
+import { deleteUser, forceLogoutUser } from '../../lib/adminService'
 import type { AdminUser } from '../../lib/adminService'
+import { adminUserName } from '../../lib/adminModel'
 import { buildMailtoHref } from '../../lib/mailto'
+import { invalidate } from '../../stores/useInvalidationStore'
+import { useAuthStore } from '../../stores/useAuthStore'
+import { useConfirmAction } from '../../Hooks/useConfirmAction'
 import { useResetPasswordFlow } from '../../Hooks/useResetPasswordFlow'
 import { useMessagesContext } from '../../Hooks/MessagesContext'
 import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -16,21 +20,27 @@ import { INSET } from '@/Components/primitives/rowDensity'
 import { ResetPasswordForm } from './ResetPasswordForm'
 import { UI_TIMING } from '../../Utilities/constants'
 
-const userName = (u: AdminUser | null): string =>
-  u ? ([u.first_name, u.last_name].filter(Boolean).join(' ') || u.email || 'user') : 'user'
-
 interface UseUserActionsArgs {
-  currentUserId: string | null
   onOpenConversation?: (userId: string) => void
+  onDeleted?: (userId: string) => void
 }
 
 interface BuildOpts {
-  onView?: (user: AdminUser) => void
-  onEdit?: (user: AdminUser) => void
-  onDelete?: (user: AdminUser) => void
+  onOpen?: (user: AdminUser) => void
 }
 
-export function useUserActions({ currentUserId, onOpenConversation }: UseUserActionsArgs) {
+export function useUserActions({ onOpenConversation, onDeleted }: UseUserActionsArgs) {
+  const currentUserId = useAuthStore(s => s.user?.id ?? null)
+  const { request: requestDelete, dialog: deleteDialog } = useConfirmAction<AdminUser>({
+    title: u => `Delete ${adminUserName(u)}?`,
+    subtitle: 'Permanent. All data removed.',
+    confirmLabel: 'Delete',
+    run: u => deleteUser(u.id),
+    onDone: u => {
+      invalidate('users', 'clinics', 'requests')
+      onDeleted?.(u.id)
+    },
+  })
   const messagesCtx = useMessagesContext()
   const resetPw = useResetPasswordFlow()
   const [notify, setNotify] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
@@ -58,7 +68,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
 
   const handleResetConfirm = useCallback(async () => {
     const result = await resetPw.submit()
-    const name = userName(resetPwUser)
+    const name = adminUserName(resetPwUser)
     if (result.success) {
       setResetPwOpen(false)
       setResetPwError(null)
@@ -76,7 +86,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
     const result = await forceLogoutUser(target.id)
     forceLogoutInFlightRef.current = false
     setForceLogoutProcessing(false)
-    const name = userName(target)
+    const name = adminUserName(target)
     if (result.success) {
       setNotify({
         type: 'success',
@@ -90,8 +100,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
   const buildItems = useCallback((user: AdminUser, opts: BuildOpts = {}): ContextMenuItem[] => {
     if (user.id === currentUserId) return []
     const items: ContextMenuItem[] = []
-    if (opts.onView) items.push({ key: 'view', label: 'View', icon: Eye, onAction: () => opts.onView!(user) })
-    if (opts.onEdit) items.push({ key: 'edit', label: 'Edit', icon: Pencil, onAction: () => opts.onEdit!(user) })
+    if (opts.onOpen) items.push({ key: 'open', label: 'Open', icon: Pencil, onAction: () => opts.onOpen!(user) })
     if (user.email) {
       items.push({
         key: 'email',
@@ -125,12 +134,14 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
         onAction: () => { if (!forceLogoutInFlightRef.current) setForceLogoutTarget(user) },
       })
     }
-    if (opts.onDelete) items.push({ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => opts.onDelete!(user) })
+    items.push({ key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => requestDelete(user) })
     return items
-  }, [currentUserId, messagesCtx, onOpenConversation, openResetPassword, forceLogoutProcessing])
+  }, [currentUserId, messagesCtx, onOpenConversation, openResetPassword, forceLogoutProcessing, requestDelete])
 
   const overlays: ReactNode = (
     <>
+      {deleteDialog}
+
       <PaneStack
         isOpen={resetPwOpen && !!resetPwUser}
         onClose={closeResetPassword}
@@ -154,7 +165,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
                 )}
                 <ConfirmDialog
                   visible={!!resetPw.confirmingUserId}
-                  title={`Reset password for ${userName(resetPwUser)}?`}
+                  title={`Reset password for ${adminUserName(resetPwUser)}?`}
                   subtitle="The new password takes effect immediately. The user is not notified."
                   confirmLabel="Reset"
                   variant="danger"
@@ -171,7 +182,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
 
       <ConfirmDialog
         visible={!!forceLogoutTarget}
-        title={`Force logout ${userName(forceLogoutTarget)}?`}
+        title={`Force logout ${adminUserName(forceLogoutTarget)}?`}
         subtitle="Clears all sessions, device registrations, and Signal key bundles. The user must re-authenticate and re-register on every device."
         confirmLabel="Force Logout"
         variant="warning"
@@ -185,7 +196,7 @@ export function useUserActions({ currentUserId, onOpenConversation }: UseUserAct
         notifyOnly
         variant="warning"
         title="No vault yet"
-        subtitle={`${userName(vaultMissingUser)} hasn't signed in yet, so no message vault exists. They need to sign in once before they can receive system messages.`}
+        subtitle={`${adminUserName(vaultMissingUser)} hasn't signed in yet, so no message vault exists. They need to sign in once before they can receive system messages.`}
         onCancel={() => setVaultMissingUser(null)}
       />
 

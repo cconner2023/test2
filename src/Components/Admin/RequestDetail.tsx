@@ -1,374 +1,242 @@
-import { useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react'
-import { Building2, Trash2, Check, Mail } from 'lucide-react'
-import { TextInput, TextArea, PickerInput, MultiPickerInput } from '@/Components/primitives/FormInputs'
-import { UicPinInput } from '@/Components/DomainInputs'
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, Mail, Trash2 } from 'lucide-react'
+import { TextInput, TextArea } from '@/Components/primitives/FormInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { HudLoader } from '@/Components/primitives/HudLoader'
 import { INSET } from '@/Components/primitives/rowDensity'
-import type { StepResult } from './StepResults'
-import { credentials, components, ranksByComponent } from '../../Data/User'
-import { rankForComponent } from '../../Utilities/rank'
-import { ASSIGNABLE_ROLES, roleOptions } from '../../Utilities/roles'
-import type { Component } from '../../Data/User'
+import { CardLabel } from '@/Components/primitives/Section'
+import { isAssignableRole } from '../../Utilities/roles'
 import {
   approveAccountRequest,
-  updateUserProfile,
-  setUserRoles,
-  setUserClinic,
-  sendApprovalEmail,
-  updateAccountRequestEmail,
   deleteAccountRequest,
-  listClinics,
   isValidEmail,
+  sendApprovalEmail,
+  setUserClinic,
+  setUserRoles,
+  updateAccountRequestEmail,
+  updateUserProfile,
 } from '../../lib/adminService'
-import type { AdminClinic } from '../../lib/adminService'
+import type { AdminUser } from '../../lib/adminService'
 import type { AccountRequest } from '../../lib/accountRequestService'
+import { newAdminUser } from '../../lib/adminModel'
 import { buildMailtoHref } from '../../lib/mailto'
-import { invalidate, useInvalidation } from '../../stores/useInvalidationStore'
+import { fail, succeed, type ServiceResult } from '../../lib/result'
+import { runSaveSteps, type SaveStep } from '../../lib/saveSteps'
+import { invalidate } from '../../stores/useInvalidationStore'
+import { useAdminLists } from '../../Hooks/useAdminLists'
+import { useConfirmAction } from '../../Hooks/useConfirmAction'
+import { useEntityForm } from '../../Hooks/useEntityForm'
+import { useRunAction } from '../../Hooks/useRunAction'
+import { ClinicPickerInput } from './AdminPickers'
+import { FIELD_TEXT, FieldRow } from './FieldRow'
+import { RolePicker } from './RolePicker'
+import { UserIdentityFields, isUicValid, type UserIdentity } from './UserIdentityFields'
 
 const isMilEmail = (e: string) => (e.trim().toLowerCase().split('@')[1] ?? '').endsWith('.mil')
 
-export interface RequestDetailProps {
-  request: AccountRequest
-  onApproved?: (userId: string, request: AccountRequest, configured: { roles: string[]; clinicId: string | null; warnings: string[] }) => void
-  onClose: () => void
-  onHeaderActions?: (node: ReactNode | null) => void
+interface RequestForm extends Record<string, unknown>, UserIdentity {
+  email: string
+  clinicId: string
+  roles: string[]
+  intro: string
 }
 
-export function RequestDetail({ request, onApproved, onClose, onHeaderActions }: RequestDetailProps) {
+const seedForm = (r: AccountRequest): RequestForm => ({
+  email: r.email || '',
+  firstName: r.first_name || '',
+  lastName: r.last_name || '',
+  middleInitial: r.middle_initial || '',
+  credential: r.credential || '',
+  component: r.component || '',
+  rank: r.rank || '',
+  uic: r.uic || '',
+  clinicId: '',
+  roles: ['medic'],
+  intro: '',
+})
+
+interface RequestDetailProps {
+  request: AccountRequest
+  onApproved: (user: AdminUser) => void
+  onClose: () => void
+  onDirtyChange: (dirty: boolean) => void
+  onHeaderActions: (node: ReactNode | null) => void
+}
+
+export function RequestDetail({ request, onApproved, onClose, onDirtyChange, onHeaderActions }: RequestDetailProps) {
   const isSupport = request.request_type === 'support'
-  const isPending = request.status === 'pending'
+  const canApprove = request.status === 'pending' && !isSupport
 
-  const gen = useInvalidation('clinics')
-  const [clinics, setClinics] = useState<AdminClinic[]>([])
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      const clinicData = await listClinics()
-      if (cancelled) return
-      setClinics(clinicData)
-    })()
-    return () => { cancelled = true }
-  }, [gen])
-
-  const [email, setEmail] = useState(request.email || '')
-  const [firstName, setFirstName] = useState(request.first_name || '')
-  const [lastName, setLastName] = useState(request.last_name || '')
-  const [middleInitial, setMiddleInitial] = useState(request.middle_initial || '')
-  const [credential, setCredential] = useState(request.credential || '')
-  const [component, setComponent] = useState(request.component || '')
-  const [rank, setRank] = useState(request.rank || '')
-  const [uic, setUic] = useState(request.uic || '')
-  const [roles, setRoles] = useState<string[]>(['medic'])
-  const [selectedClinicId, setSelectedClinicId] = useState('')
-  const [intro, setIntro] = useState('')
-  const [processing, setProcessing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-
-  const [stepResults, setStepResults] = useState<StepResult[]>([])
-  const [approvedUserId, setApprovedUserId] = useState<string | null>(null)
-  const [approvedEmail, setApprovedEmail] = useState<string | null>(null)
-
-  const componentRanks = (component ? ranksByComponent[component as Component] : []) ?? []
-
-  const uicToClinic = useMemo(() => {
-    const map = new Map<string, AdminClinic>()
-    for (const clinic of clinics) {
-      for (const u of clinic.uics) map.set(u.toUpperCase(), clinic)
-    }
-    return map
-  }, [clinics])
-
-  const clinicOptions = useMemo(
-    () => clinics.map((c) => ({ value: c.id, label: `${c.name} (${c.uics.join(', ')})` })),
-    [clinics],
-  )
-
-  const formMatchedClinic = uic ? uicToClinic.get(uic.toUpperCase()) : undefined
-
-  const handleComponentChange = useCallback((val: string) => {
-    setComponent(val)
-    setRank(prev => rankForComponent(ranksByComponent[val as Component], prev))
-  }, [rank])
-
-  const runApproveSteps = useCallback(async () => {
-    const chosenRoles = roles
-    const priorResults = stepResults
-    const next: StepResult[] = [...priorResults]
-    const upsert = (r: StepResult) => {
-      const idx = next.findIndex(s => s.key === r.key)
-      if (idx >= 0) next[idx] = r
-      else next.push(r)
-    }
-    const alreadyOk = (key: string) => priorResults.find(s => s.key === key)?.ok === true
-
-    setProcessing(true)
-    setError(null)
-
-    let userId = approvedUserId
-    let approvedEmailLocal = approvedEmail
-    if (!alreadyOk('approve')) {
-      const trimmedEmail = email.trim().toLowerCase()
-      if (trimmedEmail !== (request.email || '').toLowerCase()) {
-        const upd = await updateAccountRequestEmail(request.id, trimmedEmail)
-        if (!upd.success) {
-          setError(upd.error || 'Failed to update email')
-          setProcessing(false)
-          return
-        }
-      }
-      const r = await approveAccountRequest(request.id)
-      if (!r.success) {
-        setError(r.error || 'Failed to approve request')
-        setProcessing(false)
-        return
-      }
-      userId = r.userId
-      approvedEmailLocal = r.email
-      setApprovedUserId(userId)
-      setApprovedEmail(approvedEmailLocal)
-      upsert({ key: 'approve', label: 'Account created', ok: true })
-      setStepResults([...next])
-    }
-
-    if (!userId) {
-      setProcessing(false)
-      return
-    }
-
-    if (!alreadyOk('profile')) {
-      const r = await updateUserProfile(userId, {
-        firstName: firstName || undefined,
-        lastName: lastName || undefined,
-        middleInitial,
-        credential,
-        component,
-        rank,
-        uic: uic || undefined,
-      })
-      upsert({
-        key: 'profile',
-        label: 'Profile fields applied',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Profile update failed'),
-      })
-      setStepResults([...next])
-    }
-
-    if (!alreadyOk('roles')) {
-      const r = await setUserRoles(userId, chosenRoles as ('medic' | 'supervisor' | 'dev' | 'provider')[])
-      upsert({
-        key: 'roles',
-        label: `Roles set (${chosenRoles.join(', ')})`,
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Role assignment failed'),
-      })
-      setStepResults([...next])
-    }
-
-    if (selectedClinicId && !alreadyOk('clinic')) {
-      const r = await setUserClinic(userId, selectedClinicId)
-      upsert({
-        key: 'clinic',
-        label: 'Cluster assigned',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Cluster assignment failed'),
-      })
-      setStepResults([...next])
-    }
-
-    if (approvedEmailLocal && !alreadyOk('email')) {
-      const r = await sendApprovalEmail(
-        approvedEmailLocal,
-        isMilEmail(approvedEmailLocal) ? undefined : { text: intro, rank, lastName },
-      )
-      upsert({
-        key: 'email',
-        label: 'Approval email sent',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Email delivery failed'),
-      })
-      setStepResults([...next])
-    }
-
-    setProcessing(false)
-
-    const failed = next.filter(s => !s.ok)
-    invalidate('requests', 'users')
-    if (failed.length === 0) {
-      onApproved?.(userId, request, { roles: chosenRoles, clinicId: selectedClinicId, warnings: [] })
-    } else {
-      setError(`Couldn't finish: ${failed.map(s => s.label).join(', ')}. Tap Approve to retry the remaining steps.`)
-    }
-  }, [
-    request, email, firstName, lastName, middleInitial, credential, component, rank, uic,
-    roles, selectedClinicId, intro, onApproved, stepResults, approvedUserId, approvedEmail,
-  ])
-
-  const handleApprove = useCallback(() => {
-    if (processing) return
-    if (!isValidEmail(email)) { setError('Enter a valid email address.'); return }
-    if (uic.trim().length !== 6) { setError('UIC must be exactly 6 characters.'); return }
-    if (roles.length === 0) { setError('Select at least one role.'); return }
-    runApproveSteps()
-  }, [processing, email, uic, roles, runApproveSteps])
-
-  const handleDelete = useCallback(async () => {
-    setProcessing(true)
-    const result = await deleteAccountRequest(request.id)
-    setProcessing(false)
-    if (result.success) {
-      setConfirmDelete(false)
+  const { clinics } = useAdminLists()
+  const { values, set, bind, dirty } = useEntityForm<RequestForm>(seedForm(request))
+  const { busy, error, run } = useRunAction()
+  const [approved, setApproved] = useState<{ userId: string; email: string } | null>(null)
+  const emailSent = useRef(false)
+  const removal = useConfirmAction<AccountRequest>({
+    title: () => (isSupport ? 'Dismiss this request?' : 'Delete this request?'),
+    subtitle: 'Permanent.',
+    confirmLabel: isSupport ? 'Dismiss' : 'Delete',
+    run: r => deleteAccountRequest(r.id),
+    onDone: () => {
       invalidate('requests')
       onClose()
-    } else {
-      setError(`Failed to delete: ${result.error}`)
+    },
+  })
+
+  useEffect(() => { onDirtyChange(canApprove && (dirty || approved !== null)) }, [canApprove, dirty, approved, onDirtyChange])
+
+  const uicOwner = values.uic.length === 6 ? clinics.find(c => c.uics.includes(values.uic.toUpperCase())) ?? null : null
+
+  const homeId = values.clinicId || uicOwner?.id || ''
+  const ready = canApprove && isValidEmail(values.email)
+    && !!values.firstName.trim() && !!values.lastName.trim()
+    && isUicValid(values.uic, true) && values.roles.length > 0
+
+  const approve = async (): Promise<ServiceResult> => {
+    const roles = values.roles.filter(isAssignableRole)
+
+    let account = approved
+    if (!account) {
+      const email = values.email.trim().toLowerCase()
+      if (email !== (request.email || '').toLowerCase()) {
+        const updated = await updateAccountRequestEmail(request.id, email)
+        if (!updated.success) return updated
+      }
+      const result = await approveAccountRequest(request.id)
+      if (!result.success) return result
+      account = { userId: result.userId, email: result.email }
+      setApproved(account)
     }
-  }, [request.id, onClose])
 
-  const mailtoBody = `${(isSupport
-    ? [request.first_name, request.last_name]
-    : [request.rank, request.last_name]
-  ).filter(Boolean).join(' ')},\n\n`
-  const mailtoHref = buildMailtoHref({ to: request.email, subject: '[inquiry] -  Medical Operations Web Application', body: mailtoBody })
-
-  const handleApproveRef = useRef(handleApprove)
-  handleApproveRef.current = handleApprove
-
-  const headerActions = useMemo(() => {
-    const extras: ContextMenuItem[] = []
-    if (request.email) {
-      extras.push({ key: 'email', label: 'Email', icon: Mail, href: mailtoHref })
+    const { userId, email } = account
+    const steps: SaveStep[] = [
+      {
+        label: 'profile',
+        run: () => updateUserProfile(userId, {
+          firstName: values.firstName,
+          lastName: values.lastName,
+          middleInitial: values.middleInitial,
+          credential: values.credential,
+          component: values.component,
+          rank: values.rank,
+          uic: values.uic,
+        }),
+      },
+      { label: 'roles', run: () => setUserRoles(userId, roles) },
+    ]
+    if (homeId) steps.push({ label: 'cluster', run: () => setUserClinic(userId, homeId) })
+    if (email && !emailSent.current) {
+      steps.push({
+        label: 'approval email',
+        run: async () => {
+          const sent = await sendApprovalEmail(
+            email,
+            isMilEmail(email) ? undefined : { text: values.intro, rank: values.rank, lastName: values.lastName },
+          )
+          emailSent.current = sent.success
+          return sent
+        },
+      })
     }
-    extras.push(isSupport
-      ? { key: 'dismiss', label: 'Dismiss', icon: Trash2, destructive: true, onAction: () => setConfirmDelete(true) }
-      : { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => setConfirmDelete(true) })
+    const failure = await runSaveSteps(steps)
+    invalidate('requests', 'users')
+    if (failure) return fail(`The account exists. ${failure} Tap Approve to try again.`)
+    onApproved(newAdminUser({
+      id: userId,
+      email,
+      first_name: values.firstName.trim(),
+      last_name: values.lastName.trim(),
+      middle_initial: values.middleInitial || null,
+      credential: values.credential || null,
+      component: values.component || null,
+      rank: values.rank || null,
+      uic: values.uic,
+      roles,
+      clinic_id: homeId || null,
+    }))
+    return succeed()
+  }
 
-    const primary = isPending && !isSupport
-      ? <PillButton icon={Check} accent="success" label="Approve" onClick={() => handleApproveRef.current()} />
-      : null
+  const approveRef = useRef(() => {})
+  approveRef.current = () => void run(approve)
 
-    return (
-      <HeaderPill multi={!!primary}>
-        {primary}
-        <OverlayHeaderMenu items={extras} />
-      </HeaderPill>
-    )
-  }, [request.email, mailtoHref, isSupport, isPending])
-
+  const { request: requestRemoval } = removal
   useEffect(() => {
-    onHeaderActions?.(headerActions)
-    return () => onHeaderActions?.(null)
-  }, [headerActions, onHeaderActions])
+    const items: ContextMenuItem[] = []
+    if (request.email) {
+      const salutation = (isSupport ? [request.first_name, request.last_name] : [request.rank, request.last_name]).filter(Boolean).join(' ')
+      items.push({
+        key: 'email',
+        label: 'Email',
+        icon: Mail,
+        href: buildMailtoHref({ to: request.email, subject: '[inquiry] -  Medical Operations Web Application', body: `${salutation},\n\n` }),
+      })
+    }
+    if (!approved) {
+      items.push({ key: 'remove', label: isSupport ? 'Dismiss' : 'Delete', icon: Trash2, destructive: true, onAction: () => requestRemoval(request) })
+    }
+    onHeaderActions(
+      <HeaderPill multi={ready && items.length > 0}>
+        {ready && <PillButton icon={Check} accent="success" label="Approve" busy={busy} onClick={() => approveRef.current()} />}
+        {items.length > 0 && <OverlayHeaderMenu items={items} />}
+      </HeaderPill>,
+    )
+    return () => onHeaderActions(null)
+  }, [request, isSupport, ready, approved, busy, requestRemoval, onHeaderActions])
 
   return (
-    <>
-    {processing ? (
-      <div className="flex items-center justify-center py-16">
-        <HudLoader size={120} />
-      </div>
-    ) : (
     <div>
       {error && <div className={`${INSET} pb-3`}><ErrorDisplay message={error} /></div>}
 
-      <div>
-        {isSupport && (
-          <div className={`${INSET} py-3 space-y-2`}>
-            {request.notes && (
-              <p className="text-[10pt] font-normal text-primary whitespace-pre-wrap">{request.notes}</p>
-            )}
-            <p className="text-[10pt] font-normal text-tertiary">
-              Submitted: {new Date(request.requested_at).toLocaleString()}
-            </p>
-          </div>
-        )}
+      {!canApprove && (
+        <div className={`${INSET} py-3 space-y-2`}>
+          {request.notes && <p className="text-[10pt] text-primary whitespace-pre-wrap">{request.notes}</p>}
+          <p className="text-[10pt] text-tertiary">Submitted: {new Date(request.requested_at).toLocaleString()}</p>
+        </div>
+      )}
 
-        {isPending && !isSupport && (
-          <>
-            <div className={`${INSET} py-3 border-b border-primary/6`}>
-              <p className="text-[9pt] font-semibold text-primary uppercase tracking-wider mb-1">Justification</p>
-              <p className={`text-sm whitespace-pre-wrap ${request.notes ? 'text-primary' : 'text-tertiary italic'}`}>
+      {canApprove && (
+        <div className={busy ? 'opacity-50 pointer-events-none' : undefined}>
+          <div className={`${INSET} py-3 border-b border-primary/6`}>
+            <CardLabel label="Justification">
+              <p className={`text-[10pt] whitespace-pre-wrap ${request.notes ? 'text-primary' : 'text-tertiary italic'}`}>
                 {request.notes || 'No justification provided'}
               </p>
-            </div>
+            </CardLabel>
+          </div>
+          <UserIdentityFields values={values} onChange={(key, value) => set(key, value)} uicRequired />
+          <FieldRow label="Email" hint={values.email && !isValidEmail(values.email) ? 'Enter a valid email address.' : undefined}>
             <TextInput
-              value={email}
-              onChange={setEmail}
-              placeholder="Email *"
+              bare
+              inputClassName={FIELD_TEXT}
+              ariaLabel="Email"
+              value={approved?.email ?? values.email}
+              onChange={bind('email')}
+              placeholder="Required"
               type="email"
               required
-              hint={email.length > 0 && !isValidEmail(email) ? 'Enter a valid email address.' : undefined}
+              disabled={approved !== null}
             />
-            <TextInput value={firstName} onChange={setFirstName} placeholder="First Name *" required />
-            <div className="flex items-stretch border-b border-primary/6">
-              <div className="flex-1 min-w-0">
-                <TextInput value={lastName} onChange={setLastName} placeholder="Last Name *" required />
-              </div>
-              <div className="w-16 shrink-0 border-l border-primary/6">
-                <TextInput value={middleInitial} onChange={(v) => setMiddleInitial(v.toUpperCase().slice(0, 1))} placeholder="MI" maxLength={1} />
-              </div>
-            </div>
-            <PickerInput value={credential} onChange={setCredential} options={credentials} placeholder="Credential" />
-            <PickerInput value={component} onChange={handleComponentChange} options={components} placeholder="Component" />
-            {component && (
-              <PickerInput value={rank} onChange={setRank} options={componentRanks} placeholder="Rank" />
-            )}
-            <UicPinInput value={uic} onChange={setUic} spread />
-            <PickerInput value={selectedClinicId} onChange={setSelectedClinicId} options={clinicOptions} placeholder="Cluster" />
-            {formMatchedClinic && selectedClinicId !== formMatchedClinic.id && (
-              <button
-                type="button"
-                onClick={() => setSelectedClinicId(formMatchedClinic.id)}
-                className={`w-full ${INSET} py-2 text-[9pt] text-themeblue2 flex items-center gap-1 border-b border-primary/6 hover:bg-themeblue2/5 active:bg-themeblue2/10 transition-colors text-left`}
-              >
-                <Building2 size={12} className="shrink-0" />
-                UIC matches {formMatchedClinic.name} — tap to use
-              </button>
-            )}
-            {formMatchedClinic && selectedClinicId === formMatchedClinic.id && (
-              <p className={`${INSET} py-2 text-[9pt] text-themegreen flex items-center gap-1 border-b border-primary/6`}>
-                <Building2 size={12} />
-                Matches UIC
-              </p>
-            )}
-            <MultiPickerInput
-              value={roles}
-              onChange={setRoles}
-              options={roleOptions(ASSIGNABLE_ROLES)}
-              placeholder="Roles *"
-              required
+          </FieldRow>
+          <RolePicker roles={values.roles} onChange={bind('roles')} />
+          <FieldRow label="Cluster">
+            <ClinicPickerInput value={homeId} onChange={bind('clinicId')} allClinics={clinics} />
+          </FieldRow>
+          {!isMilEmail(values.email) && (
+            <TextArea
+              value={values.intro}
+              onChange={bind('intro')}
+              placeholder={`Custom intro (optional), sent as "${[values.rank, values.lastName].filter(Boolean).join(' ') || 'Rank Last'}, …"`}
+              maxLength={1000}
+              autoGrow
             />
-            {!isMilEmail(email) && (
-              <TextArea
-                value={intro}
-                onChange={setIntro}
-                placeholder={`Custom intro (optional) — sent as "${[rank, lastName].filter(Boolean).join(' ') || 'Rank Last'}, …"`}
-                maxLength={1000}
-                autoGrow
-              />
-            )}
-          </>
-        )}
+          )}
+        </div>
+      )}
 
-      </div>
+      {removal.dialog}
     </div>
-    )}
-
-      <ConfirmDialog
-        visible={confirmDelete}
-        title={isSupport ? 'Dismiss this request?' : 'Permanently delete this request?'}
-        subtitle="Permanent."
-        confirmLabel={isSupport ? 'Dismiss' : 'Delete'}
-        variant="danger"
-        processing={processing}
-        onConfirm={handleDelete}
-        onCancel={() => setConfirmDelete(false)}
-      />
-    </>
   )
 }

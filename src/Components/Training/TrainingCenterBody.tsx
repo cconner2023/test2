@@ -2,11 +2,11 @@ import { EmptyState } from '../primitives/EmptyState'
 import { TrainingView } from '../Settings/Supervisor/TrainingView'
 import { AlgorithmsView } from '../Settings/Supervisor/AlgorithmsView'
 import { CoverageTasksView, type CoverageSelection } from '../Settings/Supervisor/CoverageTasksView'
-import type { TaskRecord } from '../Settings/Supervisor/supervisorHelpers'
+import type { ContextMenuItem } from '../primitives/ContextMenu'
+import type { ClinicMedic } from '../../Types/SupervisorTestTypes'
 import type { CenterScreen, SupervisorStop } from './trainingScreens'
 import type { TreeSelection } from './trainingSubject'
 import type { SupervisorScope } from './useSupervisorScope'
-import type { SupervisorActions } from './useSupervisorActions'
 
 export interface TrainingStopListProps {
   stop: SupervisorStop
@@ -94,10 +94,10 @@ export interface TrainingDrillBodyProps {
   center: CenterScreen
   subject: TreeSelection
   scope: SupervisorScope
-  actions: SupervisorActions
-  listError: string | null
+  focusSoldier: ClinicMedic | null
+  onFocusSoldier: (soldierId: string | null) => void
+  soldierActions: ContextMenuItem[]
   onSelectDrill: (selection: CoverageSelection) => void
-  onOpenDrillRowMenu: (record: TaskRecord, rect: DOMRect) => void
 }
 
 export function TrainingDrillBody({
@@ -105,10 +105,10 @@ export function TrainingDrillBody({
   center,
   subject,
   scope,
-  actions,
-  listError,
+  focusSoldier,
+  onFocusSoldier,
+  soldierActions,
   onSelectDrill,
-  onOpenDrillRowMenu,
 }: TrainingDrillBodyProps) {
   const areaScreen = centerStack.find(s => s.kind === 'area')
   const drillScreen = center.kind === 'drill' ? center : null
@@ -123,15 +123,9 @@ export function TrainingDrillBody({
         medics={scope.scopeMedics}
         testsForSoldier={scope.testsForSoldier}
         runCountsForSoldier={scope.runCountsForSoldier}
-        onEvaluate={actions.handleEvaluateTask}
-        onEvaluateAlgorithm={actions.handleEvaluateAlgorithm}
-        onScheduleAlgorithm={actions.handleScheduleAlgorithm}
-        onAssign={actions.handleAssign}
-        completionsForSoldier={scope.completionsForSoldier}
-        onOpenRecord={actions.handleOpenRecord}
-        onOpenRecordMenu={onOpenDrillRowMenu}
-        recordError={listError}
-        preSelectedSoldier={subject.type === 'soldier' ? scope.scopeMedics[0] : undefined}
+        preSelectedSoldier={subject.type === 'soldier' ? scope.scopeMedics[0] : focusSoldier ?? undefined}
+        onSelectSoldier={subject.type === 'soldier' ? undefined : onFocusSoldier}
+        soldierActions={soldierActions}
       />
     )
   }

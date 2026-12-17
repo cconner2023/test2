@@ -140,6 +140,7 @@ export function CalendarDrawer({ isVisible, onClose }: CalendarDrawerProps) {
         return (
             <PersonnelRow
                 key={medic.id}
+                bandDepth={grouped ? 0 : undefined}
                 name={getDisplayName(medic)}
                 sub={medic.credential}
                 selected={isSelected}

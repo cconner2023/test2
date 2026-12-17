@@ -14,7 +14,8 @@ import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
 import { PickerInput, TextInput } from '@/Components/primitives/FormInputs'
-import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
+import { FieldLabel } from '@/Components/primitives/FieldCell'
+import { RoleToggles } from './RoleToggles'
 import { Skeleton } from '@/Components/primitives/Skeleton'
 import { ResetPasswordForm } from '../Admin/ResetPasswordForm'
 import { INSET, INSET_L } from '@/Components/primitives/rowDensity'
@@ -40,12 +41,21 @@ import { useResetPasswordFlow } from '../../Hooks/useResetPasswordFlow'
 import { useBarcodeScanner } from '../../Hooks/useBarcodeScanner'
 import { invalidate } from '../../stores/useInvalidationStore'
 import { useAuthStore } from '../../stores/useAuthStore'
+import { fail } from '../../lib/result'
+import { runSaveSteps, type SaveStep } from '../../lib/saveSteps'
+import { useConfirmAction } from '../../Hooks/useConfirmAction'
 
 type Role = SupervisorAssignableRole
 
-const ROLE_LABELS: Record<string, string> = { supervisor: 'Supervisor', provider: 'Provider' }
-
 export type MemberEditAction = 'edit' | 'loans' | 'transfer' | 'reset'
+
+interface TransferTarget {
+  memberId: string
+  member: string
+  code?: string
+  clinicId?: string
+  clinicName?: string
+}
 
 interface MemberEditPopoverProps {
   isOpen: boolean
@@ -132,12 +142,31 @@ export function MemberEditPopover({
     }
   }, [isOpen, ranksByComponent])
 
+  const seedEdit = useCallback((p: MemberProfileData) => {
+    setRank(p.rank ?? '')
+    setComponent(p.component ?? '')
+    setRoles((p.roles ?? ['medic']) as Role[])
+    setEditEmail(p.email ?? '')
+  }, [])
+
+  const fallbackRef = useRef(fallbackProfile)
+  fallbackRef.current = fallbackProfile
+  const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => {
     if (!isOpen || !memberId) return
+    let cancelled = false
     setLoading(true)
     setEditMode(false)
     setError(null)
+    setLoadFailed(false)
     getMemberProfile(memberId).then((result) => {
+      if (cancelled) return
+      const fallback = fallbackRef.current
+      if (!result.success) {
+        setLoadFailed(true)
+        setEditMode(false)
+        setError(`The profile did not load: ${result.error}`)
+      }
       const next: MemberProfileData = result.success
         ? {
             firstName: result.firstName,
@@ -148,11 +177,11 @@ export function MemberEditPopover({
             rank: result.rank,
             uic: result.uic,
             roles: result.roles,
-            email: result.email ?? fallbackProfile?.email ?? null,
-            homeClinicId: result.homeClinicId ?? fallbackProfile?.homeClinicId ?? null,
-            homeClinicName: result.homeClinicName ?? fallbackProfile?.homeClinicName ?? null,
+            email: result.email ?? fallback?.email ?? null,
+            homeClinicId: result.homeClinicId ?? fallback?.homeClinicId ?? null,
+            homeClinicName: result.homeClinicName ?? fallback?.homeClinicName ?? null,
           }
-        : (fallbackProfile ?? {
+        : (fallback ?? {
             firstName: null,
             lastName: null,
             middleInitial: null,
@@ -166,13 +195,11 @@ export function MemberEditPopover({
             homeClinicName: null,
           })
       setProfile(next)
-      setRank(next.rank ?? '')
-      setComponent(next.component ?? '')
-      setRoles((next.roles ?? ['medic']) as Role[])
-      setEditEmail(next.email ?? '')
+      seedEdit(next)
       setLoading(false)
     })
-  }, [isOpen, memberId, fallbackProfile])
+    return () => { cancelled = true }
+  }, [isOpen, memberId, seedEdit])
 
   const memberHomeClinic = profile?.homeClinicId ?? (loanState === 'loaned-in' ? null : clinicId)
   const sectionApplicable = !!primaryClinicId && memberHomeClinic === primaryClinicId && subClusters.length > 0
@@ -182,70 +209,50 @@ export function MemberEditPopover({
     setSaving(false)
     setError(null)
     setLoansMode(false)
-    setMoveMode(null)
     onClose()
   }, [onClose])
 
-  const handleSave = useCallback(async () => {
-    if (!memberId || !profile) return
+  const cancelEdit = () => {
+    if (profile) seedEdit(profile)
+    setSectionId(origSectionId)
+    setError(null)
+    setEditMode(false)
+  }
+
+  const newEmail = editEmail.trim()
+  const componentChanged = component !== (profile?.component ?? '')
+  const rankChanged = rank !== (profile?.rank ?? '')
+  const rolesChanged = [...roles].sort().join() !== [...(profile?.roles ?? ['medic'])].sort().join()
+  const emailChanged = newEmail.toLowerCase() !== (profile?.email ?? '').toLowerCase()
+  const sectionChanged = sectionApplicable && sectionId !== origSectionId
+  const emailInvalid = emailChanged && !isValidEmail(newEmail)
+  const canSave = !saving && !emailInvalid
+    && (componentChanged || rankChanged || rolesChanged || emailChanged || sectionChanged)
+
+  const handleSave = async () => {
+    if (!memberId || !canSave) return
     setSaving(true)
     setError(null)
-
-    const componentChanged = (component || null) !== (profile.component ?? null)
-    const rankChanged = (rank || null) !== (profile.rank ?? null)
-    const origRoles = (profile.roles ?? ['medic']).slice().sort().join(',')
-    const currRoles = roles.slice().sort().join(',')
-    const rolesChanged = origRoles !== currRoles
-    const trimmedEmail = editEmail.trim()
-    const emailChanged = trimmedEmail.toLowerCase() !== (profile.email ?? '').toLowerCase()
-
-    if (emailChanged && !isValidEmail(trimmedEmail)) {
-      setSaving(false)
-      setError('Enter a valid email address.')
-      return
-    }
-
-    if (emailChanged) {
-      const r = await supervisorUpdateUserEmail(memberId, trimmedEmail)
-      if (!r.success) {
-        setSaving(false)
-        setError(r.error)
-        return
-      }
-    }
+    const steps: SaveStep[] = []
+    if (emailChanged) steps.push({ label: 'email', run: () => supervisorUpdateUserEmail(memberId, newEmail) })
     if (componentChanged || rankChanged) {
-      const r = await updateMemberProfile(memberId, {
-        component: componentChanged ? (component || undefined) : undefined,
-        rank: rankChanged ? (rank || undefined) : undefined,
+      steps.push({
+        label: 'rank and component',
+        run: () => updateMemberProfile(memberId, {
+          component: componentChanged ? component : undefined,
+          rank: rankChanged ? rank : undefined,
+        }),
       })
-      if (!r.success) {
-        setSaving(false)
-        setError(r.error)
-        return
-      }
     }
-    if (rolesChanged) {
-      const r = await setMemberRoles(memberId, roles)
-      if (!r.success) {
-        setSaving(false)
-        setError(r.error)
-        return
-      }
-    }
-    if (sectionApplicable && sectionId !== origSectionId) {
-      const r = await setMemberSubCluster(memberId, sectionId || null)
-      if (!r.success) {
-        setSaving(false)
-        setError(r.error)
-        return
-      }
-    }
-
+    if (rolesChanged) steps.push({ label: 'roles', run: () => setMemberRoles(memberId, roles) })
+    if (sectionChanged) steps.push({ label: 'section', run: () => setMemberSubCluster(memberId, sectionId || null) })
+    const failure = await runSaveSteps(steps)
     invalidate('users', 'clinics')
     setSaving(false)
     onChanged()
-    handleClose()
-  }, [memberId, profile, component, rank, roles, editEmail, sectionApplicable, sectionId, origSectionId, onChanged, handleClose])
+    if (failure) setError(failure)
+    else handleClose()
+  }
 
   const handleConfirmDelete = useCallback(async () => {
     if (!memberId) return
@@ -275,10 +282,14 @@ export function MemberEditPopover({
   useEffect(() => {
     if (!loansMode) return
     setSelectedLoanIds(new Set(activeLoans.map((l) => l.clinicId)))
+  }, [loansMode, activeLoans])
+
+  useEffect(() => {
+    if (!loansMode) return
     setRowState(new Map())
     setRowError(new Map())
     setPendingCode('')
-  }, [loansMode, activeLoans])
+  }, [loansMode])
 
   const toggleLoanSelection = useCallback((cId: string) => {
     if (loansApplying) return
@@ -317,11 +328,16 @@ export function MemberEditPopover({
 
   const postSaveCount = selectedLoanIds.size + (pendingCode ? 1 : 0)
   const overCap = postSaveCount > 4
+  const loansChanged = !!pendingCode
+    || selectedLoanIds.size !== activeLoans.length
+    || activeLoans.some((l) => !selectedLoanIds.has(l.clinicId))
 
   const applyLoanChanges = useCallback(async () => {
     if (!memberId || loansApplying) return
     if (overCap) return
     setLoansApplying(true)
+    setRowState(new Map())
+    setRowError(new Map())
 
     const original = new Set(activeLoans.map((l) => l.clinicId))
     const additions = Array.from(selectedLoanIds).filter((id) => !original.has(id))
@@ -384,10 +400,7 @@ export function MemberEditPopover({
     navRef.current?.pop()
   }, [resetPw, closeReset])
 
-  const [moveMode, setMoveMode] = useState<'loan' | 'transfer' | null>(null)
   const [moveCode, setMoveCode] = useState('')
-  const [moveSaving, setMoveSaving] = useState(false)
-  const [moveError, setMoveError] = useState<string | null>(null)
 
   const appliedActionRef = useRef<MemberEditAction | null>(null)
   useEffect(() => {
@@ -396,7 +409,7 @@ export function MemberEditPopover({
     appliedActionRef.current = initialAction
     if (initialAction === 'edit') { setEditMode(true); return }
     if (initialAction === 'loans') { setLoansMode(true); navRef.current?.push('loans'); return }
-    if (initialAction === 'transfer') { setMoveMode('transfer'); navRef.current?.push('transfer'); return }
+    if (initialAction === 'transfer') { navRef.current?.push('transfer'); return }
     resetPw.reset()
     setResetError(null)
     navRef.current?.push('reset')
@@ -417,44 +430,37 @@ export function MemberEditPopover({
       stopScanning()
       setScanning(false)
     }
-    setMoveMode(null)
     setMoveCode('')
-    setMoveError(null)
-    setMoveSaving(false)
   }, [scanning, stopScanning])
 
-  const [pickingClinicId, setPickingClinicId] = useState<string | null>(null)
+  const { request: requestTransfer, dialog: transferDialog } = useConfirmAction<TransferTarget>({
+    title: (t) => `Transfer ${t.member} to ${t.clinicName ?? `the cluster with code ${t.code}`}?`,
+    subtitle: 'The home cluster changes. All loans end.',
+    confirmLabel: 'Transfer',
+    variant: 'warning',
+    run: async (t) => {
+      let code = t.code
+      if (t.clinicId) {
+        const found = await getAssociatedClinicCode(t.clinicId)
+        if (!found.success) return found
+        code = found.code ?? undefined
+      }
+      if (!code) return fail('That cluster has no active code. Its supervisor must refresh the code.')
+      return transferSoldierToClinic(t.memberId, code)
+    },
+    onDone: () => {
+      invalidate('users', 'clinics')
+      onChanged()
+      closeMove()
+      handleClose()
+    },
+  })
 
-  const submitMove = useCallback(async (code: string) => {
-    if (!memberId || !moveMode || !code) return
-    setMoveSaving(true)
-    setMoveError(null)
-    const fn = moveMode === 'loan' ? loanSoldierToClinic : transferSoldierToClinic
-    const r = await fn(memberId, code)
-    setMoveSaving(false)
-    if (!r.success) {
-      setMoveError(r.error ?? 'Failed to update soldier')
-      return
-    }
-    invalidate('users', 'clinics')
-    onChanged()
-    closeMove()
-    handleClose()
-  }, [memberId, moveMode, onChanged, closeMove, handleClose])
-
-  const pickAssociatedClinic = useCallback(async (targetClinicId: string) => {
-    if (!moveMode || pickingClinicId) return
-    setPickingClinicId(targetClinicId)
-    setMoveError(null)
-    const r = await getAssociatedClinicCode(targetClinicId)
-    if (!r.success || !r.code) {
-      setPickingClinicId(null)
-      setMoveError(r.success ? 'No active code for that cluster — ask their supervisor to refresh it.' : r.error)
-      return
-    }
-    await submitMove(r.code)
-    setPickingClinicId(null)
-  }, [moveMode, pickingClinicId, submitMove])
+  const askTransfer = (target: Pick<TransferTarget, 'code' | 'clinicId' | 'clinicName'>) => {
+    if (!memberId) return
+    const member = [profile?.rank, profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'this member'
+    requestTransfer({ ...target, memberId, member })
+  }
 
   const handleToggleScan = useCallback(() => {
     if (scanning) {
@@ -472,7 +478,8 @@ export function MemberEditPopover({
     if (!scanResult) return
     setScanning(false)
     stopScanning()
-    submitMove(scanResult).finally(() => clearResult())
+    askTransfer({ code: scanResult })
+    clearResult()
   }, [scanResult]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeLabel = loanState === 'loaned-in' ? 'End loan' : 'Remove'
@@ -493,12 +500,14 @@ export function MemberEditPopover({
 
   const detailActions: ContextMenuItem[] = []
   if (profile && !editMode) {
-    detailActions.push({
-      key: 'edit',
-      icon: Pencil,
-      label: 'Edit',
-      onAction: () => setEditMode(true),
-    })
+    if (!loadFailed) {
+      detailActions.push({
+        key: 'edit',
+        icon: Pencil,
+        label: 'Edit',
+        onAction: () => setEditMode(true),
+      })
+    }
     if (!hideClusterActions) {
       detailActions.push({
         key: 'loans',
@@ -512,7 +521,7 @@ export function MemberEditPopover({
         key: 'transfer',
         icon: ArrowRightLeft,
         label: 'Transfer',
-        onAction: () => { setMoveMode('transfer'); navRef.current?.push('transfer') },
+        onAction: () => navRef.current?.push('transfer'),
       })
     }
     detailActions.push({
@@ -539,34 +548,27 @@ export function MemberEditPopover({
     ? <OverlayHeaderMenu items={detailActions} align="left" />
     : undefined
 
-  const detailRightFooter = profile && editMode ? (
-    <FooterPill side="right">
-      <ActionButton
-        icon={Check}
-        label="Save"
-        variant="confirm"
-        busy={saving}
-        onClick={handleSave}
-      />
-    </FooterPill>
-  ) : undefined
-
   const detailBody = (
     <>
       {!profile ? null : (
             <div>
+              {(error || (editMode && emailInvalid)) && (
+                <div className={`${INSET} py-2`}>
+                  <ErrorPill>{error ?? 'Enter a valid email address.'}</ErrorPill>
+                </div>
+              )}
               {[
                 { label: 'Credential', value: profile.credential || '—' },
                 { label: 'UIC', value: profile.uic || '—' },
               ].map((row) => (
                 <div key={row.label} className={`flex items-center justify-between border-b border-primary/6 ${INSET} py-3`}>
-                  <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">{row.label}</span>
+                  <FieldLabel className="w-24">{row.label}</FieldLabel>
                   <span className="text-sm text-primary truncate ml-3">{row.value}</span>
                 </div>
               ))}
 
               <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${INSET} py-3`}>
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
+                <FieldLabel className="w-24">Email</FieldLabel>
                 {editMode ? (
                   <TextInput
                     bare
@@ -582,7 +584,7 @@ export function MemberEditPopover({
               </div>
 
               <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${editMode ? INSET_L : `${INSET} py-3`}`}>
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Component</span>
+                <FieldLabel className="w-24">Component</FieldLabel>
                 {editMode ? (
                   <div className="flex-1 min-w-0 max-w-[200px]">
                     <PickerInput
@@ -601,7 +603,7 @@ export function MemberEditPopover({
               </div>
 
               <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${editMode && component && ranksByComponent ? INSET_L : `${INSET} py-3`}`}>
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Rank</span>
+                <FieldLabel className="w-24">Rank</FieldLabel>
                 {editMode ? (
                   component && ranksByComponent ? (
                     <div className="flex-1 min-w-0 max-w-[200px]">
@@ -621,28 +623,9 @@ export function MemberEditPopover({
               </div>
 
               <div className={`flex items-center justify-between gap-3 border-b border-primary/6 ${INSET} py-3`}>
-                <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Roles</span>
+                <FieldLabel className="w-24">Roles</FieldLabel>
                 {editMode ? (
-                  <div className="flex items-center gap-3">
-                    {(['supervisor', 'provider'] as const).map((role) => {
-                      const has = roles.includes(role)
-                      return (
-                        <button
-                          key={role}
-                          type="button"
-                          role="switch"
-                          aria-checked={has}
-                          onClick={() => setRoles(
-                            has ? roles.filter((r) => r !== role) : [...roles, role],
-                          )}
-                          className="flex items-center gap-1.5 active:scale-95 transition-transform"
-                        >
-                          <span className="text-[10pt] text-primary">{ROLE_LABELS[role]}</span>
-                          <ToggleSwitch checked={has} />
-                        </button>
-                      )
-                    })}
-                  </div>
+                  <RoleToggles roles={roles} onChange={setRoles} />
                 ) : (
                   <span className="text-sm text-primary truncate capitalize">
                     {(profile.roles ?? ['medic']).join(', ')}
@@ -652,7 +635,7 @@ export function MemberEditPopover({
 
               {sectionApplicable && (
                 <div className={`flex items-center justify-between gap-3 border-t border-primary/6 ${editMode ? INSET_L : `${INSET} py-3`}`}>
-                  <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Section</span>
+                  <FieldLabel className="w-24">Section</FieldLabel>
                   {editMode ? (
                     <div className="flex-1 min-w-0 max-w-[200px]">
                       <PickerInput
@@ -670,11 +653,6 @@ export function MemberEditPopover({
                 </div>
               )}
 
-              {error && (
-                <div className={`${INSET} py-2`}>
-                  <ErrorPill>{error}</ErrorPill>
-                </div>
-              )}
             </div>
           )}
     </>
@@ -687,22 +665,15 @@ export function MemberEditPopover({
                 <p className={`${INSET} pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest`}>Associated</p>
                 <div className="ml-(--inset-l) mr-(--inset-r) px-2 pb-2 space-y-1">
                   {associatedClinics.map((c) => {
-                    const busy = pickingClinicId === c.clinicId
-                    const disabled = !!pickingClinicId && !busy
                     return (
                       <button
                         key={c.clinicId}
                         type="button"
-                        disabled={disabled}
-                        onClick={() => pickAssociatedClinic(c.clinicId)}
-                        className={`w-full flex items-center gap-3 py-2 px-2 rounded-lg text-left transition-all ${
-                          disabled ? '' : 'hover:bg-secondary/5 active:scale-95'
-                        }`}
+                        onClick={() => askTransfer({ clinicId: c.clinicId, clinicName: clusterLabel(c.clinicId, c.clinicName) })}
+                        className="w-full flex items-center gap-3 py-2 px-2 rounded-lg text-left transition-all hover:bg-secondary/5 active:scale-95"
                       >
                         <div className="w-8 h-8 rounded-full flex items-center justify-center bg-tertiary/10 shrink-0">
-                          {busy
-                            ? <Skeleton className="w-full h-full rounded-full" />
-                            : <Building2 size={14} className="text-tertiary" />}
+                          <Building2 size={14} className="text-tertiary" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-primary truncate">{clusterLabel(c.clinicId, c.clinicName)}</p>
@@ -719,13 +690,13 @@ export function MemberEditPopover({
               </div>
             )}
             <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
-              <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Code</span>
+              <FieldLabel className="w-24">Code</FieldLabel>
               <TextInput
                 bare
                 value={moveCode}
                 onChange={(val) => setMoveCode(val.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && moveCode.length > 0) submitMove(moveCode)
+                  if (e.key === 'Enter' && moveCode) askTransfer({ code: moveCode })
                 }}
                 placeholder="Enter cluster code"
                 maxLength={8}
@@ -751,12 +722,10 @@ export function MemberEditPopover({
               </div>
             )}
 
-            {(moveError || scanError) && (
-              <p className={`${INSET} py-2 text-[10pt] text-themeredred`}>{moveError ?? scanError}</p>
-            )}
+            {scanError && <p className={`${INSET} py-2 text-[10pt] text-themeredred`}>{scanError}</p>}
 
             <p className={`${INSET} py-2 text-[9pt] text-tertiary border-t border-primary/6`}>
-              Enter or scan the destination cluster’s code. The soldier’s home cluster changes and every active loan ends.
+              Select a cluster, enter its code, or scan its code.
             </p>
           </div>
   )
@@ -766,6 +735,7 @@ export function MemberEditPopover({
             <p className={`${INSET} pt-3 pb-1 text-[9pt] font-semibold text-tertiary uppercase tracking-widest`}>
               {`Loans (${postSaveCount}/4)`}
             </p>
+            {overCap && <p className={`${INSET} pb-2 text-[10pt] text-themeredred`}>The limit is 4 loans. Remove one to save.</p>}
             {homeClinicId && homeClinicName && (
               <div className="ml-(--inset-l) mr-(--inset-r) px-2 pb-1">
                 <div className="w-full flex items-center gap-3 py-2 px-2 rounded-lg bg-themeblue3/5">
@@ -852,7 +822,7 @@ export function MemberEditPopover({
             <p className={`${INSET} py-2 text-[9pt] text-tertiary border-t border-primary/6`}>
               {isLoanedInView
                 ? 'You can only end the loan from your own cluster. The home-cluster supervisor manages other loans.'
-                : 'Toggle a row to add or end a loan. Save applies changes one at a time; failed rows show their error.'}
+                : 'Tap a row to add or end a loan. Then tap Save.'}
             </p>
           </div>
   )
@@ -873,7 +843,10 @@ export function MemberEditPopover({
       title,
       flush: true,
       headerLeft: detailHeaderLeft,
-      rightFooter: detailRightFooter,
+      onBack: editMode ? cancelEdit : undefined,
+      headerActions: editMode && canSave ? (
+        <PillButton icon={Check} iconSize={18} label="Save" accent="success" onClick={() => void handleSave()} />
+      ) : undefined,
       render: () => (
         <>
           {detailBody}
@@ -895,16 +868,8 @@ export function MemberEditPopover({
       flush: true,
       previewMaxHeight: '60dvh',
       onBack: (nav: StackNav) => { if (!loansApplying) { setLoansMode(false); nav.pop() } },
-      rightFooter: !overCap ? (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Save"
-            variant="confirm"
-            busy={loansApplying}
-            onClick={applyLoanChanges}
-          />
-        </FooterPill>
+      headerActions: loansChanged && !overCap && !loansApplying ? (
+        <PillButton icon={Check} iconSize={18} label="Save" accent="success" onClick={() => void applyLoanChanges()} />
       ) : undefined,
       render: () => loansBody,
     },
@@ -923,18 +888,10 @@ export function MemberEditPopover({
           />
         </FooterPill>
       ),
-      rightFooter: moveCode ? (
-        <FooterPill side="right">
-          <ActionButton
-            icon={Check}
-            label="Transfer"
-            variant="confirm"
-            busy={moveSaving}
-            onClick={() => submitMove(moveCode)}
-          />
-        </FooterPill>
+      headerActions: moveCode ? (
+        <PillButton icon={Check} iconSize={18} label="Transfer" accent="success" onClick={() => askTransfer({ code: moveCode })} />
       ) : undefined,
-      render: () => transferBody,
+      render: () => <>{transferBody}{transferDialog}</>,
     },
     reset: {
       title: 'Reset password',
@@ -962,7 +919,7 @@ export function MemberEditPopover({
     },
   }
 
-  const busy = loading || !profile || saving || loansApplying || moveSaving
+  const busy = loading || !profile || saving || loansApplying
 
   if (surface === 'pane') {
     return (

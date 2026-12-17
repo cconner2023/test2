@@ -1,28 +1,26 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { rankForComponent } from '../../Utilities/rank'
-import { type SupervisorAssignableRole } from '../../Utilities/roles'
-import type { Component } from '../../Data/User'
-import { Check } from 'lucide-react'
+import { useCallback, useEffect, useRef } from 'react'
+import { Check, ChevronRight } from 'lucide-react'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import type { StackScreen, StackNav } from '@/Components/stackNav'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { INSET, INSET_L } from '@/Components/primitives/rowDensity'
-import { ErrorPill } from '@/Components/primitives/ErrorPill'
-import { PickerInput, TextInput } from '@/Components/primitives/FormInputs'
-import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
-import { UicPinInput } from '@/Components/DomainInputs'
-import {
-  findUserByEmail,
-  addClinicMember,
-  createClinicUser,
-} from '../../lib/supervisorService'
+import { INSET } from '@/Components/primitives/rowDensity'
+import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
+import { TextInput } from '@/Components/primitives/FormInputs'
+import { FieldLabel } from '@/Components/primitives/FieldCell'
+import { ResetPasswordForm } from '../Admin/ResetPasswordForm'
+import { UserIdentityFields, isUicValid, type UserIdentity } from '../Admin/UserIdentityFields'
+import { RoleToggles } from './RoleToggles'
+import { validatePasswordComplexity } from '../../lib/constants'
+import { isValidEmail } from '../../lib/adminService'
+import { findUserByEmail, addClinicMember, createClinicUser } from '../../lib/supervisorService'
+import { fail, succeed, type ServiceResult } from '../../lib/result'
 import { invalidate } from '../../stores/useInvalidationStore'
 import { useAuthStore } from '../../stores/useAuthStore'
-
-type Role = SupervisorAssignableRole
-
-const ROLE_LABELS: Record<string, string> = { supervisor: 'Supervisor', provider: 'Provider' }
+import { useConfirmAction } from '../../Hooks/useConfirmAction'
+import { useEntityForm } from '../../Hooks/useEntityForm'
+import { useRunAction } from '../../Hooks/useRunAction'
+import type { SupervisorAssignableRole } from '../../Utilities/roles'
 
 interface AddMemberPopoverProps {
   isOpen: boolean
@@ -32,6 +30,31 @@ interface AddMemberPopoverProps {
   onAdded: () => void
 }
 
+interface MemberForm extends Record<string, unknown>, UserIdentity {
+  email: string
+  password: string
+  roles: SupervisorAssignableRole[]
+}
+
+interface FoundMember {
+  userId: string
+  name: string
+  moves: boolean
+}
+
+const EMPTY_FORM: MemberForm = {
+  email: '',
+  password: '',
+  firstName: '',
+  lastName: '',
+  middleInitial: '',
+  credential: '',
+  component: '',
+  rank: '',
+  uic: '',
+  roles: ['medic'],
+}
+
 export function AddMemberPopover({
   isOpen,
   surface = 'overlay',
@@ -39,223 +62,149 @@ export function AddMemberPopover({
   onClose,
   onAdded,
 }: AddMemberPopoverProps) {
-  const profile = useAuthStore((s) => s.profile)
-
-  const [email, setEmail] = useState('')
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [middleInitial, setMiddleInitial] = useState('')
-  const [credential, setCredential] = useState('')
-  const [component, setComponent] = useState('')
-  const [rank, setRank] = useState('')
-  const [uic, setUic] = useState('')
-  const [tempPassword, setTempPassword] = useState('')
-  const [roles, setRoles] = useState<Role[]>(['medic'])
-
-  const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null)
-  const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(null)
+  const ownComponent = useAuthStore((s) => s.profile?.component)
+  const { values, set, bind, reset } = useEntityForm<MemberForm>(EMPTY_FORM)
+  const { busy, error, setError, run } = useRunAction()
   const emailRef = useRef<HTMLInputElement>(null)
   const navRef = useRef<StackNav | null>(null)
 
-  const showFeedback = useCallback((type: 'error' | 'success', message: string) => {
-    if (feedbackTimer.current) clearTimeout(feedbackTimer.current)
-    setFeedback({ type, message })
-    feedbackTimer.current = setTimeout(() => setFeedback(null), 4_000)
-  }, [])
-
-  const reset = useCallback(() => {
-    setEmail('')
-    setFirstName('')
-    setLastName('')
-    setMiddleInitial('')
-    setCredential('')
-    setComponent('')
-    setRank('')
-    setUic('')
-    setTempPassword('')
-    setRoles(['medic'])
-    setFeedback(null)
-  }, [])
-
   useEffect(() => {
-    if (isOpen) reset()
-  }, [isOpen, reset])
+    if (!isOpen) return
+    reset(EMPTY_FORM)
+    setError(null)
+    requestAnimationFrame(() => emailRef.current?.focus())
+  }, [isOpen, reset, setError])
 
-  useEffect(() => {
-    if (isOpen) {
-      requestAnimationFrame(() => emailRef.current?.focus())
-    }
-  }, [isOpen])
-
-  const handleClose = useCallback(() => {
-    reset()
+  const finish = useCallback(() => {
+    invalidate('users', 'clinics')
+    onAdded()
     onClose()
-  }, [reset, onClose])
+  }, [onAdded, onClose])
 
+  const { request: requestAdd, dialog: addDialog } = useConfirmAction<FoundMember>({
+    title: (m) => `Add ${m.name} to this cluster?`,
+    subtitle: (m) => (m.moves ? 'This person leaves their current home cluster.' : undefined),
+    confirmLabel: 'Add',
+    variant: 'warning',
+    run: async (m) => (clinicId ? addClinicMember(clinicId, m.userId) : fail('No cluster is selected.')),
+    onDone: finish,
+  })
 
-  const handleLookup = useCallback(async () => {
-    if (!email.trim() || !clinicId) return
-    setFeedback(null)
-    setLookupLoading(true)
-    const result = await findUserByEmail(email.trim())
-    if (!result.success) {
-      setLookupLoading(false)
-      showFeedback('error', result.error)
-      return
-    }
-    if (result.found) {
-      const r = await addClinicMember(clinicId, result.user_id!)
-      setLookupLoading(false)
-      if (!r.success) {
-        showFeedback('error', r.error)
-        return
-      }
-      invalidate('users', 'clinics')
-      onAdded()
-      handleClose()
-    } else {
-      setLookupLoading(false)
-      if (profile?.component) setComponent(profile.component)
+  const emailOk = isValidEmail(values.email)
+  const canCreate = !busy && emailOk
+    && !!values.firstName.trim() && !!values.lastName.trim()
+    && isUicValid(values.uic)
+    && validatePasswordComplexity(values.password) === null
+
+  const lookup = async (): Promise<ServiceResult> => {
+    const result = await findUserByEmail(values.email.trim())
+    if (!result.success) return result
+    if (!result.found || !result.user_id) {
+      if (!values.component && ownComponent) set('component', ownComponent)
       navRef.current?.push('create')
+      return succeed()
     }
-  }, [email, clinicId, profile?.component, showFeedback, onAdded, handleClose])
+    if (result.clinic_id === clinicId) return fail('This person is already a member of this cluster.')
+    requestAdd({
+      userId: result.user_id,
+      name: [result.rank, result.first_name, result.last_name].filter(Boolean).join(' ') || values.email.trim(),
+      moves: !!result.clinic_id,
+    })
+    return succeed()
+  }
 
-  const handleComponentChange = useCallback((val: string) => {
-    setComponent(val)
-    if (val && rank) {
-      import('../../Data/User').then(({ ranksByComponent }) => {
-        setRank(prev => rankForComponent(ranksByComponent[val as Component], prev))
-      })
-    }
-  }, [rank])
-
-  const handleCreate = useCallback(async () => {
-    if (!firstName.trim() || !lastName.trim()) {
-      showFeedback('error', 'First and last name required')
-      return
-    }
-    if (tempPassword.length < 12) {
-      showFeedback('error', 'Password must be at least 12 characters')
-      return
-    }
-    if (!clinicId) return
-    setSubmitting(true)
+  const create = async (): Promise<ServiceResult> => {
+    if (!clinicId) return fail('No cluster is selected.')
     const result = await createClinicUser({
       clinicId,
-      email: email.trim(),
-      tempPassword,
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      middleInitial: middleInitial || undefined,
-      credential: credential || undefined,
-      component: component || undefined,
-      rank: rank || undefined,
-      uic: uic || undefined,
-      roles,
+      email: values.email.trim(),
+      tempPassword: values.password,
+      firstName: values.firstName.trim(),
+      lastName: values.lastName.trim(),
+      middleInitial: values.middleInitial,
+      credential: values.credential,
+      component: values.component,
+      rank: values.rank,
+      uic: values.uic,
+      roles: values.roles,
     })
-    setSubmitting(false)
-    if (result.success) {
-      invalidate('users', 'clinics')
-      onAdded()
-      handleClose()
-    } else {
-      showFeedback('error', result.error)
+    if (!result.success) return result
+    if (values.uic && result.userId) {
+      const placed = await addClinicMember(clinicId, result.userId)
+      if (!placed.success) {
+        return fail(`The account exists, but it is not in this cluster: ${placed.error} Go back and tap Next to add it.`)
+      }
     }
-  }, [
-    clinicId, email, tempPassword, firstName, lastName, middleInitial,
-    credential, component, rank, uic, roles, showFeedback, onAdded, handleClose,
-  ])
+    finish()
+    return succeed()
+  }
+
+  const startLookup = () => { if (emailOk && !busy) void run(lookup) }
+
+  const errorRow = error && <div className={`${INSET} py-2`}><ErrorDisplay message={error} /></div>
 
   const screens: Record<string, StackScreen> = {
     lookup: {
       title: 'Add member',
       flush: true,
-      headerActions: email.trim() ? (
-        <PillButton icon={Check} iconSize={18} accent="success" busy={lookupLoading} onClick={handleLookup} label="Add" />
+      headerActions: emailOk && !busy ? (
+        <PillButton icon={ChevronRight} iconSize={18} accent="success" onClick={startLookup} label="Next" />
       ) : undefined,
       render: () => (
-        <div>
-          <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
-            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
-            <TextInput
-              bare
-              inputRef={emailRef}
-              type="email"
-              value={email}
-              onChange={setEmail}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && email.trim() && !lookupLoading) handleLookup()
-              }}
-              placeholder="member@example.com"
-              inputClassName="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-sm min-w-0"
-            />
-          </div>
-          {feedback?.type === 'error' && (
-            <div className={`${INSET} py-2`}>
-              <ErrorPill>{feedback.message}</ErrorPill>
-            </div>
-          )}
-          <p className={`text-[9pt] text-tertiary text-center ${INSET} py-2`}>
-            If no account exists for this email, you'll be prompted to create one.
+        <>
+          {errorRow}
+          <TextInput
+            inputRef={emailRef}
+            type="email"
+            inputMode="email"
+            value={values.email}
+            onChange={bind('email')}
+            onKeyDown={(e) => { if (e.key === 'Enter') startLookup() }}
+            placeholder="Email *"
+            required
+          />
+          <p className={`text-[9pt] text-tertiary ${INSET} py-2`}>
+            If the email has an account, you add that person. If not, you create one.
           </p>
-        </div>
+          {addDialog}
+        </>
       ),
     },
     create: {
-      title: 'New user',
+      title: 'New member',
       flush: true,
-      onBack: (nav) => { setFeedback(null); nav.pop() },
-      headerActions: firstName.trim() && lastName.trim() && tempPassword.length >= 12 ? (
-        <PillButton icon={Check} iconSize={18} accent="success" busy={submitting} onClick={handleCreate} label="Create & add" />
+      onBack: (nav) => { setError(null); nav.pop() },
+      headerActions: canCreate ? (
+        <PillButton icon={Check} iconSize={18} accent="success" onClick={() => void run(create)} label="Create and add" />
       ) : undefined,
       render: () => (
-        <div>
-          <div className={`flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`}>
-            <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0">Email</span>
-            <TextInput
-              bare
-              type="email"
-              value={email}
-              onChange={() => {}}
-              disabled
-              inputClassName="flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-sm min-w-0 disabled:opacity-70"
-            />
+        <>
+          {errorRow}
+          <p className={`text-[9pt] text-tertiary ${INSET} py-2 border-b border-primary/6`}>
+            No account uses <span className="text-primary">{values.email.trim()}</span>. Create one.
+          </p>
+          <div className="border-b border-primary/6 pb-3">
+            <ResetPasswordForm value={values.password} onChange={bind('password')} />
           </div>
-          {feedback?.type === 'error' && (
-            <div className={`${INSET} py-2`}>
-              <ErrorPill>{feedback.message}</ErrorPill>
-            </div>
-          )}
-          <CreateForm
-            firstName={firstName} onFirstName={setFirstName}
-            lastName={lastName} onLastName={setLastName}
-            middleInitial={middleInitial} onMiddleInitial={(v) => setMiddleInitial(v.toUpperCase().slice(0, 1))}
-            credential={credential} onCredential={setCredential}
-            component={component} onComponent={handleComponentChange}
-            rank={rank} onRank={setRank}
-            uic={uic} onUic={(v) => setUic(v.toUpperCase())}
-            tempPassword={tempPassword} onTempPassword={setTempPassword}
-            roles={roles} onRoles={setRoles}
-          />
-        </div>
+          <UserIdentityFields values={values} onChange={(key, value) => set(key, value)} />
+          <div className={`flex items-center justify-between gap-3 ${INSET} py-3`}>
+            <FieldLabel className="w-24">Roles</FieldLabel>
+            <RoleToggles roles={values.roles} onChange={bind('roles')} />
+          </div>
+        </>
       ),
     },
   }
-
-  const loading = lookupLoading || submitting
 
   if (surface === 'pane') {
     return (
       <PaneStack
         isOpen={isOpen}
-        onClose={handleClose}
+        onClose={onClose}
         initial={{ key: 'lookup' }}
         screens={screens}
         navRef={navRef}
-        loading={loading}
+        loading={busy}
       />
     )
   }
@@ -263,176 +212,13 @@ export function AddMemberPopover({
   return (
     <OverlayStack
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       initial={{ key: 'lookup' }}
       screens={screens}
       navRef={navRef}
       maxWidth={360}
       previewMaxHeight="70dvh"
-      loading={loading}
+      loading={busy}
     />
-  )
-}
-
-
-interface CreateFormProps {
-  firstName: string; onFirstName: (v: string) => void
-  lastName: string; onLastName: (v: string) => void
-  middleInitial: string; onMiddleInitial: (v: string) => void
-  credential: string; onCredential: (v: string) => void
-  component: string; onComponent: (v: string) => void
-  rank: string; onRank: (v: string) => void
-  uic: string; onUic: (v: string) => void
-  tempPassword: string; onTempPassword: (v: string) => void
-  roles: Role[]; onRoles: (v: Role[]) => void
-}
-
-function CreateForm(props: CreateFormProps) {
-  const [userData, setUserData] = useState<{
-    credentials: string[]
-    components: string[]
-    ranksByComponent: Record<string, readonly string[]>
-  } | null>(null)
-
-  useEffect(() => {
-    import('../../Data/User').then((mod) => {
-      setUserData({
-        credentials: mod.credentials,
-        components: mod.components,
-        ranksByComponent: mod.ranksByComponent,
-      })
-    })
-  }, [])
-
-  const componentRanks = props.component && userData
-    ? userData.ranksByComponent[props.component] ?? []
-    : []
-
-  if (!userData) return null
-
-  const labelCx = 'text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-24 shrink-0'
-  const inputCx = 'flex-1 bg-transparent text-primary placeholder:text-tertiary focus:outline-none text-base md:text-sm min-w-0'
-  const rowCx = `flex items-center gap-3 border-b border-primary/6 ${INSET} py-3`
-  const pickerRowCx = `flex items-center gap-3 border-b border-primary/6 ${INSET_L}`
-
-  return (
-    <div>
-      <p className={`text-[9pt] text-tertiary text-center ${INSET} py-2 border-b border-primary/6`}>
-        No account found — fill out the form to create one
-      </p>
-
-      <div className={rowCx}>
-        <span className={labelCx}>Password</span>
-        <TextInput
-          bare
-          type="password"
-          value={props.tempPassword}
-          onChange={props.onTempPassword}
-          placeholder="min 12 chars"
-          inputClassName={inputCx}
-        />
-      </div>
-
-      <div className={rowCx}>
-        <span className={labelCx}>First *</span>
-        <TextInput
-          bare
-          value={props.firstName}
-          onChange={props.onFirstName}
-          placeholder="First name"
-          inputClassName={inputCx}
-        />
-      </div>
-
-      <div className={rowCx}>
-        <span className={labelCx}>Last *</span>
-        <TextInput
-          bare
-          value={props.lastName}
-          onChange={props.onLastName}
-          placeholder="Last name"
-          inputClassName={inputCx}
-        />
-      </div>
-
-      <div className={rowCx}>
-        <span className={labelCx}>MI</span>
-        <TextInput
-          bare
-          value={props.middleInitial}
-          onChange={props.onMiddleInitial}
-          placeholder="—"
-          maxLength={1}
-          inputClassName={inputCx}
-        />
-      </div>
-
-      <div className={pickerRowCx}>
-        <span className={labelCx}>Credential</span>
-        <div className="flex-1 min-w-0">
-          <PickerInput
-            value={props.credential}
-            onChange={props.onCredential}
-            options={userData.credentials}
-            placeholder="Credential"
-          />
-        </div>
-      </div>
-
-      <div className={pickerRowCx}>
-        <span className={labelCx}>Component</span>
-        <div className="flex-1 min-w-0">
-          <PickerInput
-            value={props.component}
-            onChange={props.onComponent}
-            options={userData.components}
-            placeholder="Component"
-          />
-        </div>
-      </div>
-
-      <div className={pickerRowCx}>
-        <span className={labelCx}>Rank</span>
-        <div className="flex-1 min-w-0">
-          <PickerInput
-            value={props.rank}
-            onChange={props.onRank}
-            options={componentRanks}
-            placeholder={props.component ? 'Rank' : 'Select component first'}
-          />
-        </div>
-      </div>
-
-      <div className={rowCx}>
-        <span className={labelCx}>UIC</span>
-        <div className="flex-1 min-w-0">
-          <UicPinInput value={props.uic} onChange={props.onUic} spread />
-        </div>
-      </div>
-
-      <div className={`flex items-center justify-between gap-3 ${INSET} py-3`}>
-        <span className={labelCx}>Roles</span>
-        <div className="flex items-center gap-3">
-          {(['supervisor', 'provider'] as const).map((role) => {
-            const has = props.roles.includes(role)
-            return (
-              <button
-                key={role}
-                type="button"
-                role="switch"
-                aria-checked={has}
-                onClick={() => props.onRoles(
-                  has ? props.roles.filter((r) => r !== role) : [...props.roles, role],
-                )}
-                className="flex items-center gap-1.5 active:scale-95 transition-transform"
-              >
-                <span className="text-[10pt] text-primary">{ROLE_LABELS[role]}</span>
-                <ToggleSwitch checked={has} />
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    </div>
   )
 }

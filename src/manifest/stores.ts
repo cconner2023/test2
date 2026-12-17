@@ -97,6 +97,7 @@ export const stores = {
       groups: 'Record<string, GroupInfo>',
       sendingMap: 'Record<string, boolean>',
       deletedConversations: 'Record<string, string>',
+      deletedOrigins: 'Record<string, string>',
       localDeviceId: 'string | null',
       clinicDeviceId: 'string | null',
       localUserId: 'string | null',
@@ -113,7 +114,7 @@ export const stores = {
     ],
     selectors: [
       'useConversation(key)', 'useUnreadCount(key)',
-      'useTotalUnread()', 'useIsSending(key)', 'useGroups()',
+      'useTotalUnread()', 'selectTotalUnread(state)', 'useIsSending(key)', 'useGroups()',
     ],
     middleware: [],
     crossStoreRefs: { reads: [], writes: [] },
@@ -200,7 +201,7 @@ export const stores = {
     actions: [
       'setEditingItem', 'selectZone', 'navigateToPath', 'setRootLocationId',
       'setDefaultLocationId', 'bumpTagVersion', 'setTransitionState',
-      'init', 'addItem', 'editItem', 'removeItem',
+      'init', 'addItem', 'editItem', 'removeItem', 'removeItemKeepLine',
       'addLocation', 'editLocation', 'removeLocation',
       'refreshItems', 'refreshLocations',
     ],
@@ -281,7 +282,7 @@ export const stores = {
 
   usePushStore: {
     path: 'stores/usePushStore.ts',
-    purpose: 'FCM subscription state + foreground push toast; initPushRouting installs the SW message listener once',
+    purpose: 'FCM subscription state + foreground push toast; initPushRouting installs the SW message listener and the app badge sync once; openPushView routes a view param to its drawer',
     fields: {
       isSupported: 'boolean',
       isSubscribed: 'boolean',
@@ -292,8 +293,8 @@ export const stores = {
     },
     actions: ['refreshSubscriptionState', 'subscribe', 'unsubscribe', 'showForegroundPush', 'dismissForegroundPush'],
     middleware: [],
-    crossStoreRefs: { reads: [], writes: ['useNavigationStore', 'useInvalidationStore'] },
-    services: ['pushNotificationService'],
+    crossStoreRefs: { reads: ['useMessagingStore'], writes: ['useNavigationStore', 'useInvalidationStore'] },
+    services: ['pushNotificationService', 'appBadge'],
   },
 
   useNavPreferencesStore: {

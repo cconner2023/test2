@@ -1,9 +1,7 @@
 import { useMemo, useState, forwardRef, useImperativeHandle } from 'react'
-import { useShallow } from 'zustand/react/shallow'
 import { Eye, Pencil, Trash2, PackageCheck } from 'lucide-react'
 import { SearchInput } from '@/Components/primitives/SearchInput'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { FillBar } from '@/Components/primitives/FillBar'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
@@ -12,7 +10,7 @@ import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
 import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useDA2062Export } from '../../Hooks/useDA2062Export'
-import { groupAuthorized, isAuthTarget, lineKeyOf } from '../../Utilities/propertyAuthorized'
+import { groupAuthorized } from '../../Utilities/propertyAuthorized'
 import type { DA2062Params } from '../../Utilities/DA2062Export'
 import type { HolderInfo, LocalPropertyItem } from '../../Types/PropertyTypes'
 
@@ -29,6 +27,7 @@ function annexHolder(displayName: string): HolderInfo {
 interface PropertyAuthorizedPanelProps {
   onClose?: () => void
   onEdit: (item: LocalPropertyItem) => void
+  onDelete: (item: LocalPropertyItem) => void
   onView: (item: LocalPropertyItem) => void
   scope: AuthScope
   onScopeChange: (s: AuthScope) => void
@@ -37,10 +36,8 @@ interface PropertyAuthorizedPanelProps {
 }
 
 export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, PropertyAuthorizedPanelProps>(
-  function PropertyAuthorizedPanel({ onEdit, onView, scope, onScopeChange, stagedTurnInIds, cardHost }, ref) {
-  const { items, editItem, removeItem } = usePropertyStore(
-    useShallow((s) => ({ items: s.items, editItem: s.editItem, removeItem: s.removeItem })),
-  )
+  function PropertyAuthorizedPanel({ onEdit, onDelete, onView, scope, onScopeChange, stagedTurnInIds, cardHost }, ref) {
+  const items = usePropertyStore((s) => s.items)
   const { exportDA2062, da2062Preview, downloadDA2062, clearDA2062Preview, status: da2062Status } = useDA2062Export()
 
   const { groups: allGroups, trackedCount, linCount } = useMemo(
@@ -117,42 +114,16 @@ export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, Prop
       .filter((g) => g.lines.length > 0)
   }, [groups, q])
 
-  const [menu, setMenu] = useState<{ item: LocalPropertyItem; kind: 'lin' | 'component'; rect: DOMRect } | null>(null)
-  const openMenu = (item: LocalPropertyItem, kind: 'lin' | 'component', rect: DOMRect) => setMenu({ item, kind, rect })
-
-  const deleteComponent = async (comp: LocalPropertyItem) => {
-    const key = lineKeyOf(comp)
-    const members = items.filter(
-      (i) => !i.deleted_at && !i.turned_in_at && i.parent_item_id === comp.parent_item_id && lineKeyOf(i) === key,
-    )
-    for (const m of members) {
-      if (isAuthTarget(m)) await removeItem(m.id)
-      else await editItem(m.id, { parent_item_id: null, lin: null, quantity_authorized: null })
-    }
-  }
-
-  const [pendingDeleteLin, setPendingDeleteLin] = useState<LocalPropertyItem | null>(null)
-  const confirmDeleteLin = async () => {
-    const lin = pendingDeleteLin
-    setPendingDeleteLin(null)
-    if (!lin) return
-    for (const child of items.filter((i) => i.parent_item_id === lin.id && !i.deleted_at && !i.turned_in_at)) {
-      if (isAuthTarget(child)) await removeItem(child.id)
-      else await editItem(child.id, { parent_item_id: null, lin: null, quantity_authorized: null })
-    }
-    await removeItem(lin.id)
-  }
+  const [menu, setMenu] = useState<{ item: LocalPropertyItem; rect: DOMRect } | null>(null)
+  const openMenu = (item: LocalPropertyItem, rect: DOMRect) => setMenu({ item, rect })
 
   if (trackedCount === 0 && linCount === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 py-8 px-6 text-center">
-        <p className="text-sm text-secondary">No hand receipt yet.</p>
-        <p className="text-[10pt] text-tertiary max-w-[260px]">
-          Start by adding the <span className="font-medium">LINs</span> you're signed for with the{' '}
-          <span className="font-medium">+</span> above — then assign your items to each. Or import a
-          property CSV with a <span className="font-medium">Quantity Authorized</span> column.
-        </p>
-      </div>
+      <EmptyState
+        variant="surface"
+        title="No hand receipt"
+        className="py-8"
+      />
     )
   }
 
@@ -202,7 +173,7 @@ export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, Prop
                       ? <FillBar percent={g.fillPercent} className="w-28 shrink-0" />
                       : undefined
                 }
-                onOpenMenu={container ? (rect) => openMenu(container, 'lin', rect) : undefined}
+                onOpenMenu={container ? (rect) => openMenu(container, rect) : undefined}
                 menuLabel="LIN actions"
               />
 
@@ -221,7 +192,7 @@ export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, Prop
                           ? <TreeRowCount tone="short">-{l.short}</TreeRowCount>
                           : <TreeRowCount>{l.onHand} / {l.authorizedBase}</TreeRowCount>
                       }
-                      onOpenMenu={comp ? (rect) => openMenu(comp, 'component', rect) : undefined}
+                      onOpenMenu={comp ? (rect) => openMenu(comp, rect) : undefined}
                       menuLabel="Line actions"
                     />
                   )
@@ -241,21 +212,10 @@ export const PropertyAuthorizedPanel = forwardRef<PropertyAuthorizedHandle, Prop
           items={[
             { key: 'view', label: 'View', icon: Eye, onAction: () => onView(menu.item) },
             { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => onEdit(menu.item) },
-            menu.kind === 'lin'
-              ? { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => setPendingDeleteLin(menu.item) }
-              : { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => { void deleteComponent(menu.item) } },
+            { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => onDelete(menu.item) },
           ]}
         />
       )}
-
-      <ConfirmDialog
-        visible={!!pendingDeleteLin}
-        title="Remove this LIN from the hand receipt? Its items move to Unassigned (kept on-hand)."
-        confirmLabel="Remove"
-        variant="danger"
-        onConfirm={confirmDeleteLin}
-        onCancel={() => setPendingDeleteLin(null)}
-      />
 
       <PdfPreview
         title="DA 2062"

@@ -20,7 +20,11 @@ import { EmptyState } from '@/Components/primitives/EmptyState';
 import { getBlocksForFocusedExam, getCategoryFromSymptomCode } from '../Data/PhysicalExamData';
 import type { CategoryLetter } from '../Data/PhysicalExamData';
 import { composeAlgorithmNoteRouting } from '../Utilities/algorithmNoteRouting';
-import type { PEState } from '../Types/PETypes';
+import {
+    EMPTY_SEED, applyDdxSeed, applyHpiSeed, applyPeSeed, applyPlanSeed, linkedFindings, planSeedMarks, remapMarks,
+    type NoteSeed, type SeedMark,
+} from '../Utilities/noteSeed';
+import { MarkedText } from './MarkedText';
 import { useBetaFlag } from '../lib/betaFeatures';
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu';
 import { useSavedNotesStore } from '../stores/useSavedNotesStore';
@@ -37,7 +41,7 @@ import { TextSectionEditor, resetHeaderMenu } from './Provider/ProviderPaneSecti
 import { usePEPaneScreens, PECenter, makeTemplatePEState, defaultItemState } from './Provider/ProviderPESections';
 import { usePlanPaneScreens } from './Provider/ProviderPlanSections';
 import { generatePEText, parsePEText } from './PhysicalExam';
-import { parsePlanState } from './Plan';
+import { generatePlanText, parsePlanState } from './Plan';
 import type { PlanState } from '../Types/PlanTypes';
 import { NoteHistorySection, historyPaneScreen } from './NoteHistorySection';
 import { ddxPaneScreen } from './NoteDdxSection';
@@ -46,9 +50,10 @@ import { availableDdxFor } from '../Utilities/ddx';
 const SECTION_LABEL_CLASS = 'text-[9pt] font-semibold text-primary uppercase tracking-wider';
 const CARD_CLASS = 'relative rounded-2xl bg-themewhite2 overflow-hidden';
 
-function TextSectionCard({ addLabel, value, onOpen }: {
+function TextSectionCard({ addLabel, value, marks = [], onOpen }: {
     addLabel: string;
     value: string;
+    marks?: SeedMark[];
     onOpen: () => void;
 }) {
     return value ? (
@@ -57,7 +62,7 @@ function TextSectionCard({ addLabel, value, onOpen }: {
             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
         >
             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
-                {value}
+                <MarkedText text={value} marks={marks} />
             </div>
         </div>
     ) : (
@@ -186,42 +191,34 @@ export const WriteNotePage = ({
 
     const noteRoutingEnabled = useBetaFlag('algorithmNoteRouting')
         && editorProfile?.seedAlgorithmNote === true;
-    const algoRouting = useMemo(
-        () => noteRoutingEnabled
-            ? composeAlgorithmNoteRouting(algorithmOptions, cardStates, selectedSymptom?.text, disposition)
-            : { hpiText: '', peItems: {}, peBlockKeys: [], planText: '', assessmentText: '' },
-        [noteRoutingEnabled, algorithmOptions, cardStates, selectedSymptom?.text, disposition],
+    const availableDdx = useMemo(
+        () => availableDdxFor(algorithmOptions, cardStates, disposition),
+        [algorithmOptions, cardStates, disposition],
     );
+    const algoRouting = useMemo<NoteSeed>(
+        () => noteRoutingEnabled
+            ? {
+                ...composeAlgorithmNoteRouting(algorithmOptions, cardStates, selectedSymptom?.text, disposition),
+                ddx: availableDdx.length === 1 ? availableDdx : [],
+            }
+            : EMPTY_SEED,
+        [noteRoutingEnabled, algorithmOptions, cardStates, selectedSymptom?.text, disposition, availableDdx],
+    );
+    const templateBlockKeys = useMemo(() => {
+        const cat = (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter;
+        return getBlocksForFocusedExam(cat, symptomCode).blocks.map(b => b.key);
+    }, [symptomCode]);
 
     const [selectedBlockKeys, setSelectedBlockKeys] = useState<string[]>(() => {
         const seeded = restore?.peState?.blockKeys ?? draft?.peState?.blockKeys;
-        if (seeded?.length) return seeded;
-        const cat = (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter;
-        const templateKeys = getBlocksForFocusedExam(cat, symptomCode).blocks.map(b => b.key);
-        return [...new Set([...templateKeys, ...algoRouting.peBlockKeys])];
+        return seeded?.length ? seeded : templateBlockKeys;
     });
 
-    const algoPeSeed = useMemo<PEState | null>(() => {
-        if (Object.keys(algoRouting.peItems).length === 0) return null;
-        const cat = (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter;
-        return {
-            categoryLetter: cat,
-            laterality: 'right',
-            spineRegion: 'lumbar',
-            items: algoRouting.peItems,
-            vitals: {},
-            additional: '',
-            mode: 'template',
-            blockKeys: selectedBlockKeys,
-        };
-    }, [algoRouting.peItems, symptomCode, selectedBlockKeys]);
-
-    const hpiSeededRef = useRef(!!restore || !!draft);
-    useEffect(() => {
-        if (hpiSeededRef.current || !algoRouting.hpiText) return;
-        hpiSeededRef.current = true;
-        setNote(prev => (prev ? prev : algoRouting.hpiText));
-    }, [algoRouting.hpiText, setNote]);
+    const [noteMarks, setNoteMarks] = useState<SeedMark[]>(draft?.hpiMarks ?? []);
+    const changeNote = (next: string) => {
+        setNoteMarks(remapMarks(note, next, noteMarks));
+        setNote(next);
+    };
 
     const assessmentSeededRef = useRef(!!restore);
     useEffect(() => {
@@ -229,21 +226,6 @@ export const WriteNotePage = ({
         assessmentSeededRef.current = true;
         setAssessmentNote(prev => (prev ? prev : algoRouting.assessmentText));
     }, [algoRouting.assessmentText, setAssessmentNote]);
-
-    const planSeedText = planNote || (restore || draft ? '' : algoRouting.planText);
-
-    const availableDdx = useMemo(
-        () => availableDdxFor(algorithmOptions, cardStates, disposition),
-        [algorithmOptions, cardStates, disposition],
-    );
-
-    const ddxSeededRef = useRef(!!restore || !!draft);
-    useEffect(() => {
-        if (ddxSeededRef.current || !noteRoutingEnabled) return;
-        if (availableDdx.length !== 1) return;
-        ddxSeededRef.current = true;
-        setSelectedDdx(prev => (prev.length > 0 ? prev : availableDdx));
-    }, [noteRoutingEnabled, availableDdx, setSelectedDdx]);
 
     const setDdx = useCallback((next: { selected: string[]; custom: string[] }) => {
         setSelectedDdx(next.selected);
@@ -258,27 +240,69 @@ export const WriteNotePage = ({
         if (!isVisible || currentPageId !== 'edit') setPaneScreen(null);
     }, [isVisible, currentPageId]);
 
-    const [planState, setPlanState] = useState<PlanState | null>(null);
+    const [planState, setPlanState] = useState<PlanState | null>(draft?.planState ?? null);
 
     const paneSeededRef = useRef(false);
+    const seedRef = useRef<NoteSeed>(draft?.seed ?? EMPTY_SEED);
     useEffect(() => {
-        if (paneSeededRef.current) return;
-        paneSeededRef.current = true;
-        if (!peState && (restore || draft) && peNote) {
-            const parsed = parsePEText(peNote, (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter);
-            setSelectedBlockKeys(parsed.blockKeys ?? []);
-            setPeState(parsed);
-        } else if (!peState) {
-            const items = Object.fromEntries(selectedBlockKeys.map(k => [k, algoPeSeed?.items[k] ?? defaultItemState()]));
-            const seeded = makeTemplatePEState(selectedBlockKeys, items);
-            setPeState(seeded);
-            setPeNote(generatePEText(seeded));
+        let pe = peState;
+        let blocks = selectedBlockKeys;
+        let plan = planState;
+        let peChanged = false;
+        if (!paneSeededRef.current) {
+            paneSeededRef.current = true;
+            if (!pe && (restore || draft) && peNote) {
+                pe = parsePEText(peNote, (getCategoryFromSymptomCode(symptomCode) || 'A') as CategoryLetter);
+                blocks = pe.blockKeys ?? [];
+            } else if (!pe) {
+                pe = makeTemplatePEState(blocks, Object.fromEntries(blocks.map(k => [k, defaultItemState()])));
+                peChanged = true;
+            }
+            if (!plan && planNote) plan = parsePlanState(planNote, orderTags, instructionTags);
         }
-        if (planSeedText) {
-            setPlanState(parsePlanState(planSeedText, orderTags, instructionTags));
-            if (!planNote) setPlanNote(planSeedText);
+        if (noteRoutingEnabled && !restore && seedRef.current !== algoRouting) {
+            const prev = seedRef.current;
+            seedRef.current = algoRouting;
+
+            const hpi = applyHpiSeed({ text: note, marks: noteMarks }, prev.hpiClauses, algoRouting.hpiClauses);
+            setNote(hpi.text);
+            setNoteMarks(hpi.marks);
+            setSelectedDdx(current => applyDdxSeed(current, prev.ddx, algoRouting.ddx));
+
+            if (pe) {
+                const merged = applyPeSeed(pe, blocks, prev, algoRouting, templateBlockKeys);
+                if (merged.state !== pe) peChanged = true;
+                pe = merged.state;
+                blocks = merged.blockKeys;
+            }
+
+            const currentPlan = plan ?? parsePlanState('', orderTags, instructionTags);
+            const mergedPlan = applyPlanSeed(
+                currentPlan,
+                parsePlanState(prev.planText, orderTags, instructionTags),
+                parsePlanState(algoRouting.planText, orderTags, instructionTags),
+            );
+            if (mergedPlan !== currentPlan) {
+                plan = mergedPlan;
+                setPlanNote(generatePlanText(mergedPlan));
+            }
         }
-    }, [restore, draft, peNote, symptomCode, setSelectedBlockKeys, peState, selectedBlockKeys, algoPeSeed, setPeState, setPeNote, planSeedText, planNote, setPlanNote, orderTags, instructionTags]);
+        if (pe !== peState) setPeState(pe);
+        if (blocks !== selectedBlockKeys) setSelectedBlockKeys(blocks);
+        if (peChanged && pe) setPeNote(generatePEText(pe));
+        if (plan !== planState) setPlanState(plan);
+    }, [restore, draft, note, noteMarks, peNote, peState, planNote, planState, symptomCode, selectedBlockKeys, templateBlockKeys, noteRoutingEnabled, algoRouting, orderTags, instructionTags, setNote, setPeState, setPeNote, setPlanNote, setSelectedDdx]);
+
+    const hpiMarks = noteRoutingEnabled ? noteMarks : [];
+    const seededFindings = useMemo(() => linkedFindings(peState?.items ?? {}, algoRouting), [peState, algoRouting]);
+    const ddxItems = [...selectedDdx, ...customDdx];
+    const ddxText = ddxItems.map((d, i) => `${i + 1}. ${d}`).join('; ');
+    const ddxMarks = algoRouting.ddx.filter(d => selectedDdx.includes(d)).map(d => {
+        const at = ddxItems.indexOf(d);
+        const start = ddxItems.slice(0, at).reduce((n, p, i) => n + `${i + 1}. ${p}; `.length, `${at + 1}. `.length);
+        return { id: d, start, end: start + d.length };
+    });
+    const planMarks = useMemo(() => planSeedMarks(planNote, algoRouting.planText), [planNote, algoRouting.planText]);
 
     const { screens: pePaneScreens, reorder: reorderPe, toggleSystem: togglePeSystem } = usePEPaneScreens({
         peState,
@@ -320,9 +344,9 @@ export const WriteNotePage = ({
         },
         's-hpi': {
             title: 'History of Present Illness',
-            headerLeft: resetHeaderMenu(!!note.trim(), () => setNote('')),
+            headerLeft: resetHeaderMenu(!!note.trim(), () => changeNote('')),
             headerActions: doneHeaderAction,
-            render: () => <TextSectionEditor value={note} onChange={setNote} placeholder="Chief complaint, onset, duration, character, associated symptoms..." />,
+            render: () => <TextSectionEditor value={note} onChange={changeNote} marks={hpiMarks} placeholder="Chief complaint, onset, duration, character, associated symptoms..." />,
         },
         's-hx': historyPaneScreen(history, setHistory, doneHeaderAction),
         's-ddx': ddxPaneScreen(
@@ -350,6 +374,9 @@ export const WriteNotePage = ({
         selectedDdx,
         customDdx,
         includeDecisionMaking,
+        hpiMarks: noteMarks,
+        planState,
+        seed: seedRef.current,
         savedNoteId: savedIdRef.current,
         logged,
     };
@@ -460,6 +487,7 @@ export const WriteNotePage = ({
                                     <TextSectionCard
                                         addLabel="Add HPI"
                                         value={note}
+                                        marks={hpiMarks}
                                         onOpen={() => setPaneScreen({ key: 's-hpi' })}
                                     />
                                     <NoteHistorySection
@@ -472,6 +500,7 @@ export const WriteNotePage = ({
                                 <PECenter
                                     selectedBlockKeys={selectedBlockKeys}
                                     items={peState?.items ?? {}}
+                                    seeded={seededFindings}
                                     vitals={peState?.vitals ?? {}}
                                     onToggleSystem={togglePeSystem}
                                     onOpenBlock={(blockKey) => setPaneScreen({ key: 's-pe-block', params: { blockKey } })}
@@ -483,13 +512,13 @@ export const WriteNotePage = ({
 
                                 <div className="space-y-2">
                                     <p className={SECTION_LABEL_CLASS}>Differential Diagnosis</p>
-                                    {(selectedDdx.length > 0 || customDdx.length > 0) ? (
+                                    {ddxItems.length > 0 ? (
                                         <div
                                             onClick={() => setPaneScreen({ key: 's-ddx' })}
                                             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
                                         >
                                             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
-                                                {[...selectedDdx, ...customDdx].map((d, i) => `${i + 1}. ${d}`).join('; ')}
+                                                <MarkedText text={ddxText} marks={ddxMarks} />
                                             </div>
                                         </div>
                                     ) : (
@@ -512,7 +541,7 @@ export const WriteNotePage = ({
                                             className={`${CARD_CLASS} cursor-pointer active:scale-[0.99] transition-all`}
                                         >
                                             <div className="px-4 py-3 text-sm text-primary whitespace-pre-wrap max-h-64 overflow-y-auto">
-                                                {planNote}
+                                                <MarkedText text={planNote} marks={planMarks} />
                                             </div>
                                         </div>
                                     ) : (

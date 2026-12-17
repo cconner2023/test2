@@ -10,6 +10,8 @@ import { MAP_CTRL_SKIN, MAP_CTRL_ARMED } from '@/Components/MapOverlay/mapContro
 import { useIsMobile } from '@/Hooks/useIsMobile';
 import type { TextExpander } from '@/Data/User';
 import type { MergedTextExpander } from '@/Hooks/useMergedNoteContent';
+import { MarkedText } from '@/Components/MarkedText';
+import type { SeedMark } from '@/Utilities/noteSeed';
 
 interface ExpandableInputProps {
     value: string;
@@ -20,6 +22,7 @@ interface ExpandableInputProps {
     multiline?: boolean;
     onClick?: (e: React.MouseEvent) => void;
     triggerFlush?: boolean;
+    marks?: SeedMark[];
 }
 
 export function ExpandableInput({
@@ -31,6 +34,7 @@ export function ExpandableInput({
     multiline = false,
     onClick,
     triggerFlush = false,
+    marks,
 }: ExpandableInputProps) {
     const [cursorPosition, setCursorPosition] = useState(0);
     const [focused, setFocused] = useState(false);
@@ -206,10 +210,22 @@ export function ExpandableInput({
         <div className="relative">
             <div className={`flex gap-2 ${multiline ? 'items-start' : 'items-center'}`}>
                 {multiline ? (
-                    <textarea
-                        ref={inputRef as React.RefObject<HTMLTextAreaElement>}
-                        {...sharedProps}
-                    />
+                    <div className="relative flex flex-1 min-w-0">
+                        {marks && marks.length > 0 && (
+                            <div
+                                aria-hidden
+                                className={`${className} input-mirror absolute inset-0 whitespace-pre-wrap break-words pointer-events-none select-none`}
+                                style={{ color: 'transparent' }}
+                            >
+                                <MarkedText text={value} marks={marks} />
+                            </div>
+                        )}
+                        <textarea
+                            ref={inputRef as React.RefObject<HTMLTextAreaElement>}
+                            {...sharedProps}
+                            className={`${sharedProps.className} relative`}
+                        />
+                    </div>
                 ) : (
                     <input
                         type="text"

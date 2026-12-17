@@ -1098,7 +1098,7 @@ export const PropertyLocationMap = forwardRef<MapNavHandle, PropertyLocationMapP
     const sel = pendingItemDelete
     if (!sel) return
     const ids = new Set(sel.map((i) => i.id))
-    for (const it of sel) await store.removeItem(it.id)
+    for (const it of sel) await store.removeItemKeepLine(it.id)
     setEditItemPins((prev) => prev.filter((p) => !ids.has(p.target_id)))
     setSelectedItemIds(new Set())
     setPendingItemDelete(null)

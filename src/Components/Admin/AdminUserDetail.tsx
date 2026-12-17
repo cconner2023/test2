@@ -1,894 +1,351 @@
-
-import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
-import { Building2, ChevronRight, ChevronLeft, Check, RefreshCw, Trash2, Home, Plus, ArrowRightLeft, Pencil, MoreHorizontal, type LucideIcon } from 'lucide-react'
-import { credentials, components, ranksByComponent } from '../../Data/User'
-import type { Component } from '../../Data/User'
-import { UserRow } from '../UserRow'
-import { TextInput, PickerInput, MultiPickerInput, PasswordInput } from '@/Components/primitives/FormInputs'
-import { INSET } from '@/Components/primitives/rowDensity'
-import { UicPinInput } from '@/Components/DomainInputs'
-import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
-import { SectionHeader } from '@/Components/primitives/Section'
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Building2, Check, X } from 'lucide-react'
+import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
-import { Z } from '@/Components/primitives/BaseOverlay'
-import { SectionMenu } from '@/Components/primitives/SectionMenu'
-import { PaneStack } from '@/Components/primitives/PaneStack'
-import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
-import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
-import { RoleBadge, SupervisorCreatedBadge } from './adminUtils'
-import { HudLoader } from '@/Components/primitives/HudLoader'
-import type { StepResult } from './StepResults'
-import { useUserActions } from './useUserActions'
-import { useEntityForm } from '../../Hooks/useEntityForm'
-import { rankForComponent } from '../../Utilities/rank'
-import { ASSIGNABLE_ROLES, isAssignableRole, roleOptions } from '../../Utilities/roles'
-import { drainSystemInbox } from '../../lib/signal/systemIdentity'
-import { createLogger } from '../../Utilities/Logger'
-
-const systemInboxLogger = createLogger('AdminUserSystemInbox')
+import { INSET, INSET_L, ROW_META } from '@/Components/primitives/rowDensity'
+import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import {
-  listAllUsers,
-  listClinics,
-  deleteUser,
-  updateUserProfile,
-  setUserRoles,
+  bustUserCache,
+  createUser,
+  isValidEmail,
+  listUserLoans,
   setUserClinic,
   setUserLoans,
-  listUserLoans,
-  createUser,
+  setUserRoles,
   updateUserEmail,
-  isValidEmail,
+  updateUserProfile,
 } from '../../lib/adminService'
-import type { AdminUser, AdminClinic } from '../../lib/adminService'
+import type { AdminClinic, AdminUser } from '../../lib/adminService'
+import { newAdminUser } from '../../lib/adminModel'
+import { adminSetMemberSubCluster, fetchClinicSubClusters } from '../../lib/subClusterService'
+import { validatePasswordComplexity } from '../../lib/constants'
+import { fail } from '../../lib/result'
+import { runSaveSteps, type SaveStep } from '../../lib/saveSteps'
+import { invalidate, useInvalidation } from '../../stores/useInvalidationStore'
+import { useAdminLists } from '../../Hooks/useAdminLists'
+import { useEntityForm } from '../../Hooks/useEntityForm'
+import { useRunAction } from '../../Hooks/useRunAction'
+import { useSystemInboxDrain } from '../../Hooks/useSystemInboxDrain'
+import { sameStringSet } from '../../Utilities/arrayEquals'
+import { isAssignableRole } from '../../Utilities/roles'
 import { ClinicPickerInput } from './AdminPickers'
-import { fetchClinicSubClusters, adminSetMemberSubCluster } from '../../lib/subClusterService'
-import { supabase } from '../../lib/supabase'
-import { useAuthStore } from '../../stores/useAuthStore'
-import { invalidate } from '../../stores/useInvalidationStore'
-
+import { SupervisorCreatedBadge, formatLastActive, lastActiveColor } from './adminUtils'
+import { FIELD_TEXT, FieldRow } from './FieldRow'
+import { ResetPasswordForm } from './ResetPasswordForm'
+import { RolePicker } from './RolePicker'
+import { UserIdentityFields, isUicValid, type UserIdentity } from './UserIdentityFields'
+import { useUserActions } from './useUserActions'
 
 interface AdminUserDetailProps {
   user: AdminUser | null
-  onUserUpdated: (user: AdminUser) => void
-  onCreated?: (user: AdminUser) => void
-  onSelectClinic?: (clinic: AdminClinic) => void
-  startEditing?: boolean
-  onDirtyChange?: (dirty: boolean) => void
-  onHeaderActions?: (node: ReactNode | null) => void
-  onDeleted?: () => void
+  notice?: string | null
   prefillClinicId?: string | null
+  onCreated: (user: AdminUser, notice: string | null) => void
+  onDeleted: (userId: string) => void
+  onSelectClinic: (clinic: AdminClinic) => void
   onOpenConversation?: (peerId: string) => void
+  onDirtyChange: (dirty: boolean) => void
+  onHeaderActions: (node: ReactNode | null) => void
 }
 
-interface UserEditForm extends Record<string, unknown> {
+interface UserForm extends Record<string, unknown>, UserIdentity {
   email: string
-  firstName: string
-  lastName: string
-  middleInitial: string
-  credential: string
-  component: string
-  rank: string
-  uic: string
+  password: string
   clinicId: string
-  loanClinicIds: Set<string>
+  loans: string[]
   roles: string[]
   section: string
 }
 
-const EMPTY_USER_FORM: UserEditForm = {
-  email: '',
-  firstName: '',
-  lastName: '',
-  middleInitial: '',
-  credential: '',
-  component: '',
-  rank: '',
-  uic: '',
-  clinicId: '',
-  loanClinicIds: new Set(),
-  roles: [],
-  section: '',
-}
+const seedForm = (u: AdminUser | null, prefillClinicId?: string | null): UserForm => ({
+  email: u?.email ?? '',
+  password: '',
+  firstName: u?.first_name ?? '',
+  lastName: u?.last_name ?? '',
+  middleInitial: u?.middle_initial ?? '',
+  credential: u?.credential ?? '',
+  component: u?.component ?? '',
+  rank: u?.rank ?? '',
+  uic: u?.uic ?? '',
+  clinicId: u?.clinic_id ?? prefillClinicId ?? '',
+  loans: [],
+  roles: (u?.roles ?? ['medic']).filter(isAssignableRole),
+  section: u?.sub_cluster_id ?? '',
+})
 
+const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export function AdminUserDetail({
   user,
-  onUserUpdated,
+  notice = null,
+  prefillClinicId,
   onCreated,
+  onDeleted,
   onSelectClinic,
-  startEditing = false,
+  onOpenConversation,
   onDirtyChange,
   onHeaderActions,
-  onDeleted,
-  prefillClinicId,
-  onOpenConversation,
 }: AdminUserDetailProps) {
-  const currentUser = useAuthStore(s => s.user)
-  const currentUserId = currentUser?.id ?? null
-  const isDevRole = useAuthStore(s => s.isDevRole)
-
-  useEffect(() => {
-    if (!isDevRole || !user?.id) return
-    drainSystemInbox().catch(e =>
-      systemInboxLogger.warn('user-detail drain failed:', e instanceof Error ? e.message : e)
-    )
-  }, [isDevRole, user?.id])
-
-  const [clinics, setClinics] = useState<AdminClinic[]>([])
-  const [viewLoanClinicIds, setViewLoanClinicIds] = useState<string[]>([])
-
   const isCreateMode = user === null
-  const [editing, setEditing] = useState(isCreateMode || startEditing)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const { clinics } = useAdminLists()
+  const form = useEntityForm<UserForm>(seedForm(user, prefillClinicId))
+  const { values, set, bind, reset, hydrate, commit, dirty, isDirty } = form
+  const { busy: saving, error, setError, run } = useRunAction()
+  const { buildItems, overlays } = useUserActions({ onOpenConversation, onDeleted })
+  useSystemInboxDrain(user?.id ?? null)
 
-  const { buildItems, overlays: userActionOverlays } = useUserActions({ currentUserId, onOpenConversation })
-  const addLoanFabRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => { if (notice) setError(notice) }, [notice, setError])
 
-  type ClusterAction =
-    | { kind: 'loan-row'; rect: DOMRect; clinic: AdminClinic }
-    | { kind: 'home-row'; rect: DOMRect; clinic: AdminClinic }
-    | { kind: 'pick-home'; rect: DOMRect }
-    | { kind: 'add-loan'; rect: DOMRect }
-  const [clusterAction, setClusterAction] = useState<ClusterAction | null>(null)
-  const [clusterBusy, setClusterBusy] = useState(false)
-
-  const [sectionOpts, setSectionOpts] = useState<{ value: string; label: string }[]>([])
-  const [currentSection, setCurrentSection] = useState('')
-
-  const form = useEntityForm<UserEditForm>(EMPTY_USER_FORM)
-  const {
-    set: setField,
-    bind: bindField,
-    reset: resetForm,
-    hydrate: hydrateForm,
-    commit: commitForm,
-    isDirty: isFieldDirty,
-  } = form
-  const {
-    email: editEmail,
-    firstName: editFirstName,
-    lastName: editLastName,
-    middleInitial: editMiddleInitial,
-    credential: editCredential,
-    component: editComponent,
-    rank: editRank,
-    uic: editUic,
-    clinicId: editClinicId,
-    loanClinicIds: editLoanClinicIds,
-    roles: editRoles,
-    section: editSection,
-  } = form.values
-  const originalLoanClinicIds = form.baseline.loanClinicIds
-
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [stepResults, setStepResults] = useState<StepResult[]>([])
-
-  const [createEmail, setCreateEmail] = useState('')
-  const [createPassword, setCreatePassword] = useState('')
-
-  const componentRanks = (editComponent ? ranksByComponent[editComponent as Component] : []) ?? []
-
-
-  const onUserUpdatedRef = useRef(onUserUpdated)
-  onUserUpdatedRef.current = onUserUpdated
-
-  const loadData = useCallback(async () => {
-    if (isCreateMode) {
-      const clinicData = await listClinics()
-      setClinics(clinicData)
-      return
-    }
-    const [userData, clinicData, loanData] = await Promise.all([
-      listAllUsers(),
-      listClinics(),
-      user?.id ? listUserLoans(user.id) : Promise.resolve<string[]>([]),
-    ])
-    setClinics(clinicData)
-    setViewLoanClinicIds(loanData)
-
-    const refreshed = userData.find((u) => u.id === user?.id)
-    if (refreshed) onUserUpdatedRef.current(refreshed)
-  }, [isCreateMode, user?.id])
-
-  useEffect(() => { loadData() }, [loadData])
-
-  const userClinicId = user?.clinic_id ?? null
-  const userIdForSection = user?.id ?? null
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  const loansRef = useRef(values.loans)
+  loansRef.current = values.loans
+  const loansDirtyRef = useRef(false)
+  loansDirtyRef.current = isDirty('loans')
   useEffect(() => {
-    if (!userClinicId || !userIdForSection) { setSectionOpts([]); setCurrentSection(''); return }
+    if (user && !dirtyRef.current) reset({ ...seedForm(user), loans: loansRef.current })
+  }, [user, reset])
+
+  useEffect(() => { onDirtyChange(dirty) }, [dirty, onDirtyChange])
+
+  const userId = user?.id ?? null
+  const loansGen = useInvalidation('users', 'clinics')
+  const [loans, setLoans] = useState<string[] | null>(null)
+  const [loansFailed, setLoansFailed] = useState(false)
+  useEffect(() => {
+    if (!userId) return
     let cancelled = false
-    void (async () => {
-      const [listRes, profRes] = await Promise.all([
-        fetchClinicSubClusters(userClinicId),
-        supabase.from('profiles').select('sub_cluster_id').eq('id', userIdForSection).single(),
-      ])
+    void listUserLoans(userId).then(ids => {
       if (cancelled) return
-      setSectionOpts(listRes.ok ? listRes.data.map(s => ({ value: s.id, label: s.name })) : [])
-      setCurrentSection((profRes.data?.sub_cluster_id as string | null) ?? '')
-    })()
-    return () => { cancelled = true }
-  }, [userClinicId, userIdForSection])
-
-  useEffect(() => {
-    if (editing && !isFieldDirty('section')) setField('section', currentSection)
-  }, [currentSection, editing, isFieldDirty, setField])
-
-  const startEdit = useCallback(() => { if (!isCreateMode) setEditing(true) }, [isCreateMode])
-  const cancelEdit = useCallback(() => {
-    setStepResults([])
-    setError(null)
-    setEditing(false)
-  }, [])
-
-  const prevEditingRef = useRef(false)
-  useEffect(() => {
-    if (editing && !prevEditingRef.current) {
-      resetForm({
-        email: user?.email || '',
-        firstName: user?.first_name || '',
-        lastName: user?.last_name || '',
-        middleInitial: user?.middle_initial || '',
-        credential: user?.credential || '',
-        component: user?.component || '',
-        rank: user?.rank || '',
-        uic: user?.uic || '',
-        clinicId: user?.clinic_id || (user === null ? (prefillClinicId || '') : ''),
-        loanClinicIds: new Set(),
-        roles: user?.roles?.filter(isAssignableRole) ?? ['medic'],
-        section: currentSection,
-      })
-      if (user?.id) {
-        listUserLoans(user.id).then(ids => hydrateForm({ loanClinicIds: new Set<string>(ids) }))
-      }
-
-      setCreateEmail('')
-      setCreatePassword('')
-      setError(null)
-      setStepResults([])
-    }
-    prevEditingRef.current = editing
-  }, [editing, user, prefillClinicId, currentSection, resetForm, hydrateForm])
-
-  useEffect(() => {
-    onDirtyChange?.(editing && form.dirty)
-  }, [editing, form.dirty, onDirtyChange])
-
-
-  const handleComponentChange = useCallback((val: string) => {
-    setField('component', val)
-    setField('rank', prev => rankForComponent(ranksByComponent[val as Component], prev))
-  }, [setField])
-
-  const handleSave = useCallback(async () => {
-    const chosenRoles = editRoles.filter(isAssignableRole)
-    if (chosenRoles.length === 0) {
-      setError('Select at least one role.')
-      return
-    }
-
-    if (isCreateMode) {
-      if (!createEmail || !editFirstName || !editLastName) {
-        setError('Email, first name, and last name required.')
-        return
-      }
-      if (createPassword.length < 12) {
-        setError('Minimum 12 characters.')
-        return
-      }
-      setSaving(true)
-      setError(null)
-      const result = await createUser({
-        email: createEmail,
-        tempPassword: createPassword,
-        firstName: editFirstName,
-        lastName: editLastName,
-        middleInitial: editMiddleInitial || undefined,
-        credential: editCredential || undefined,
-        component: editComponent || undefined,
-        rank: editRank || undefined,
-        uic: editUic || undefined,
-        roles: chosenRoles,
-      })
-      setSaving(false)
-      if (!result.success) {
-        setError(result.error || 'Failed to create user')
-        return
-      }
-      if (result.userId) {
-        if (editClinicId) {
-          await setUserClinic(result.userId, editClinicId)
-        }
-        const clinicName = editClinicId
-          ? clinics.find(c => c.id === editClinicId)?.name ?? null
-          : null
-        const optimistic: AdminUser = {
-          id: result.userId,
-          email: createEmail,
-          first_name: editFirstName,
-          last_name: editLastName,
-          middle_initial: editMiddleInitial || null,
-          credential: editCredential || null,
-          component: editComponent || null,
-          rank: editRank || null,
-          uic: editUic || null,
-          roles: chosenRoles,
-          clinic_id: editClinicId || null,
-          clinic_name: clinicName,
-          sub_cluster_id: null,
-          surrogate_clinic_id: null,
-          surrogate_clinic_name: null,
-          created_at: new Date().toISOString(),
-          last_active_at: null,
-          avatar_id: null,
-          supervisor_created: false,
-        }
-        onCreated?.(optimistic)
-        invalidate('users', 'clinics')
-      } else {
-        setError('Failed to create user')
-      }
-      return
-    }
-
-    if (!user) return
-
-    const trimmedEmail = editEmail.trim().toLowerCase()
-    const emailChanged = trimmedEmail !== (user.email || '').toLowerCase()
-    if (emailChanged && !isValidEmail(editEmail)) {
-      setError('Enter a valid email address.')
-      return
-    }
-
-    setSaving(true)
-    setError(null)
-
-    const oldSorted = [...(user.roles || [])].sort().join(',')
-    const newSorted = [...chosenRoles].sort().join(',')
-    const rolesChanged = oldSorted !== newSorted
-
-    const originalClinicId = user.clinic_id || ''
-    const clinicChanged = editClinicId !== originalClinicId
-
-    const sameLoans = editLoanClinicIds.size === originalLoanClinicIds.size
-      && Array.from(editLoanClinicIds).every((id) => originalLoanClinicIds.has(id))
-    const loansChanged = clinicChanged || !sameLoans
-
-    const plan: StepResult[] = [
-      { key: 'profile', label: 'Profile fields applied', ok: false, pending: true },
-    ]
-    if (emailChanged) {
-      plan.push({ key: 'email', label: 'Email updated', ok: false, pending: true })
-    }
-    if (rolesChanged) {
-      plan.push({ key: 'roles', label: `Roles set (${chosenRoles.join(', ')})`, ok: false, pending: true })
-    }
-    if (clinicChanged) {
-      plan.push({
-        key: 'clinic',
-        label: editClinicId ? 'Cluster assignment updated' : 'Cluster assignment cleared',
-        ok: false,
-        pending: true,
-      })
-    }
-    if (loansChanged) {
-      plan.push({ key: 'loans', label: 'Loans updated', ok: false, pending: true })
-    }
-
-    const prior = stepResults
-    const next: StepResult[] = plan.map(p => {
-      const priorRow = prior.find(s => s.key === p.key)
-      return priorRow?.ok ? priorRow : p
+      setLoans(ids)
+      setLoansFailed(ids === null)
+      if (ids && !loansDirtyRef.current) hydrate({ loans: ids })
     })
-    setStepResults([...next])
+    return () => { cancelled = true }
+  }, [userId, loansGen, hydrate])
 
-    const upsert = (r: StepResult) => {
-      const idx = next.findIndex(s => s.key === r.key)
-      if (idx >= 0) next[idx] = r
-      else next.push(r)
-      setStepResults([...next])
-    }
-    const alreadyOk = (key: string) => next.find(s => s.key === key)?.ok === true
-
-    if (!alreadyOk('profile')) {
-      const r = await updateUserProfile(user.id, {
-        firstName: editFirstName || undefined,
-        lastName: editLastName || undefined,
-        middleInitial: editMiddleInitial,
-        credential: editCredential,
-        component: editComponent,
-        rank: editRank,
-        uic: editUic || undefined,
-      })
-      upsert({
-        key: 'profile',
-        label: 'Profile fields applied',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Failed to update profile'),
-      })
-    }
-
-    if (emailChanged && !alreadyOk('email')) {
-      const r = await updateUserEmail(user.id, trimmedEmail)
-      upsert({
-        key: 'email',
-        label: 'Email updated',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Failed to update email'),
-      })
-    }
-
-    if (rolesChanged && !alreadyOk('roles')) {
-      const r = await setUserRoles(user.id, chosenRoles)
-      upsert({
-        key: 'roles',
-        label: `Roles set (${chosenRoles.join(', ')})`,
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Failed to update roles'),
-      })
-    }
-
-    if (clinicChanged && !alreadyOk('clinic')) {
-      const r = await setUserClinic(user.id, editClinicId || null)
-      upsert({
-        key: 'clinic',
-        label: editClinicId ? 'Cluster assignment updated' : 'Cluster assignment cleared',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Failed to update clinic'),
-      })
-    }
-
-    if (loansChanged && !alreadyOk('loans')) {
-      const loanIds = clinicChanged
-        ? Array.from(editLoanClinicIds).filter((id) => id !== editClinicId)
-        : Array.from(editLoanClinicIds)
-      const r = await setUserLoans(user.id, loanIds)
-      upsert({
-        key: 'loans',
-        label: loanIds.length === 0 ? 'Loans cleared' : `Loans set (${loanIds.length})`,
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Failed to update loans'),
-      })
-    }
-
-    if (editSection !== currentSection && !alreadyOk('section')) {
-      const r = await adminSetMemberSubCluster(user.id, editSection || null)
-      if (r.success) setCurrentSection(editSection)
-      upsert({
-        key: 'section',
-        label: editSection ? 'Section updated' : 'Section cleared (HQ)',
-        ok: r.success,
-        error: r.success ? undefined : (r.error || 'Failed to update section'),
-      })
-    }
-
-    invalidate('users', 'clinics')
-
-    const anyFailed = next.some(s => !s.ok)
-    if (!anyFailed) {
-      commitForm()
-      await new Promise(resolve => setTimeout(resolve, 600))
-      setStepResults([])
-      setSaving(false)
-      setEditing(false)
-      loadData()
-      return
-    }
-
-    setSaving(false)
-    setError(`Couldn't finish: ${next.filter(s => !s.ok).map(s => s.label).join(', ')}. Tap Save to retry.`)
-  }, [user, editEmail, editFirstName, editLastName, editMiddleInitial, editCredential, editComponent, editRank, editUic, editClinicId, editLoanClinicIds, originalLoanClinicIds, editRoles, editSection, currentSection, loadData, isCreateMode, createEmail, createPassword, onCreated, stepResults, commitForm])
-
-  const handleSaveRef = useRef(handleSave)
-  handleSaveRef.current = handleSave
-  const busy = saving || stepResults.some(s => s.pending)
-  const hasFailures = stepResults.some(s => !s.ok)
-  const namesOk = !!editFirstName.trim() && !!editLastName.trim() && editRoles.length > 0
-  const canSave = isCreateMode
-    ? namesOk && isValidEmail(createEmail) && createPassword.length >= 12
-    : editing && namesOk && (form.dirty || hasFailures)
-      && (editEmail.trim().toLowerCase() === (user?.email || '').toLowerCase() || isValidEmail(editEmail))
+  const clinicId = user?.clinic_id ?? null
+  const subClustersGen = useInvalidation('subClusters')
+  const [sections, setSections] = useState<{ value: string; label: string }[]>([])
   useEffect(() => {
-    const save = canSave && (
-      <PillButton
-        icon={hasFailures ? RefreshCw : Check}
-        iconSize={18}
-        accent="success"
-        label={hasFailures ? 'Retry failed' : 'Save'}
-        onClick={() => handleSaveRef.current()}
-      />
-    )
-    onHeaderActions?.(busy ? null
-      : isCreateMode ? (save ? <HeaderPill>{save}</HeaderPill> : null)
-      : editing ? (
-        <HeaderPill multi={!!save}>
-          <PillButton icon={ChevronLeft} iconSize={18} label="Back" onClick={cancelEdit} />
-          {save}
-        </HeaderPill>
-      )
-      : user ? (
-        <HeaderPill>
-          <OverlayHeaderMenu items={[
-            { key: 'edit', label: 'Edit', icon: Pencil, onAction: startEdit },
-            ...buildItems(user, {
-              onDelete: onDeleted && currentUserId !== user.id ? () => setConfirmDelete(true) : undefined,
-            }),
-          ]} />
-        </HeaderPill>
-      ) : null)
-    return () => onHeaderActions?.(null)
-  }, [isCreateMode, editing, busy, canSave, hasFailures, user, buildItems, onDeleted, currentUserId, startEdit, cancelEdit, onHeaderActions]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!clinicId) { setSections([]); return }
+    let cancelled = false
+    void fetchClinicSubClusters(clinicId).then(res => {
+      if (!cancelled) setSections(res.ok ? res.data.map(s => ({ value: s.id, label: s.name })) : [])
+    })
+    return () => { cancelled = true }
+  }, [clinicId, subClustersGen])
 
-  const userName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.email || 'user'
+  const uicOwner = values.uic.length === 6 ? clinics.find(c => c.uics.includes(values.uic)) ?? null : null
+  const uicMove = user && uicOwner && uicOwner.id !== user.clinic_id && values.uic !== (user.uic ?? '') ? uicOwner : null
+  const homeId = values.clinicId || (isCreateMode && uicOwner?.id) || ''
+  const homeMoved = !!user && values.clinicId !== (user.clinic_id ?? '')
+  const keptLoans = values.loans.filter(id => id !== values.clinicId)
+  const loanClinics = clinics.filter(c => keptLoans.includes(c.id))
+  const emailOk = isValidEmail(values.email) || (!isCreateMode && sameEmail(values.email, user.email))
+  const canSave = !saving && dirty && emailOk
+    && !!values.firstName.trim() && !!values.lastName.trim()
+    && values.roles.length > 0
+    && isUicValid(values.uic)
+    && (!isCreateMode || validatePasswordComplexity(values.password) === null)
 
-  const handleDelete = async () => {
-    if (!user) return
-    setDeleting(true)
-    const r = await deleteUser(user.id)
-    setDeleting(false)
-    setConfirmDelete(false)
-    if (!r.success) { setError(r.error || `Failed to delete ${userName}`); return }
-    invalidate('users', 'clinics', 'requests')
-    onDeleted?.()
-  }
-
-  const refreshClusters = useCallback(async () => {
-    invalidate('users', 'clinics')
-    await loadData()
-  }, [loadData])
-
-  const swapHome = useCallback(async (newId: string) => {
-    if (!user) return
-    setClusterBusy(true)
-    const preservedLoans = viewLoanClinicIds
-    const r = await setUserClinic(user.id, newId)
-    if (r.success) {
-      const nextLoans = preservedLoans.filter(id => id !== newId)
-      if (nextLoans.length > 0) await setUserLoans(user.id, nextLoans)
+  const create = async () => {
+    const roles = values.roles.filter(isAssignableRole)
+    const result = await createUser({
+      email: values.email.trim(),
+      tempPassword: values.password,
+      firstName: values.firstName.trim(),
+      lastName: values.lastName.trim(),
+      middleInitial: values.middleInitial,
+      credential: values.credential,
+      component: values.component,
+      rank: values.rank,
+      uic: values.uic,
+      roles,
+    })
+    if (!result.success) return result
+    if (!result.userId) {
+      invalidate('users')
+      return { success: false as const, error: 'The server created the user but returned no record. Find the user in the directory.' }
     }
-    setClusterBusy(false)
-    setClusterAction(null)
-    if (r.success) refreshClusters()
-    else setError(r.error || 'Failed to set home cluster')
-  }, [user, viewLoanClinicIds, refreshClusters])
-
-  const handleEndLoan = useCallback(async (clinicId: string) => {
-    if (!user) return
-    setClusterBusy(true)
-    const next = viewLoanClinicIds.filter(id => id !== clinicId)
-    const r = await setUserLoans(user.id, next)
-    setClusterBusy(false)
-    setClusterAction(null)
-    if (r.success) refreshClusters()
-    else setError(r.error || 'Failed to end loan')
-  }, [user, viewLoanClinicIds, refreshClusters])
-
-  const handleAddLoan = useCallback(async (clinicId: string) => {
-    if (!user) return
-    setClusterBusy(true)
-    const next = [...viewLoanClinicIds, clinicId]
-    const r = await setUserLoans(user.id, next)
-    setClusterBusy(false)
-    setClusterAction(null)
-    if (r.success) refreshClusters()
-    else setError(r.error || 'Failed to add loan')
-  }, [user, viewLoanClinicIds, refreshClusters])
-
-  const clusterRow = (clinic: AdminClinic | null, title: string, kind: string, onMenu: (rect: DOMRect) => void) => (
-    <div
-      key={clinic?.id ?? 'none'}
-      className={`flex items-center gap-3 w-full ${INSET} py-3.5 transition-colors hover:bg-themeblue2/5`}
-    >
-      <button
-        type="button"
-        onClick={e => {
-          if (clinic && onSelectClinic) onSelectClinic(clinic)
-          else onMenu(e.currentTarget.getBoundingClientRect())
-        }}
-        className="flex items-center gap-3 flex-1 min-w-0 text-left active:opacity-70"
-      >
-        <span className={`w-9 h-9 rounded-full ${clinic ? 'bg-themeblue2/10' : 'bg-themeblue2/5'} flex items-center justify-center shrink-0`}>
-          <Building2 size={18} className={clinic ? 'text-themeblue2' : 'text-tertiary'} />
-        </span>
-        <div className="flex-1 min-w-0">
-          <p className={`text-[10pt] font-medium truncate ${clinic ? 'text-primary' : 'text-tertiary'}`}>{title}</p>
-          <p className="text-[9pt] text-tertiary mt-0.5 truncate">
-            {kind}{clinic && clinic.uics.length > 0 ? ` · ${clinic.uics.join(', ')}` : ''}
-          </p>
-        </div>
-      </button>
-      <button
-        type="button"
-        aria-label={`${title} actions`}
-        onClick={e => onMenu(e.currentTarget.getBoundingClientRect())}
-        className="w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-tertiary hover:text-primary hover:bg-themeblue2/8 active:scale-95 transition-all shrink-0"
-      >
-        <MoreHorizontal size={15} />
-      </button>
-    </div>
-  )
-
-  const clusterPickList = (filter: string, exclude: Set<string>, onPick: (id: string) => void, Icon: LucideIcon, emptyText: string) => {
-    const q = filter.toLowerCase()
-    const filtered = clinics.filter(c => !exclude.has(c.id)
-      && (!filter || c.name.toLowerCase().includes(q) || c.uics.some(u => u.toLowerCase().includes(q))))
-    if (filtered.length === 0) return <p className="text-[9pt] text-tertiary text-center py-4">{emptyText}</p>
-    return (
-      <div role="listbox">
-        {filtered.map(c => (
-          <button
-            key={c.id}
-            type="button"
-            role="option"
-            onClick={() => onPick(c.id)}
-            className={`w-full text-left ${INSET} py-2.5 hover:bg-primary/5 active:bg-primary/10 transition-colors flex items-center gap-2`}
-          >
-            <span className="w-7 h-7 rounded-full bg-themeblue2/10 flex items-center justify-center shrink-0">
-              <Building2 size={14} className="text-themeblue2" />
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[10pt] text-primary truncate">{c.name}</p>
-              {c.uics.length > 0 && <p className="text-[9pt] text-tertiary truncate">{c.uics.join(' · ')}</p>}
-            </div>
-            <Icon size={14} className="text-tertiary shrink-0" />
-          </button>
-        ))}
-      </div>
-    )
+    const placed = homeId ? await setUserClinic(result.userId, homeId) : null
+    const clinic = placed?.success ? clinics.find(c => c.id === homeId) : undefined
+    commit()
+    invalidate('users', 'clinics')
+    onCreated(newAdminUser({
+      id: result.userId,
+      email: values.email.trim().toLowerCase(),
+      first_name: values.firstName.trim(),
+      last_name: values.lastName.trim(),
+      middle_initial: values.middleInitial || null,
+      credential: values.credential || null,
+      component: values.component || null,
+      rank: values.rank || null,
+      uic: values.uic || null,
+      roles,
+      clinic_id: clinic?.id ?? null,
+      clinic_name: clinic?.name ?? null,
+    }), placed && !placed.success ? `User created, but the cluster was not set: ${placed.error}` : null)
+    return { success: true as const }
   }
 
+  const update = async (target: AdminUser) => {
+    const roles = values.roles.filter(isAssignableRole)
+    const steps: SaveStep[] = [{
+      label: 'profile',
+      run: () => updateUserProfile(target.id, {
+        firstName: values.firstName,
+        lastName: values.lastName,
+        middleInitial: values.middleInitial,
+        credential: values.credential,
+        component: values.component,
+        rank: values.rank,
+        uic: values.uic === (target.uic ?? '') ? undefined : values.uic,
+      }),
+    }]
+    if (!sameEmail(values.email, target.email)) {
+      steps.push({ label: 'email', run: () => updateUserEmail(target.id, values.email.trim().toLowerCase()) })
+    }
+    if ([...roles].sort().join() !== [...(target.roles ?? [])].sort().join()) {
+      steps.push({ label: 'roles', run: () => setUserRoles(target.id, roles) })
+    }
+    if (!uicMove && loans && (homeMoved || !sameStringSet(keptLoans, loans))) {
+      steps.push({
+        label: 'clusters',
+        run: async () => {
+          if (homeMoved) {
+            const moved = await setUserClinic(target.id, values.clinicId)
+            if (!moved.success || (keptLoans.length === 0 && loans.length === 0)) return moved
+          }
+          const kept = await setUserLoans(target.id, keptLoans)
+          return kept.success || !homeMoved ? kept : fail(`home cluster set, but the loans ended: ${kept.error}`)
+        },
+      })
+    }
+    if (!uicMove && !homeMoved && values.section !== (target.sub_cluster_id ?? '')) {
+      steps.push({
+        label: 'section',
+        run: async () => {
+          const result = await adminSetMemberSubCluster(target.id, values.section || null)
+          if (result.success) await bustUserCache()
+          return result
+        },
+      })
+    }
+    const failure = await runSaveSteps(steps)
+    if (!failure) commit()
+    invalidate('users', 'clinics')
+    return failure ? { success: false as const, error: failure } : { success: true as const }
+  }
+
+  const saveRef = useRef(() => {})
+  saveRef.current = () => void run(() => (user ? update(user) : create()))
+
+  const homeClinic = clinics.find(c => c.id === user?.clinic_id) ?? null
+  const openClusterRef = useRef(onSelectClinic)
+  openClusterRef.current = onSelectClinic
+
+  useEffect(() => {
+    const items: ContextMenuItem[] = user ? [
+      ...(homeClinic ? [{ key: 'cluster', label: 'Open cluster', icon: Building2, onAction: () => openClusterRef.current(homeClinic) }] : []),
+      ...buildItems(user),
+    ] : []
+    onHeaderActions(saving || (!canSave && items.length === 0) ? null : (
+      <HeaderPill multi={canSave && items.length > 0}>
+        {canSave && <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={() => saveRef.current()} />}
+        {items.length > 0 && <OverlayHeaderMenu items={items} />}
+      </HeaderPill>
+    ))
+    return () => onHeaderActions(null)
+  }, [saving, canSave, user, homeClinic, buildItems, onHeaderActions])
+
+  const emailChanged = !!user && !sameEmail(values.email, user.email)
 
   return (
     <div className="pt-1">
-      {error && <div className={`${INSET} mb-4`}><ErrorDisplay message={error} /></div>}
+      {error && <div className={`${INSET} mb-4`}><ErrorDisplay message={error} onDismiss={() => setError(null)} /></div>}
 
-      {busy ? (
-        <div className="flex items-center justify-center py-16">
-          <HudLoader size={120} />
+      {user && (
+        <div className={`${INSET} pb-2 flex items-center gap-2 ${ROW_META}`}>
+          <span className={`w-2 h-2 rounded-full shrink-0 ${lastActiveColor(user.last_active_at)}`} />
+          <span className="flex-1 min-w-0 truncate">Last active: {formatLastActive(user.last_active_at)}</span>
+          {user.supervisor_created && <SupervisorCreatedBadge />}
         </div>
-      ) : editing ? (
-        <div>
-          {isCreateMode ? (
-            <>
-              <TextInput value={createEmail} onChange={setCreateEmail} placeholder="Email *" type="email" required />
-              <PasswordInput value={createPassword} onChange={setCreatePassword} placeholder="Temporary password (min 12 chars)" />
-            </>
-          ) : (
-            <TextInput
-              value={editEmail}
-              onChange={bindField('email')}
-              placeholder="Email *"
-              type="email"
-              required
-              currentValue={user && editEmail !== (user.email || '') ? user.email : undefined}
-              hint={editEmail.length > 0 && !isValidEmail(editEmail) ? 'Enter a valid email address.' : undefined}
-            />
-          )}
-          <TextInput value={editFirstName} onChange={bindField('firstName')} placeholder="First Name *" required />
-          <div className="flex items-stretch border-b border-primary/6">
-            <div className="flex-1 min-w-0">
-              <TextInput value={editLastName} onChange={bindField('lastName')} placeholder="Last Name *" required />
-            </div>
-            <div className="w-16 shrink-0 border-l border-primary/6">
-              <TextInput value={editMiddleInitial} onChange={v => setField('middleInitial', v.toUpperCase().slice(0, 1))} placeholder="MI" maxLength={1} />
-            </div>
-          </div>
-          <PickerInput value={editCredential} onChange={bindField('credential')} options={credentials} placeholder="Credential" />
-          <PickerInput value={editComponent} onChange={handleComponentChange} options={components} placeholder="Component" />
-          {editComponent && <PickerInput value={editRank} onChange={bindField('rank')} options={componentRanks} placeholder="Rank" />}
-          <UicPinInput value={editUic} onChange={bindField('uic')} spread />
-          {isCreateMode && <ClinicPickerInput value={editClinicId} onChange={bindField('clinicId')} allClinics={clinics} placeholder="Cluster" />}
-          <MultiPickerInput
-            value={editRoles}
-            onChange={bindField('roles')}
-            options={roleOptions(ASSIGNABLE_ROLES)}
-            placeholder="Roles *"
+      )}
+
+      <div className={saving ? 'opacity-50 pointer-events-none' : undefined}>
+        <UserIdentityFields values={values} onChange={(key, value) => set(key, value)} />
+        <FieldRow
+          label="Email"
+          note={emailChanged ? `Current: ${user.email}` : undefined}
+          hint={values.email && !emailOk ? 'Enter a valid email address.' : undefined}
+        >
+          <TextInput
+            bare
+            inputClassName={FIELD_TEXT}
+            ariaLabel="Email"
+            value={values.email}
+            onChange={bind('email')}
+            placeholder="Required"
+            type="email"
             required
           />
-          {!isCreateMode && sectionOpts.length > 0 && (
-            <PickerInput
-              value={editSection}
-              onChange={bindField('section')}
-              options={[{ value: '', label: 'HQ / Unassigned' }, ...sectionOpts]}
-              placeholder="Section"
-            />
-          )}
-        </div>
-      ) : user ? (
-        <div>
-            <UserRow
-              firstName={user.first_name}
-              lastName={user.last_name}
-              middleInitial={user.middle_initial}
-              rank={user.rank}
-              lastActiveAt={user.last_active_at}
-              subtitle={[user.credential, user.uic, user.email].filter(Boolean).join(' · ')}
-              meta={(user.roles?.length > 0 || user.supervisor_created) && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {user.roles.map(r => <RoleBadge key={r} role={r} />)}
-                  {user.supervisor_created && <SupervisorCreatedBadge />}
-                </div>
+        </FieldRow>
+        {isCreateMode && (
+          <div className="border-b border-primary/6 pb-3">
+            <ResetPasswordForm value={values.password} onChange={bind('password')} />
+          </div>
+        )}
+        <RolePicker roles={values.roles} onChange={bind('roles')} />
+
+        {uicMove ? (
+          <ErrorDisplay strip type="warning" message={`This UIC moves the user to ${uicMove.name}. All loans end.`} />
+        ) : (
+          <>
+            <FieldRow label="Cluster" hint={loansFailed ? 'The loans did not load. Open this user again before you change a cluster.' : undefined}>
+              {isCreateMode || loans ? (
+                <ClinicPickerInput value={homeId} onChange={bind('clinicId')} allClinics={clinics} />
+              ) : (
+                <p className={`${INSET} py-3 text-base md:text-sm truncate ${homeClinic ? 'text-primary' : 'text-tertiary'}`}>{homeClinic?.name ?? 'Unassigned'}</p>
               )}
-              showChevron={false}
-              right={(
-                <SectionMenu
-                  compact
-                  label={`${userName} actions`}
-                  items={[
-                    { key: 'edit', label: 'Edit', icon: Pencil, onAction: startEdit },
-                    ...buildItems(user, {
-                      onDelete: onDeleted && currentUserId !== user.id ? () => setConfirmDelete(true) : undefined,
-                    }),
-                  ]}
+            </FieldRow>
+            {sections.length > 0 && !homeMoved && (
+              <FieldRow label="Section">
+                <PickerInput
+                  value={values.section}
+                  onChange={bind('section')}
+                  options={[{ value: '', label: 'HQ / Unassigned' }, ...sections]}
+                  placeholder="HQ / Unassigned"
                 />
-              )}
-            />
-        </div>
-      ) : null}
+              </FieldRow>
+            )}
+            {user && loans && values.clinicId && (
+              <FieldRow label="Loans">
+                {loanClinics.map(c => (
+                  <div key={c.id} className={`flex items-center gap-2 ${INSET_L} pr-2 py-1.5 border-b border-primary/6`}>
+                    <button type="button" onClick={() => onSelectClinic(c)} className="flex-1 min-w-0 text-left active:opacity-70">
+                      <span className="block text-base md:text-sm text-primary truncate">{c.name}</span>
+                      {c.uics.length > 0 && <span className={`block ${ROW_META} truncate`}>{c.uics.join(' · ')}</span>}
+                    </button>
+                    <PillButton icon={X} iconSize={16} label={`End loan to ${c.name}`} onClick={() => set('loans', prev => prev.filter(id => id !== c.id))} />
+                  </div>
+                ))}
+                <ClinicPickerInput
+                  value=""
+                  onChange={id => { if (id) set('loans', [...keptLoans, id]) }}
+                  allClinics={clinics}
+                  excludeIds={[values.clinicId, ...keptLoans]}
+                  placeholder="Add loan cluster"
+                />
+              </FieldRow>
+            )}
+          </>
+        )}
+      </div>
 
-      {!editing && !busy && !isCreateMode && user && (() => {
-        const homeClinic = user.clinic_id ? clinics.find(c => c.id === user.clinic_id) ?? null : null
-        const loanClinics = viewLoanClinicIds
-          .map(id => clinics.find(c => c.id === id))
-          .filter((c): c is AdminClinic => !!c)
-        return (
-          <section className="mt-4">
-            <div className={INSET}>
-              <SectionHeader
-                action={(
-                  <SectionMenu
-                    ref={addLoanFabRef}
-                    items={[{
-                      key: 'add-loan',
-                      label: 'Add loan',
-                      icon: Plus,
-                      onAction: () => {
-                        const rect = addLoanFabRef.current?.getBoundingClientRect() ?? null
-                        if (rect) setClusterAction({ kind: 'add-loan', rect })
-                      },
-                    }]}
-                  />
-                )}
-              >
-                Clusters
-              </SectionHeader>
-            </div>
-            <div className={clusterBusy ? 'opacity-50 pointer-events-none' : undefined}>
-              {clusterRow(
-                homeClinic,
-                homeClinic ? homeClinic.name : 'Assign home cluster',
-                'Home',
-                rect => setClusterAction(homeClinic ? { kind: 'home-row', rect, clinic: homeClinic } : { kind: 'pick-home', rect }),
-              )}
-              {loanClinics.map(c => clusterRow(c, c.name, 'Loan', rect => setClusterAction({ kind: 'loan-row', rect, clinic: c })))}
-            </div>
-          </section>
-        )
-      })()}
-
-      {clusterAction?.kind === 'home-row' && (() => {
-        const c = clusterAction.clinic
-        const rect = clusterAction.rect
-        const items: ContextMenuItem[] = []
-        if (onSelectClinic) {
-          items.push({
-            key: 'open',
-            label: 'Open cluster',
-            icon: ChevronRight,
-            onAction: () => { setClusterAction(null); onSelectClinic(c) },
-          })
-        }
-        items.push({
-          key: 'change',
-          label: 'Change home',
-          icon: ArrowRightLeft,
-          onAction: () => setClusterAction({ kind: 'pick-home', rect }),
-        })
-        return (
-          <AnchoredMenu
-            isOpen
-            anchorRect={clusterAction.rect}
-            layout="list"
-            items={items}
-            onClose={() => setClusterAction(curr => curr?.kind === 'home-row' ? null : curr)}
-          />
-        )
-      })()}
-
-      {clusterAction?.kind === 'loan-row' && (() => {
-        const c = clusterAction.clinic
-        const items: ContextMenuItem[] = [
-          {
-            key: 'end',
-            label: 'End loan',
-            icon: Trash2,
-            destructive: true,
-            onAction: () => handleEndLoan(c.id),
-          },
-          {
-            key: 'promote',
-            label: 'Make home cluster',
-            icon: Home,
-            onAction: () => swapHome(c.id),
-          },
-        ]
-        if (onSelectClinic) {
-          items.push({
-            key: 'open',
-            label: 'Open cluster',
-            icon: ChevronRight,
-            onAction: () => { setClusterAction(null); onSelectClinic(c) },
-          })
-        }
-        return (
-          <AnchoredMenu
-            isOpen
-            anchorRect={clusterAction.rect}
-            layout="list"
-            items={items}
-            onClose={() => setClusterAction(null)}
-          />
-        )
-      })()}
-
-      <PaneStack
-        isOpen={clusterAction?.kind === 'pick-home'}
-        onClose={() => setClusterAction(null)}
-        initial={{ key: 'pick' }}
-        width={320}
-        screens={{
-          pick: {
-            title: 'Set home cluster',
-            flush: true,
-            searchPlaceholder: 'Search by name or UIC...',
-            render: (_p, _nav, filter) => clusterPickList(
-              filter,
-              new Set(user?.clinic_id ? [user.clinic_id] : []),
-              swapHome,
-              ArrowRightLeft,
-              'No clusters match.',
-            ),
-          },
-        }}
-      />
-
-      <PaneStack
-        isOpen={clusterAction?.kind === 'add-loan'}
-        onClose={() => setClusterAction(null)}
-        initial={{ key: 'pick' }}
-        width={320}
-        screens={{
-          pick: {
-            title: 'Add loan cluster',
-            flush: true,
-            searchPlaceholder: 'Search by name or UIC...',
-            render: (_p, _nav, filter) => clusterPickList(
-              filter,
-              new Set([...(user?.clinic_id ? [user.clinic_id] : []), ...viewLoanClinicIds]),
-              handleAddLoan,
-              Plus,
-              'No clusters available.',
-            ),
-          },
-        }}
-      />
-
-      {userActionOverlays}
-
-      <ConfirmDialog
-        visible={confirmDelete}
-        title={`Delete ${userName}?`}
-        subtitle="Permanent. All data removed — notes, training, sync queue."
-        confirmLabel="Delete"
-        variant="danger"
-        processing={deleting}
-        onConfirm={handleDelete}
-        onCancel={() => setConfirmDelete(false)}
-        zIndex={Z.POPOVER + 30}
-      />
+      {overlays}
     </div>
   )
 }

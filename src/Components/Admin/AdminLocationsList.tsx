@@ -1,33 +1,27 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Plus } from 'lucide-react'
-import { listLocations, type AdminLocation } from '../../lib/adminService'
-import { useInvalidation } from '../../stores/useInvalidationStore'
+import type { AdminLocation } from '../../lib/adminService'
+import { locationMatches } from '../../lib/adminModel'
+import { useAdminLists } from '../../Hooks/useAdminLists'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { EmptyState } from '@/Components/primitives/EmptyState'
+import { SkeletonRows } from '@/Components/primitives/Skeleton'
+import { adminRowCls } from './adminUtils'
 
 interface AdminLocationsListProps {
   searchQuery: string
-  activeId?: string | null
   onSelect: (loc: AdminLocation) => void
   onCreate: () => void
 }
 
-export function AdminLocationsList({ searchQuery, activeId, onSelect, onCreate }: AdminLocationsListProps) {
-  const gen = useInvalidation('locations')
-  const [locations, setLocations] = useState<AdminLocation[] | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    listLocations().then(l => { if (!cancelled) setLocations(l) })
-    return () => { cancelled = true }
-  }, [gen])
-
+export function AdminLocationsList({ searchQuery, onSelect, onCreate }: AdminLocationsListProps) {
+  const { locations, loaded } = useAdminLists()
   const q = searchQuery.trim().toLowerCase()
-  const visible = useMemo(() => (locations ?? []).filter(l => !q
-    || [l.display_name, l.installation, l.sub_area, l.command, l.country_code].some(f => (f ?? '').toLowerCase().includes(q)),
-  ), [locations, q])
+  const visible = useMemo(() => locations
+    .filter(l => !q || locationMatches(l, q))
+    .sort((a, b) => a.display_name.localeCompare(b.display_name)), [locations, q])
 
-  if (!locations) return null
+  if (!loaded) return <SkeletonRows count={6} variant="text" divided={false} />
   if (locations.length === 0) {
     return (
       <div className="px-4 py-4">
@@ -43,9 +37,7 @@ export function AdminLocationsList({ searchQuery, activeId, onSelect, onCreate }
         <ListItemRow
           key={loc.id}
           onClick={() => onSelect(loc)}
-          className={`px-4 py-3 border-l-2 transition-colors ${
-            activeId === loc.id ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
-          }`}
+          className={adminRowCls(false)}
           center={
             <>
               <p className="text-[10pt] font-medium text-primary truncate">{loc.display_name}</p>

@@ -5,7 +5,7 @@ import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { ListGroupLabel } from '@/Components/primitives/Section'
 import type { HeaderSearchConfig } from '@/Components/primitives/HeaderSearch'
-import { ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
+import { INSET, ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { StpTaskPanel } from './StpTaskPanel'
@@ -726,7 +726,7 @@ function StandaloneScreener({ screenerConfig }: { screenerConfig: ScreenerConfig
     }, [screenerConfig, extendedScreener, ext])
 
     return (
-        <div className="px-4 pb-6">
+        <div className={`${INSET} pb-6`}>
             <p className="text-[10pt] text-secondary py-3 border-b border-tertiary/10">
                 {screenerConfig.instruction}
             </p>

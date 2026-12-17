@@ -47,9 +47,10 @@ export type PaneScreen =
   | { kind: 'evaluate-algorithm'; soldier: ClinicMedic; algorithmId: string; algorithmName: string }
   | { kind: 'record'; record: TaskRecord }
   | { kind: 'week'; start: number }
+  | { kind: 'history' }
 
 export function paneSoldierOf(pane: PaneScreen): ClinicMedic | null {
-  if (pane.kind === 'week') return null
+  if (pane.kind === 'week' || pane.kind === 'history') return null
   return pane.kind === 'record' ? pane.record.soldier : pane.soldier
 }
 
@@ -57,6 +58,7 @@ export function paneTitleOf(pane: PaneScreen): string {
   if (pane.kind === 'evaluate-task') return pane.taskTitle
   if (pane.kind === 'evaluate-algorithm') return pane.algorithmName
   if (pane.kind === 'week') return `Week of ${weekStartLabel(pane.start)}`
+  if (pane.kind === 'history') return 'History'
   return recordItemLabel(pane.record.completion.trainingItemId)
 }
 

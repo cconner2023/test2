@@ -33,14 +33,14 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
             navigateToPath: s.navigateToPath,
             init: s.init,
             setEditingItem: s.setEditingItem,
-            removeItem: s.removeItem,
+            removeItemKeepLine: s.removeItemKeepLine,
             items: s.items,
             locations: s.locations,
             isLoading: s.isLoading,
             enrollFingerprint: s.enrollFingerprint,
         }))
     )
-    const { navigateToPath, init, setEditingItem, removeItem, items, locations, isLoading } = store
+    const { navigateToPath, init, setEditingItem, removeItemKeepLine, items, locations, isLoading } = store
     const showAccountability = useFeatureGate('propertyAccountability')
     const isMobile = useIsMobile()
 
@@ -166,13 +166,13 @@ export function PropertyDrawer({ isVisible, onClose }: PropertyDrawerProps) {
 
     const handleConfirmDelete = useCallback(async () => {
         if (!pendingDeleteItem) return
-        await removeItem(pendingDeleteItem.id)
+        await removeItemKeepLine(pendingDeleteItem.id)
         setPendingDeleteItem(null)
         setSelectedItem(null)
         if (view === 'property-detail') {
             setView('property')
         }
-    }, [pendingDeleteItem, removeItem, view])
+    }, [pendingDeleteItem, removeItemKeepLine, view])
 
     const handleAddItem = useCallback(() => {
         if (!isMobile) {

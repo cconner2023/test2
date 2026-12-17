@@ -1,8 +1,10 @@
 import { Fragment, useState, useEffect, useCallback, useRef, useMemo, memo, type CSSProperties, type ReactNode } from 'react'
-import { MoreHorizontal, Check, ChevronLeft, History, Map as MapIcon, Camera, ClipboardList, Download, FileDown, Package, Plus, Rows3 } from 'lucide-react'
+import { MoreHorizontal, Check, ChevronLeft, History, Map as MapIcon, Camera, ClipboardList, FileDown, Package, Pencil, Plus, Rows3, Trash2, Upload } from 'lucide-react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
+import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { AddFab } from '@/Components/primitives/AddFab'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
@@ -47,7 +49,7 @@ import { Da2062Editor, type Da2062EditorHandle } from './Da2062Editor'
 import { PropertyRecordDetail, type PropertyRecordDetailHandle, type SelectedRecord } from './PropertyRecordDetail'
 import { PropertyCSVImport, type PropertyCSVImportHandle } from './PropertyCSVImportDrawer'
 import { PropertyAuthorizedPanel, type PropertyAuthorizedHandle, type AuthScope } from './PropertyAuthorizedPanel'
-import { isLinContainer, isAuthTarget, isZoneShadow } from '../../Utilities/propertyAuthorized'
+import { groupAuthorized, isLinContainer, isAuthTarget, isZoneShadow, lineKeyOf } from '../../Utilities/propertyAuthorized'
 import { SignOutForm, type SignOutFormHandle } from './SignOutForm'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { FooterPill } from '@/Components/primitives/FooterPill'
@@ -176,6 +178,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       removeLocation: s.removeLocation,
       editItem: s.editItem,
       removeItem: s.removeItem,
+      removeItemKeepLine: s.removeItemKeepLine,
       expendItem: s.expendItem,
       deletePmcsEntry: s.deletePmcsEntry,
       stageTurnIn: s.stageTurnIn,
@@ -423,10 +426,72 @@ export const PropertyPanel = memo(function PropertyPanel({
   const openAuthEdit = useCallback((item: LocalPropertyItem) => { setAuthImport(false); setAuthView(null); setAuthForm({ item, parentId: item.parent_item_id ?? null }) }, [])
   const openAuthView = useCallback((item: LocalPropertyItem) => { setAuthImport(false); setAuthForm(null); setAuthView(item) }, [])
   const openAuthAddChild = useCallback((linId: string) => { setAuthImport(false); setAuthView(null); setAuthForm({ item: null, parentId: linId }) }, [])
-  const deauthorizeComponent = useCallback((item: LocalPropertyItem) => { void store.editItem(item.id, { quantity_authorized: null }) }, [store])
   const openAuthImport = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(true) }, [])
   const closeAuthMorph = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(false) }, [])
   useEffect(() => { if (!authorizedOpen) { setAuthForm(null); setAuthView(null); setAuthImport(false) } }, [authorizedOpen])
+  const authDrilled = !!(authForm || authView || authImport)
+  const backFromAuth = () => { if (authImport) csvImportRef.current?.back(); else closeAuthMorph() }
+  const [pendingDeleteLin, setPendingDeleteLin] = useState<LocalPropertyItem | null>(null)
+  const releaseAuthMembers = async (members: LocalPropertyItem[]) => {
+    for (const m of members) {
+      if (isAuthTarget(m) && m.quantity <= 0) await store.removeItem(m.id)
+      else await store.editItem(m.id, { parent_item_id: null, lin: null, quantity_authorized: null })
+    }
+  }
+  const removeAuthLine = (item: LocalPropertyItem) => {
+    const key = lineKeyOf(item)
+    void releaseAuthMembers(store.items.filter(
+      (i) => !i.deleted_at && !i.turned_in_at && i.parent_item_id === item.parent_item_id && lineKeyOf(i) === key,
+    ))
+  }
+  const deleteAuthItem = (item: LocalPropertyItem) => {
+    if (isLinContainer(item)) { setPendingDeleteLin(item); return }
+    closeAuthMorph()
+    removeAuthLine(item)
+  }
+  const confirmDeleteLin = async () => {
+    const lin = pendingDeleteLin
+    setPendingDeleteLin(null)
+    if (!lin) return
+    closeAuthMorph()
+    await releaseAuthMembers(store.items.filter((i) => i.parent_item_id === lin.id && !i.deleted_at && !i.turned_in_at))
+    await store.removeItem(lin.id)
+  }
+  const hasShortage = useMemo(
+    () => authorizedOpen && groupAuthorized(store.items, turnInItemIds).groups.some((g) => g.skoId !== null && g.lines.some((l) => l.short > 0)),
+    [authorizedOpen, store.items, turnInItemIds],
+  )
+  const authListMenu: ContextMenuItem[] = [
+    { key: 'add', label: 'Add authorized item', icon: Plus, onAction: openAuthAdd },
+    { key: 'import', label: 'Import CSV or hand receipt', icon: Upload, onAction: openAuthImport },
+    { key: 'annex', label: 'DA 2062 shortage annex', icon: FileDown, disabled: !hasShortage, onAction: () => authorizedRef.current?.exportAnnex() },
+  ]
+  const authItemMenu: ContextMenuItem[] = authView ? [
+    { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openAuthEdit(authView) },
+    { key: 'add-component', label: 'Add component', icon: Plus, disabled: !isLinContainer(authView), onAction: () => openAuthAddChild(authView.id) },
+    { key: 'delete', label: 'Delete', icon: Trash2, destructive: true, onAction: () => deleteAuthItem(authView) },
+  ] : []
+  const authLeading = authImport
+    ? (csvImportInPreview
+        ? <HeaderPill><PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" /></HeaderPill>
+        : undefined)
+    : authView && !authForm ? <OverlayHeaderMenu items={authItemMenu} align="left" /> : undefined
+  const authActions = authForm
+    ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />
+    : authImport
+    ? (csvImportReady ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label="Import" /> : undefined)
+    : authView ? undefined : <OverlayHeaderMenu items={authListMenu} />
+  const authDeleteConfirmEl = (
+    <ConfirmDialog
+      visible={!!pendingDeleteLin}
+      title="Remove this LIN from the hand receipt? Its items move to Unassigned (kept on-hand)."
+      confirmLabel="Remove"
+      variant="danger"
+      zIndex={isMobile ? 1500 : undefined}
+      onConfirm={confirmDeleteLin}
+      onCancel={() => setPendingDeleteLin(null)}
+    />
+  )
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null)
   const [receiptEditingId, setReceiptEditingId] = useState<string | null>(null)
   const [signInIntent, setSignInIntent] = useState<string | null>(null)
@@ -866,7 +931,7 @@ export const PropertyPanel = memo(function PropertyPanel({
 
   const handleConfirmDeleteItem = useCallback(async () => {
     if (!pendingDeleteItem) return
-    await store.removeItem(pendingDeleteItem.id)
+    await store.removeItemKeepLine(pendingDeleteItem.id)
     setPendingDeleteItem(null)
   }, [pendingDeleteItem, store])
 
@@ -1288,39 +1353,10 @@ export const PropertyPanel = memo(function PropertyPanel({
       body: <PdfPreviewBody preview={da2062Preview} />,
     } : authorizedOpen ? {
       key: 'authorized',
-      ...(authForm || authView || authImport ? {
-        onBack: authImport ? () => csvImportRef.current?.back() : closeAuthMorph,
-        leading: authImport && csvImportInPreview
-          ? <HeaderPill><PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" /></HeaderPill>
-          : authView
-            ? (
-                <HeaderPill>
-                  <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => openAuthEdit(authView)} label={isLinContainer(authView) ? 'Edit LIN' : 'Edit'} />
-                </HeaderPill>
-              )
-            : undefined,
-        title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : 'Import property',
-        actions: (
-          <>
-            {authForm && <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />}
-            {authView && isLinContainer(authView) && <PillButton icon={Plus} iconSize={18} onClick={() => openAuthAddChild(authView.id)} label="Add component" />}
-            {authImport && csvImportReady && <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label="Import" />}
-          </>
-        ),
-      } : {
-        leading: (
-          <HeaderPill>
-            <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import CSV or hand receipt" />
-          </HeaderPill>
-        ),
-        title: 'Authorized items',
-        actions: (
-          <>
-            {authScope === 'short' && <PillButton icon={FileDown} iconSize={18} onClick={() => authorizedRef.current?.exportAnnex()} label="DA 2062 shortage annex" />}
-            <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />
-          </>
-        ),
-      }),
+      onBack: authDrilled ? backFromAuth : undefined,
+      leading: authLeading,
+      title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import property' : 'Authorized items',
+      actions: authActions,
       onClose: () => setAuthorizedOpen(false),
       body: authForm ? (
         <PropertyItemForm
@@ -1332,35 +1368,36 @@ export const PropertyPanel = memo(function PropertyPanel({
           onSavingChange={setFormSaving}
         />
       ) : (
-        <div className="px-4 py-4 pb-8">
-          {authView ? (
-            <PropertyItemDetail
-              ref={authDetailRef}
-              item={authView}
-              locations={visibleLocations}
-              holders={store.holders}
-              items={store.items}
-              onViewComponent={openAuthView}
-              onEditComponent={openAuthEdit}
-              onDeleteComponent={deauthorizeComponent}
-              onLocateFiller={handleSelectItem}
-              cardHost={isMobile ? sheetHost : cardHost}
-            />
-          ) : authImport ? (
+        authView ? (
+          <PropertyItemDetail
+            ref={authDetailRef}
+            item={authView}
+            locations={visibleLocations}
+            holders={store.holders}
+            items={store.items}
+            onViewComponent={openAuthView}
+            onEditComponent={openAuthEdit}
+            onDeleteComponent={removeAuthLine}
+            onLocateFiller={handleSelectItem}
+            cardHost={isMobile ? sheetHost : cardHost}
+          />
+        ) : authImport ? (
+          <div className={`${INSET} py-3`}>
             <PropertyCSVImport ref={csvImportRef} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={closeAuthMorph} />
-          ) : (
-            <PropertyAuthorizedPanel
-              ref={authorizedRef}
-              onClose={() => setAuthorizedOpen(false)}
-              onEdit={openAuthEdit}
-              onView={openAuthView}
-              scope={authScope}
-              onScopeChange={setAuthScope}
-              stagedTurnInIds={turnInItemIds}
-              cardHost={isMobile ? sheetHost : cardHost}
-            />
-          )}
-        </div>
+          </div>
+        ) : (
+          <PropertyAuthorizedPanel
+            ref={authorizedRef}
+            onClose={() => setAuthorizedOpen(false)}
+            onEdit={openAuthEdit}
+            onDelete={deleteAuthItem}
+            onView={openAuthView}
+            scope={authScope}
+            onScopeChange={setAuthScope}
+            stagedTurnInIds={turnInItemIds}
+            cardHost={isMobile ? sheetHost : cardHost}
+          />
+        )
       ),
       footer: authView && !authForm
         ? <HistoryFooterAction onOpen={() => authDetailRef.current?.openHistory()} />
@@ -1374,7 +1411,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label={importEditItems ? 'Save' : importBulk ? 'Add' : 'Import'} />
         : undefined,
       body: (
-        <div className="px-4 py-4 pb-8">
+        <div className={`${INSET} py-3`}>
           <PropertyCSVImport ref={csvImportRef} bulk={importBulk} defaultLocationId={importBulkLocationId} editItems={importEditItems ?? undefined} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={() => setImportOpen(false)} />
         </div>
       ),
@@ -1436,6 +1473,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         {locationActionMenuEl}
         {turnIn3161PreviewEl}
         {itemActionMenuEl}
+        {authDeleteConfirmEl}
 
         <ConfirmDialog
           visible={!!pendingDeleteItem}
@@ -1612,7 +1650,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         backdrop={da2062Preview || signOutOpen || importOpen || authorizedOpen ? 'block' : 'none'}
         zIndex={1200}
         draggable={!formDrilled && !sheetMorphActive}
-        onBack={!sheetMorphActive && formDrilled ? formStack.onBack : undefined}
+        onBack={sheetMorphActive ? undefined : formDrilled ? formStack.onBack : authorizedOpen && authDrilled ? backFromAuth : undefined}
         leading={
           sheetMorphActive ? (
             <SheetMorphSlot store={sheetMorph} part="back" />
@@ -1621,27 +1659,7 @@ export const PropertyPanel = memo(function PropertyPanel({
               <HeaderPill><PillButton icon={ChevronLeft} iconSize={18} onClick={handleImportBack} label="Back" /></HeaderPill>
             ) : undefined
           ) : authorizedOpen ? (
-            (authForm || authView || authImport) ? (
-              authImport ? (
-                <HeaderPill>
-                  <PillButton icon={ChevronLeft} iconSize={18} onClick={() => csvImportRef.current?.back()} label="Back" />
-                  {csvImportInPreview && (
-                    <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => csvImportRef.current?.openMenu()} label="Import actions" />
-                  )}
-                </HeaderPill>
-              ) : (
-                <HeaderPill>
-                  <PillButton icon={ChevronLeft} iconSize={18} onClick={closeAuthMorph} label="Back" />
-                  {!authForm && authView && (
-                    <PillButton icon={MoreHorizontal} iconSize={18} onClick={() => openAuthEdit(authView)} label={isLinContainer(authView) ? 'Edit LIN' : 'Edit'} />
-                  )}
-                </HeaderPill>
-              )
-            ) : (
-              <HeaderPill>
-                <PillButton icon={Download} iconSize={18} onClick={openAuthImport} label="Import CSV or hand receipt" />
-              </HeaderPill>
-            )
+            authLeading
           ) : (mobileItem || selectedLocation || selectedReceipt || selectedRecord) ? (
             <HeaderPill>
               <span
@@ -1678,20 +1696,7 @@ export const PropertyPanel = memo(function PropertyPanel({
           ) : importOpen ? (
             csvImportReady ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label={importEditItems ? 'Save' : importBulk ? 'Add' : 'Import'} /> : undefined
           ) : authorizedOpen ? (
-            authForm ? (
-              <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />
-            ) : authImport ? (
-              csvImportReady ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label="Import" /> : undefined
-            ) : authView ? (
-              isLinContainer(authView)
-                ? <PillButton icon={Plus} iconSize={18} onClick={() => openAuthAddChild(authView.id)} label="Add component" />
-                : undefined
-            ) : (
-              <>
-                {authScope === 'short' && <PillButton icon={FileDown} iconSize={18} onClick={() => authorizedRef.current?.exportAnnex()} label="DA 2062 shortage annex" />}
-                <PillButton icon={Plus} iconSize={18} onClick={openAuthAdd} label="Add authorized item" />
-              </>
-            )
+            authActions
           ) : mobileForm ? (
             mobileForm.kind === 'item' && !store.editingItem ? (
               <>
@@ -1745,7 +1750,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         ) : da2062Preview ? (
           <PdfPreviewBody preview={da2062Preview} />
         ) : importOpen ? (
-          <div className="px-4 py-4 pb-8">
+          <div className={`${INSET} py-3`}>
             <PropertyCSVImport ref={csvImportRef} bulk={importBulk} defaultLocationId={importBulkLocationId} editItems={importEditItems ?? undefined} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={() => setImportOpen(false)} />
           </div>
         ) : authorizedOpen ? (
@@ -1760,12 +1765,12 @@ export const PropertyPanel = memo(function PropertyPanel({
               items={store.items}
               onViewComponent={openAuthView}
               onEditComponent={openAuthEdit}
-              onDeleteComponent={deauthorizeComponent}
+              onDeleteComponent={removeAuthLine}
               onLocateFiller={handleSelectItem}
               cardHost={isMobile ? sheetHost : cardHost}
             />
           ) : authImport ? (
-            <div className="px-4 py-4 pb-8">
+            <div className={`${INSET} py-3`}>
               <PropertyCSVImport ref={csvImportRef} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={closeAuthMorph} />
             </div>
           ) : (
@@ -1773,6 +1778,7 @@ export const PropertyPanel = memo(function PropertyPanel({
               ref={authorizedRef}
               onClose={() => setAuthorizedOpen(false)}
               onEdit={openAuthEdit}
+              onDelete={deleteAuthItem}
               onView={openAuthView}
               scope={authScope}
               onScopeChange={setAuthScope}
@@ -1840,6 +1846,7 @@ export const PropertyPanel = memo(function PropertyPanel({
       {locationActionMenuEl}
       {turnIn3161PreviewEl}
       {itemActionMenuEl}
+      {authDeleteConfirmEl}
 
       <ConfirmDialog
         visible={!!pendingDeleteItem}

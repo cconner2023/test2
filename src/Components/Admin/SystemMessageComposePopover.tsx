@@ -1,60 +1,56 @@
-
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PillButton } from '@/Components/primitives/HeaderPill'
-import { TextInput } from '@/Components/primitives/FormInputs'
+import { TextArea } from '@/Components/primitives/FormInputs'
+import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
+import { INSET } from '@/Components/primitives/rowDensity'
+import { fail, succeed } from '../../lib/result'
+import { useRunAction } from '../../Hooks/useRunAction'
 
-interface Props {
-  anchorRect: DOMRect | null
+interface SystemMessageComposePopoverProps {
+  isOpen: boolean
   title: string
   onClose: () => void
   onSend: (text: string) => Promise<boolean>
 }
 
-export function SystemMessageComposePopover({ anchorRect, title, onClose, onSend }: Props) {
+export function SystemMessageComposePopover({ isOpen, title, onClose, onSend }: SystemMessageComposePopoverProps) {
   const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
+  const { busy, error, setError, run } = useRunAction()
 
   useEffect(() => {
-    if (!anchorRect) {
-      setText('')
-      setSending(false)
-    }
-  }, [anchorRect])
+    if (isOpen) return
+    setText('')
+    setError(null)
+  }, [isOpen, setError])
 
   const trimmed = text.trim()
-  const canSend = trimmed.length > 0 && !sending
 
-  const handleSend = async () => {
-    if (!canSend) return
-    setSending(true)
-    const ok = await onSend(trimmed)
-    setSending(false)
-    if (ok) onClose()
+  const send = async () => {
+    const sent = await run(async () => (await onSend(trimmed) ? succeed() : fail('The message was not sent. Try again.')))
+    if (sent) onClose()
   }
 
   return (
     <PaneStack
-      isOpen={!!anchorRect}
+      isOpen={isOpen}
       onClose={onClose}
       initial={{ key: 'compose' }}
       width={360}
-      loading={sending}
+      loading={busy}
       screens={{
         compose: {
           title,
           flush: true,
-          headerActions: canSend ? (
-            <PillButton icon={Check} label="Send" accent="success" onClick={handleSend} />
+          headerActions: trimmed && !busy ? (
+            <PillButton icon={Check} label="Send" accent="success" onClick={() => void send()} />
           ) : undefined,
           render: () => (
-            <TextInput
-              value={text}
-              onChange={setText}
-              placeholder="Type a system message…"
-              maxLength={500}
-            />
+            <>
+              <TextArea value={text} onChange={setText} placeholder="Type a system message…" maxLength={500} autoGrow />
+              {error && <div className={`${INSET} py-3`}><ErrorDisplay message={error} /></div>}
+            </>
           ),
         },
       }}

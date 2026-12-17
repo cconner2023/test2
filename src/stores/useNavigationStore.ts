@@ -8,6 +8,8 @@ import type { AlgorithmOptions, dispositionType } from '../Types/AlgorithmTypes'
 import type { EventCategory } from '../Types/CalendarTypes'
 import type { CardState } from '../Hooks/useAlgorithm'
 import type { PEState } from '../Types/PETypes'
+import type { PlanState } from '../Types/PlanTypes'
+import type { NoteSeed, SeedMark } from '../Utilities/noteSeed'
 import type { NoteHistory } from '../Utilities/noteHistory'
 import type { ImportPreview } from '../Hooks/useNoteImport'
 
@@ -64,6 +66,9 @@ export interface AlgorithmNoteDraft {
     selectedDdx: string[];
     customDdx: string[];
     includeDecisionMaking: boolean;
+    hpiMarks?: SeedMark[];
+    planState?: PlanState | null;
+    seed?: NoteSeed;
     savedNoteId?: string;
     logged?: boolean;
 }

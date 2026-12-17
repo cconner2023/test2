@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import { getAllAccountRequests, listClinics } from '../lib/adminService'
+import { useState, useEffect, useMemo } from 'react'
+import { getAllAccountRequests } from '../lib/adminService'
 import type { AdminClinic } from '../lib/adminService'
 import type { AccountRequest } from '../lib/accountRequestService'
 import { fetchSuggestions, type FeatureVoteSuggestion } from '../lib/featureVotingService'
 import { getFeedbackList, type FeedbackRow } from '../lib/feedbackService'
 import { useInvalidation } from '../stores/useInvalidationStore'
+import { useAdminLists } from './useAdminLists'
 
 export type FeedKind = 'request' | 'suggestion' | 'feedback'
 
@@ -17,6 +18,7 @@ export interface AdminInbox {
   items: FeedItem[]
   uicToClinic: Map<string, AdminClinic>
   loaded: boolean
+  failed: boolean
 }
 
 const matchesQuery = (item: FeedItem, q: string): boolean => {
@@ -48,24 +50,28 @@ export function useAdminInbox(enabled = true): AdminInbox {
   const [requests, setRequests] = useState<AccountRequest[]>([])
   const [suggestions, setSuggestions] = useState<FeatureVoteSuggestion[]>([])
   const [feedback, setFeedback] = useState<FeedbackRow[]>([])
-  const [clinics, setClinics] = useState<AdminClinic[]>([])
+  const { clinics } = useAdminLists(enabled)
   const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
 
-  const load = useCallback(async () => {
-    const [reqData, clinicData, sugResult, fbData] = await Promise.all([
+  useEffect(() => {
+    if (!enabled) return
+    let cancelled = false
+    void Promise.allSettled([
       getAllAccountRequests(),
-      listClinics(),
       fetchSuggestions({ status: 'pending' }),
       getFeedbackList(),
-    ])
-    setRequests(reqData)
-    setClinics(clinicData)
-    setSuggestions(sugResult.ok ? sugResult.data : [])
-    setFeedback(fbData)
-    setLoaded(true)
-  }, [])
-
-  useEffect(() => { if (enabled) load() }, [load, gen, enabled])
+    ]).then(([req, sug, fb]) => {
+      if (cancelled) return
+      const suggestionsRead = sug.status === 'fulfilled' && sug.value.ok ? sug.value.data : null
+      if (req.status === 'fulfilled') setRequests(req.value)
+      if (suggestionsRead) setSuggestions(suggestionsRead)
+      if (fb.status === 'fulfilled') setFeedback(fb.value)
+      setFailed(req.status === 'rejected' || !suggestionsRead || fb.status === 'rejected')
+      setLoaded(true)
+    })
+    return () => { cancelled = true }
+  }, [enabled, gen])
 
   const uicToClinic = useMemo(() => {
     const map = new Map<string, AdminClinic>()
@@ -93,7 +99,7 @@ export function useAdminInbox(enabled = true): AdminInbox {
     })
   }, [requests, suggestions, feedback])
 
-  return { items, uicToClinic, loaded }
+  return { items, uicToClinic, loaded, failed }
 }
 
 export function selectFeedItems(

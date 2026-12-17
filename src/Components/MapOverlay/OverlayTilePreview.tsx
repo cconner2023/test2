@@ -113,7 +113,7 @@ export function OverlayTilePreview({ features, overlayId, basemapId, onClick, cl
       pin.el.style.pointerEvents = 'none'
       markersRef.current.push(new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY] }).setLngLat([lng, lat]).addTo(map))
     }
-    const bbox = computeOverlayBbox(features)
+    const bbox = computeOverlayBbox(features, 0)
     if (bbox) map.fitBounds(bboxBounds(bbox), { padding: 16, maxZoom: toLibreZoom(16), duration: 0 })
   }, [ready, features])
 

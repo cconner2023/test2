@@ -55,23 +55,6 @@ export interface AdminUser {
   supervisor_created: boolean
 }
 
-export async function isDevUser(): Promise<boolean> {
-  try {
-    const user = useAuthStore.getState().user
-    if (!user) return false
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('roles')
-      .eq('id', user.id)
-      .single()
-
-    return profile?.roles?.includes('dev') ?? false
-  } catch {
-    return false
-  }
-}
-
 let accountRequestsCache: { gen: number; byStatus: Map<string, Promise<AccountRequest[]>> } | null = null
 
 export async function getAllAccountRequests(
@@ -128,7 +111,7 @@ async function fetchAccountRequests(
   } catch (error) {
     logger.error('Failed to get account requests:', error)
     if (accountRequestsCache?.gen === gen) accountRequestsCache.byStatus.delete(key)
-    return []
+    throw error
   }
 }
 
@@ -218,20 +201,6 @@ export async function deleteAccountRequest(
   }
 }
 
-export async function getUserRoles(userId: string): Promise<string[]> {
-  try {
-    const { data } = await supabase
-      .from('profiles')
-      .select('roles')
-      .eq('id', userId)
-      .single()
-
-    return data?.roles || []
-  } catch {
-    return []
-  }
-}
-
 export async function setUserRoles(
   userId: string,
   roles: ('medic' | 'supervisor' | 'dev' | 'provider')[]
@@ -240,53 +209,6 @@ export async function setUserRoles(
     const { error } = await supabase.rpc('set_user_roles', {
       target_user_id: userId,
       new_roles: roles,
-    })
-
-    if (error) return fail(error.message)
-    void bustUserCache()
-    return succeed()
-  } catch (error) {
-    return fail(getErrorMessage(error))
-  }
-}
-
-export async function addUserRole(
-  userId: string,
-  role: 'medic' | 'supervisor' | 'dev' | 'provider'
-): Promise<ServiceResult> {
-  try {
-    const currentRoles = await getUserRoles(userId)
-
-    if (currentRoles.includes(role)) return succeed()
-
-    const newRoles = [...currentRoles, role] as ('medic' | 'supervisor' | 'dev' | 'provider')[]
-
-    const { error } = await supabase.rpc('set_user_roles', {
-      target_user_id: userId,
-      new_roles: newRoles,
-    })
-
-    if (error) return fail(error.message)
-    void bustUserCache()
-    return succeed()
-  } catch (error) {
-    return fail(getErrorMessage(error))
-  }
-}
-
-export async function removeUserRole(
-  userId: string,
-  role: 'medic' | 'supervisor' | 'dev' | 'provider'
-): Promise<ServiceResult> {
-  try {
-    const currentRoles = await getUserRoles(userId)
-    const newRoles = currentRoles.filter(r => r !== role) as ('medic' | 'supervisor' | 'dev' | 'provider')[]
-
-    if (newRoles.length === currentRoles.length) return succeed()
-
-    const { error } = await supabase.rpc('set_user_roles', {
-      target_user_id: userId,
-      new_roles: newRoles,
     })
 
     if (error) return fail(error.message)
@@ -354,8 +276,18 @@ function compareAdminUsers(a: AdminUser, b: AdminUser): number {
 }
 
 export async function listAllUsers(): Promise<AdminUser[]> {
-  const rows = await deltaRead(userCacheCfg)
-  return [...rows].sort(compareAdminUsers)
+  const [rows, clinics] = await Promise.all([deltaRead(userCacheCfg), deltaRead(clinicCacheCfg)])
+  const names = new Map(clinics.map(c => [c.id, c.name]))
+  const nameOf = (id: string | null, fallback: string | null) => (id ? names.get(id) ?? fallback : null)
+  return rows
+    .map(u => {
+      const clinic_name = nameOf(u.clinic_id, u.clinic_name)
+      const surrogate_clinic_name = nameOf(u.surrogate_clinic_id, u.surrogate_clinic_name)
+      return clinic_name === u.clinic_name && surrogate_clinic_name === u.surrogate_clinic_name
+        ? u
+        : { ...u, clinic_name, surrogate_clinic_name }
+    })
+    .sort(compareAdminUsers)
 }
 
 export async function createUser(userData: {
@@ -804,6 +736,7 @@ export async function rescueClinicAssociationsByLocation(
       p_location_id: locationId,
     })
     if (error) return fail(error.message)
+    await bustClinicCache()
     return succeed({ touched: (data as number | null) ?? 0 })
   } catch (error) {
     logger.error('rescueClinicAssociationsByLocation failed:', error)
@@ -912,7 +845,7 @@ export async function deleteClinic(
       .eq('id', id)
 
     if (error) return fail(error.message)
-    await bustClinicCache({ wipe: true })
+    await Promise.all([bustClinicCache({ wipe: true }), bustUserCache()])
     return succeed()
   } catch (error) {
     logger.error('Failed to delete clinic:', error)
@@ -989,19 +922,19 @@ export async function listClinicLoans(
   }
 }
 
-export async function listUserLoans(userId: string): Promise<string[]> {
+export async function listUserLoans(userId: string): Promise<string[] | null> {
   try {
     const { data, error } = await supabase.rpc('admin_list_user_loans', {
       p_user_id: userId,
     })
     if (error) {
       logger.error('listUserLoans failed:', error.message)
-      return []
+      return null
     }
     return ((data ?? []) as { clinic_id: string }[]).map(r => r.clinic_id)
   } catch (error) {
     logger.error('listUserLoans threw:', error)
-    return []
+    return null
   }
 }
 
@@ -1030,7 +963,7 @@ export async function updateUserProfile(
       p_credential: profileData.credential ?? undefined,
       p_component: profileData.component ?? undefined,
       p_rank: profileData.rank ?? undefined,
-      p_uic: profileData.uic || undefined,
+      p_uic: profileData.uic ?? undefined,
     })
 
     if (error) return fail(error.message)

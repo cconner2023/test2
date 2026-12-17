@@ -1,4 +1,6 @@
 import { UserPlus } from 'lucide-react'
+import { INSET } from '@/Components/primitives/rowDensity'
+import { roleLabel } from '../../Utilities/roles'
 
 export const formatLastActive = (isoString: string | null): string => {
   if (!isoString) return 'Never'
@@ -26,32 +28,34 @@ export const lastActiveColor = (isoString: string | null): string => {
   return 'bg-tertiary/40'
 }
 
-const ROLE_ABBREV: Record<string, string> = {
-  medic: 'M',
-  supervisor: 'S',
-  dev: 'D',
-  admin: 'A',
-  credentials_manager: 'C',
+export const ROLE_TONE: Record<string, string> = {
+  medic: 'bg-themeblue2/10 text-themeblue2 border-themeblue2/30',
+  supervisor: 'bg-themeyellow/10 text-themeyellow border-themeyellow/30',
+  dev: 'bg-themepurple/10 text-themepurple border-themepurple/30',
+  provider: 'bg-themegreen/10 text-themegreen border-themegreen/30',
 }
 
-export const RoleBadge = ({ role }: { role: string }) => {
-  const colors: Record<string, string> = {
-    medic: 'bg-themeblue2/10 text-themeblue2 border-themeblue2/30',
-    supervisor: 'bg-themeyellow/10 text-themeyellow border-themeyellow/30',
-    dev: 'bg-themepurple/10 text-themepurple border-themepurple/30',
-    admin: 'bg-themegreen/10 text-themegreen border-themegreen/30',
-    credentials_manager: 'bg-themeblue2/10 text-themeblue2 border-themeblue2/30',
-  }
-  const label = ROLE_ABBREV[role] ?? role.charAt(0).toUpperCase()
-  return (
-    <span
-      title={role}
-      className={`w-5 h-5 flex items-center justify-center rounded text-[9pt] md:text-[9pt] font-bold border shrink-0 ${colors[role] || 'bg-tertiary/10 text-tertiary border-tertiary/30'}`}
-    >
-      {label}
-    </span>
-  )
-}
+export const RoleBadge = ({ role }: { role: string }) => (
+  <span
+    title={roleLabel(role)}
+    className={`w-5 h-5 flex items-center justify-center rounded text-[9pt] font-bold border shrink-0 ${
+      ROLE_TONE[role] ?? 'bg-tertiary/10 text-tertiary border-tertiary/30'
+    }`}
+  >
+    {role.charAt(0).toUpperCase()}
+  </span>
+)
+
+export const UicBadge = ({ uic }: { uic: string }) => (
+  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9pt] font-medium border bg-themeyellow/10 text-themeyellow border-themeyellow/30">
+    {uic}
+  </span>
+)
+
+export const adminRowCls = (active: boolean): string =>
+  `${INSET} py-3 border-l-2 transition-colors select-none ${
+    active ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
+  }`
 
 export const SupervisorCreatedBadge = () => (
   <span

@@ -1,7 +1,6 @@
 import { BookOpen, Check, ClipboardList, Info, MoreHorizontal } from 'lucide-react'
-import { ListGroupLabel } from '@/Components/primitives/Section'
 import { ErrorPill } from '@/Components/primitives/ErrorPill'
-import { useIsMobile } from '@/Hooks/useIsMobile'
+import { INSET, useRowDensity } from '@/Components/primitives/rowDensity'
 import { formatMedicName, recordItemLabel, type TaskRecord } from './supervisorHelpers'
 
 const TYPE_LABEL = {
@@ -30,18 +29,17 @@ interface TaskRecordsProps {
 }
 
 export function TaskRecords({ records, onOpen, onOpenMenu, error, hideSoldier, emptyLabel }: TaskRecordsProps) {
-  const isMobile = useIsMobile()
+  const { isMobile, insetL, trailingInset } = useRowDensity()
 
   if (records.length === 0 && !emptyLabel && !error) return null
 
   return (
     <div>
-      <ListGroupLabel>Records</ListGroupLabel>
-      {error && <div className="px-4 pb-2"><ErrorPill>{error}</ErrorPill></div>}
+      {error && <div className={`${INSET} py-2`}><ErrorPill>{error}</ErrorPill></div>}
       <div>
         {records.length === 0 ? (
           emptyLabel ? (
-            <p className="px-4 py-4 text-[10pt] text-tertiary">{emptyLabel}</p>
+            <p className={`${INSET} py-4 text-[10pt] text-tertiary`}>{emptyLabel}</p>
           ) : null
         ) : (
           records.map(({ completion: c, soldier }) => {
@@ -67,8 +65,8 @@ export function TaskRecords({ records, onOpen, onOpenMenu, error, hideSoldier, e
                 data-record-row
                 onClick={() => onOpen({ completion: c, soldier })}
                 onKeyDown={(e) => { if (e.key === 'Enter') onOpen({ completion: c, soldier }) }}
-                className="group w-full flex items-center gap-3 px-4 py-3 text-left cursor-pointer
-                           border-t border-tertiary/8 first:border-t-0 transition-colors hover:bg-themeblue2/5"
+                className={`group w-full flex items-center gap-3 ${insetL} ${trailingInset} py-3 text-left cursor-pointer
+                           border-t border-tertiary/8 first:border-t-0 transition-colors hover:bg-themeblue2/5`}
               >
                 <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                   alert ? 'bg-themeredred/10' : type === 'test' ? 'bg-themegreen/10' : 'bg-themeblue3/10'
@@ -96,7 +94,7 @@ export function TaskRecords({ records, onOpen, onOpenMenu, error, hideSoldier, e
                       const row = (e.currentTarget as HTMLElement).closest('[data-record-row]') as HTMLElement | null
                       onOpenMenu({ completion: c, soldier }, (row ?? e.currentTarget).getBoundingClientRect())
                     }}
-                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-tertiary
+                    className={`w-7 h-7 -mr-1.5 rounded-full flex items-center justify-center shrink-0 text-tertiary
                                 hover:text-primary active:scale-95 transition-all ${
                       isMobile ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
                     }`}

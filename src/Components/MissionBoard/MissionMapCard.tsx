@@ -103,7 +103,7 @@ export function MissionMapCard({ onClick, overlayFeatures, overlayId: _overlayId
       markersRef.current.push(new Marker({ element: pin.el, anchor: 'top-left', offset: [-pin.anchorX, -pin.anchorY] }).setLngLat([lng, lat]).addTo(map))
     }
     if (features.length > 0 && !position) {
-      const bbox = computeOverlayBbox(features)
+      const bbox = computeOverlayBbox(features, 0)
       if (bbox) map.fitBounds(bboxBounds(bbox), { padding: 20, maxZoom: toLibreZoom(14), duration: 0 })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

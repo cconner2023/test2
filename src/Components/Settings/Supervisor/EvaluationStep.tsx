@@ -5,6 +5,7 @@ import { getEvaluableTaskData } from '../../../Utilities/algorithmCompetency'
 import type { StepResult } from '../../../Types/SupervisorTestTypes'
 import { StepCallout } from '../../TrainingStepComponents'
 import { SectionHeader } from '@/Components/primitives/Section'
+import { INSET, useRowDensity } from '@/Components/primitives/rowDensity'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { TextArea } from '@/Components/primitives/FormInputs'
 
@@ -22,6 +23,7 @@ export function EvaluationStep({
   const taskData = getEvaluableTaskData(taskNumber)
   const [results, setResults] = useState<Map<string, 'GO' | 'NO_GO'>>(new Map())
   const [notes, setNotes] = useState('')
+  const { insetL, trailingInset } = useRowDensity()
 
   const gradedSet = useMemo(() => new Set(taskData?.gradedSteps ?? []), [taskData])
   const gradedStepNumbers = (taskData?.performanceSteps ?? [])
@@ -58,7 +60,7 @@ export function EvaluationStep({
   }, [headerActions, onHeaderActions])
 
   if (!taskData) {
-    return <div className="px-4 py-12 text-center text-tertiary">Task data not available</div>
+    return <div className={`${INSET} py-12 text-center text-tertiary`}>Task data not available</div>
   }
 
   const toggleResult = (stepNumber: string, value: 'GO' | 'NO_GO') => {
@@ -75,21 +77,21 @@ export function EvaluationStep({
 
   return (
     <div>
-      <div className="px-4 pt-4">
+      <div className="pt-4">
 
         {taskData.caution && (
-          <div className="mb-4">
+          <div className={`${INSET} mb-4`}>
             <StepCallout type="caution" text={taskData.caution} />
           </div>
         )}
 
-        <div className="mb-5">
+        <div className={`${INSET} mb-5`}>
           <SectionHeader>Standards</SectionHeader>
           <p className="text-sm text-primary leading-relaxed">{taskData.standards}</p>
         </div>
 
         <div className="mb-5">
-          <SectionHeader>Performance Steps</SectionHeader>
+          <div className={INSET}><SectionHeader>Performance Steps</SectionHeader></div>
           {(() => {
             const segments: { steps: PerformanceStep[]; trailingCallouts: { type: 'warning' | 'caution' | 'note'; text: string }[] }[] = []
             let current: PerformanceStep[] = []
@@ -113,7 +115,7 @@ export function EvaluationStep({
 
             return segments.map((segment, segIdx) => (
               <div key={segIdx}>
-                <div className={`bg-themewhite2 ${segIdx === 0 ? 'rounded-t-lg' : ''} ${segment.trailingCallouts.length === 0 && segIdx === segments.length - 1 ? 'rounded-b-lg' : ''} px-3 py-1`}>
+                <div className={`${insetL} ${trailingInset} py-1`}>
                   {segment.steps.map(step => {
                     const isGraded = gradedSet.has(step.number)
                     const currentResult = results.get(step.number)
@@ -123,7 +125,7 @@ export function EvaluationStep({
                     })()
                     return (
                       <div key={step.number} className={`flex items-center gap-2 py-2 ${step.isSubStep ? 'ml-6' : ''} ${parentIsGraded && !isGraded ? 'pr-[4.5rem]' : ''}`}>
-                        <span className="text-[9pt] text-tertiary font-mono w-6 shrink-0 text-right">
+                        <span className="text-[9pt] text-tertiary font-mono w-6 shrink-0">
                           {step.number}
                         </span>
                         <p className={`text-sm flex-1 min-w-0 ${isGraded ? 'text-primary' : 'text-tertiary'}`}>{step.text}</p>
@@ -134,7 +136,7 @@ export function EvaluationStep({
                               className={`w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-90
                                 ${currentResult === 'NO_GO'
                                   ? 'bg-themeredred text-white'
-                                  : 'bg-themewhite3 text-tertiary hover:text-themeredred hover:bg-themeredred/10'
+                                  : 'bg-themewhite2 text-tertiary hover:text-themeredred hover:bg-themeredred/10'
                                 }`}
                               aria-label={`NO GO step ${step.number}`}
                             >
@@ -145,7 +147,7 @@ export function EvaluationStep({
                               className={`w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-90
                                 ${currentResult === 'GO'
                                   ? 'bg-themegreen text-white'
-                                  : 'bg-themewhite3 text-tertiary hover:text-themegreen hover:bg-themegreen/10'
+                                  : 'bg-themewhite2 text-tertiary hover:text-themegreen hover:bg-themegreen/10'
                                 }`}
                               aria-label={`GO step ${step.number}`}
                             >
@@ -158,7 +160,7 @@ export function EvaluationStep({
                   })}
                 </div>
                 {segment.trailingCallouts.map((c, ci) => (
-                  <div key={ci} className="px-1 py-1">
+                  <div key={ci} className={`${INSET} py-1`}>
                     <StepCallout type={c.type} text={c.text} />
                   </div>
                 ))}

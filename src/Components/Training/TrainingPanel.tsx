@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Ban, BookOpen, CalendarPlus, ClipboardCheck, Download, GraduationCap, Users, Shield } from 'lucide-react';
+import { Activity, Ban, BookOpen, CalendarPlus, ClipboardCheck, Download, GraduationCap, History, Users, Shield } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
+import { FooterActions } from '@/Components/primitives/FooterActions'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
@@ -23,6 +24,7 @@ import { isEvaluableTaskId } from '../../Utilities/algorithmCompetency'
 import { listAllAlgorithms } from '../../Utilities/algorithmStp'
 import { useClusterDirectoryVersion } from '../../Utilities/clusterLabel'
 import {
+  collectTaskRecords,
   formatMedicName,
   isTrainingExempt,
   type FlatTask,
@@ -47,6 +49,7 @@ import {
 import { kbDeepLink, kbScreenKey, kbScreenPath, type KbScreen } from './kbScreens'
 import { TrainingDrillBody, TrainingStopList } from './TrainingCenterBody'
 import { TrainingPaneBody } from './TrainingPaneBody'
+import { historyItemFilter } from './trainingHistory'
 import { TrainingCanvasHud } from './TrainingCanvasHud'
 import { TrainingRailHead } from './TrainingRailHead'
 import { TrainingScopeTree } from './TrainingScopeTree'
@@ -120,6 +123,7 @@ export function TrainingPanel({
   const [subject, setSubject] = useState<TreeSelection>({ type: 'cluster' })
   const [centerStack, setCenterStack] = useState<CenterScreen[]>([])
   const [paneStack, setPaneStack] = useState<PaneScreen[]>([])
+  const [focusSoldierId, setFocusSoldierId] = useState<string | null>(null)
   const [kbStack, setKbStack] = useState<KbScreen[]>([])
   const [librarySearchQuery, setLibrarySearchQuery] = useState('')
   const [paneError, setPaneError] = useState<string | null>(null)
@@ -230,6 +234,7 @@ export function TrainingPanel({
     setLibrarySearchQuery('')
     setKbStack([])
     setPaneStack([])
+    setFocusSoldierId(null)
     setCenterStack(stack[0]?.kind === 'list' ? stack : [{ kind: 'list', stop: next }, ...stack])
     setStop(next)
     setSheetOpen(true)
@@ -496,7 +501,20 @@ export function TrainingPanel({
     ? center.selection.task.taskId
     : null
 
-  const soldierScope = subject.type === 'soldier' && !scope.isChildScope ? scope.scopeMedics[0] : null
+  const focusSoldier = center?.kind === 'drill' && subject.type !== 'soldier'
+    ? scope.scopeMedics.find(m => m.id === focusSoldierId) ?? null
+    : null
+  const soldierScope = subject.type === 'soldier' ? scope.scopeMedics[0] ?? null : focusSoldier
+
+  const historyOpen = paneStack.some(s => s.kind === 'history')
+  const historyRecords = useMemo<TaskRecord[]>(() => {
+    if (!historyOpen || !center) return []
+    return collectTaskRecords(
+      soldierScope ? [soldierScope] : scope.scopeMedics,
+      historyItemFilter(center, scope.testableTaskMap),
+      scope.completionsForSoldier,
+    )
+  }, [historyOpen, center, soldierScope, scope.scopeMedics, scope.testableTaskMap, scope.completionsForSoldier])
 
   const menuSoldiers = useMemo(
     () => [...scope.scopeMedics].sort((a, b) => formatMedicName(a).localeCompare(formatMedicName(b))),
@@ -685,12 +703,7 @@ export function TrainingPanel({
     }
   }, [stop, isMobile, openNavSheet, actionItems, selfName, selfIdLine, librarySearch, railSearch, personnelResults, openPersonnel])
 
-  const handleOpenWeekRowMenu = useCallback((record: TaskRecord, rect: DOMRect) => {
-    setListError(null)
-    setRowMenu({ record, rect, open: actions.handleOpenWeekRecord })
-  }, [actions.handleOpenWeekRecord])
-
-  const handleOpenDrillRowMenu = useCallback((record: TaskRecord, rect: DOMRect) => {
+  const handleOpenRowMenu = useCallback((record: TaskRecord, rect: DOMRect) => {
     setListError(null)
     setRowMenu({ record, rect, open: actions.handleOpenRecord })
   }, [actions.handleOpenRecord])
@@ -700,9 +713,10 @@ export function TrainingPanel({
   }, [])
 
   const handleSelectDrill = useCallback((selection: CoverageSelection) => {
+    if (center?.kind !== 'drill') setFocusSoldierId(null)
     setCenterStack(prev => [...prev, { kind: 'drill', selection }])
     setListError(null)
-  }, [])
+  }, [center?.kind])
 
   const handleSelectAlgoCategory = useCallback((category: string) => {
     setCenterStack(prev => [...prev, { kind: 'algo-category', category }])
@@ -743,9 +757,26 @@ export function TrainingPanel({
     : drill === 'center' ? centerTitle
       : libChrome?.title ?? ''
 
-  const drillSubtitle = pane ? paneSubtitleOf(pane) : undefined
+  const historyScope = [
+    soldierScope ? formatMedicName(soldierScope) : scope.subjectLabel,
+    center ? screenTitle(center) : null,
+  ].filter(Boolean).join(' · ')
+  const drillSubtitle = pane?.kind === 'history' ? historyScope : pane ? paneSubtitleOf(pane) : undefined
+  const soldierActions = center?.kind === 'drill' && soldierScope
+    ? actionItems.filter(i => i.key === 'evaluate' || i.key === 'schedule')
+    : []
+  const drillFooter = drill === 'center' && isSup && scope.isSupervisor && !scope.loading && !scope.isChildScope ? (
+    <FooterActions
+      items={[{
+        key: 'history',
+        label: 'History',
+        icon: History,
+        onAction: () => { setListError(null); openPane({ kind: 'history' }) },
+      }]}
+    />
+  ) : undefined
   const drillActions = pane
-    ? (pane.kind === 'week' ? null : recordHeaderActions)
+    ? (pane.kind === 'week' || pane.kind === 'history' ? null : recordHeaderActions)
     : drill === 'kb' ? (libChrome?.actions ?? kbHeaderActions)
       : undefined
   const drillRightContent = drill === 'kb' && (libChrome?.rightContent || coveragePill)
@@ -831,7 +862,9 @@ export function TrainingPanel({
       actions={actions}
       paneError={paneError}
       listError={listError}
-      onOpenWeekRowMenu={handleOpenWeekRowMenu}
+      historyRecords={historyRecords}
+      historySingle={!!soldierScope}
+      onOpenRowMenu={handleOpenRowMenu}
       onHeaderActions={setRecordHeaderActions}
     />
   ) : drill === 'center' && center?.kind === 'list' && isSup ? (
@@ -842,10 +875,10 @@ export function TrainingPanel({
       center={center}
       subject={subject}
       scope={scope}
-      actions={actions}
-      listError={listError}
+      focusSoldier={focusSoldier}
+      onFocusSoldier={setFocusSoldierId}
+      soldierActions={soldierActions}
       onSelectDrill={handleSelectDrill}
-      onOpenDrillRowMenu={handleOpenDrillRowMenu}
     />
   ) : drill === 'kb' && kbScreen ? (
     <LibraryScreenBody
@@ -1002,6 +1035,7 @@ export function TrainingPanel({
                   onBack={canBack ? handleBack : undefined}
                   rightContent={drillRightContent}
                   actions={drillActions ?? undefined}
+                  footer={drillFooter}
                   width={drillWidth}
                   maxHeight={drillMaxHeight}
                   closeOnEsc={false}
@@ -1035,6 +1069,7 @@ export function TrainingPanel({
             onBack={drill && canBack ? handleBack : undefined}
             rightContent={drill === 'kb' ? drillRightContent : undefined}
             actions={drillActions ?? undefined}
+            footer={drillFooter}
           >
             {drill ? drillBody : (
               <>

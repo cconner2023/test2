@@ -15,6 +15,7 @@ interface PaneHostView {
   loading?: boolean
   actions?: ReactNode
   footer?: ReactNode
+  watermark?: ReactNode
   body: ReactNode
   onClose: () => void
 }
@@ -75,6 +76,7 @@ export function HostedPaneCard({ store, fallback, ...placement }: { store: PaneH
         loading={view.loading}
         actions={view.actions}
         footer={view.footer}
+        watermark={view.watermark}
         {...placement}
         width={view.width ?? placement.width}
       >

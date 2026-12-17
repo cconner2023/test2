@@ -646,14 +646,16 @@ export function useUnreadCount(key: string): number {
   return useMessagingStore(s => s.unreadCounts[key] ?? 0)
 }
 
+export function selectTotalUnread(state: Pick<MessagingState, 'unreadCounts' | 'systemGroupIds'>): number {
+  let total = 0
+  for (const [key, count] of Object.entries(state.unreadCounts)) {
+    if (!state.systemGroupIds.has(key)) total += count
+  }
+  return total
+}
+
 export function useTotalUnread(): number {
-  return useMessagingStore(s => {
-    let total = 0
-    for (const [key, count] of Object.entries(s.unreadCounts)) {
-      if (!s.systemGroupIds.has(key)) total += count
-    }
-    return total
-  })
+  return useMessagingStore(selectTotalUnread)
 }
 
 export function useIsSending(key: string): boolean {

@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Lock, CalendarDays, ClipboardList, RotateCcw } from 'lucide-react'
 import { PillButton } from '@/Components/primitives/HeaderPill'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
 import { useCalendarWrite } from '../../Hooks/useCalendarWrite'
@@ -37,10 +38,12 @@ function AssignmentsSection({
     const now = new Date()
 
     return (
-        <div className="px-5 pt-4 pb-1">
-            <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{assignments.length}</span>}>
-                Assignments
-            </SectionHeader>
+        <div className="pt-4 pb-1">
+            <div className={INSET}>
+                <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{assignments.length}</span>}>
+                    Assignments
+                </SectionHeader>
+            </div>
             <div>
                 {assignments.map((a, idx) => {
                     const taskData = getTaskData(a.trainingItemId)
@@ -60,7 +63,7 @@ function AssignmentsSection({
                                     parentId: 0,
                                 })
                             }}
-                            className={`flex items-center gap-3 w-full px-4 py-3.5 text-left active:scale-95 transition-all
+                            className={`flex items-center gap-3 w-full ${INSET} py-3.5 text-left active:scale-95 transition-all
                                 hover:bg-themeblue2/5 cursor-pointer
                                 ${idx > 0 ? 'border-t border-tertiary/8' : ''}`}
                         >
@@ -129,7 +132,7 @@ function TaskRow({
     return (
         <Row
             onClick={hasData ? onClick : undefined}
-            className={`flex items-center gap-3 w-full px-4 py-3.5 text-left transition-all
+            className={`flex items-center gap-3 w-full ${INSET} py-3.5 text-left transition-all
                 ${hasData
                     ? 'active:scale-95 hover:bg-themeblue2/5 cursor-pointer'
                     : ''
@@ -205,16 +208,18 @@ function TrainingList({
                 resolveName={resolveName}
             />
         )}
-        <div className="px-5 py-4 space-y-5">
-            <p className="text-[10pt] text-tertiary">
+        <div className="py-4 space-y-5">
+            <p className={`${INSET} text-[10pt] text-tertiary`}>
                 Select a task to begin studying.
             </p>
 
             {Array.from(allByCategory).map(([categoryName, tasks]) => (
                     <div key={categoryName}>
-                        <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{tasks.length}</span>}>
-                            {categoryName}
-                        </SectionHeader>
+                        <div className={INSET}>
+                            <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{tasks.length}</span>}>
+                                {categoryName}
+                            </SectionHeader>
+                        </div>
                         <div>
                             {tasks.map((task, idx) => (
                                 <div key={task.taskId} className={idx > 0 ? 'border-t border-tertiary/8' : ''}>
@@ -312,7 +317,7 @@ function TaskDetail({
     }, [headerActions, onHeaderActions])
 
     return (
-        <div className="px-4 py-3 md:p-5 pb-12">
+        <div className={`${INSET} pt-3 pb-12 md:py-5`}>
             <div className="mb-4">
                 <p className="text-[9pt] text-tertiary font-mono">{taskData.taskNumber}</p>
                 <h3 className="text-lg font-semibold text-primary">{taskData.title}</h3>

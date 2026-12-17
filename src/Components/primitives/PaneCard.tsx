@@ -12,6 +12,7 @@ import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import { createPaneHostStore, HostedPaneCard, PaneHostContext, usePaneHost, usePublishToPaneHost, type PaneHost } from '@/Components/primitives/paneHost'
 import { insetScope } from '@/Components/primitives/rowDensity'
 import { SURFACE } from '@/Components/primitives/BaseOverlay'
+import { CardWatermark } from '@/Components/primitives/CardWatermark'
 
 export type PaneSide = 'left' | 'right'
 
@@ -61,6 +62,7 @@ export interface PaneCardProps extends Omit<PaneSlotProps, 'children'> {
     anchor?: { x: number; y: number }
     interactive?: boolean
     anchorRef?: Ref<HTMLDivElement>
+    watermark?: ReactNode
 }
 
 const DRAG_IGNORE = 'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'
@@ -127,16 +129,17 @@ interface Held {
     selfScroll?: boolean
     hideClose?: boolean
     ariaLabel?: string
+    watermark?: ReactNode
     anchor?: { x: number; y: number }
 }
 
 export function PaneCard({
     isOpen, onClose, title, titleNode, children, eyebrow, subtitle, onBack, leading, rightContent, actions,
-    hideClose, ariaLabel, loading, fill, selfScroll, header, footer, keepMounted, closeOnEsc = true, anchor, interactive, anchorRef,
+    hideClose, ariaLabel, loading, fill, selfScroll, header, footer, keepMounted, closeOnEsc = true, anchor, interactive, anchorRef, watermark,
     side, inset, width, zIndex, hidden, offsetY, cascadeNested,
 }: PaneCardProps) {
     const card = useOverlay(isOpen)
-    const shown = useHeldWhileOpen<Held>(isOpen, { title, titleNode, children, eyebrow, subtitle, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, anchor })
+    const shown = useHeldWhileOpen<Held>(isOpen, { title, titleNode, children, eyebrow, subtitle, rightContent, actions, footer, leading, header, selfScroll, hideClose, ariaLabel, watermark, anchor })
     const hint = shown.anchor
     const outerHost = usePaneHost()
     const [ownStore] = useState(createPaneHostStore)
@@ -192,10 +195,11 @@ export function PaneCard({
             role={hint ? (interactive ? 'menu' : 'tooltip') : 'dialog'}
             aria-label={shown.ariaLabel || shown.title}
             aria-hidden={!card.open || undefined}
-            className={`relative flex flex-col min-h-0 ${scope} ${fill ? 'h-full' : 'max-h-full'} ${SURFACE.PANE_SKIN} overflow-hidden surface-motion ${
+            className={`relative ${shown.watermark ? 'isolate' : ''} flex flex-col min-h-0 ${scope} ${fill ? 'h-full' : 'max-h-full'} ${SURFACE.PANE_SKIN} overflow-hidden surface-motion ${
                 card.open ? (hint && !interactive ? '' : 'pointer-events-auto') : 'surface-hidden-above'
             }`}
         >
+            {shown.watermark && <CardWatermark>{shown.watermark}</CardWatermark>}
             {shown.header !== false && (hint ? headerRow : (
                 <div ref={headerRef} {...drag.handle} className={`shrink-0 touch-none select-none ${drag.dragging ? 'cursor-grabbing' : 'cursor-grab'}`}>
                     {headerRow}
@@ -294,6 +298,7 @@ export function PaneSurface({ maxHeight = 80, minHeight, zIndex = 1200, desktopZ
             rightContent={shown.rightContent}
             actions={card.loading ? undefined : shown.actions}
             footer={card.loading ? undefined : shown.footer}
+            watermark={shown.watermark}
         >
             {shown.children}
         </Sheet>
@@ -315,6 +320,7 @@ function PaneSurfacePublisher({ host, card }: { host: PaneHost; card: Omit<PaneS
         actions: card.loading ? undefined : card.actions,
         footer: card.loading ? undefined : card.footer,
         loading: card.loading,
+        watermark: card.watermark,
         onClose: card.onClose,
         body: card.children,
     })

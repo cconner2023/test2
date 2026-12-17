@@ -1,36 +1,32 @@
 
-import { useEffect, useCallback, useMemo, useState, useRef, type ReactNode } from 'react'
-import { ChevronRight, ChevronLeft, Check, Archive, Building2, Pencil } from 'lucide-react'
-import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
-import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
-import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
-import { SectionCard, SectionHeader } from '@/Components/primitives/Section'
+import { useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
+import { ChevronRight, Archive, Pencil } from 'lucide-react'
+import { SectionHeader } from '@/Components/primitives/Section'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
-import { Z } from '@/Components/primitives/BaseOverlay'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay'
+import { useAdminLists } from '../../Hooks/useAdminLists'
+import { useConfirmAction } from '../../Hooks/useConfirmAction'
 import { useEntityForm } from '../../Hooks/useEntityForm'
+import { useRunAction } from '../../Hooks/useRunAction'
 import { LocationPickerInput } from './AdminPickers'
+import { CLUSTER_ROW, ClusterLines } from './ClusterPickList'
+import { DetailHeaderActions } from './DetailHeaderActions'
 import { LocationBreadcrumb } from './LocationBreadcrumb'
-import {
-  listLocations,
-  listClinics,
-  createLocation,
-  updateLocation,
-  archiveLocation,
-} from '../../lib/adminService'
+import { createLocation, updateLocation, archiveLocation } from '../../lib/adminService'
 import type { AdminLocation, AdminClinic } from '../../lib/adminService'
+import { fail, succeed, type ServiceResult } from '../../lib/result'
 import { invalidate } from '../../stores/useInvalidationStore'
 import { ISO_COUNTRIES, COMMAND_OPTIONS, findCountry, findSubdivisionName } from '../../lib/iso3166'
 
 interface AdminLocationDetailProps {
   location: AdminLocation | null
-  onLocationUpdated: (location: AdminLocation) => void
-  onSelectClinic?: (clinic: AdminClinic) => void
-  onDirtyChange?: (dirty: boolean) => void
-  onHeaderActions?: (node: ReactNode | null) => void
-  onCreated?: (locationId: string) => void
-  onArchived?: () => void
+  onSelectClinic: (clinic: AdminClinic) => void
+  onDirtyChange: (dirty: boolean) => void
+  onHeaderActions: (node: ReactNode | null) => void
+  onCreated: (locationId: string) => void
+  onArchived: (locationId: string) => void
 }
 
 interface LocationForm extends Record<string, unknown> {
@@ -72,17 +68,22 @@ function deriveDisplayName(
 const isCustomCommand = (cmd: string | null) =>
   !!cmd && !COMMAND_OPTIONS.includes(cmd as typeof COMMAND_OPTIONS[number])
 
+function parseCoordinate(text: string, limit: number): number | null | undefined {
+  if (!text.trim()) return null
+  const n = Number(text)
+  return Number.isFinite(n) && Math.abs(n) <= limit ? n : undefined
+}
+
 export function AdminLocationDetail({
   location,
-  onLocationUpdated,
   onSelectClinic,
   onDirtyChange,
   onHeaderActions,
   onCreated,
   onArchived,
 }: AdminLocationDetailProps) {
-  const [allLocations, setAllLocations] = useState<AdminLocation[]>([])
-  const [clinicsAtLocation, setClinicsAtLocation] = useState<AdminClinic[]>([])
+  const { locations: allLocations, clinics } = useAdminLists()
+  const clinicsHere = clinics.filter(c => location !== null && c.location_id === location.id)
 
   const isCreateMode = location === null
   const form = useEntityForm<LocationForm>(seedForm(location))
@@ -90,32 +91,21 @@ export function AdminLocationDetail({
   const v = form.values
   const [displayOverridden, setDisplayOverridden] = useState(false)
   const [commandIsOther, setCommandIsOther] = useState(false)
+  const [editing, setEditing] = useState(isCreateMode)
+  const { busy: saving, error, setError, run } = useRunAction()
 
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [confirmArchive, setConfirmArchive] = useState(false)
+  const archive = useConfirmAction<AdminLocation>({
+    title: l => `Archive ${l.display_name}?`,
+    subtitle: 'It disappears from location pickers.',
+    confirmLabel: 'Archive',
+    run: l => archiveLocation(l.id),
+    onDone: l => {
+      invalidate('locations')
+      onArchived(l.id)
+    },
+  })
 
-  const [editingExisting, setEditingExisting] = useState(false)
-  const editing = isCreateMode || editingExisting
-
-  const onLocationUpdatedRef = useRef(onLocationUpdated)
-  onLocationUpdatedRef.current = onLocationUpdated
-
-  const loadData = useCallback(async () => {
-    const [locs, clinics] = await Promise.all([listLocations(), listClinics()])
-    setAllLocations(locs)
-    if (!isCreateMode) {
-      const refreshed = locs.find(l => l.id === location?.id)
-      if (refreshed) onLocationUpdatedRef.current(refreshed)
-      setClinicsAtLocation(clinics.filter(c => c.location_id === location?.id))
-    } else {
-      setClinicsAtLocation([])
-    }
-  }, [isCreateMode, location?.id])
-
-  useEffect(() => { loadData() }, [loadData])
-
-  const openEdit = () => {
+  const startEdit = () => {
     if (!location) return
     resetForm(seedForm(location))
     setDisplayOverridden(location.display_name !== deriveDisplayName(
@@ -123,12 +113,13 @@ export function AdminLocationDetail({
     ))
     setCommandIsOther(isCustomCommand(location.command))
     setError(null)
-    setEditingExisting(true)
+    setEditing(true)
   }
 
-  const closeEdit = () => {
-    setEditingExisting(false)
+  const cancelEdit = () => {
+    resetForm(seedForm(location))
     setError(null)
+    setEditing(false)
   }
 
   useEffect(() => {
@@ -136,25 +127,15 @@ export function AdminLocationDetail({
     setField('displayName', deriveDisplayName(v.country, v.subdivision, v.installation, v.subArea || null))
   }, [editing, displayOverridden, v.country, v.subdivision, v.installation, v.subArea, setField])
 
-  useEffect(() => {
-    onDirtyChange?.(editing && form.dirty)
-  }, [editing, form.dirty, onDirtyChange])
+  useEffect(() => { onDirtyChange(editing && form.dirty) }, [editing, form.dirty, onDirtyChange])
 
-  const handleSave = useCallback(async () => {
-    if (!v.country.trim()) { setError('Country required.'); return }
-    if (!v.installation.trim()) { setError('Installation required.'); return }
-    if (!v.displayName.trim()) { setError('Display name required.'); return }
+  const lat = parseCoordinate(v.lat, 90)
+  const lon = parseCoordinate(v.lon, 180)
+  const latHint = lat === undefined ? 'Enter -90 to 90.' : lat === null && lon !== null ? 'Enter the latitude.' : null
+  const lonHint = lon === undefined ? 'Enter -180 to 180.' : lon === null && lat !== null ? 'Enter the longitude.' : null
 
-    const latNum = v.lat.trim() ? parseFloat(v.lat) : null
-    const lonNum = v.lon.trim() ? parseFloat(v.lon) : null
-    if (latNum !== null && (Number.isNaN(latNum) || latNum < -90 || latNum > 90)) {
-      setError('Latitude must be between -90 and 90.'); return
-    }
-    if (lonNum !== null && (Number.isNaN(lonNum) || lonNum < -180 || lonNum > 180)) {
-      setError('Longitude must be between -180 and 180.'); return
-    }
-
-    setSaving(true); setError(null)
+  const save = async (): Promise<ServiceResult> => {
+    if (lat === undefined || lon === undefined) return fail('Correct the latitude and the longitude.')
     const payload = {
       country_code: v.country.trim().toUpperCase(),
       subdivision: v.subdivision || null,
@@ -162,79 +143,53 @@ export function AdminLocationDetail({
       sub_area: v.subArea.trim() || null,
       display_name: v.displayName.trim(),
       command: v.command?.trim() || null,
-      lat: latNum,
-      lon: lonNum,
+      lat,
+      lon,
       parent_id: v.parentId,
     }
-
-    if (isCreateMode) {
-      const r = await createLocation(payload)
-      setSaving(false)
-      if (!r.success) { setError(r.error || 'Failed to create location'); return }
+    if (!location) {
+      const created = await createLocation(payload)
+      if (!created.success) return created
       commitForm()
       invalidate('locations')
-      onCreated?.(r.id)
-      return
+      onCreated(created.id)
+      return succeed()
     }
-    const r = await updateLocation(location!.id, payload)
-    setSaving(false)
-    if (!r.success) { setError(r.error || 'Failed to update location'); return }
+    const updated = await updateLocation(location.id, payload)
+    if (!updated.success) return updated
     commitForm()
+    setEditing(false)
     invalidate('locations')
-    setEditingExisting(false)
-    loadData()
-  }, [v, isCreateMode, location, commitForm, onCreated, loadData])
-
-  const handleSaveRef = useRef(handleSave)
-  handleSaveRef.current = handleSave
-  const openEditRef = useRef(openEdit)
-  openEditRef.current = openEdit
-  const closeEditRef = useRef(closeEdit)
-  closeEditRef.current = closeEdit
-  const requestArchiveRef = useRef<() => void>(() => {})
-  const canSave = !saving && !!v.country.trim() && !!v.installation.trim() && !!v.displayName.trim()
-    && (isCreateMode || form.dirty)
-  useEffect(() => {
-    const save = canSave && (
-      <PillButton icon={Check} iconSize={18} accent="success" label="Save" onClick={() => handleSaveRef.current()} />
-    )
-    onHeaderActions?.(
-      isCreateMode ? (save ? <HeaderPill>{save}</HeaderPill> : null)
-      : editingExisting ? (
-        <HeaderPill multi={!!save}>
-          <PillButton icon={ChevronLeft} iconSize={18} label="Back" onClick={() => closeEditRef.current()} />
-          {save}
-        </HeaderPill>
-      )
-      : location ? (
-        <HeaderPill>
-          <OverlayHeaderMenu items={[
-            { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openEditRef.current() },
-            { key: 'archive', label: 'Archive location', icon: Archive, destructive: true, onAction: () => requestArchiveRef.current() },
-          ]} />
-        </HeaderPill>
-      ) : null)
-    return () => onHeaderActions?.(null)
-  }, [isCreateMode, editingExisting, canSave, !!location, onHeaderActions]) // eslint-disable-line react-hooks/exhaustive-deps
+    return updated
+  }
 
   const requestArchive = () => {
-    if (clinicsAtLocation.length === 0) { setConfirmArchive(true); return }
-    const names = clinicsAtLocation.map(c => c.name)
-    const remainder = names.length > 3 ? ` and ${names.length - 3} more` : ''
-    setError(`Cannot archive — referenced by ${names.slice(0, 3).join(', ')}${remainder}. Reassign or archive ${names.length === 1 ? 'it' : 'them'} first.`)
-  }
-  requestArchiveRef.current = requestArchive
-
-  const handleArchive = async () => {
     if (!location) return
-    setSaving(true); setError(null)
-    const result = await archiveLocation(location.id)
-    setSaving(false)
-    setConfirmArchive(false)
-    if (!result.success) { setError(result.error || 'Failed to archive location'); return }
-    invalidate('locations')
-    onArchived?.()
+    if (clinicsHere.length === 0) { archive.request(location); return }
+    const names = clinicsHere.slice(0, 3).map(c => c.name).join(', ')
+    const remainder = clinicsHere.length > 3 ? ` and ${clinicsHere.length - 3} more` : ''
+    setError(`You cannot archive this location. These clusters use it: ${names}${remainder}. Reassign them first.`)
   }
+
+  const actionsRef = useRef({ save: () => {}, startEdit, cancelEdit, requestArchive })
+  actionsRef.current = { save: () => void run(save), startEdit, cancelEdit, requestArchive }
+
+  const canSave = !saving && form.dirty && !!v.country.trim() && !!v.installation.trim() && !!v.displayName.trim() && !latHint && !lonHint
+  useEffect(() => {
+    onHeaderActions(saving ? null : (
+      <DetailHeaderActions
+        mode={isCreateMode ? 'create' : editing ? 'edit' : 'view'}
+        canSave={canSave}
+        onSave={() => actionsRef.current.save()}
+        onBack={() => actionsRef.current.cancelEdit()}
+        items={[
+          { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => actionsRef.current.startEdit() },
+          { key: 'archive', label: 'Archive location', icon: Archive, destructive: true, onAction: () => actionsRef.current.requestArchive() },
+        ]}
+      />
+    ))
+    return () => onHeaderActions(null)
+  }, [isCreateMode, editing, saving, canSave, onHeaderActions])
 
   const currentCountry = useMemo(
     () => findCountry(editing ? v.country : location?.country_code),
@@ -248,13 +203,13 @@ export function AdminLocationDetail({
       {availableSubdivisions.length > 0 && (
         <SubdivisionPickerRow value={v.subdivision} onChange={bindField('subdivision')} subdivisions={availableSubdivisions} />
       )}
-      <TextInput value={v.installation} onChange={bindField('installation')} placeholder="Installation (e.g., Fort Bragg)" />
+      <TextInput value={v.installation} onChange={bindField('installation')} placeholder="Installation * (e.g., Fort Bragg)" required />
       <TextInput value={v.subArea} onChange={bindField('subArea')} placeholder="Sub-area (optional, e.g., Tower Barracks)" />
       <TextInput
         value={v.displayName}
         onChange={(val) => { setField('displayName', val); setDisplayOverridden(true) }}
-        placeholder="Display name"
-        hint={displayOverridden ? 'Auto-derive disabled (manually edited).' : null}
+        placeholder="Display name *"
+        required
       />
       <CommandPickerRow
         value={v.command}
@@ -263,10 +218,10 @@ export function AdminLocationDetail({
       />
       <div className="flex items-stretch border-b border-primary/6">
         <div className="flex-1 min-w-0">
-          <TextInput value={v.lat} onChange={bindField('lat')} placeholder="Latitude" type="number" />
+          <TextInput value={v.lat} onChange={bindField('lat')} placeholder="Latitude" type="number" hint={latHint} />
         </div>
         <div className="flex-1 min-w-0 border-l border-primary/6">
-          <TextInput value={v.lon} onChange={bindField('lon')} placeholder="Longitude" type="number" />
+          <TextInput value={v.lon} onChange={bindField('lon')} placeholder="Longitude" type="number" hint={lonHint} />
         </div>
       </div>
       <LocationPickerInput
@@ -281,71 +236,51 @@ export function AdminLocationDetail({
 
   return (
     <div>
-      {error && <div className="mb-3"><ErrorDisplay message={error} /></div>}
+      {error && <div className={`${INSET} mb-3`}><ErrorDisplay message={error} /></div>}
 
-      <div>
-        <SectionCard>
-          {editing ? formBody : location && (
-            <div className="px-3 py-3">
-              <LocationBreadcrumb
-                locationId={location.id}
-                allLocations={allLocations}
-                excludeLeaf
-                className="block text-[9pt] text-tertiary mb-1"
-              />
-              <p className="text-[10pt] font-semibold text-primary">{location.display_name}</p>
-              <p className="text-[9pt] text-tertiary mt-0.5">
-                {[
-                  location.installation,
-                  location.sub_area,
-                  [location.country_code, location.subdivision].filter(Boolean).join('-'),
-                  findSubdivisionName(location.country_code, location.subdivision),
-                  location.command,
-                ].filter(Boolean).join(' · ')}
-              </p>
-              {(location.lat != null || location.lon != null) && (
-                <p className="text-[9pt] text-tertiary mt-1 font-mono">
-                  {location.lat?.toFixed(4) ?? '—'}, {location.lon?.toFixed(4) ?? '—'}
-                </p>
-              )}
-            </div>
+      {editing ? formBody : location && (
+        <div className={`${INSET} py-3`}>
+          <LocationBreadcrumb
+            locationId={location.id}
+            allLocations={allLocations}
+            excludeLeaf
+            className="block text-[9pt] text-tertiary mb-1"
+          />
+          <p className="text-[10pt] font-semibold text-primary">{location.display_name}</p>
+          <p className="text-[9pt] text-tertiary mt-0.5">
+            {[
+              location.installation,
+              location.sub_area,
+              [location.country_code, location.subdivision].filter(Boolean).join('-'),
+              findSubdivisionName(location.country_code, location.subdivision),
+              location.command,
+            ].filter(Boolean).join(' · ')}
+          </p>
+          {location.lat != null && location.lon != null && (
+            <p className="text-[9pt] text-tertiary mt-1 font-mono">{location.lat.toFixed(4)}, {location.lon.toFixed(4)}</p>
           )}
-        </SectionCard>
-      </div>
+        </div>
+      )}
 
-      {!editing && clinicsAtLocation.length > 0 && (
+      {!editing && clinicsHere.length > 0 && (
         <section className="mt-4">
-          <SectionHeader>Clusters here</SectionHeader>
-          <SectionCard>
-            {clinicsAtLocation.map(c => (
-              <ListItemRow
-                key={c.id}
-                onClick={onSelectClinic && (() => onSelectClinic(c))}
-                className="px-3 py-3 hover:bg-themeblue2/5 transition-colors"
-                left={<Building2 size={16} className="text-themeblue2 shrink-0" />}
-                center={<p className="text-[10pt] text-primary truncate">{c.name}</p>}
-                right={onSelectClinic && <ChevronRight size={16} className="text-tertiary shrink-0" />}
-              />
-            ))}
-          </SectionCard>
+          <div className={INSET}><SectionHeader>Clusters here</SectionHeader></div>
+          {clinicsHere.map(c => (
+            <ListItemRow
+              key={c.id}
+              onClick={() => onSelectClinic(c)}
+              className={CLUSTER_ROW}
+              center={<ClusterLines title={c.name} sub={c.uics.join(' · ')} />}
+              right={<ChevronRight size={16} className="text-tertiary shrink-0" />}
+            />
+          ))}
         </section>
       )}
 
-      <ConfirmDialog
-        visible={confirmArchive}
-        title={`Archive ${location?.display_name ?? 'location'}?`}
-        subtitle="It disappears from location pickers."
-        confirmLabel="Archive"
-        variant="danger"
-        processing={saving}
-        onConfirm={handleArchive}
-        onCancel={() => setConfirmArchive(false)}
-        zIndex={Z.POPOVER + 30}
-      />
+      {archive.dialog}
     </div>
   )
 }
-
 
 function CountryPickerRow({ value, onChange }: { value: string; onChange: (code: string) => void }) {
   const options = useMemo(
@@ -353,7 +288,7 @@ function CountryPickerRow({ value, onChange }: { value: string; onChange: (code:
     [],
   )
   return (
-    <PickerInput pane searchable value={value} onChange={onChange} options={options} placeholder="Country" />
+    <PickerInput pane searchable value={value} onChange={onChange} options={options} placeholder="Country *" required />
   )
 }
 

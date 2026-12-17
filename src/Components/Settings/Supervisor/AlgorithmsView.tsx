@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
 import { TrainingTimeline } from './TrainingTimeline'
 import type { EncounterCategoryRollup, TrainingActivityWeek } from './supervisorHelpers'
 
@@ -15,6 +16,7 @@ export function AlgorithmsView({
   category = null,
   onSelectCategory,
 }: AlgorithmsViewProps) {
+  const { insetL, trailingInset } = useRowDensity()
   const logged = categories.filter(c => c.count > 0)
   const open = category ? logged.find(c => c.category === category) : null
 
@@ -26,8 +28,8 @@ export function AlgorithmsView({
           {algorithms.map(a => (
             <div
               key={a.id}
-              className="w-full flex items-center gap-3 px-4 py-3
-                border-t border-tertiary/8 first:border-t-0"
+              className={`w-full flex items-center gap-3 ${insetL} ${trailingInset} py-3
+                border-t border-tertiary/8 first:border-t-0`}
             >
               <span className="text-[9pt] font-medium text-tertiary shrink-0 w-10">{a.id}</span>
               <span className="text-sm text-primary min-w-0 truncate flex-1">{a.name}</span>
@@ -65,9 +67,9 @@ export function AlgorithmsView({
               key={c.category}
               onClick={() => onSelectCategory?.(c.category)}
               disabled={!onSelectCategory}
-              className="w-full flex items-center gap-3 px-4 py-3 text-left transition-all
+              className={`w-full flex items-center gap-3 ${insetL} ${trailingInset} py-3 text-left transition-all
                 hover:bg-themeblue2/5 active:scale-95 disabled:active:scale-100
-                border-t border-tertiary/8 first:border-t-0"
+                border-t border-tertiary/8 first:border-t-0`}
             >
               <span className="text-sm text-primary min-w-0 truncate flex-1">{c.category}</span>
               {c.today > 0 && (

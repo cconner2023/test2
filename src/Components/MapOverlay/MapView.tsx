@@ -2,13 +2,12 @@ import { useRef, useEffect, useCallback, useState, forwardRef, useImperativeHand
 import { Map as MapLibreMap, Marker, Popup, type RasterTileSource, type MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { latLngToMgrs } from '../../lib/mgrsFormat';
-import { Plus, Minus, Info, Copy, LocateFixed, Map as MapIcon, Globe, Box, Navigation2 } from 'lucide-react';
+import { Plus, Minus, Info, Copy, LocateFixed, Map as MapIcon, Globe, Box, Navigation2, Layers } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { MAP_CTRL_BTN } from './mapControls';
+import { MAP_CTRL_ARMED, MAP_CTRL_BTN, MAP_CTRL_DIVIDER } from './mapControls';
 import { PaneSurface } from '@/Components/primitives/PaneCard';
 import { BottomIsland } from '@/Components/primitives/BottomIsland';
 import { THUMB } from '@/Components/primitives/SliderRail';
-import { ActionPill } from '@/Components/primitives/ActionPill';
 import { useTheme } from '../../Utilities/ThemeContext';
 import { getTileTheme } from './ThemedTileLayer';
 import { getTileSource, TILE_SOURCES } from '../../lib/mapTileService';
@@ -27,6 +26,7 @@ import {
 } from './maplibreKit';
 import { contourTileUrl, DEM_MAX_ZOOM, DEM_TILE_URL } from './contourTile';
 import { useRestingBottom } from '../../Hooks/useRestingBottom';
+import { fixedViewportBottom } from '@/lib/viewportInsets';
 import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet';
 import { isLowPowerRenderer } from './renderTier';
 
@@ -37,7 +37,7 @@ const BASEMAP_ICONS: Record<string, LucideIcon> = {
 
 export interface MapViewHandle {
   flyTo: (lat: number, lng: number, zoom?: number) => void;
-  fitBounds: (bbox: [number, number, number, number]) => void;
+  fitBounds: (bbox: [number, number, number, number], opts?: { fill?: number }) => void;
   invalidateSize: () => void;
   containerDistancePx: (latA: number, lngA: number, latB: number, lngB: number) => number;
 }
@@ -81,14 +81,15 @@ interface MapViewProps {
   onTempRouteChange?: (points: [number, number][]) => void;
   onOpenMyLocation?: () => void;
   myLocationShared?: boolean;
+  onToggleOverlays?: () => void;
+  overlaysOpen?: boolean;
 }
 
 export const DEFAULT_CENTER: [number, number] = [38.8977, -77.0365];
 export const DEFAULT_ZOOM = 13;
 const TEMP_COLOR = '#2563EB';
 const MEASURE_COLOR = '#F59E0B';
-const PITCH_3D = 60;
-const DEM_ATTRIBUTION = 'Elevation: Terrain Tiles (AWS Open Data)';
+const PITCH_3D = 60;const DEM_ATTRIBUTION = 'Elevation: Terrain Tiles (AWS Open Data)';
 const PROGRAMMATIC = { programmatic: true };
 const motion = (ms: number) => (isLowPowerRenderer() ? 0 : ms);
 const LOW_POWER_OPTIONS = { pixelRatio: 1, maxTileCacheSize: 64, renderWorldCopies: false };
@@ -215,6 +216,8 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   onTempRouteChange,
   onOpenMyLocation,
   myLocationShared,
+  onToggleOverlays,
+  overlaysOpen = false,
 }, ref) {
   const { theme, themeName } = useTheme();
   const bearingReference = useMapPrefsStore(s => s.bearingReference);
@@ -280,8 +283,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     suppressClickUntilRef.current = Date.now() + 350;
   }, []);
 
-  const controlsLiftRef = useRestingBottom<HTMLDivElement>();
-  const handleZoomIn = useCallback(() => { mapRef.current?.zoomIn({ duration: motion(300) }); }, []);
+  const controlsLiftRef = useRestingBottom<HTMLDivElement>();  const handleZoomIn = useCallback(() => { mapRef.current?.zoomIn({ duration: motion(300) }); }, []);
   const handleZoomOut = useCallback(() => { mapRef.current?.zoomOut({ duration: motion(300) }); }, []);
 
   const gpsPositionRef = useRef(gpsPosition);
@@ -926,11 +928,30 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       if (!map) return;
       map.flyTo({ center: [lng, lat], zoom: z != null ? toLibreZoom(z) : map.getZoom(), duration: motion(1200) });
     },
-    fitBounds: (bbox: [number, number, number, number]) => {
+    fitBounds: (bbox: [number, number, number, number], opts?: { fill?: number }) => {
       const map = mapRef.current;
       if (!map) return;
       requestAnimationFrame(() => {
         map.resize(PROGRAMMATIC);
+        if (opts?.fill) {
+          const el = map.getContainer();
+          const rect = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          const cssPx = (name: string) => parseFloat(cs.getPropertyValue(name)) || 0;
+          const top = cssPx('--drawer-header-h');
+          const bottom = Math.max(0, cssPx('--map-sheet-h') - (fixedViewportBottom() - rect.bottom));
+          const margin = (1 - opts.fill) / 2;
+          const padX = rect.width * margin;
+          const padY = (top + bottom) / 2 + Math.max(0, rect.height - top - bottom) * margin;
+          const fit = map.cameraForBounds(bboxBounds(bbox), {
+            padding: { top: padY, bottom: padY, left: padX, right: padX },
+            bearing: map.getBearing(),
+          });
+          if (fit?.center != null) {
+            map.easeTo({ center: fit.center, zoom: fit.zoom ?? map.getZoom(), offset: [0, (top - bottom) / 2], duration: motion(800) });
+            return;
+          }
+        }
         const cam = map.cameraForBounds(bboxBounds(bbox), { padding: 40, maxZoom: toLibreZoom(15) });
         if (cam?.center != null) {
           map.flyTo({ center: cam.center, zoom: cam.zoom ?? map.getZoom(), duration: motion(800) });
@@ -1054,24 +1075,26 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             <Navigation2 size={16} style={{ transform: `rotate(${-bearing}deg)` }} />
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setViewMode(is3d ? 'flat' : '3d')}
-          className={`${CTRL_BTN} ${is3d ? 'ring-1 ring-themeblue3 text-themeblue3' : ''}`}
-          aria-label={is3d ? 'Switch to flat view' : 'Switch to 3D view'}
-          aria-pressed={is3d}
-          title={is3d ? 'Flat view' : '3D view'}
-        >
-          <Box size={16} />
-        </button>
+        {onToggleOverlays && (
+          <button
+            type="button"
+            onClick={onToggleOverlays}
+            className={`${CTRL_BTN} ${overlaysOpen ? MAP_CTRL_ARMED : ''}`}
+            aria-label="Overlays"
+            aria-pressed={overlaysOpen}
+            title="Overlays"
+          >
+            <Layers size={16} />
+          </button>
+        )}
         <div className="relative">
           <button
             type="button"
             onClick={() => setShowBasemapPicker(v => !v)}
-            className={`${CTRL_BTN} ${showBasemapPicker ? 'ring-1 ring-themeblue3 text-themeblue3' : ''}`}
-            aria-label="Basemap"
-            aria-pressed={showBasemapPicker}
-            title="Basemap"
+            className={`${CTRL_BTN} ${showBasemapPicker ? MAP_CTRL_ARMED : ''}`}
+            aria-label="Map type"
+            aria-expanded={showBasemapPicker}
+            title="Map type"
           >
             {(() => {
               const Icon = BASEMAP_ICONS[basemapId] ?? MapIcon;
@@ -1079,28 +1102,39 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             })()}
           </button>
           {showBasemapPicker && (
-            <ActionPill className="absolute left-full top-1/2 -translate-y-1/2 ml-2">
+            <div className="absolute left-full top-0 ml-1.5 w-max flex items-center gap-1.5">
               {Object.values(TILE_SOURCES).map((src) => {
                 const active = basemapId === src.id;
                 const Icon = BASEMAP_ICONS[src.id] ?? MapIcon;
                 return (
                   <button
                     key={src.id}
+                    type="button"
                     onClick={() => {
                       setBasemapId(src.id);
                       setShowBasemapPicker(false);
                     }}
-                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                      active ? 'bg-themeblue3 text-white' : 'bg-themeblue2/8 text-primary'
-                    }`}
+                    className={`${CTRL_BTN} ${active ? MAP_CTRL_ARMED : ''}`}
                     title={src.name}
                     aria-label={src.name}
+                    aria-pressed={active}
                   >
                     <Icon size={16} />
                   </button>
                 );
               })}
-            </ActionPill>
+              <span aria-hidden className={MAP_CTRL_DIVIDER} />
+              <button
+                type="button"
+                onClick={() => setViewMode(is3d ? 'flat' : '3d')}
+                className={`${CTRL_BTN} ${is3d ? MAP_CTRL_ARMED : ''}`}
+                aria-label="3D view"
+                aria-pressed={is3d}
+                title={is3d ? 'Flat view' : '3D view'}
+              >
+                <Box size={16} />
+              </button>
+            </div>
           )}
         </div>
         <button type="button" onClick={handleZoomIn} className={CTRL_BTN} aria-label="Zoom in">

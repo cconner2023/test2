@@ -18,8 +18,14 @@ const ANCILLARY_TO_BLOCK: Record<string, OrderBlock> = {
     med: 'meds',
 };
 
+export interface SeedClause {
+    intro: string;
+    sep: string;
+    items: { id: string; text: string }[];
+}
+
 export interface AlgorithmNoteRouting {
-    hpiText: string;
+    hpiClauses: SeedClause[];
     peItems: Record<string, PEItemState>;
     peBlockKeys: string[];
     planText: string;
@@ -33,11 +39,6 @@ const FINDING_TO_BLOCK: Record<string, string> = (() => {
     }
     return map;
 })();
-
-function clause(lead: string, items: string[]): string {
-    if (items.length === 0) return '';
-    return `${lead} ${items.join(', ')}.`;
-}
 
 function uniq(items: string[]): string[] {
     const seen = new Set<string>();
@@ -97,9 +98,9 @@ export function composeAlgorithmNoteRouting(
     chiefComplaint?: string,
     disposition?: dispositionType,
 ): AlgorithmNoteRouting {
-    const hpiPositives: string[] = [];
-    const hpiNegatives: string[] = [];
-    const leadPhrases: string[] = [];
+    const hpiPositives: SeedClause['items'] = [];
+    const hpiNegatives: SeedClause['items'] = [];
+    const leadPhrases: SeedClause['items'] = [];
     let ccDuration = '';
     const results: string[] = [];
 
@@ -123,7 +124,7 @@ export function composeAlgorithmNoteRouting(
 
             const tags = Array.isArray(option.noteTag) ? option.noteTag : [option.noteTag];
 
-            for (const tag of tags) {
+            for (const [tagIndex, tag] of tags.entries()) {
                 if (tag.target === 'hpi') {
                     const base = (tag.label ?? text)?.trim().toLowerCase();
                     const positive = tag.invert ? !isYes : isYes;
@@ -134,8 +135,10 @@ export function composeAlgorithmNoteRouting(
                     }
                     if (!base) continue;
                     const phrase = tag.duration ? `${base} ${tag.duration}` : base;
-                    if (positive && tag.lead) leadPhrases.push(phrase);
-                    else (positive ? hpiPositives : hpiNegatives).push(phrase);
+                    const group = positive ? (tag.lead ? 'lead' : 'reports') : 'denies';
+                    const item = { id: `${group}:${index}:${optionIndex}:${tagIndex}`, text: phrase };
+                    if (group === 'lead') leadPhrases.push(item);
+                    else (positive ? hpiPositives : hpiNegatives).push(item);
                     continue;
                 }
 
@@ -155,15 +158,12 @@ export function composeAlgorithmNoteRouting(
         || leadPhrases.length > 0 || !!ccDuration
         || Object.keys(peByBlock).length > 0;
     const cc = chiefComplaint?.trim();
-    const lead = cc
-        ? `Presents with ${[cc.toLowerCase(), ccDuration].filter(Boolean).join(' ')}`
-            + (leadPhrases.length > 0 ? ` and ${leadPhrases.join(' and ')}` : '') + '.'
-        : '';
-    const hpiText = !hasTags ? '' : [
-        lead,
-        clause('Reports', cc ? hpiPositives : [...leadPhrases, ...hpiPositives]),
-        clause('Denies', hpiNegatives),
-    ].filter(Boolean).join(' ');
+    const ccItem = cc ? { id: 'cc', text: [cc.toLowerCase(), ccDuration].filter(Boolean).join(' ') } : null;
+    const hpiClauses: SeedClause[] = !hasTags ? [] : [
+        { intro: 'Presents with ', sep: ' and ', items: ccItem ? [ccItem, ...leadPhrases] : [] },
+        { intro: 'Reports ', sep: ', ', items: ccItem ? hpiPositives : [...leadPhrases, ...hpiPositives] },
+        { intro: 'Denies ', sep: ', ', items: hpiNegatives },
+    ].filter(c => c.items.length > 0);
 
     const peItems: Record<string, PEItemState> = {};
     for (const [blockKey, sel] of Object.entries(peByBlock)) {
@@ -185,7 +185,7 @@ export function composeAlgorithmNoteRouting(
         : '';
 
     return {
-        hpiText,
+        hpiClauses,
         peItems,
         peBlockKeys: Object.keys(peByBlock),
         planText,

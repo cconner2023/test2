@@ -465,13 +465,13 @@ function recordSort(a: TaskRecord, b: TaskRecord): number {
 
 export function collectTaskRecords(
   medics: ClinicMedic[],
-  itemIds: Set<string>,
+  includesItem: (itemId: string) => boolean,
   completionsFor: (userId: string) => TrainingCompletionUI[],
 ): TaskRecord[] {
   const out: TaskRecord[] = []
   for (const soldier of medics) {
     for (const completion of completionsFor(soldier.id)) {
-      if (itemIds.has(completion.trainingItemId)) out.push({ completion, soldier })
+      if (includesItem(completion.trainingItemId)) out.push({ completion, soldier })
     }
   }
   return out.sort(recordSort)

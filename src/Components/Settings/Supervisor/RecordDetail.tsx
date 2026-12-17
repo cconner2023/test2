@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ConfirmDialog } from '@/Components/primitives/ConfirmDialog'
 import { SectionHeader } from '@/Components/primitives/Section'
 import { DatePickerInput, TextArea } from '@/Components/primitives/FormInputs'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { OverlayHeaderMenu } from '@/Components/primitives/OverlayHeaderMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
@@ -17,7 +18,7 @@ function fmtDateTime(iso: string): string {
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start gap-3 px-4 py-2.5 border-t border-tertiary/8 first:border-t-0">
+    <div className={`flex items-start gap-3 ${INSET} py-2.5 border-t border-tertiary/8 first:border-t-0`}>
       <span className="text-[9pt] text-tertiary shrink-0 w-24">{label}</span>
       <span className="text-[10pt] text-primary min-w-0 flex-1 break-words">{value}</span>
     </div>
@@ -109,9 +110,9 @@ export function RecordDetail({
   }, [headerActions, onHeaderActions])
 
   return (
-    <div className="px-4 py-4">
+    <div className="py-4">
       <div>
-        <SectionHeader>{typeLabel}</SectionHeader>
+        <div className={INSET}><SectionHeader>{typeLabel}</SectionHeader></div>
         <div>
           <Fact label="Soldier" value={formatMedicName(soldier)} />
           <Fact label="Item ID" value={c.trainingItemId} />
@@ -133,13 +134,13 @@ export function RecordDetail({
 
       {measures.length > 0 && (
         <div className="mt-4">
-          <SectionHeader>Measures</SectionHeader>
-          <div className="px-4 py-2">
+          <div className={INSET}><SectionHeader>Measures</SectionHeader></div>
+          <div className={`${INSET} py-2`}>
             {measures.map(sr => {
               const text = measureText.get(sr.stepNumber)
               return (
                 <div key={sr.stepNumber} className="flex items-start gap-2 py-1.5">
-                  <span className="text-[9pt] text-tertiary font-mono w-6 text-right shrink-0 mt-0.5">
+                  <span className="text-[9pt] text-tertiary font-mono w-6 shrink-0 mt-0.5">
                     {sr.stepNumber}
                   </span>
                   {text
@@ -161,7 +162,7 @@ export function RecordDetail({
 
       {editing ? (
         <div className="mt-4">
-          <SectionHeader>Edit</SectionHeader>
+          <div className={INSET}><SectionHeader>Edit</SectionHeader></div>
           <div>
             <DatePickerInput value={dueDate} onChange={setDueDate} placeholder="Due date" />
             <TextArea label="Notes" value={notes} onChange={setNotes} rows={3} />
@@ -169,8 +170,8 @@ export function RecordDetail({
         </div>
       ) : c.supervisorNotes ? (
         <div className="mt-4">
-          <SectionHeader>Notes</SectionHeader>
-          <div className="px-4 py-3">
+          <div className={INSET}><SectionHeader>Notes</SectionHeader></div>
+          <div className={`${INSET} py-3`}>
             <p className="text-[10pt] text-primary whitespace-pre-wrap">{c.supervisorNotes}</p>
           </div>
         </div>

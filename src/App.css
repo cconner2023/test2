@@ -414,14 +414,15 @@ html {
 
 
 @media (hover: none), (pointer: coarse) {
-  input, select, textarea {
+  input, select, textarea, .input-mirror {
     font-size: 16px !important;
   }
 }
 @supports (-webkit-touch-callout: none) {
   input,
   select,
-  textarea {
+  textarea,
+  .input-mirror {
     font-size: 16px;
   }
 }

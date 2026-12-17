@@ -124,6 +124,7 @@ interface PropertyState {
   editItem: (id: string, updates: Partial<PropertyItem>, opts?: { skipAudit?: boolean }) => Promise<void>
   applyImport: (plan: ReconcilePlan) => Promise<number>
   removeItem: (id: string) => Promise<void>
+  removeItemKeepLine: (id: string) => Promise<void>
   addLocation: (data: Omit<PropertyLocation, 'id' | 'created_at' | 'updated_at'>) => Promise<{ success: boolean; location?: LocalPropertyLocation }>
   addLevel: (parentId: string, name: string, ordinal: number) => Promise<LocalPropertyLocation | null>
   editLocation: (id: string, updates: Partial<PropertyLocation>) => Promise<void>
@@ -555,6 +556,38 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
       }
       set({ items: get().items.filter(i => i.id !== id && !childIds.has(i.id)) })
     }
+  },
+
+  removeItemKeepLine: async (id) => {
+    const item = get().items.find(i => i.id === id)
+    if (item?.quantity_authorized != null) {
+      const line = await get().addItem({
+        clinic_id: item.clinic_id,
+        name: item.name,
+        nomenclature: item.nomenclature,
+        nsn: item.nsn,
+        lin: item.lin,
+        serial_number: null,
+        quantity: 0,
+        is_serialized: false,
+        condition_code: 'serviceable',
+        parent_item_id: item.parent_item_id,
+        location_id: null,
+        current_holder_id: null,
+        location_tag_id: null,
+        photo_url: null,
+        visual_fingerprint: null,
+        expiry_date: null,
+        notes: null,
+        sub_cluster_id: item.sub_cluster_id ?? null,
+        quantity_authorized: item.quantity_authorized,
+        item_type: item.item_type,
+        unit_of_issue: item.unit_of_issue,
+        pack_size: item.pack_size,
+      })
+      if (!line) return
+    }
+    await get().removeItem(id)
   },
 
   addLocation: async (data) => {

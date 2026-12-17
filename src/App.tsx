@@ -16,6 +16,7 @@ import { useSearch } from './Hooks/useSearch'
 import { useNavigation } from './Hooks/useNavigation'
 import { useBootGate } from './Hooks/useBootGate'
 import { useNavigationStore } from './stores/useNavigationStore'
+import { openPushView } from './stores/usePushStore'
 import { useSwipeNavigation } from './Hooks/useSwipeNavigation'
 import { panelMotion, PANEL_MS } from './Hooks/useColumnSwipe'
 import { useHeldWhileOpen } from './Hooks/useHeldWhileOpen'
@@ -130,6 +131,8 @@ const _postUpdateNav = (() => {
   } catch { return null }
 })()
 
+let _pendingLaunchView = _postUpdateNav === 'release-notes' ? null : _initialViewParam
+
 function AppContent() {
   const searchInputRef = useRef<HTMLInputElement>(null!)
 
@@ -233,12 +236,16 @@ function AppContent() {
       if (kbEnabled) navigation.setShowKnowledgeBase(true, 'training')
     } else if (_initialViewParam === 'kb') {
       if (kbEnabled) navigation.setShowKnowledgeBase(true)
-    } else if (_initialViewParam === 'tracking') {
-
-      navigation.setShowTrackingBoardDrawer(true)
     }
 
   }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated || !_pendingLaunchView) return
+    const view = _pendingLaunchView
+    _pendingLaunchView = null
+    openPushView(view)
+  }, [isAuthenticated])
 
   const setImportText = barcodeImport.setImportText
   useEffect(() => {

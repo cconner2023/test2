@@ -5,7 +5,7 @@ import { getErrorMessage } from '../Utilities/errorUtils'
 import { validateRpcResult } from './validators'
 import { validatePasswordComplexity } from './constants'
 import { isValidEmail } from './adminService'
-import { encryptWithRawKey, decryptWithRawKey } from './cryptoService'
+import { decryptWithRawKey } from './cryptoService'
 import type { TextExpander, PlanOrderTags, PlanOrderSet } from '../Data/User'
 import type { CategoryColorMap } from '../Types/CalendarTypes'
 import type { Json } from '../Types/database.types.generated'
@@ -69,24 +69,13 @@ export async function getSupervisorClinics(): Promise<ServiceResult<{ clinics: S
 
 export async function updateSupervisorClinic(
   clinicId: string,
-  updates: { name?: string; location?: string | null; uics?: string[] },
-  encryptionKey?: string | null
+  updates: { uics: string[] },
 ): Promise<ServiceResult> {
   try {
-    let encryptedLocation: string | null | undefined
-    if (updates.location !== undefined) {
-      if (updates.location && encryptionKey) {
-        encryptedLocation = await encryptWithRawKey(encryptionKey, updates.location)
-      } else {
-        encryptedLocation = updates.location
-      }
-    }
-
     const { error } = await supabase.rpc('supervisor_update_clinic', {
       p_clinic_id: clinicId,
-      p_name: updates.name || undefined,
-      p_location: rpcNullable(encryptedLocation),
-      p_uics: updates.uics || undefined,
+      p_location: rpcNullable<string>(null),
+      p_uics: updates.uics,
     })
 
     if (error) return fail(error.message)
@@ -97,7 +86,6 @@ export async function updateSupervisorClinic(
     return fail(getErrorMessage(error))
   }
 }
-
 
 const CLINIC_MEMBERS_TTL_MS = 60_000
 const clinicMembersCache = new Map<string, { at: number; members: ClinicMember[] }>()
@@ -308,22 +296,6 @@ export async function disassociateClinic(
   } catch (error) {
     logger.error('Failed to disassociate clinic:', error)
     return fail(getErrorMessage(error))
-  }
-}
-
-
-export async function getClinicEncryptionKey(
-  clinicId: string
-): Promise<string | null> {
-  try {
-    const { data } = await supabase
-      .from('clinics')
-      .select('encryption_key')
-      .eq('id', clinicId)
-      .single()
-    return data?.encryption_key ?? null
-  } catch {
-    return null
   }
 }
 

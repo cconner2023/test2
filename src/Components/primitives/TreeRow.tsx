@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { ChevronRight, ChevronDown, MoreHorizontal } from 'lucide-react'
-import { useIsMobile } from '@/Hooks/useIsMobile'
+import { useRowDensity } from '@/Components/primitives/rowDensity'
 
 
 function indentOf(depth: number): string {
-  return `${16 + depth * 22}px`
+  return `calc(var(--inset-l) - 2px + ${depth * 22}px)`
 }
 
 interface TreeRowProps {
@@ -34,7 +34,7 @@ export function TreeRow({
   onOpenMenu,
   menuLabel = 'Row actions',
 }: TreeRowProps) {
-  const isMobile = useIsMobile()
+  const { trailingInset } = useRowDensity()
   const lines = (sub ?? []).filter(Boolean) as string[]
   const identity = (
     <>
@@ -48,7 +48,7 @@ export function TreeRow({
   )
   return (
     <div
-      className={`flex items-center gap-2 py-2 ${isMobile ? 'pr-[27px]' : 'pr-[21px]'} border-l-2 transition-colors ${
+      className={`flex items-center gap-2 py-2 ${trailingInset} border-l-2 transition-colors ${
         active ? 'border-l-themeblue3 bg-themeblue3/8' : 'border-l-transparent hover:bg-secondary/5'
       }`}
       style={{ paddingLeft: indentOf(depth) }}
