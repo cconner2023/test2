@@ -327,9 +327,6 @@ export function assembleNote(
     const assessmentParts: string[] = [];
 
     const assessmentNote = options.assessmentNote?.trim();
-    if (assessmentNote) {
-        assessmentParts.push(assessmentNote);
-    }
 
     if (algorithmOptions.length > 0) {
         assessmentParts.push('SCREENED IAW MEDCOM PAM 40-7-21 ADTMC');
@@ -343,6 +340,10 @@ export function assembleNote(
             assessmentParts.push(algorithmHeader(selectedSymptom));
             assessmentParts.push(algorithmContent);
         }
+    }
+
+    if (assessmentNote) {
+        assessmentParts.push(assessmentNote);
     }
 
     const allDdx = [
