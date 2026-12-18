@@ -208,7 +208,7 @@ export async function resizeAndThumbnail(file: File, original = false): Promise<
 export interface UseMessagesReturn {
   sendMessage: (peerId: string, text: string, threadId?: string) => Promise<boolean>
   sendImage: (peerId: string, file: File, opts?: { original?: boolean; threadId?: string }) => Promise<boolean>
-  sendStructured: (peerId: string, content: MessageContent, originId: string, preview: string, opts?: { openAsRequest?: boolean; threadId?: string }) => Promise<boolean>
+  sendStructured: (peerId: string, content: MessageContent, originId: string, preview: string, opts?: { threadId?: string }) => Promise<boolean>
   reactToMessage: (conversationKey: string, message: DecryptedSignalMessage, emoji: string) => void
   sendVoice: (peerId: string, recording: VoiceRecordingResult, opts?: { threadId?: string }) => Promise<boolean>
   sendCallSignal: (peerId: string, signal: CallSignalBody) => Promise<boolean>
@@ -819,7 +819,7 @@ export function useMessages(): UseMessagesReturn {
     incoming: MessageContent,
     originId: string,
     preview: string,
-    opts?: { openAsRequest?: boolean; threadId?: string },
+    opts?: { threadId?: string },
   ): Promise<boolean> => {
     const localDeviceId = useMessagingStore.getState().localDeviceId
     if (!userId || !localDeviceId) return false
@@ -857,7 +857,6 @@ export function useMessages(): UseMessagesReturn {
     if (status === 'sent') return false
 
     const messageType: 'message' | 'request' = status === 'none' ? 'request' : 'message'
-    if (status === 'none' && !opts?.openAsRequest) return false
 
     const localId = crypto.randomUUID()
     const now = serverNowIso()

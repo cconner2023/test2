@@ -87,8 +87,8 @@ export function AdminCabinet({
     <div
       ref={hostRef}
       data-gesture-zone
-      className="absolute inset-0 overflow-auto overscroll-contain select-none"
-      style={{ scrollbarWidth: 'thin' }}
+      className="absolute inset-0 touch-pan-xy overflow-auto overscroll-contain select-none"
+      style={{ scrollbarWidth: 'none' }}
     />
   )
 }

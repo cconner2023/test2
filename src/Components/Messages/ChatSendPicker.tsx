@@ -106,7 +106,7 @@ export function ChatSendPicker({ isOpen, payload, onClose, onSent, zIndex, deskt
     const originId = crypto.randomUUID()
     const ok = target.kind === 'group'
       ? await ctx.sendGroupStructured(target.group.groupId, content, originId, file.name)
-      : await ctx.sendStructured(target.medic.id, content, originId, file.name, { openAsRequest: true })
+      : await ctx.sendStructured(target.medic.id, content, originId, file.name)
     return { target, ok }
   }, [ctx, userId, clinicId, clusterName])
 
@@ -165,8 +165,7 @@ export function ChatSendPicker({ isOpen, payload, onClose, onSent, zIndex, deskt
           const ok = await ctx.sendGroupStructured(target.group.groupId, body, originId, body.label)
           out.push({ target, ok })
         } else {
-          const sendOpts = isCrossCluster(target) ? { openAsRequest: true } : undefined
-          const ok = await ctx.sendStructured(target.medic.id, body, originId, body.label, sendOpts)
+          const ok = await ctx.sendStructured(target.medic.id, body, originId, body.label)
           out.push({ target, ok })
         }
       } catch {

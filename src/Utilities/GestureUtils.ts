@@ -1,5 +1,3 @@
-import { copyText } from './clipboardUtils'
-
 export const GESTURE_THRESHOLDS = {
   DIRECTION_LOCK: 8,
   FLING_VELOCITY: 0.3,
@@ -91,7 +89,6 @@ export interface PointerDragSink {
   onMove?: (x: number, y: number) => void
   onEnd?: (x: number, y: number) => void
   onCancel?: (x: number, y: number) => void
-  trace?: boolean
 }
 
 interface PointerDragStart {
@@ -111,14 +108,11 @@ export function beginPointerDrag(e: PointerDragStart, sink: PointerDragSink): ()
   const mouse = e.pointerType === 'mouse'
   let mouseDriven = false
 
-  const log = sink.trace ? startDragTrace(e, el) : null
-
   try { el?.setPointerCapture?.(id) } catch { }
 
   const off = () => {
     if (!live) return
     live = false
-    log?.stop()
     window.removeEventListener('pointermove', move, true)
     window.removeEventListener('mousedown', mouseDown, true)
     window.removeEventListener('mousemove', mouseMove, true)
@@ -131,7 +125,6 @@ export function beginPointerDrag(e: PointerDragStart, sink: PointerDragSink): ()
   }
 
   const move = (ev: PointerEvent) => {
-    log?.add(ev)
     if (ev.pointerId !== id || mouseDriven) return
     x = ev.clientX
     y = ev.clientY
@@ -145,19 +138,16 @@ export function beginPointerDrag(e: PointerDragStart, sink: PointerDragSink): ()
     sink.onMove?.(x, y)
   }
   const up = (ev: PointerEvent) => {
-    log?.add(ev)
     if (ev.pointerId !== id) return
     off()
     sink.onEnd?.(x, y)
   }
   const cancel = (ev: PointerEvent) => {
-    log?.add(ev)
     if (ev.pointerId !== id) return
     off()
     ;(sink.onCancel ?? sink.onEnd)?.(x, y)
   }
   const steal = (ev: PointerEvent) => {
-    log?.add(ev)
     if (ev.pointerId === id || !ev.isPrimary) return
     off()
     ;(sink.onCancel ?? sink.onEnd)?.(x, y)
@@ -175,75 +165,4 @@ export function beginPointerDrag(e: PointerDragStart, sink: PointerDragSink): ()
   window.addEventListener('dragstart', swallow, true)
   window.addEventListener('selectstart', swallow, true)
   return off
-}
-
-const TRACE_MAX = 600
-
-function startDragTrace(start: PointerDragStart, el: HTMLElement | null) {
-  const t0 = performance.now()
-  const vv = window.visualViewport
-  const head = [
-    `ua ${navigator.userAgent}`,
-    `dpr ${window.devicePixelRatio} inner ${window.innerWidth}x${window.innerHeight} outer ${window.outerWidth}x${window.outerHeight} win ${window.screenX},${window.screenY}`,
-    `vv ${vv ? `${vv.scale} ${vv.offsetLeft},${vv.offsetTop} ${vv.width}x${vv.height}` : 'none'}`,
-    `start id ${start.pointerId} c ${start.clientX},${start.clientY} el ${el ? describe(el) : 'none'}`,
-    't type id ptype prim btns cx cy sx sy ox oy mx my cap target trusted lag coalesced frames gap',
-  ]
-  let frames = 0
-  let rowFrames = 0
-  let rowGap = 0
-  let maxGap = 0
-  let moves = 0
-  let lastFrame = t0
-  let raf = 0
-  const tick = () => {
-    const now = performance.now()
-    const gap = now - lastFrame
-    lastFrame = now
-    frames++
-    rowFrames++
-    rowGap = Math.max(rowGap, gap)
-    maxGap = Math.max(maxGap, gap)
-    raf = requestAnimationFrame(tick)
-  }
-  raf = requestAnimationFrame(tick)
-  const rows: string[] = []
-  const add = (ev: PointerEvent | MouseEvent) => {
-    if (ev.type === 'mousemove') moves++
-    if (rows.length >= TRACE_MAX) return
-    const p = ev as PointerEvent
-    const target = ev.target instanceof Element ? describe(ev.target) : String(ev.target)
-    let cap = '-'
-    try { if (el && typeof p.pointerId === 'number') cap = el.hasPointerCapture(p.pointerId) ? 'Y' : 'N' } catch { }
-    rows.push([
-      (performance.now() - t0).toFixed(1), ev.type, p.pointerId ?? '-', p.pointerType ?? '-', p.isPrimary ?? '-', ev.buttons,
-      ev.clientX, ev.clientY, ev.screenX, ev.screenY, ev.offsetX, ev.offsetY, ev.movementX, ev.movementY, cap, target,
-      ev.isTrusted ? 'Y' : 'N', (performance.now() - ev.timeStamp).toFixed(1), p.getCoalescedEvents?.().length ?? '-', rowFrames, rowGap.toFixed(1),
-    ].join(' '))
-    rowFrames = 0
-    rowGap = 0
-  }
-  const opts = { capture: true, passive: true } as const
-  const capEvents = ['gotpointercapture', 'lostpointercapture'] as const
-  const winEvents = ['mousemove', 'mouseup', 'mousedown'] as const
-  capEvents.forEach(n => el?.addEventListener(n, add as EventListener, opts))
-  winEvents.forEach(n => window.addEventListener(n, add as EventListener, opts))
-  const stop = () => {
-    capEvents.forEach(n => el?.removeEventListener(n, add as EventListener, opts))
-    winEvents.forEach(n => window.removeEventListener(n, add as EventListener, opts))
-    cancelAnimationFrame(raf)
-    const secs = Math.max(0.001, (performance.now() - t0) / 1000)
-    const rate = `rate s ${secs.toFixed(2)} mousemove/s ${(moves / secs).toFixed(1)} frames/s ${(frames / secs).toFixed(1)} maxgap ${maxGap.toFixed(1)}`
-    const text = [rate, ...head, ...rows].join('\n')
-    ;(window as unknown as { __dragTrace?: string }).__dragTrace = text
-    console.log(text)
-    void copyText(text, 'Drag trace')
-  }
-  return { add, stop }
-}
-
-function describe(el: Element): string {
-  const h = el as HTMLElement
-  const col = h.closest?.('[data-drop-col]') as HTMLElement | null
-  return `${el.tagName.toLowerCase()}${col ? `[col=${col.dataset.dropCol}]` : ''}`
 }

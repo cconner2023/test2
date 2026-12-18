@@ -142,6 +142,13 @@ export async function setLineMessageEnabled(credentialId: string, on: boolean): 
   return { ok: true, data: true }
 }
 
+export async function getOutboundAllowed(): Promise<Result<boolean>> {
+  const rpc = supabase.rpc as unknown as (fn: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  const res = await callRpc<unknown>(() => rpc('outbound_allowed'), 'outbound_allowed', logger)
+  if (!res.ok) return res
+  return { ok: true, data: res.data === true }
+}
+
 export async function setLineOutboundEnabled(credentialId: string, on: boolean): Promise<Result<true>> {
   const res = await callRpc(
     () => supabase.rpc('set_line_outbound_enabled', { p_cred_id: credentialId, p_enabled: on }),

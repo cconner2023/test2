@@ -297,7 +297,6 @@ function useGridMoveDrag(
           arm({ entry: g.entry, col, verb: d.verb, at: Date.now(), rect: cellRect(g.entry.id, seat) })
         },
         onCancel: stop,
-        trace: useAuthStore.getState().isDevRole,
       })
     },
   })

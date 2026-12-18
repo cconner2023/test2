@@ -9,6 +9,8 @@ export interface ReleaseNoteTypes {
 }
 
 export const ReleaseNotes: ReleaseNoteTypes[] = [
+    { version: '2.8.1.5', type: 'bug', sectionId: 'getting-around', text: 'non-supervisor users dd689 send in app button was broke. fixed.' },
+    { version: '2.8.1.5', type: 'bug', sectionId: 'getting-around', text: 'iOS 26.1 webkit bug moved the viewport down. Radford could not see anything.' },
     { version: '2.8.1.5', type: 'bug', sectionId: 'app-content', text: 'Auto-fill notes fill as variables so you know what got put in. You can turn these on in your settings, app content.' },
     { version: '2.8.1.5', type: 'added', sectionId: 'tracking-board', text: 'improved open sync and notification types so you can be aware of what is happening in your group' },
     { version: '2.8.1.5', type: 'bug', sectionId: 'team-readiness', text: 'finalizing grading scope and excluding provider roles from statistics' },

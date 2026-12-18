@@ -42,7 +42,7 @@ if (
   const val = parseFloat(getComputedStyle(probe).paddingTop) || 0
   document.body.removeChild(probe)
 
-  if (val === 0) {
+  if (val === 0 && window.innerHeight >= window.screen.height) {
     const h = window.screen.height
     const fallback = h >= 812 && h <= 956 ? '47px' : '20px'
     document.documentElement.style.setProperty('--sat', `max(env(safe-area-inset-top, 0px), ${fallback})`)
