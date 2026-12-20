@@ -20,11 +20,6 @@ function TcccList({
 
     return (
         <div className="px-5 py-4 space-y-5">
-            <p className="text-[10pt] text-tertiary">
-                Tactical Combat Casualty Care — self-contained training modules. Each is a gradable
-                component referenced by one or more ICTL tasks.
-            </p>
-
             {modules.length === 0 ? (
                 <EmptyState title="No TCCC modules yet" />
             ) : (
@@ -44,10 +39,10 @@ function TcccList({
                                     }`}
                             >
                                 <div className="flex-1 min-w-0">
-                                    <p className={`text-sm font-medium truncate ${ready ? 'text-primary' : 'text-tertiary'}`}>
+                                    <p className="text-sm font-normal text-primary truncate">
                                         {m.name}
                                     </p>
-                                    {m.module && <p className="text-[9pt] text-tertiary mt-0.5">{m.module}</p>}
+                                    {m.module && <p className="text-[9pt] font-normal text-primary mt-0.5">{m.module}</p>}
                                 </div>
                                 {ready && <ChevronRight size={16} className="text-tertiary shrink-0" />}
                             </Row>

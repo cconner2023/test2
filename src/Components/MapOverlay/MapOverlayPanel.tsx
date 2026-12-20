@@ -18,7 +18,7 @@ import { SkeletonRows } from '@/Components/primitives/Skeleton';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer';
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill';
 import { PaneCard, PaneSurface, type PaneCardProps } from '@/Components/primitives/PaneCard';
-import { DesktopRail } from '@/Components/primitives/DesktopRail';
+import { DesktopRail, PANE_BESIDE_RAIL } from '@/Components/primitives/DesktopRail';
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper';
 import { useEscBackout } from '../../Hooks/useEscBackout';
 import { ErrorDisplay } from '@/Components/primitives/ErrorDisplay';
@@ -2930,7 +2930,7 @@ export function MapOverlayPanel({ isVisible, onClose, initialOverlayId, initialF
             {...desktopCard}
             isOpen={desktopCardOpen}
             side="left"
-            inset={252}
+            inset={PANE_BESIDE_RAIL}
             zIndex={1020}
             closeOnEsc={false}
           />

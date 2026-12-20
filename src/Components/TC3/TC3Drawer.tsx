@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
-import { Plus, RotateCcw, Trash2, Users, X } from 'lucide-react'
+import { Mic, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react'
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
@@ -14,6 +14,7 @@ import { SearchDropdownCard, SearchDropdownGroup } from '@/Components/primitives
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { orderByPriority, buildCasualtyStops } from './casualtyOrder'
 import { TC3DetailContext, type TC3DetailValue } from './TC3DetailContext'
+import { TC3SettingsPane } from './TC3SettingsPane'
 
 interface TC3DrawerProps {
   isVisible: boolean
@@ -24,6 +25,7 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
   const isMobile = useIsMobile()
   const [rosterOpen, setRosterOpen] = useState(false)
   const [rosterQuery, setRosterQuery] = useState('')
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const card = useTC3Store((s) => s.card)
   const casualtyQueue = useTC3Store((s) => s.casualtyQueue)
@@ -108,8 +110,11 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
     { key: 'roster', label: 'Casualties', icon: Users, onAction: () => setRosterOpen(true) },
     { key: 'new', label: 'New casualty', icon: Plus, onAction: handleNew },
     { key: 'reset', label: 'Reset card', icon: RotateCcw, onAction: resetCard },
+    { key: 'dictation', label: 'Dictation', icon: Mic, onAction: () => setSettingsOpen(true) },
     { key: 'discard', label: 'Delete', icon: Trash2, destructive: true, onAction: discardActive },
   ]
+
+  const desktopMenuItems: ContextMenuItem[] = [{ key: 'settings', label: 'TC3 settings', onAction: () => setSettingsOpen(true) }]
 
   const header = isMobile
     ? {
@@ -154,6 +159,7 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
         rightContent: (
           <HeaderPill>
             {rosterActions}
+            {desktopMenuItems.length > 0 && <HeaderMenuPill items={desktopMenuItems} />}
             <PillButton icon={X} onClick={onClose} label="Close" />
           </HeaderPill>
         ),
@@ -220,6 +226,7 @@ export const TC3Drawer = memo(function TC3Drawer({ isVisible, onClose }: TC3Draw
             <CasualtyList variant="sheet" onAfterSelect={() => setRosterOpen(false)} />
           </PaneSurface>
         )}
+        <TC3SettingsPane isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} title={isMobile ? 'Dictation' : 'TC3 settings'} />
       </BaseDrawer>
     </TC3DetailContext.Provider>
   )

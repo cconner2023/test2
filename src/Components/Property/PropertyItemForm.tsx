@@ -6,10 +6,12 @@ import { ActionRow } from '@/Components/primitives/ActionRow'
 import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { ToggleSwitch } from '@/Components/Settings/ToggleSwitch'
 import { usePropertyStore } from '../../stores/usePropertyStore'
+import { useRosterParties } from '../../Hooks/useRosterParties'
+import { PartyPicker, type Party } from './PartyPicker'
+import { LocationPicker } from './LocationPicker'
 import { isCustomPar, isLinContainer } from '../../Utilities/propertyAuthorized'
 import { useShallow } from 'zustand/react/shallow'
 import type { LocalPropertyItem, ItemType, UnitOfIssue } from '../../Types/PropertyTypes'
-import { ROOT_LOCATION_NAME } from '../../Types/PropertyTypes'
 
 const ITEM_TYPE_OPTIONS: { value: ItemType; label: string }[] = [
   { value: 'CI', label: 'Consumable' },
@@ -140,23 +142,22 @@ export const PropertyItemForm = forwardRef<PropertyItemFormHandle, PropertyItemF
     [editingItem?.id],
   )
 
-  const locationOptions = useMemo(
-    () =>
-      locations
-        .filter((l) => l.name !== ROOT_LOCATION_NAME && (!l.is_turn_in_zone || l.id === editingItem?.location_id))
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((l) => ({ value: l.id, label: l.name })),
-    [locations, editingItem?.location_id]
+  const hideLocation = useCallback(
+    (l: { id: string; is_turn_in_zone?: boolean }) => !!l.is_turn_in_zone && l.id !== editingItem?.location_id,
+    [editingItem?.location_id]
   )
 
-  const holderOptions = useMemo(
-    () =>
-      clinicMembers
-        .slice()
-        .sort((a, b) => a.displayName.localeCompare(b.displayName))
-        .map((m) => ({ value: m.id, label: m.displayName })),
-    [clinicMembers]
-  )
+  const roster = useRosterParties()
+  const holderParty = useMemo<Party | null>(() => {
+    if (!holderId) return null
+    const name = roster.find((m) => m.id === holderId)?.displayName
+      ?? clinicMembers.find((m) => m.id === holderId)?.displayName
+      ?? 'Member'
+    return { kind: 'member', id: holderId, displayName: name }
+  }, [holderId, roster, clinicMembers])
+  const onHolderChange = useCallback((p: Party | null) => {
+    setHolderId(p?.kind === 'member' ? p.id : '')
+  }, [])
 
   const parentItemOptions = useMemo(
     () =>
@@ -358,7 +359,7 @@ export const PropertyItemForm = forwardRef<PropertyItemFormHandle, PropertyItemF
   useEffect(() => { onSavingChange?.(isSaving) }, [isSaving, onSavingChange])
   useEffect(() => () => onSavingChange?.(false), [onSavingChange])
 
-  const hasLocations = locationOptions.length > 0
+  const hasLocations = locations.length > 0
   const hasParentItems = parentItemOptions.length > 0
   const filledSerialCount = serialNumbers.filter(s => s.trim()).length
 
@@ -587,20 +588,22 @@ export const PropertyItemForm = forwardRef<PropertyItemFormHandle, PropertyItemF
           )}
 
           {hasLocations && !authActive && (
-            <PickerInput
+            <LocationPicker
+              locations={locations}
               value={locationId}
               onChange={setLocationId}
-              options={locationOptions}
               placeholder="Location"
-              searchable
+              hidden={hideLocation}
             />
           )}
-          {holderOptions.length > 0 && !authActive && (
-            <PickerInput
-              value={holderId}
-              onChange={setHolderId}
-              options={holderOptions}
+          {roster.length > 0 && !authActive && (
+            <PartyPicker
+              members={roster}
+              value={holderParty}
+              onChange={onHolderChange}
               placeholder="Holder (unassigned)"
+              title="Holder"
+              allowExternal={false}
             />
           )}
           {hasParentItems && !authAddFlow && !linkFlow && (

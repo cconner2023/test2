@@ -24,7 +24,6 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     property_item_ids: [],
     structured_location: null,
     field_positions: null,
-    medevac_data: null,
     created_by: 'u-1',
     created_at: NOW,
     updated_at: NOW,
@@ -43,7 +42,6 @@ describe('isFieldEvent', () => {
 
   it('returns false for non-field categories', () => {
     expect(isFieldEvent(event({ category: 'appointment' }))).toBe(false)
-    expect(isFieldEvent(event({ category: 'medevac' }))).toBe(false)
     expect(isFieldEvent(event({ category: 'leave' }))).toBe(false)
   })
 })

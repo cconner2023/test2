@@ -206,7 +206,7 @@ export const QuestionCard = memo(function QuestionCard({
                                             disabled={isTransitioning}
                                             className="relative h-full w-1/2 text-[10pt] flex items-center justify-center"
                                         >
-                                            <span className={`transition-colors duration-300 ${isDeferredStop ? 'font-semibold text-themered' : 'text-gray-600'}`}>
+                                            <span className={`transition-colors duration-300 ${isDeferredStop ? 'font-semibold text-themered' : 'text-tertiary'}`}>
                                                 STOP
                                             </span>
                                         </button>
@@ -217,7 +217,7 @@ export const QuestionCard = memo(function QuestionCard({
                                             disabled={isTransitioning}
                                             className="relative h-full w-1/2 text-[10pt] flex items-center justify-center"
                                         >
-                                            <span className={`transition-colors duration-300 ${isDeferredContinue ? 'font-semibold text-themered' : 'text-gray-600'}`}>
+                                            <span className={`transition-colors duration-300 ${isDeferredContinue ? 'font-semibold text-themered' : 'text-tertiary'}`}>
                                                 CONTINUE
                                             </span>
                                         </button>
@@ -318,7 +318,7 @@ export const QuestionCard = memo(function QuestionCard({
                                         >
                                             <span className={`
                       transition-colors duration-300 
-                      ${card.answer === option ? `font-semibold ${cardColors.answerButton}` : 'text-gray-600'}
+                      ${card.answer === option ? `font-semibold ${cardColors.answerButton}` : 'text-tertiary'}
                     `}>
                                                 {option.text.toUpperCase()}
                                                 {isInitial && card.selectedOptions.length > 0 &&

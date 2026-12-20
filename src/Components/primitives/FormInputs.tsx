@@ -143,6 +143,7 @@ export const CounterInput = ({
   max,
   showMax,
   ariaLabel,
+  editable,
 }: {
   value: number
   onChange: (val: number) => void
@@ -150,6 +151,7 @@ export const CounterInput = ({
   max?: number
   showMax?: boolean
   ariaLabel?: string
+  editable?: boolean
 }) => {
   const withMax = showMax ?? max !== undefined
   const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min, n))
@@ -168,21 +170,24 @@ export const CounterInput = ({
       >
         <Minus size={15} />
       </button>
-      {max === undefined ? (
-        <input
-          type="text"
-          inputMode="numeric"
-          aria-label={name}
-          value={draft ?? String(value)}
-          onChange={e => {
-            const raw = e.target.value.replace(/[^0-9]/g, '')
-            setDraft(raw)
-            onChange(raw === '' ? min : clamp(Number.parseInt(raw, 10)))
-          }}
-          onFocus={e => e.currentTarget.select()}
-          onBlur={() => setDraft(null)}
-          className="w-10 bg-themewhite2 rounded-lg px-1 py-1 text-base md:text-sm text-primary tabular-nums text-center focus:outline-none"
-        />
+      {max === undefined || editable ? (
+        <span className="flex items-center gap-1">
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label={name}
+            value={draft ?? String(value)}
+            onChange={e => {
+              const raw = e.target.value.replace(/[^0-9]/g, '')
+              setDraft(raw)
+              onChange(raw === '' ? min : clamp(Number.parseInt(raw, 10)))
+            }}
+            onFocus={e => e.currentTarget.select()}
+            onBlur={() => setDraft(null)}
+            className="w-10 bg-themewhite2 rounded-lg px-1 py-1 text-base md:text-sm text-primary tabular-nums text-center focus:outline-none"
+          />
+          {withMax && max !== undefined && <span className="text-sm text-tertiary tabular-nums">/ {max}</span>}
+        </span>
       ) : (
         <span
           role="status"

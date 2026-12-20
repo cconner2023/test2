@@ -31,18 +31,18 @@ export function parseThemeId(raw: string | null): { name: ThemeName; mode: Theme
 }
 
 const META_COLORS: Record<ThemeId, string> = {
-    'default-light':      'rgb(255, 251, 251)',
-    'default-dark':       'rgb(24, 31, 38)',
+    'default-light':      'rgb(255, 255, 255)',
+    'default-dark':       'rgb(38, 43, 48)',
     'ironclad-light':     'rgb(252, 249, 242)',
-    'ironclad-dark':      'rgb(29, 32, 33)',
-    'void-light':         'rgb(245, 246, 248)',
-    'void-dark':          'rgb(26, 30, 39)',
-    'slipstream-light':   'rgb(248, 246, 240)',
-    'slipstream-dark':    'rgb(20, 32, 36)',
+    'ironclad-dark':      'rgb(42, 42, 42)',
+    'void-light':         'rgb(244, 245, 247)',
+    'void-dark':          'rgb(64, 64, 64)',
+    'slipstream-light':   'rgb(247, 246, 243)',
+    'slipstream-dark':    'rgb(29, 50, 55)',
     'topo-light':         'rgb(241, 234, 211)',
-    'topo-dark':          'rgb(27, 32, 23)',
-    'violet-light':       'rgb(250, 247, 253)',
-    'violet-dark':        'rgb(31, 28, 38)',
+    'topo-dark':          'rgb(44, 46, 34)',
+    'violet-light':       'rgb(247, 246, 249)',
+    'violet-dark':        'rgb(46, 38, 55)',
 };
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "pmcs": "vite --open /test2/.claude/Projects/PMCS-harness/index.html",
     "tunnel": "node scripts/tunnel.mjs",
     "kill-tunnel": "node scripts/kill-tunnel.mjs",
     "build": "vite build",
@@ -19,6 +20,7 @@
   },
   "dependencies": {
     "@formkit/auto-animate": "^0.9.0",
+    "@huggingface/transformers": "^4.3.2",
     "@lucasmarkes/hairline": "^0.5.1",
     "@react-spring/web": "^10.0.3",
     "@supabase/supabase-js": "^2.95.3",

@@ -14,10 +14,10 @@
   --color-themered: rgba(160, 105, 100, 1);
   --color-themeyellow: rgba(255, 194, 34, 1);
   --color-themegreen: rgba(96, 146, 92, 1);
-  --color-themewhite: rgba(255, 251, 251, 1);
-  --color-themewhite2: rgba(240, 242, 245, 1);
-  --color-themewhite3: rgba(255, 251, 251, 1);
-  --color-themegray1: rgba(196, 190, 190, 1);
+  --color-themewhite: rgba(255, 255, 255, 1);
+  --color-themewhite2: rgba(235, 240, 245, 1);
+  --color-themewhite3: rgba(255, 255, 255, 1);
+  --color-themegray1: rgba(204, 212, 221, 1);
   --color-themeblue1: rgba(129, 161, 181, 1);
   --color-themeblue2: rgba(21, 142, 172, 1);
   --color-themeblue3: rgba(0, 66, 92, 1);
@@ -31,20 +31,20 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-themeredred: rgba(192, 85, 83, 1);
+    --color-themeredred: rgba(205, 97, 95, 1);
     --color-themered: rgba(163, 108, 103, 1);
     --color-themeyellow: rgba(255, 194, 34, 1);
     --color-themegreen: rgba(100, 151, 96, 1);
-    --color-themewhite: rgba(24, 31, 38, 1);
-    --color-themewhite2: rgba(30, 38, 47, 1);
-    --color-themewhite3: rgba(35, 44, 54, 1);
-    --color-themegray1: rgba(47, 59, 70, 1);
+    --color-themewhite: rgba(38, 43, 48, 1);
+    --color-themewhite2: rgba(46, 50, 55, 1);
+    --color-themewhite3: rgba(55, 57, 60, 1);
+    --color-themegray1: rgba(70, 75, 80, 1);
     --color-themeblue1: rgba(129, 161, 181, 1);
     --color-themeblue2: rgba(30, 147, 177, 1);
-    --color-themeblue3: rgba(33, 90, 117, 1);
+    --color-themeblue3: rgba(53, 109, 136, 1);
     --color-primary: rgba(219, 226, 233, 1);
     --color-secondary: rgba(174, 185, 196, 1);
-    --color-tertiary: rgba(137, 151, 165, 1);
+    --color-tertiary: rgba(151, 165, 179, 1);
   }
 }
 

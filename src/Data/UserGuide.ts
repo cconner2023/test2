@@ -593,6 +593,20 @@ export const UserGuide: GuideChapter[] = [
                             ] },
                         ],
                     },
+                    {
+                        id: 'tc3-dictation',
+                        title: 'Dictation',
+                        blocks: [
+                            { kind: 'p', text: 'Dictation reads a spoken or typed report and turns it into markers, interventions, and vitals on the active card.' },
+                            { kind: 'steps', items: [
+                                'Open the TC3 menu and tap Dictation. On desktop, open TC3 settings.',
+                                ['Tap the ', { btn: 'mic' }, ' mic and say what you did. Tap stop when done. You can also type the report and send it.'],
+                                'Check each item in the list. You cannot select an item that has no place on the card.',
+                                'Tap Add to card.',
+                            ] },
+                            { kind: 'note', text: 'The first recording downloads a speech model to your device. Speech does not leave the device.' },
+                        ],
+                    },
                 ],
             },
             {
@@ -682,7 +696,7 @@ export const UserGuide: GuideChapter[] = [
                 summary: 'Build, export, and import a 9-line request.',
                 blocks: [
                     { kind: 'image', src: 'medevac-9line.png', srcMobile: 'medevac-9line-mobile.png', alt: '9-line MEDEVAC builder', caption: 'The 9-line builder.', side: 'left' },
-                    { kind: 'p', text: 'Three ways in: the knowledge base ("9-Line MEDEVAC"), a PZ or LZ map pin\'s Build button, or picking MEDEVAC as an event category.' },
+                    { kind: 'p', text: 'Two ways in: the knowledge base ("9-Line MEDEVAC") or a PZ or LZ map pin\'s Build button.' },
                     { kind: 'steps', items: [
                         'Choose the mode at the top right: W for wartime, P for peacetime.',
                         'Tap each numbered line and fill it: pickup site (Use current location fills it from GPS), radio, patients by precedence and type, special equipment, security or wound info, marking method, nationality, and NBC or terrain.',
@@ -899,14 +913,13 @@ export const UserGuide: GuideChapter[] = [
                     { kind: 'steps', items: [
                         ['Tap ', { btn: 'plus' }, ' (Add event): the round button on the island on a phone, the header pill on desktop. The form opens straight away. Long-pressing a day gives you a quick Add Event with that date already set.'],
                         'Enter an Event title. It is required.',
-                        'Pick a Category: Training, Duty, Range, Appointment, Mission, MEDEVAC, Leave, or Other.',
+                        'Pick a Category: Training, Duty, Range, Appointment, Mission, Leave, or Other.',
                         'With sub-units defined, a Sub-unit picker appears. It defaults to yours; HQ / Common puts the event in front of every sub-unit.',
                         'Set the time: toggle All day, or set Start and End date and time.',
                         'Optional: a color swatch, a Location (which links a map overlay), Description / OPORD notes, Equipment from the property book, and Personnel.',
                         ['Tap the ', { btn: 'check' }, ' check pill in the header. The event syncs to everyone in your cluster.'],
                     ] },
                     { kind: 'note', text: 'Loaned to another cluster and a Cluster picker appears while you create, so you choose which schedule it lands on. An edit never shows it: an event keeps the cluster it was made in.' },
-                    { kind: 'note', text: 'Pick MEDEVAC as the category to attach a 9-line to the event.' },
                     { kind: 'sub', text: 'Edit, move, or delete' },
                     { kind: 'steps', items: [
                         'Tap the event to open it.',

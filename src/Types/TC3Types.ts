@@ -114,6 +114,7 @@ export interface TC3Marker {
   side: 'R' | 'L' | 'both' | ''
   detail: string
   accessId: string
+  rate?: string
 
   priority: TriagePriority
   dateTime: string

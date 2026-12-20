@@ -67,6 +67,7 @@ export interface ParsedRow {
   quantityAuthorized: number | null
   serialNumber: string
   location: string
+  locationId?: string
   itemType: ItemType | null
   unitOfIssue: UnitOfIssue | null
   packSize: number | null
@@ -74,7 +75,7 @@ export interface ParsedRow {
   linTitle?: string
 }
 
-type CsvColumn = Exclude<keyof ParsedRow, 'itemId' | 'linTitle'>
+type CsvColumn = Exclude<keyof ParsedRow, 'itemId' | 'linTitle' | 'locationId'>
 
 const COLUMN_ALIASES: Record<CsvColumn, string[]> = {
   name: ['item name', 'name'],

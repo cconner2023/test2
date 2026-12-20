@@ -40,7 +40,7 @@ function AssignmentsSection({
     return (
         <div className="pt-4 pb-1">
             <div className={INSET}>
-                <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{assignments.length}</span>}>
+                <SectionHeader>
                     Assignments
                 </SectionHeader>
             </div>
@@ -139,11 +139,11 @@ function TaskRow({
                 }`}
         >
             <div className="flex-1 min-w-0">
-                <p className={`text-sm font-medium truncate ${hasData ? 'text-primary' : 'text-tertiary'}`}>
+                <p className="text-sm font-normal text-primary truncate">
                     {task.title}
                 </p>
                 <div className="flex items-center gap-2 mt-0.5">
-                    <p className="text-[9pt] text-tertiary font-mono">
+                    <p className="text-[9pt] font-normal text-primary">
                         {task.taskId}
                     </p>
                     {isAssigned && assignment.dueDate && (
@@ -153,7 +153,7 @@ function TaskRow({
                     )}
                 </div>
                 {!hasData && (
-                    <p className="text-[9pt] text-tertiary flex items-center gap-1 mt-0.5">
+                    <p className="text-[9pt] font-normal text-primary flex items-center gap-1 mt-0.5">
                         <Lock size={9} /> Coming soon
                     </p>
                 )}
@@ -209,14 +209,10 @@ function TrainingList({
             />
         )}
         <div className="py-4 space-y-5">
-            <p className={`${INSET} text-[10pt] text-tertiary`}>
-                Select a task to begin studying.
-            </p>
-
             {Array.from(allByCategory).map(([categoryName, tasks]) => (
                     <div key={categoryName}>
                         <div className={INSET}>
-                            <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{tasks.length}</span>}>
+                            <SectionHeader>
                                 {categoryName}
                             </SectionHeader>
                         </div>

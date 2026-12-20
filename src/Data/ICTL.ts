@@ -1,9 +1,5 @@
 import type { stp68wTrainingTypes } from './TrainingTaskList'
 
-export const ICTL_MOS = '68W'
-export const ICTL_SKILL_LEVEL = 'SL1'
-export const ICTL_DUTY_POSITION = 'SQF'
-export const ICTL_APPROVED_DATE = '2026-04-08'
 export const ictl68wSL1: stp68wTrainingTypes[] = [
   {
     skillLevel: '68W SL1 ICTL (08 Apr 2026)',

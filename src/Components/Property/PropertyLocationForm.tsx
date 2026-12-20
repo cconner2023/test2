@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useEffect, useRef, forwardRef, useImper
 import { usePropertyPhotoUrl, commitPropertyPhoto, removePropertyPhoto } from '../../lib/propertyPhotoService'
 import { Paperclip } from 'lucide-react'
 import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
+import { LocationPicker } from './LocationPicker'
 import { ActionRow } from '@/Components/primitives/ActionRow'
 import { AttachedDocRow } from '@/Components/primitives/AttachedDocRow'
 import { usePropertyStore } from '../../stores/usePropertyStore'
@@ -10,7 +11,6 @@ import { fetchLocationTags, upsertLocationTags } from '../../lib/propertyService
 import { nextFreeCell } from '../../lib/propertyLayout'
 import { isLinContainer } from '../../Utilities/propertyAuthorized'
 import type { LocalPropertyLocation } from '../../Types/PropertyTypes'
-import { ROOT_LOCATION_NAME } from '../../Types/PropertyTypes'
 
 export interface PropertyLocationFormHandle {
   submit: () => void
@@ -115,7 +115,7 @@ export const PropertyLocationForm = forwardRef<PropertyLocationFormHandle, Prope
   }, [])
   const isLevel = editingLocation?.kind === 'level'
 
-  const parentOptions = useMemo(() => {
+  const parentExcluded = useMemo(() => {
     const excluded = new Set<string>()
     if (editingLocation) {
       excluded.add(editingLocation.id)
@@ -134,19 +134,16 @@ export const PropertyLocationForm = forwardRef<PropertyLocationFormHandle, Prope
         }
       }
     }
-    const zones = store.locations
-      .filter(
-        (l) =>
-          l.name !== ROOT_LOCATION_NAME &&
-          !l.holder_user_id &&
-          !l.is_turn_in_zone &&
-          !excluded.has(l.id) &&
-          !(isLevel && l.kind === 'level'),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((l) => ({ value: l.id, label: l.name }))
-    return isLevel ? zones : [{ value: '', label: 'Top level' }, ...zones]
-  }, [store.locations, editingLocation, isLevel])
+    return excluded
+  }, [store.locations, editingLocation])
+  const hideParent = useCallback(
+    (l: LocalPropertyLocation) => !!l.is_turn_in_zone || parentExcluded.has(l.id),
+    [parentExcluded]
+  )
+  const canPickParent = useCallback(
+    (v: string) => !isLevel || store.locations.find((l) => l.id === v)?.kind !== 'level',
+    [isLevel, store.locations]
+  )
 
     const syncShadow = async (zoneId: string, zoneName: string) => {
       if (!store.clinicId) return
@@ -300,14 +297,16 @@ export const PropertyLocationForm = forwardRef<PropertyLocationFormHandle, Prope
   return (
     <div className="pb-8">
       <TextInput value={name} onChange={setName} placeholder="Location name *" required />
-      {parentOptions.length > 0 && (
-        <PickerInput
-          value={parentId}
-          onChange={setParentId}
-          options={parentOptions}
-          placeholder="Parent location"
-        />
-      )}
+      <LocationPicker
+        locations={store.locations}
+        value={parentId}
+        onChange={setParentId}
+        placeholder="Parent location"
+        topValue={isLevel ? null : ''}
+        hidden={hideParent}
+        canPick={canPickParent}
+        includePersonnel={false}
+      />
       {!isLevel && (
         <PickerInput
           value={kind}

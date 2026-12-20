@@ -15,6 +15,7 @@ import { usePropertyStore } from '../../stores/usePropertyStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useDA2062Export } from '../../Hooks/useDA2062Export'
 import { PartyPicker, type Party } from './PartyPicker'
+import { useRosterParties } from '../../Hooks/useRosterParties'
 import { ItemRows, ItemsScreen } from './ItemPickerRows'
 import { isLinContainer } from '../../Utilities/propertyAuthorized'
 import type { HolderInfo } from '../../Types/PropertyTypes'
@@ -39,6 +40,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
     })),
   )
   const profile = useAuthStore((s) => s.profile)
+  const roster = useRosterParties()
 
   const stackNav = useContext(StackNavContext)
 
@@ -209,7 +211,7 @@ export const SignOutForm = forwardRef<SignOutFormHandle, SignOutFormProps>(funct
 
       <div className="pb-8">
         <PartyPicker
-          members={store.clinicMembers}
+          members={roster}
           value={recipient}
           onChange={setRecipient}
           placeholder="Sign to…"

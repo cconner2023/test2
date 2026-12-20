@@ -1,10 +1,9 @@
 export type EventCategory =
-  | 'training' | 'duty' | 'range' | 'appointment' | 'mission' | 'medevac' | 'leave' | 'other'
+  | 'training' | 'duty' | 'range' | 'appointment' | 'mission' | 'leave' | 'other'
 
 export type EventStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled'
 
 import type { LinkedFeatureRef, StructuredLocation } from './MissionTypes'
-import type { MedevacRequest } from './MedevacTypes'
 import type { TrackingData } from './TrackingTypes'
 import { toDateKey, toLocalISOString } from '../Utilities/dates'
 
@@ -41,7 +40,6 @@ export interface CalendarEvent {
   target_clinic_ids?: string[]
   sub_cluster_id?: string | null
   field_positions?: Record<string, FieldPosition> | null
-  medevac_data?: MedevacRequest | null
   intake_id?: string
   encounter_algorithm_id?: string | null
   tracking_data?: TrackingData | null
@@ -72,7 +70,6 @@ export interface EventFormData {
   structured_location?: StructuredLocation | null
   linked_overlays?: string[] | null
   linked_features?: LinkedFeatureRef[] | null
-  medevac_data?: MedevacRequest | null
   clinic_id?: string | null
   sub_cluster_id?: string | null
   encounter_algorithm_id?: string | null
@@ -84,7 +81,6 @@ export const EVENT_CATEGORIES: { value: EventCategory; label: string; color: str
   { value: 'range',       label: 'Range',       color: 'bg-themeblue3/20',  solidColor: 'bg-themeblue3' },
   { value: 'appointment', label: 'Appointment', color: 'bg-themeblue3/20',  solidColor: 'bg-themeblue3' },
   { value: 'mission',     label: 'Mission',     color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
-  { value: 'medevac',     label: 'MEDEVAC',     color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
   { value: 'leave',       label: 'Leave',       color: 'bg-tertiary/15',    solidColor: 'bg-tertiary' },
   { value: 'other',       label: 'Other',       color: 'bg-tertiary/20',    solidColor: 'bg-tertiary' },
 ]
@@ -95,7 +91,6 @@ export const CATEGORY_BG_MAP: Record<EventCategory, string> = {
   range: 'bg-themeblue3/20 border-themeblue3/30 text-primary',
   appointment: 'bg-themeblue3/20 border-themeblue3/30 text-primary',
   mission: 'bg-tertiary/20 border-tertiary/20 text-secondary',
-  medevac: 'bg-tertiary/20 border-tertiary/20 text-secondary',
   leave: 'bg-tertiary/10 border-tertiary/20 text-tertiary',
   other: 'bg-tertiary/20 border-tertiary/20 text-secondary',
 }
@@ -165,7 +160,6 @@ export function createEmptyFormData(forDateKey?: string): EventFormData {
     structured_location: null,
     linked_overlays: null,
     linked_features: null,
-    medevac_data: null,
     encounter_algorithm_id: null,
   }
 }
@@ -189,7 +183,6 @@ export function eventToFormData(event: CalendarEvent): EventFormData {
     structured_location: event.structured_location ?? null,
     linked_overlays: event.linked_overlays ?? null,
     linked_features: event.linked_features ?? null,
-    medevac_data: event.medevac_data ?? null,
     encounter_algorithm_id: event.encounter_algorithm_id ?? null,
     sub_cluster_id: event.sub_cluster_id ?? null,
   }

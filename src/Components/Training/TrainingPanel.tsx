@@ -13,8 +13,6 @@ import { PanelFade } from '@/Components/primitives/PanelFade'
 import { type SliderStop } from '@/Components/primitives/SliderRail'
 import { SkeletonRows, SkeletonSections } from '@/Components/primitives/Skeleton'
 import { useEscBackout } from '../../Hooks/useEscBackout'
-import { remeasureRestingBottoms, useRestingBottom } from '../../Hooks/useRestingBottom'
-import { SHEET_LIFT_TRANSFORM } from '@/Components/primitives/mapSheet'
 import { useIsMobile } from '../../Hooks/useIsMobile'
 import { useSubClusters } from '../../Hooks/useSubClusters'
 import { useNavigationStore } from '../../stores/useNavigationStore'
@@ -158,20 +156,7 @@ export function TrainingPanel({
   const openPane = useCallback((screen: PaneScreen) => { setPaneStack([screen]); setPaneError(null) }, [])
   const pushPane = useCallback((screen: PaneScreen) => { setPaneStack(prev => [...prev, screen]); setPaneError(null) }, [])
   const popPane = useCallback(() => { setPaneStack(prev => prev.slice(0, -1)); setPaneError(null) }, [])
-  const sheetPxRef = useRef(0)
   const prevStopIndex = useRef(-1)
-  const layersElRef = useRef<HTMLDivElement | null>(null)
-  const layersRestRef = useRestingBottom<HTMLDivElement>()
-  const layersLiftRef = useCallback((el: HTMLDivElement | null) => {
-    layersElRef.current = el
-    layersRestRef(el)
-    el?.style.setProperty('--training-sheet-h', `${sheetPxRef.current}px`)
-  }, [layersRestRef])
-  const setSheetLift = useCallback((px: number) => {
-    sheetPxRef.current = px
-    remeasureRestingBottoms()
-    layersElRef.current?.style.setProperty('--training-sheet-h', `${px}px`)
-  }, [])
 
   const handleClose = useCallback(() => {
     if (stop === 'lib') resetMedevacReq()
@@ -506,15 +491,14 @@ export function TrainingPanel({
     : null
   const soldierScope = subject.type === 'soldier' ? scope.scopeMedics[0] ?? null : focusSoldier
 
-  const historyOpen = paneStack.some(s => s.kind === 'history')
   const historyRecords = useMemo<TaskRecord[]>(() => {
-    if (!historyOpen || !center) return []
+    if (!center) return []
     return collectTaskRecords(
       soldierScope ? [soldierScope] : scope.scopeMedics,
       historyItemFilter(center, scope.testableTaskMap),
       scope.completionsForSoldier,
     )
-  }, [historyOpen, center, soldierScope, scope.scopeMedics, scope.testableTaskMap, scope.completionsForSoldier])
+  }, [center, soldierScope, scope.scopeMedics, scope.testableTaskMap, scope.completionsForSoldier])
 
   const menuSoldiers = useMemo(
     () => [...scope.scopeMedics].sort((a, b) => formatMedicName(a).localeCompare(formatMedicName(b))),
@@ -765,7 +749,7 @@ export function TrainingPanel({
   const soldierActions = center?.kind === 'drill' && soldierScope
     ? actionItems.filter(i => i.key === 'evaluate' || i.key === 'schedule')
     : []
-  const drillFooter = drill === 'center' && isSup && scope.isSupervisor && !scope.loading && !scope.isChildScope ? (
+  const drillFooter = drill === 'center' && isSup && scope.isSupervisor && !scope.loading && !scope.isChildScope && historyRecords.length > 0 ? (
     <FooterActions
       items={[{
         key: 'history',
@@ -893,7 +877,7 @@ export function TrainingPanel({
 
   const scopeTree = (
     <>
-      <SupervisorClinicFilterPanel />
+      <SupervisorClinicFilterPanel divider={false} />
       <TrainingScopeTree
         medics={scope.medics}
         clinicName={scope.clinicName}
@@ -947,11 +931,7 @@ export function TrainingPanel({
   )
 
   const layersFab = !onLib && scope.isSupervisor && !scope.loading && canvasModel.levels.length > 1 ? (
-    <div
-      ref={layersLiftRef}
-      className="absolute left-4 transition-transform duration-300 ease-out"
-      style={{ transform: SHEET_LIFT_TRANSFORM('--training-sheet-h') }}
-    >
+    <div className={`absolute right-3 z-20 ${isMobile ? 'top-[calc(var(--drawer-header-h,3.5rem)+0.75rem)]' : 'top-3'}`}>
       <TrainingCanvasHud explode={explode} onToggleExplode={handleToggleExplode} />
     </div>
   ) : null
@@ -964,12 +944,7 @@ export function TrainingPanel({
       activeId={stop}
       onSelect={handleSelectStop}
       stops={stops}
-      fab={layersFab}
     />
-  ) : layersFab ? (
-    <div className="absolute bottom-0 inset-x-0 z-20 pointer-events-none h-[calc(3.5rem+var(--sab,0px))]">
-      {layersFab}
-    </div>
   ) : null
 
   useEscBackout(!isMobile && !!drill, canBack ? handleBack : closeDrill)
@@ -1000,6 +975,7 @@ export function TrainingPanel({
                 {guardedMain(
                   <div className="absolute inset-0">
                     {canvas}
+                    {layersFab}
                   </div>,
                 )}
               </div>
@@ -1025,10 +1001,12 @@ export function TrainingPanel({
                     {canvas}
                   </div>,
                 ) : null}
+                {layersFab}
                 {island}
 
                 <PaneSurface
                   isOpen={!!drill}
+                  side="left"
                   onClose={closeDrill}
                   title={drillTitle}
                   subtitle={drillSubtitle}
@@ -1064,7 +1042,6 @@ export function TrainingPanel({
             ) : undefined}
             backdrop="none"
             maxHeight={drill ? 80 : 50}
-            onHeightChange={setSheetLift}
             zIndex={1200}
             onBack={drill && canBack ? handleBack : undefined}
             rightContent={drill === 'kb' ? drillRightContent : undefined}

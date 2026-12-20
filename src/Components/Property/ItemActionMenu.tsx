@@ -4,10 +4,8 @@ import { type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { useRowDensity, ROW_META, INSET } from '@/Components/primitives/rowDensity'
-import { PaneSurface } from '@/Components/primitives/PaneCard'
-import { PaneStack } from '@/Components/primitives/PaneStack'
 import { PdfPreview } from '@/Components/primitives/PdfPreview'
-import { TextInput, PickerInput } from '@/Components/primitives/FormInputs'
+import { CounterInput } from '@/Components/primitives/FormInputs'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import type { LocalPropertyItem, LocalPropertyLocation } from '../../Types/PropertyTypes'
 import type { LabelPresetKey } from '../../Utilities/PropertyLabelExport'
@@ -17,7 +15,8 @@ import { useAuthStore } from '../../stores/useAuthStore'
 import { usePropertyLabelExport } from '../../Hooks/usePropertyLabelExport'
 import { useShareToChat } from '../Messages/ChatSendPicker'
 import { PmcsSheet } from './PmcsSheet'
-import type { CardMorphHost } from '@/Components/primitives/OverlayStack'
+import { LocationPicker } from './LocationPicker'
+import { OverlayStack, type CardMorphHost } from '@/Components/primitives/OverlayStack'
 
 export interface ItemActionMenuHandle {
   closeCardSheets: () => void
@@ -36,28 +35,15 @@ interface ItemActionMenuProps {
   onStageTurnIn?: (item: LocalPropertyItem) => void
 }
 
-function QtyField({
-  value, onChange, total, placeholder, onKeyDown,
-}: {
+function QtyField({ value, onChange, total }: {
   value: number
-  onChange: (v: string) => void
+  onChange: (n: number) => void
   total: number
-  placeholder: string
-  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void
 }) {
   return (
-    <div className="flex items-center gap-3 pr-(--inset-r)">
-      <div className="flex-1 min-w-0">
-        <TextInput
-          value={value ? String(value) : ''}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-          type="text"
-          inputMode="numeric"
-          placeholder={placeholder}
-        />
-      </div>
-      <span className="text-[10pt] text-tertiary shrink-0">of {total}</span>
+    <div className={`${INSET} py-2.5 flex items-center justify-between gap-3 border-b border-primary/6`}>
+      <span className="text-base md:text-sm text-primary">Quantity</span>
+      <CounterInput value={value} onChange={onChange} min={1} max={total} ariaLabel="Quantity" editable />
     </div>
   )
 }
@@ -87,7 +73,12 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
   const [splitTargetId, setSplitTargetId] = useState<string | null>(null)
 
   useImperativeHandle(ref, () => ({
-    closeCardSheets: () => setShowPmcs(false),
+    closeCardSheets: () => {
+      setShowPmcs(false)
+      setShowSplitSheet(false)
+      setShowMergeSheet(false)
+      setShowExpendSheet(false)
+    },
     openMenu: (item, anchor, opts) => {
       setActive({ item, showView: !!opts?.view })
       setAnchorRect(anchor)
@@ -168,11 +159,6 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
     await mergeItems(sourceId, item.id)
   }
 
-  const setExpendInput = (v: string) => {
-    if (!item) return
-    const digits = v.replace(/[^0-9]/g, '')
-    setExpendQty(digits === '' ? 0 : Math.min(parseInt(digits, 10), item.quantity))
-  }
   const canExpend = !!item && expendQty >= 1 && expendQty <= item.quantity
   const handleExpend = async () => {
     if (!item || !canExpend) return
@@ -186,16 +172,10 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
     void editItem(item.id, { owner_user_id: isMine ? null : currentUserId })
   }
 
-  const setSplitInput = (v: string) => {
-    if (!item) return
-    const digits = v.replace(/[^0-9]/g, '')
-    setSplitQty(digits === '' ? 0 : Math.min(Math.max(parseInt(digits, 10), 1), item.quantity))
-  }
 
   if (!item) return null
 
   const splitTitle = item.quantity > 1 ? 'Split / Move' : 'Move to Location'
-  const otherLocations = locations.filter(l => l.id !== item.location_id && !l.is_turn_in_zone)
   const alreadyStaged = !!item.location_id && !!locations.find(l => l.id === item.location_id)?.is_turn_in_zone
 
   const mergeHint = splitMergeTarget ? (
@@ -277,12 +257,13 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
         />
       )}
 
-      <PaneStack
+      <OverlayStack
         isOpen={showSplitSheet}
         onClose={() => setShowSplitSheet(false)}
         initial={{ key: 'split' }}
-        zIndex={1300}
-        width={320}
+        zIndex={overlayZ}
+        cardHost={cardHost}
+        maxWidth={360}
         screens={{
           split: {
             title: splitTitle,
@@ -298,13 +279,16 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
             render: () => (
               <div className="py-3 space-y-3">
                 {item.quantity > 1 && (
-                  <QtyField value={splitQty} onChange={setSplitInput} total={item.quantity} placeholder="1" />
+                  <QtyField value={splitQty} onChange={setSplitQty} total={item.quantity} />
                 )}
-                <PickerInput
+                <LocationPicker
+                  locations={locations}
                   value={splitTargetId ?? ''}
                   onChange={setSplitTargetId}
-                  options={otherLocations.map(l => ({ value: l.id, label: l.name }))}
                   placeholder="Destination"
+                  contextId={item.location_id}
+                  hidden={(l) => !!l.is_turn_in_zone}
+                  canPick={(v) => v !== item.location_id}
                 />
                 {mergeHint}
               </div>
@@ -313,37 +297,47 @@ export const ItemActionMenu = forwardRef<ItemActionMenuHandle, ItemActionMenuPro
         }}
       />
 
-      <PaneSurface
+      <OverlayStack
         isOpen={showMergeSheet}
         onClose={() => setShowMergeSheet(false)}
-        zIndex={1300}
-        title="Merge Like Items"
-        width={320}
-      >
-        <div className="pb-1">
-          <div className="px-4 py-3 border-b border-primary/6">{mergeIntro}</div>
-          {mergeRows}
-        </div>
-      </PaneSurface>
+        initial={{ key: 'merge' }}
+        zIndex={overlayZ}
+        cardHost={cardHost}
+        maxWidth={360}
+        screens={{
+          merge: {
+            title: 'Merge Like Items',
+            flush: true,
+            render: () => (
+              <div className="pb-1">
+                <div className={`${INSET} py-3 border-b border-primary/6`}>{mergeIntro}</div>
+                {mergeRows}
+              </div>
+            ),
+          },
+        }}
+      />
 
-      <PaneSurface
+      <OverlayStack
         isOpen={showExpendSheet}
         onClose={() => setShowExpendSheet(false)}
-        zIndex={1300}
-        title="Expend"
-        width={320}
-        actions={canExpend ? <PillButton icon={Check} accent="success" onClick={handleExpend} label="Expend" /> : undefined}
-      >
-        <div className="py-3">
-          <QtyField
-            value={expendQty}
-            onChange={setExpendInput}
-            total={item.quantity}
-            placeholder="0"
-            onKeyDown={(e) => { if (e.key === 'Enter') handleExpend() }}
-          />
-        </div>
-      </PaneSurface>
+        initial={{ key: 'expend' }}
+        zIndex={overlayZ}
+        cardHost={cardHost}
+        maxWidth={360}
+        screens={{
+          expend: {
+            title: 'Expend',
+            flush: true,
+            headerActions: canExpend ? <PillButton icon={Check} accent="success" onClick={handleExpend} label="Expend" /> : undefined,
+            render: () => (
+              <div className="py-3">
+                <QtyField value={expendQty} onChange={setExpendQty} total={item.quantity} />
+              </div>
+            ),
+          },
+        }}
+      />
 
       <PmcsSheet
         isOpen={showPmcs}

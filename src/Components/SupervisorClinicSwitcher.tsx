@@ -24,14 +24,14 @@ function useSupervisorContextOptions(): ClinicOption[] | null {
   ]
 }
 
-export function SupervisorClinicFilterPanel() {
+export function SupervisorClinicFilterPanel({ divider = true }: { divider?: boolean } = {}) {
   const options = useSupervisorContextOptions()
   const { supervisingClinicId, setSupervisingClinic } = useAuth()
   if (!options) return null
 
   return (
     <div className="flex flex-col min-h-0">
-      <div className="shrink-0 px-4 py-3 border-t border-primary/10">
+      <div className={`shrink-0 px-4 py-3 ${divider ? 'border-t border-primary/10' : ''}`}>
         <p className="text-[9pt] font-semibold text-secondary uppercase tracking-wider">Operating As</p>
       </div>
       {options.map(c => {

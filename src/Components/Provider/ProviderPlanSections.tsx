@@ -220,6 +220,11 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
     planState.states[key].selectedTags.map(tag => ({ catKey: key, tag })),
   );
 
+  const availableCount = ALL_BLOCK_KEYS.reduce((n, key) => {
+    const selected = new Set(planState.states[key].selectedTags);
+    return n + (allTags[key] ?? []).filter(t => !selected.has(t)).length;
+  }, 0);
+
   const categories = ALL_BLOCK_KEYS.map(key => ({
     key, label: BLOCK_LABELS[key], tags: allTags[key], state: planState.states[key],
   }));
@@ -267,7 +272,7 @@ function PlanEditorBody({ planState, orderSets, allTags, onToggleTag, onReorderT
         </div>
       )}
 
-      {poolCount > 0 && (
+      {availableCount > 0 && (
         <div>
           <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2">Available Items</p>
           <PlanAllBlocksPreview

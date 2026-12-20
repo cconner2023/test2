@@ -21,9 +21,9 @@ const FALLBACK_PALETTE: Palette = {
   themeredred: [170, 65, 65],
   themeyellow: [255, 194, 34],
   themegreen: [96, 146, 92],
-  themewhite: [255, 251, 251],
-  themewhite2: [240, 242, 245],
-  themewhite3: [255, 251, 251],
+  themewhite: [255, 255, 255],
+  themewhite2: [235, 240, 245],
+  themewhite3: [255, 255, 255],
 }
 
 function parseRgb(raw: string): [number, number, number] | null {

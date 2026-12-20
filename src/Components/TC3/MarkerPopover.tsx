@@ -103,6 +103,14 @@ export const MarkerPopover = memo(function MarkerPopover({ marker }: { marker: T
         </div>
       )}
 
+      {(isProduct || (marker.kind === 'med' && (marker.route === 'IV' || marker.route === 'IO'))) && (
+        <TextInput
+          value={marker.rate ?? ''}
+          onChange={(v) => updateMarker(marker.id, { rate: v })}
+          placeholder={marker.kind === 'med' ? 'Rate (e.g. 1 mg/kg/hr)' : 'Rate (e.g. 125 mL/hr)'}
+        />
+      )}
+
       {isAirwayMarker(marker) && (
         <TextInput
           value={marker.detail}

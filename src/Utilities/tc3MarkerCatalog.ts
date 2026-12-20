@@ -246,7 +246,13 @@ export function applyItemToMarker(item: MarkerCatalogItem): Partial<TC3Marker> {
     medCategory: item.medCategory ?? '',
     side: '',
     detail: '',
+    rate: '',
   }
+}
+
+export function markerShort(m: TC3Marker): string {
+  const item = catalogItemFor(m) ?? ALL_ITEMS.find((it) => it.kind === m.kind && it.code === m.code)
+  return item ? item.short.split(' ')[0] : m.code.slice(0, 5).toUpperCase()
 }
 
 
@@ -262,10 +268,10 @@ export function markerLabel(m: TC3Marker): string {
 export function markerDetail(m: TC3Marker): string {
   switch (m.kind) {
     case 'med':
-      return [m.dose, m.route].filter(Boolean).join(' · ')
+      return [m.dose, m.route, m.rate].filter(Boolean).join(' · ')
     case 'fluid':
     case 'blood':
-      return [m.volume, m.route].filter(Boolean).join(' · ')
+      return [m.volume, m.route, m.rate].filter(Boolean).join(' · ')
     case 'intervention':
       return m.gauge
     case 'treatment':

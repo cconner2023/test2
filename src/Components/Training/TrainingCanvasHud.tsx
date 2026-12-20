@@ -1,4 +1,5 @@
 import { Layers } from 'lucide-react'
+import { MAP_CTRL_ARMED, MAP_CTRL_BTN } from '../MapOverlay/mapControls'
 
 export interface TrainingCanvasHudProps {
   explode: boolean
@@ -13,9 +14,9 @@ export function TrainingCanvasHud({ explode, onToggleExplode }: TrainingCanvasHu
       aria-pressed={explode}
       title="Stack echelons"
       onClick={onToggleExplode}
-      className={`pointer-events-auto w-[34px] h-[34px] grid place-items-center rounded-[10px] border-[0.9px] bg-themewhite transition-colors ${explode ? 'border-themeblue2 text-themeblue2 ring-[0.9px] ring-themeblue2' : 'border-tertiary/40 text-primary'}`}
+      className={`${MAP_CTRL_BTN} ${explode ? MAP_CTRL_ARMED : ''}`}
     >
-      <Layers size={16} strokeWidth={1.6} />
+      <Layers size={16} />
     </button>
   )
 }

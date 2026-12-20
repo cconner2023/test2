@@ -49,6 +49,9 @@ import { Da2062Editor, type Da2062EditorHandle } from './Da2062Editor'
 import { PropertyRecordDetail, type PropertyRecordDetailHandle, type SelectedRecord } from './PropertyRecordDetail'
 import { PropertyCSVImport, type PropertyCSVImportHandle } from './PropertyCSVImportDrawer'
 import { PropertyAuthorizedPanel, type PropertyAuthorizedHandle, type AuthScope } from './PropertyAuthorizedPanel'
+import { SubHandReceiptPanel, type SubHandReceiptHandle } from './SubHandReceiptPanel'
+import { TreeRow } from '@/Components/primitives/TreeRow'
+import { groupSubHandReceipts } from '../../Utilities/subHandReceipt'
 import { groupAuthorized, isLinContainer, isAuthTarget, isZoneShadow, lineKeyOf } from '../../Utilities/propertyAuthorized'
 import { SignOutForm, type SignOutFormHandle } from './SignOutForm'
 import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
@@ -418,6 +421,9 @@ export const PropertyPanel = memo(function PropertyPanel({
   const [authForm, setAuthForm] = useState<{ item: LocalPropertyItem | null; parentId: string | null } | null>(null)
   const [authView, setAuthView] = useState<LocalPropertyItem | null>(null)
   const [authImport, setAuthImport] = useState(false)
+  const [subHolderId, setSubHolderId] = useState<string | null>(null)
+  const [subRoster, setSubRoster] = useState(false)
+  const subReceiptRef = useRef<SubHandReceiptHandle>(null)
   const authFormRef = useRef<PropertyItemFormHandle>(null)
   const csvImportRef = useRef<PropertyCSVImportHandle>(null)
   const [csvImportReady, setCsvImportReady] = useState(false)
@@ -428,9 +434,10 @@ export const PropertyPanel = memo(function PropertyPanel({
   const openAuthAddChild = useCallback((linId: string) => { setAuthImport(false); setAuthView(null); setAuthForm({ item: null, parentId: linId }) }, [])
   const openAuthImport = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(true) }, [])
   const closeAuthMorph = useCallback(() => { setAuthForm(null); setAuthView(null); setAuthImport(false) }, [])
-  useEffect(() => { if (!authorizedOpen) { setAuthForm(null); setAuthView(null); setAuthImport(false) } }, [authorizedOpen])
+  useEffect(() => { if (!authorizedOpen) { setAuthForm(null); setAuthView(null); setAuthImport(false); setSubHolderId(null); setSubRoster(false) } }, [authorizedOpen])
   const authDrilled = !!(authForm || authView || authImport)
   const backFromAuth = () => { if (authImport) csvImportRef.current?.back(); else closeAuthMorph() }
+  const authBack = authDrilled ? backFromAuth : subRoster && subHolderId ? () => setSubHolderId(null) : undefined
   const [pendingDeleteLin, setPendingDeleteLin] = useState<LocalPropertyItem | null>(null)
   const releaseAuthMembers = async (members: LocalPropertyItem[]) => {
     for (const m of members) {
@@ -466,6 +473,14 @@ export const PropertyPanel = memo(function PropertyPanel({
     { key: 'import', label: 'Import CSV or hand receipt', icon: Upload, onAction: openAuthImport },
     { key: 'annex', label: 'DA 2062 shortage annex', icon: FileDown, disabled: !hasShortage, onAction: () => authorizedRef.current?.exportAnnex() },
   ]
+  const subReceipts = useMemo(
+    () => (showAccountability ? groupSubHandReceipts(store.items, store.locations, store.holders) : []),
+    [showAccountability, store.items, store.locations, store.holders],
+  )
+  const subReceipt = subHolderId ? subReceipts.find((r) => r.holderId === subHolderId) ?? null : null
+  const subListMenu: ContextMenuItem[] = [
+    { key: 'export', label: 'DA 2062 sub hand receipt', icon: FileDown, onAction: () => subReceiptRef.current?.exportReceipt() },
+  ]
   const authItemMenu: ContextMenuItem[] = authView ? [
     { key: 'edit', label: 'Edit', icon: Pencil, onAction: () => openAuthEdit(authView) },
     { key: 'add-component', label: 'Add component', icon: Plus, disabled: !isLinContainer(authView), onAction: () => openAuthAddChild(authView.id) },
@@ -480,7 +495,7 @@ export const PropertyPanel = memo(function PropertyPanel({
     ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => authFormRef.current?.submit()} label="Save" />
     : authImport
     ? (csvImportReady ? <PillButton icon={Check} iconSize={18} accent="success" onClick={() => csvImportRef.current?.apply()} label="Import" /> : undefined)
-    : authView ? undefined : <OverlayHeaderMenu items={authListMenu} />
+    : authView ? undefined : subHolderId ? (subReceipt ? <OverlayHeaderMenu items={subListMenu} /> : undefined) : subRoster ? undefined : <OverlayHeaderMenu items={authListMenu} />
   const authDeleteConfirmEl = (
     <ConfirmDialog
       visible={!!pendingDeleteLin}
@@ -580,17 +595,30 @@ export const PropertyPanel = memo(function PropertyPanel({
     setImportOpen(false)
     clearDA2062Preview()
     setAuthScope(scope)
+    setSubHolderId(null)
+    setSubRoster(false)
     setAuthorizedOpen(true)
   }, [store, clearDA2062Preview])
   useEffect(() => {
     onRegisterOpenShortages?.(() => openAuthorized('short'))
   }, [onRegisterOpenShortages, openAuthorized])
 
+  const openSubReceipts = useCallback(() => {
+    openAuthorized('all')
+    if (subReceipts.length === 1) { setSubHolderId(subReceipts[0].holderId); return }
+    setSubRoster(true)
+  }, [openAuthorized, subReceipts])
+
   const accountabilityNav = showAccountability ? (
     <div className="flex flex-col">
-      <button className={filterRowCls(authorizedOpen)} onClick={() => openAuthorized('all')}>
+      <button className={filterRowCls(authorizedOpen && !subHolderId)} onClick={() => openAuthorized('all')}>
         <span className="text-[10pt] font-medium text-primary truncate flex-1">Cluster Hand Receipt</span>
       </button>
+      {subReceipts.length > 0 && (
+        <button className={filterRowCls(authorizedOpen && (subRoster || !!subHolderId))} onClick={openSubReceipts}>
+          <span className="text-[10pt] font-medium text-primary truncate flex-1">Sub Hand Receipts</span>
+        </button>
+      )}
     </div>
   ) : null
 
@@ -1185,6 +1213,34 @@ export const PropertyPanel = memo(function PropertyPanel({
     if (selectedLocation) { closeLocationDetail(); return }
   })
 
+  const authListBody = subHolderId ? (
+    <SubHandReceiptPanel
+      ref={subReceiptRef}
+      receipt={subReceipt}
+      fromHolder={(currentUserId && store.holders.get(currentUserId)) || { id: '', rank: null, firstName: null, lastName: null, displayName: clinicName }}
+      onView={handleSelectItem}
+      cardHost={isMobile ? sheetHost : cardHost}
+    />
+  ) : subRoster ? (
+    <div className="flex flex-col py-1">
+      {subReceipts.map((r) => (
+        <TreeRow key={r.holderId} title={r.holder.displayName} onTap={() => setSubHolderId(r.holderId)} />
+      ))}
+    </div>
+  ) : (
+    <PropertyAuthorizedPanel
+      ref={authorizedRef}
+      onClose={() => setAuthorizedOpen(false)}
+      onEdit={openAuthEdit}
+      onDelete={deleteAuthItem}
+      onView={openAuthView}
+      scope={authScope}
+      onScopeChange={setAuthScope}
+      stagedTurnInIds={turnInItemIds}
+      cardHost={isMobile ? sheetHost : cardHost}
+    />
+  )
+
   if (!isMobile) {
     const baseCard: CardSpec | null = editLocationTarget ? {
       key: `location-form:${editLocationTarget.loc?.id ?? 'new'}`,
@@ -1353,9 +1409,9 @@ export const PropertyPanel = memo(function PropertyPanel({
       body: <PdfPreviewBody preview={da2062Preview} />,
     } : authorizedOpen ? {
       key: 'authorized',
-      onBack: authDrilled ? backFromAuth : undefined,
+      onBack: authBack,
       leading: authLeading,
-      title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import property' : 'Authorized items',
+      title: authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import property' : subReceipt ? subReceipt.holder.displayName : subHolderId ? 'Sub hand receipt' : subRoster ? 'Sub hand receipts' : 'Authorized items',
       actions: authActions,
       onClose: () => setAuthorizedOpen(false),
       body: authForm ? (
@@ -1386,17 +1442,7 @@ export const PropertyPanel = memo(function PropertyPanel({
             <PropertyCSVImport ref={csvImportRef} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={closeAuthMorph} />
           </div>
         ) : (
-          <PropertyAuthorizedPanel
-            ref={authorizedRef}
-            onClose={() => setAuthorizedOpen(false)}
-            onEdit={openAuthEdit}
-            onDelete={deleteAuthItem}
-            onView={openAuthView}
-            scope={authScope}
-            onScopeChange={setAuthScope}
-            stagedTurnInIds={turnInItemIds}
-            cardHost={isMobile ? sheetHost : cardHost}
-          />
+          authListBody
         )
       ),
       footer: authView && !authForm
@@ -1597,7 +1643,7 @@ export const PropertyPanel = memo(function PropertyPanel({
             : importOpen
             ? (importEditItems ? 'Edit items' : importBulk ? 'Add items' : 'Import property')
             : authorizedOpen
-            ? (authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import property' : 'Authorized items')
+            ? (authForm ? (authForm.item ? 'Edit authorized item' : 'Add authorized item') : authView ? authView.name : authImport ? 'Import property' : subReceipt ? subReceipt.holder.displayName : subHolderId ? 'Sub hand receipt' : subRoster ? 'Sub hand receipts' : 'Authorized items')
             : signOutOpen
             ? 'New DA 2062'
             : selectedReceipt
@@ -1650,7 +1696,7 @@ export const PropertyPanel = memo(function PropertyPanel({
         backdrop={da2062Preview || signOutOpen || importOpen || authorizedOpen ? 'block' : 'none'}
         zIndex={1200}
         draggable={!formDrilled && !sheetMorphActive}
-        onBack={sheetMorphActive ? undefined : formDrilled ? formStack.onBack : authorizedOpen && authDrilled ? backFromAuth : undefined}
+        onBack={sheetMorphActive ? undefined : formDrilled ? formStack.onBack : authorizedOpen ? authBack : undefined}
         leading={
           sheetMorphActive ? (
             <SheetMorphSlot store={sheetMorph} part="back" />
@@ -1774,17 +1820,7 @@ export const PropertyPanel = memo(function PropertyPanel({
               <PropertyCSVImport ref={csvImportRef} onReadyChange={setCsvImportReady} onInPreviewChange={setCsvImportInPreview} onClose={closeAuthMorph} />
             </div>
           ) : (
-            <PropertyAuthorizedPanel
-              ref={authorizedRef}
-              onClose={() => setAuthorizedOpen(false)}
-              onEdit={openAuthEdit}
-              onDelete={deleteAuthItem}
-              onView={openAuthView}
-              scope={authScope}
-              onScopeChange={setAuthScope}
-              stagedTurnInIds={turnInItemIds}
-              cardHost={isMobile ? sheetHost : cardHost}
-            />
+            authListBody
           )
         ) : signOutOpen ? (
           formBody

@@ -1,5 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
-import { Copy, Printer, Image } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { reverseGeocode } from '../MapOverlay/searchResolver'
 import { latLngToUTM } from '../MapOverlay/utmProjection'
 import { OverlayTilePreview } from '../MapOverlay/OverlayTilePreview'
@@ -10,9 +9,6 @@ import { SectionHeader } from '@/Components/primitives/Section'
 import { formatShortDayLabel } from '../../Types/CalendarTypes'
 import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useIsMobile } from '../../Hooks/useIsMobile'
-import { medevacToText, medevacToCompact, copyToClipboard, printReport } from '../../lib/reportExport'
-import { copyImage } from '../../Utilities/clipboardUtils'
-import { BarcodeDisplay } from '../Barcode'
 import { INSET } from '@/Components/primitives/rowDensity'
 
 interface AssignedPerson {
@@ -44,11 +40,8 @@ interface EventDetailPanelProps {
 
 function formatDateTime(iso: string, allDay: boolean): string {
   const d = new Date(iso)
-  if (allDay) {
-    return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-  }
-  return formatShortDayLabel(d) +
-    ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+  if (allDay) return formatShortDayLabel(d)
+  return `${formatShortDayLabel(d)} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 export function EventDetailPanel({ event, assignedNames = [], linkedPropertyItems = [], overlayOptions }: EventDetailPanelProps) {
@@ -58,28 +51,6 @@ export function EventDetailPanel({ event, assignedNames = [], linkedPropertyItem
   const openMapOverlay = useNavigationStore(s => s.setShowMapOverlayDrawer)
   const openPropertyItem = useNavigationStore(s => s.setShowPropertyDrawer)
   const overlaysCache = useMapOverlaysStore(s => s.overlays)
-  const barcodeRef = useRef<HTMLDivElement>(null)
-
-  function handleMedevacCopy() {
-    if (!event.medevac_data) return
-    void copyToClipboard(medevacToText(event.medevac_data), 'MEDEVAC copied')
-  }
-
-  function handleMedevacPrint() {
-    if (!event.medevac_data) return
-    printReport('9-Line MEDEVAC', medevacToText(event.medevac_data))
-  }
-
-  function handleCopyCode() {
-    if (!event.medevac_data) return
-    void copyToClipboard(medevacToCompact(event.medevac_data), 'Code copied')
-  }
-
-  function handleCopyImage() {
-    const canvas = barcodeRef.current?.querySelector('canvas')
-    if (!canvas) return
-    canvas.toBlob(blob => { if (blob) void copyImage(blob, 'Barcode copied') }, 'image/png')
-  }
 
   return (
     <div>
@@ -91,10 +62,10 @@ export function EventDetailPanel({ event, assignedNames = [], linkedPropertyItem
               <p className={`text-primary ${txt}`}>
                 {formatDateTime(event.start_time, event.all_day)}
                 {!event.all_day && (
-                  <span className="text-tertiary"> — {formatDateTime(event.end_time, false)}</span>
+                  <span> - {formatDateTime(event.end_time, false)}</span>
                 )}
                 {event.report_time && (
-                  <span className="text-tertiary"> · Report: {event.report_time}</span>
+                  <span> · Report: {event.report_time}</span>
                 )}
               </p>
             </div>
@@ -103,7 +74,7 @@ export function EventDetailPanel({ event, assignedNames = [], linkedPropertyItem
               <SectionHeader>Assigned</SectionHeader>
               <div className="flex items-center gap-2 flex-wrap">
                 {assignedNames.length === 0 ? (
-                  <span className={`text-tertiary ${txt}`}>Unassigned</span>
+                  <span className={`text-primary ${txt}`}>Unassigned</span>
                 ) : (
                   assignedNames.map((person) => (
                     <span key={person.id} className={`inline-flex items-center gap-1.5 text-primary ${txt}`}>
@@ -207,65 +178,9 @@ export function EventDetailPanel({ event, assignedNames = [], linkedPropertyItem
                       className="flex flex-col items-start text-left min-w-0 active:scale-[0.99] transition-all"
                     >
                       <span className={`text-themeblue3 hover:underline truncate max-w-full ${txt}`}>{item.name}</span>
-                      {item.nsn && <span className="text-[9pt] text-tertiary">{item.nsn}</span>}
+                      {item.nsn && <span className="text-[9pt] text-primary">{item.nsn}</span>}
                     </button>
                   ))}
-                </div>
-              </div>
-            )}
-
-            {event.medevac_data && (
-              <div className={rowPad}>
-                <div className="flex items-center justify-between">
-                  <SectionHeader>MEDEVAC Request</SectionHeader>
-                  <div className="flex items-center gap-0.5 -mt-1">
-                    <button
-                      type="button"
-                      onClick={handleMedevacCopy}
-                      title="Copy"
-                      className="p-1.5 rounded-full text-tertiary hover:text-primary hover:bg-themewhite3 active:scale-95 transition-all"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleMedevacPrint}
-                      title="Print"
-                      className="p-1.5 rounded-full text-tertiary hover:text-primary hover:bg-themewhite3 active:scale-95 transition-all"
-                    >
-                      <Printer className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                <p className={`text-tertiary whitespace-pre-wrap leading-relaxed ${txt}`}>
-                  {medevacToText(event.medevac_data)}
-                </p>
-
-                <div className="mt-3">
-                  <div className="flex items-center justify-between">
-                    <SectionHeader>Data Matrix</SectionHeader>
-                    <div className="flex items-center gap-0.5 -mt-1">
-                      <button
-                        type="button"
-                        onClick={handleCopyImage}
-                        title="Copy image"
-                        className="p-1.5 rounded-full text-tertiary hover:text-primary hover:bg-themewhite3 active:scale-95 transition-all"
-                      >
-                        <Image className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCopyCode}
-                        title="Copy code"
-                        className="p-1.5 rounded-full text-tertiary hover:text-primary hover:bg-themewhite3 active:scale-95 transition-all"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <div ref={barcodeRef} className="rounded-xl overflow-hidden">
-                    <BarcodeDisplay encodedText={medevacToCompact(event.medevac_data)} layout="col" />
-                  </div>
                 </div>
               </div>
             )}
@@ -310,10 +225,10 @@ function LinkedLocationRow({ name, lat, lng, onClick, txt }: LinkedLocationRowPr
     >
       <span className={`text-themeblue3 hover:underline ${txt}`}>{name}</span>
       {address && (
-        <span className="text-[9pt] text-tertiary truncate max-w-full">{address}</span>
+        <span className="text-[9pt] text-primary truncate max-w-full">{address}</span>
       )}
       {hasCoord && (
-        <span className="text-[9pt] text-tertiary font-mono">{formatUtm(lat!, lng!)}</span>
+        <span className="text-[9pt] text-primary font-mono">{formatUtm(lat!, lng!)}</span>
       )}
     </button>
   )

@@ -84,7 +84,13 @@ function usePaneDrag(mounted: boolean) {
         if (!e.currentTarget.contains(e.target as Node)) return
         if (e.button !== 0 || (e.target as Element).closest(DRAG_IGNORE)) return
         const box = boxRef.current
-        const parent = box?.parentElement?.offsetParent
+        let parent: Element | null | undefined = null
+        try {
+            parent = box?.closest(':has(> [data-desktop-rail])')
+        } catch {
+            parent = null
+        }
+        parent = parent ?? box?.parentElement?.offsetParent
         if (!box || !parent) return
         const r = box.getBoundingClientRect()
         const p = parent.getBoundingClientRect()

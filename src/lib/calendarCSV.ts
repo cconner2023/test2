@@ -19,7 +19,7 @@ export interface CalendarParseResult {
   errors: string[]
 }
 
-const VALID_CATEGORIES: EventCategory[] = ['training', 'duty', 'range', 'appointment', 'mission', 'medevac', 'other']
+const VALID_CATEGORIES: EventCategory[] = ['training', 'duty', 'range', 'appointment', 'mission', 'other']
 
 const CSV_HEADERS = 'Title,Start Date,Start Time,End Date,End Time,All Day,Location,Description,Category'
 

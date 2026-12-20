@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
-import { ArrowRightLeft, ArrowRight, Trash2, Ban, Pencil, Navigation, MapPin, X, ArrowUp, Plus, Copy } from 'lucide-react'
+import { ArrowRightLeft, ArrowRight, Trash2, Ban, Pencil, X, ArrowUp, Plus, Copy } from 'lucide-react'
 import { ListItemRow, RowMoreButton } from '@/Components/primitives/ListItemRow'
 import { PillButton } from '@/Components/primitives/HeaderPill'
 import { INSET, ROW_META, useRowDensity } from '@/Components/primitives/rowDensity'
@@ -1240,11 +1240,6 @@ export function TrackingBoardSettings(h: TrackingSettingsHandlers) {
       key={`${key}:${l.clinicId}`}
       onClick={() => h.onSetLink!(l.clinicId, { [key]: !on })}
       className="px-4 py-2.5 border-b border-primary/5 last:border-b-0"
-      left={
-        <span className="w-9 h-9 rounded-full bg-themewhite2 flex items-center justify-center text-themeblue3 shrink-0">
-          {key === 'send' ? <Navigation size={15} /> : <MapPin size={15} />}
-        </span>
-      }
       center={
         <div className="min-w-0">
           <p className="text-[10pt] text-primary truncate">{l.label}</p>

@@ -83,6 +83,7 @@ export function encodeTC3Card(card: TC3Card, userId?: string): string {
       m.description ? compressText(m.description) : '-',
       m.side || '-',
       m.detail ? compressText(m.detail) : '-',
+      m.rate ? compressText(m.rate) : '-',
     ].join(','))
     parts.push(`P${mStrs.join(';')}`)
   }
@@ -319,6 +320,7 @@ export function parseTC3Encoding(encoded: string): ParsedTC3 | null {
             description: segs[15] && segs[15] !== '-' ? decompressText(segs[15]) : '',
             side: (segs[16] === '-' ? '' : (segs[16] ?? '')) as TC3Marker['side'],
             detail: segs[17] && segs[17] !== '-' ? decompressText(segs[17]) : '',
+            rate: segs[18] && segs[18] !== '-' ? decompressText(segs[18]) : '',
           }
         })
         break

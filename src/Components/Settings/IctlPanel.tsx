@@ -3,7 +3,7 @@ import { Check, ChevronRight, Lock, BookOpen } from 'lucide-react'
 import { SectionHeader, CardLabel } from '@/Components/primitives/Section'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { StepCallout, PerformanceStepItem, TcccSheetHeader } from '../TrainingStepComponents'
-import { ictl68wSL1, ICTL_APPROVED_DATE } from '../../Data/ICTL'
+import { ictl68wSL1 } from '../../Data/ICTL'
 import { getIctlTaskData, type IctlTaskData } from '../../Data/ICTLContent'
 import { resolveTcccModuleRef, type TcccModule, type TcccSection } from '../../Data/TcccModules'
 
@@ -37,13 +37,9 @@ function IctlList({
 
     return (
         <div className="px-5 py-4 space-y-5">
-            <p className="text-[10pt] text-tertiary">
-                Individual Critical Task List — approved {ICTL_APPROVED_DATE}. Tasks fill in as content is added.
-            </p>
-
             {Array.from(byArea).map(([areaName, tasks]) => (
                     <div key={areaName}>
-                        <SectionHeader trailing={<span className="text-[9pt] text-tertiary">{tasks.length}</span>}>
+                        <SectionHeader>
                             {areaName}
                         </SectionHeader>
                         <div>
@@ -62,12 +58,12 @@ function IctlList({
                                             }`}
                                     >
                                         <div className="flex-1 min-w-0">
-                                            <p className={`text-sm font-medium truncate ${hasData ? 'text-primary' : 'text-tertiary'}`}>
+                                            <p className="text-sm font-normal text-primary truncate">
                                                 {task.title}
                                             </p>
-                                            <p className="text-[9pt] text-tertiary font-mono mt-0.5">{task.taskId}</p>
+                                            <p className="text-[9pt] font-normal text-primary mt-0.5">{task.taskId}</p>
                                             {!hasData && (
-                                                <p className="text-[9pt] text-tertiary flex items-center gap-1 mt-0.5">
+                                                <p className="text-[9pt] font-normal text-primary flex items-center gap-1 mt-0.5">
                                                     <Lock size={9} /> Coming soon
                                                 </p>
                                             )}

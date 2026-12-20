@@ -364,7 +364,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
     const locMap = new Map<string, string>()
     for (const l of visibleLocs) locMap.set(l.name.toLowerCase(), l.id)
     const neededNames = [...new Set(
-      [...plan.creates, ...plan.updates].map(r => r.location.trim()).filter(n => n !== '' && !locMap.has(n.toLowerCase()))
+      [...plan.creates, ...plan.updates].filter(r => !r.locationId).map(r => r.location.trim()).filter(n => n !== '' && !locMap.has(n.toLowerCase()))
     )]
     const newLocations: LocalPropertyLocation[] = []
     for (const name of neededNames) {
@@ -401,7 +401,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
 
     const createRows = await createItemsBatch(
       plan.creates.map(row => {
-        const locationId = row.location.trim() ? (locMap.get(row.location.trim().toLowerCase()) ?? null) : null
+        const locationId = row.locationId ?? (row.location.trim() ? (locMap.get(row.location.trim().toLowerCase()) ?? null) : null)
         const parentId = row.lin.trim() ? (containerMap.get(row.lin.trim().toLowerCase()) ?? null) : null
         return {
           clinic_id: clinicId, name: row.name, nomenclature: row.nomenclature || null, nsn: row.nsn || null,
@@ -464,7 +464,7 @@ export const usePropertyStore = create<PropertyState>((set, get) => ({
         patch.parent_item_id = parentId
       }
 
-      const locId = u.location.trim() ? (locMap.get(u.location.trim().toLowerCase()) ?? null) : null
+      const locId = u.locationId ?? (u.location.trim() ? (locMap.get(u.location.trim().toLowerCase()) ?? null) : null)
       if ((cur.location_id ?? null) !== locId) patch.location_id = locId
 
       const isSerial = u.itemType === 'SI' || !!u.serialNumber.trim()

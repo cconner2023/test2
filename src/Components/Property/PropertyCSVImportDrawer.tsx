@@ -5,6 +5,7 @@ import { Section } from '@/Components/primitives/Section'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import { openMenuOrRun, type ContextMenuItem } from '@/Components/primitives/ContextMenu'
 import { PickerInput, DatePickerInput } from '@/Components/primitives/FormInputs'
+import { LocationPicker } from './LocationPicker'
 import { LoadingSpinner } from '@/Components/primitives/LoadingSpinner'
 import { EmptyState } from '@/Components/primitives/EmptyState'
 import { usePropertyStore } from '../../stores/usePropertyStore'
@@ -86,20 +87,13 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     }))
   )
 
-  const locationOptions = useMemo(
-    () => [
-      { value: '', label: 'No location' },
-      ...locations
-        .filter(l => l.name !== ROOT_LOCATION_NAME && !l.is_turn_in_zone)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map(l => ({ value: l.name, label: l.name })),
-    ],
-    [locations],
-  )
-  const locationNameSet = useMemo(
-    () => new Set(locationOptions.map(o => o.value.toLowerCase()).filter(Boolean)),
-    [locationOptions],
-  )
+  const locationIdByName = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const l of locations) {
+      if (l.name !== ROOT_LOCATION_NAME && !l.is_turn_in_zone) map.set(l.name.toLowerCase(), l.id)
+    }
+    return map
+  }, [locations])
 
   const seedLocationName = useMemo(
     () => (bulk && defaultLocationId ? (locations.find(l => l.id === defaultLocationId)?.name ?? '') : ''),
@@ -157,6 +151,7 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
       quantityAuthorized: it.quantity_authorized ?? null,
       serialNumber: it.serial_number ?? '',
       location: it.location_id ? (locNameById.get(it.location_id) ?? '') : '',
+      locationId: it.location_id ?? undefined,
       itemType: it.item_type ?? null,
       unitOfIssue: it.unit_of_issue ?? null,
       packSize: it.pack_size ?? null,
@@ -183,10 +178,10 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
     const names = new Set<string>()
     for (const r of plan.creates) {
       const n = r.location.trim().toLowerCase()
-      if (n && !locationNameSet.has(n)) names.add(n)
+      if (n && !r.locationId && !locationIdByName.has(n)) names.add(n)
     }
     return names.size
-  }, [plan.creates, locationNameSet])
+  }, [plan.creates, locationIdByName])
   const totalOps =
     plan.linContainers.length + plan.creates.length + plan.merges.length + plan.deauthorizes.length + plan.updates.length
 
@@ -550,19 +545,23 @@ export const PropertyCSVImport = forwardRef<PropertyCSVImportHandle, PropertyCSV
                           <td className="px-1 [&_button]:md:!text-[10pt] [&_button]:!px-2 [&_button]:!py-2">
                             {(() => {
                               const locVal = row.location.trim()
-                              const unmatched = locVal !== '' && !locationNameSet.has(locVal.toLowerCase())
+                              const locId = row.locationId ?? (locVal ? locationIdByName.get(locVal.toLowerCase()) : undefined) ?? ''
+                              const unmatched = locVal !== '' && !locId
                               const isNewZone = unmatched && isNew
-                              const opts = unmatched
-                                ? [{ value: row.location, label: row.location }, ...locationOptions]
-                                : locationOptions
                               return (
                                 <>
-                                  <PickerInput
-                                    value={row.location}
-                                    onChange={v => updateRow(row._rid, { location: v })}
-                                    options={opts}
-                                    placeholder="—"
-                                    searchable
+                                  <LocationPicker
+                                    locations={locations}
+                                    value={locId}
+                                    onChange={id => updateRow(row._rid, {
+                                      location: id ? (locations.find(l => l.id === id)?.name ?? '') : '',
+                                      locationId: id || undefined,
+                                    })}
+                                    placeholder={unmatched ? row.location : '—'}
+                                    title="Location"
+                                    topValue={null}
+                                    clearLabel="No location"
+                                    hidden={l => !!l.is_turn_in_zone && l.id !== row.locationId}
                                   />
                                   {isNewZone && (
                                     <span className="block px-2 pb-1 text-[8pt] leading-tight text-amber-600">

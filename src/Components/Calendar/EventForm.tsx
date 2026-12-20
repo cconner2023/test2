@@ -9,8 +9,6 @@ import { TextInput, TextArea, PickerInput, DatePickerInput, TimePickerInput } fr
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
 import { INSET } from '@/Components/primitives/rowDensity'
 import { ToggleSwitch } from '../Settings/ToggleSwitch'
-import { MedevacForm } from '../Medevac/MedevacForm'
-import { emptyMedevacRequest } from '../../Types/MedevacTypes'
 import { useSubClusters } from '../../Hooks/useSubClusters'
 
 
@@ -187,9 +185,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
               const cat = EVENT_CATEGORIES.find(c => c.label === v)
               if (!cat) return
               updateField('category', cat.value as EventCategory)
-              if (cat.value === 'medevac' && !form.medevac_data) {
-                updateField('medevac_data', emptyMedevacRequest())
-              }
             }}
             options={EVENT_CATEGORIES.map(c => c.label)}
             placeholder="Category *"
@@ -322,14 +317,12 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
           />
         )}
 
-        {form.category !== 'medevac' && (
-          <TextArea
-            value={form.description}
-            onChange={v => updateField('description', v)}
-            placeholder="Description / OPORD notes"
-            rows={3}
-          />
-        )}
+        <TextArea
+          value={form.description}
+          onChange={v => updateField('description', v)}
+          placeholder="Description / OPORD notes"
+          rows={3}
+        />
 
         {propertyItems && propertyItems.length > 0 && (
           <EquipmentPicker
@@ -344,13 +337,6 @@ export const EventForm = forwardRef<EventFormHandle, EventFormProps>(
             medics={medics}
             selectedIds={form.assigned_to}
             onChange={handlePersonnelChange}
-          />
-        )}
-
-        {form.category === 'medevac' && (
-          <MedevacForm
-            value={form.medevac_data}
-            onChange={req => updateField('medevac_data', req)}
           />
         )}
 

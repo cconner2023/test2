@@ -29,7 +29,6 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     linked_overlays: null,
     linked_features: null,
     field_positions: null,
-    medevac_data: null,
     created_by: 'u-1',
     created_at: NOW,
     updated_at: NOW,

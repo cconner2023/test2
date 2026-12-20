@@ -1,9 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { Plus, X } from 'lucide-react';
-import { ActionButton } from '@/Components/primitives/ActionButton';
-import { FooterPill } from '@/Components/primitives/FooterPill';
-import { TextInput } from '@/Components/primitives/FormInputs';
-import { INSET } from '@/Components/primitives/rowDensity';
+import type { ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { TextSectionEditor } from '@/Components/Provider/ProviderPaneSections';
 import type { StackScreen } from './stackNav';
 
 export interface DdxEdit {
@@ -13,117 +10,78 @@ export interface DdxEdit {
     onChange: (next: { selected: string[]; custom: string[] }) => void;
 }
 
-function DdxEditor({ edit, inputRef }: { edit: DdxEdit; inputRef?: React.Ref<HTMLInputElement> }) {
-    const [draft, setDraft] = useState('');
+const LABEL = 'text-[9pt] font-semibold text-tertiary uppercase tracking-widest pb-2';
+
+function DdxEditor({ edit }: { edit: DdxEdit }) {
     const { available, selected, custom, onChange } = edit;
-
-    const toggle = (dx: string) => {
-        if (available.includes(dx)) {
-            onChange({
-                selected: selected.includes(dx) ? selected.filter(d => d !== dx) : [...selected, dx],
-                custom,
-            });
-        } else {
-            onChange({ selected, custom: custom.filter(d => d !== dx) });
-        }
-    };
-
-    const submit = () => {
-        const v = draft.trim();
-        if (!v) return;
-        if (!selected.includes(v) && !custom.includes(v)) onChange({ selected, custom: [...custom, v] });
-        setDraft('');
-    };
-
-    const combined = [...selected, ...custom];
+    const freeText = custom.join('\n');
     const unselected = available.filter(d => !selected.includes(d));
 
-    return (
-        <div className="-my-3">
-            <div className="flex items-center border-b border-primary/6">
-                <div className="flex-1 min-w-0">
-                    <TextInput
-                        bare
-                        inputRef={inputRef}
-                        value={draft}
-                        onChange={setDraft}
-                        placeholder="Add differential..."
-                        ariaLabel="Add differential"
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-                    />
-                </div>
-                {draft.trim() && (
-                    <button
-                        type="button"
-                        onClick={submit}
-                        aria-label="Add differential"
-                        className="shrink-0 w-9 h-9 mr-3 rounded-full bg-themeblue3 text-white flex items-center justify-center active:scale-95 transition-all"
-                    >
-                        <Plus size={16} />
-                    </button>
-                )}
-            </div>
-            <div className="py-1.5">
-                {combined.length > 0 && (
-                    <div className={`${INSET} pb-2.5`}>
-                        <p className="text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-1.5">Selected</p>
-                        <div className="rounded-xl overflow-hidden">
-                            {combined.map((dx, i) => (
-                                <div
-                                    key={dx}
-                                    className={`flex items-center gap-2 px-3 py-2.5 bg-tertiary/4 ${i > 0 ? 'border-t border-tertiary/10' : ''}`}
-                                >
-                                    <span className="text-[9pt] text-tertiary w-4 text-right shrink-0">{i + 1}.</span>
-                                    <span className="flex-1 text-[11pt] text-primary min-w-0 truncate">{dx}</span>
-                                    <button
-                                        type="button"
-                                        onClick={() => toggle(dx)}
-                                        className="shrink-0 p-1 text-tertiary active:text-themeredred transition-colors"
-                                    >
-                                        <X size={12} />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
+    const toggle = (dx: string) => onChange({
+        selected: selected.includes(dx) ? selected.filter(d => d !== dx) : [...selected, dx],
+        custom,
+    });
 
-                {unselected.length > 0 && (
-                    <div>
-                        {combined.length > 0 && (
-                            <p className={`${INSET} text-[9pt] font-semibold text-tertiary uppercase tracking-wider pb-0.5`}>Suggested</p>
-                        )}
-                        <div className={`${INSET} pb-2 space-y-0.5`}>
-                            {unselected.map(dx => (
+    const setFreeText = (v: string) => onChange({ selected, custom: v.trim() ? [v] : [] });
+
+    return (
+        <div className="space-y-3">
+            <div>
+                <p className={LABEL}>Free Text</p>
+                <TextSectionEditor value={freeText} onChange={setFreeText} placeholder="Free text…" flush />
+            </div>
+
+            {selected.length > 0 && (
+                <div className="border-b border-primary/6 pb-2">
+                    <p className={`${LABEL} pt-1 pb-1`}>Selected</p>
+                    <div className="rounded-xl overflow-hidden">
+                        {selected.map((dx, i) => (
+                            <div
+                                key={dx}
+                                className={`flex items-center gap-2 px-3 py-2.5 bg-tertiary/4 ${i > 0 ? 'border-t border-tertiary/10' : ''}`}
+                            >
+                                <span className="text-[9pt] text-tertiary w-4 text-right shrink-0">{i + 1}.</span>
+                                <span className="flex-1 text-[11pt] text-primary min-w-0 truncate">{dx}</span>
                                 <button
-                                    key={dx}
                                     type="button"
                                     onClick={() => toggle(dx)}
-                                    className="flex items-center gap-2.5 w-full text-left py-1.5 px-2 rounded-lg transition-colors active:scale-[0.98] hover:bg-tertiary/5"
+                                    aria-label={`Remove ${dx}`}
+                                    className="shrink-0 p-1 text-tertiary active:text-themeredred transition-colors"
                                 >
-                                    <span className="w-4 h-4 rounded-full shrink-0 ring-[1.5px] ring-inset ring-tertiary/25 bg-transparent" />
-                                    <span className="text-sm text-primary min-w-0 truncate">{dx}</span>
+                                    <X size={12} />
                                 </button>
-                            ))}
-                        </div>
+                            </div>
+                        ))}
                     </div>
-                )}
-            </div>
+                </div>
+            )}
+
+            {unselected.length > 0 && (
+                <div>
+                    <p className={LABEL}>Suggested</p>
+                    <div className="space-y-0.5">
+                        {unselected.map(dx => (
+                            <button
+                                key={dx}
+                                type="button"
+                                onClick={() => toggle(dx)}
+                                className="flex items-center gap-2.5 w-full text-left py-1.5 px-2 rounded-lg transition-colors active:scale-[0.98] hover:bg-tertiary/5"
+                            >
+                                <span className="w-4 h-4 rounded-full shrink-0 ring-[1.5px] ring-inset ring-tertiary/25 bg-transparent" />
+                                <span className="text-sm text-primary min-w-0 truncate">{dx}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
 
 export function ddxPaneScreen(edit: DdxEdit, headerActions: ReactNode): StackScreen {
-    const field: { el: HTMLInputElement | null } = { el: null };
     return {
         title: 'Differential Diagnosis',
-        flush: true,
         headerActions,
-        footer: (
-            <FooterPill side="left">
-                <ActionButton icon={Plus} label="Add differential" onClick={() => field.el?.focus()} />
-            </FooterPill>
-        ),
-        render: () => <DdxEditor edit={edit} inputRef={(el) => { field.el = el }} />,
+        render: () => <DdxEditor edit={edit} />,
     };
 }

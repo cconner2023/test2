@@ -30,6 +30,7 @@ interface AnchoredMenuProps {
   reactions?: ContextMenuItem[]
   header?: string
   rootSearch?: SearchLevelSpec
+  initialStack?: SearchLevelSpec[]
   rootContent?: { node: ReactNode; height: number; width?: number }
   centered?: boolean
   modal?: boolean
@@ -190,7 +191,7 @@ function MenuPersonnelListRow({ row, onSelect }: { row: MenuCardRow; onSelect: (
   )
 }
 
-export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items: allItems, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, rootContent, centered = false, modal = true }: AnchoredMenuProps) {
+export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, row, items: allItems, onClose, bare = false, align = 'left', direction = 'auto', layout = 'pill', reactions, header, rootSearch, initialStack, rootContent, centered = false, modal = true }: AnchoredMenuProps) {
   const items = useMemo(() => allItems.filter((item) => !item.disabled), [allItems])
   const { mounted, open: visible } = useOverlay(isOpen)
   const [heldRect, setHeldRect] = useState<DOMRect | null>(anchorRectProp ?? null)
@@ -222,6 +223,13 @@ export function AnchoredMenu({ isOpen, anchorRect: anchorRectProp, anchorRef, ro
   const pushSearch = (spec: SearchLevelSpec) =>
     setStack((s) => [...s, { kind: 'search', key: `s:${s.length}:${spec.title}`, spec }])
   const back = () => setStack((s) => s.slice(0, -1))
+  const initialRef = useRef(initialStack)
+  initialRef.current = initialStack
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    const init = initialRef.current
+    if (init?.length) setStack(init.map((spec, i) => ({ kind: 'search', key: `s:${i}:${spec.title}`, spec })))
+  }, [isOpen])
   useEffect(() => { setQuery('') }, [stack.length])
 
   const closeRef = useRef(onClose)

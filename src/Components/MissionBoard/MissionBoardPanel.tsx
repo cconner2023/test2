@@ -150,7 +150,7 @@ function ConvRow({ children, onTap, onOpenMenu }: {
 
 type WidgetActionDescriptor = { icon: LucideIcon; label: string; onClick: () => void }
 
-function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
+function MessagesWidget() {
   const conversations = useMessagingStore(s => s.conversations)
   const groups = useMessagingStore(s => s.groups)
   const unreadCounts = useMessagingStore(s => s.unreadCounts)
@@ -220,7 +220,7 @@ function MessagesWidget({ action }: { action: WidgetActionDescriptor | null }) {
   if (displayed.length === 0) {
     const pending = !messagingHydrated || (medicsLoading && Object.keys(conversations).length > 0)
     if (pending) return <SkeletonRows count={2} variant="avatar" />
-    return <EmptyState title="No conversations" action={action ?? undefined} bordered={false} />
+    return <EmptyState title="No conversations" bordered={false} />
   }
 
   return (
@@ -675,7 +675,7 @@ export function MissionBoardPanel({ standalone = false }: MissionBoardPanelProps
         return <PropertyWidget key="property" />
 
       case 'messages':
-        return <MessagesWidget key="messages" action={widgetAction(id)} />
+        return <MessagesWidget key="messages" />
 
       case 'tracking':
         return <TrackingWidget key="tracking" />

@@ -5,6 +5,7 @@ import { getBodyRegion, getRegionLabel } from '../../Utilities/bodyRegionMap'
 import { markerDetail, markerGlyph, markerLabel, type MarkerGlyph } from '../../Utilities/tc3MarkerCatalog'
 import { FIGURES, POTRACE, ROW, VB_H, VB_W, figureRows, type Face, type FigureGeo, type Row, type Span } from './tc3FigureGeometry'
 import { ampCuts, cutForMarker, cutForPoint, detachGeoFor, geoForCut, type DetachGeo } from './tc3Amputation'
+import { TC3InfusionRack } from './TC3InfusionRack'
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 const FEATHER_BOX = 'radial-gradient(50% 50% at 50% 50%, #000 28%, rgba(0,0,0,0) 100%)'
@@ -899,6 +900,16 @@ function StageDiagram({ markers = [], editingMarker = null, onAddMarker, onEditM
               )
             })}
           </div>
+
+          {k > 0 && (
+            <TC3InfusionRack
+              markers={markers}
+              editingMarker={editingMarker}
+              onSelect={onEditMarker ? select : undefined}
+              maxWidth={(SW / 2 - 28) * k}
+              font={MONO}
+            />
+          )}
 
           <button
             type="button"
