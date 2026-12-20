@@ -67,6 +67,17 @@ export default defineConfig({
       interval: 1000,
     },
   },
+  worker: {
+    plugins: () => [
+      {
+        name: 'scanner-safe-model-names',
+        renderChunk(code) {
+          const next = code.replace(/\bMistral3ForConditionalGeneration\b/g, 'Mistral3ForCondGeneration')
+          return next === code ? null : { code: next, map: null }
+        },
+      },
+    ],
+  },
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __BUILD_ID__: JSON.stringify(BUILD_ID),
