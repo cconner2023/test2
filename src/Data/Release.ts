@@ -9,7 +9,9 @@ export interface ReleaseNoteTypes {
 }
 
 export const ReleaseNotes: ReleaseNoteTypes[] = [
-    { version: '2.8.1.6', type: 'added', sectionId: 'tc3', text: 'TC3 dictation. Uses a local LLM to parse what you say into the card. Ex: TQ L leg GSW R arm pulse carotid 84 = quicker documentation on your TC3 card' },
+    { version: '2.8.1.6', type: 'added', sectionId: 'tc3', text: 'TC3 dictation. Uses a local LLM to parse what you say into the card. Ex: TQ L leg GSW R arm pulse carotid 84 = quicker documentation on your TC3 card. Voice never leaves your device; at current downloads from huggingface - future will port from R2.' },
+    { version: '2.8.1.6', type: 'added', sectionId: 'writing-notes', text: 'note seeds now populate as chips so you know what was recommended. editable.' },
+    { version: '2.8.1.6', type: 'bug', sectionId: 'writing-notes', text: 'note viewer not parsing complete algorithm. fixed.' },
     { version: '2.8.1.5', type: 'bug', sectionId: 'getting-around', text: 'non-supervisor users dd689 send in app button was broke. fixed.' },
     { version: '2.8.1.5', type: 'bug', sectionId: 'getting-around', text: 'iOS 26.1 webkit bug moved the viewport down. Radford could not see anything.' },
     { version: '2.8.1.5', type: 'bug', sectionId: 'app-content', text: 'Auto-fill notes fill as variables so you know what got put in. You can turn these on in your settings, app content.' },
