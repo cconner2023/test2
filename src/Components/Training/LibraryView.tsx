@@ -22,7 +22,6 @@ import { VitalSignsCalculator, type VitalSignsCalculatorHandle } from '../VitalS
 import { BurnCalculator } from '../BurnCalculator'
 import { HeatCategoryCalculator } from '../HeatCategoryCalculator'
 import { NineLineKB, NineLineExport } from '../Reports/NineLineKB'
-import { DatePickerCalendar } from '@/Components/primitives/FormInputs'
 import { PaneStack } from '@/Components/primitives/PaneStack'
 import { UnderlineTabs } from '@/Components/primitives/UnderlineTabs'
 import { kbCategories, kbGroupLabels, kbGroupOrder, type KBCategory } from '../../Data/KnowledgeBaseCategories'
@@ -36,7 +35,6 @@ import type { medListTypes } from '../../Data/MedData'
 import type { ScreenerConfig, ScreenerWordList } from '../../Types/AlgorithmTypes'
 import { useMedevacStore } from '../../stores/useMedevacStore'
 import type { MedevacMode } from '../../Types/MedevacTypes'
-import { toDateKey } from '../../Utilities/dates'
 
 const MEDEVAC_MODE_TABS: { key: MedevacMode; label: string }[] = [
     { key: 'wartime', label: 'Wartime' },
@@ -338,27 +336,13 @@ export function LibraryCalculator({ isOpen, onClose }: { isOpen: boolean; onClos
                     headerActions: (
                         <PillButton icon={RotateCcw} label="Clear" onClick={() => vsRef.current?.reset()} />
                     ),
-                    render: (_p, nav) => (
+                    render: () => (
                         <VitalSignsCalculator
                             ref={vsRef}
                             value={vitals}
                             onChange={setVitals}
-                            onRequestLmpPicker={() => nav.push('lmp')}
                             conversionOnly
                         />
-                    ),
-                },
-                lmp: {
-                    title: 'LMP',
-                    render: (_p, nav) => (
-                        <div className="py-1">
-                            <DatePickerCalendar
-                                value={vitals.lmp || ''}
-                                onChange={(v) => setVitals(prev => ({ ...prev, lmp: v }))}
-                                onClose={() => nav.pop()}
-                                maxDate={toDateKey(new Date())}
-                            />
-                        </div>
                     ),
                 },
             }}

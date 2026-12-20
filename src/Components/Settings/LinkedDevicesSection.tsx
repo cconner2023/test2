@@ -8,6 +8,9 @@ import { CARD_EMPTY } from '@/Components/primitives/rowDensity'
 import { SettingsRow } from './SettingsToggleRow'
 import { RowMoreButton } from '@/Components/primitives/ListItemRow'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
+import { OverlayStack } from '@/Components/primitives/OverlayStack'
+import { ScanFrame, ScanSweepLine, ScanStatusPill } from '@/Components/primitives/ScanFrame'
+import type { StackScreen } from '@/Components/stackNav'
 import { useBarcodeScanner } from '../../Hooks/useBarcodeScanner'
 import { useLinkerBroadcast } from '../../Hooks/useDeviceLink'
 import { useAuth } from '../../Hooks/useAuth'
@@ -40,7 +43,6 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
   const [addPhase, setAddPhase] = useState<'idle' | 'scanning' | 'confirm' | 'sending'>('idle')
   const [pendingChannelId, setPendingChannelId] = useState<string | null>(null)
   const [pendingLinkeePub, setPendingLinkeePub] = useState<string | null>(null)
-  const qrVideoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
     if (!status) return
@@ -170,10 +172,54 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
   const otherDevicesExist = devices.some((d) => d.deviceId !== localDeviceId)
 
   const startScan = () => {
+    qrClearResult()
     setAddPhase('scanning')
-    requestAnimationFrame(() => {
-      if (qrVideoRef.current) qrStartScanning(qrVideoRef.current)
-    })
+  }
+
+  const closeScan = useCallback(() => {
+    qrStopScanning()
+    qrClearResult()
+    setAddPhase(p => (p === 'scanning' ? 'idle' : p))
+  }, [qrStopScanning, qrClearResult])
+
+  const scanActive = addPhase === 'scanning'
+  const scanActiveRef = useRef(scanActive)
+  scanActiveRef.current = scanActive
+
+  const qrVideoRef = useCallback((node: HTMLVideoElement | null) => {
+    if (node && scanActiveRef.current) qrStartScanning(node)
+    else if (!node) qrStopScanning()
+  }, [qrStartScanning, qrStopScanning])
+
+  const scanScreens: Record<string, StackScreen> = {
+    scan: {
+      title: 'Link a device',
+      render: () => (
+        <div className="py-3 space-y-2">
+          <p className="text-[10pt] text-tertiary">Scan the QR code shown on the new device's login screen.</p>
+          <div className="relative w-full aspect-square rounded-lg overflow-hidden bg-black">
+            <video ref={qrVideoRef} className="absolute inset-0 w-full h-full object-cover" playsInline muted />
+            {!qrScanError && (
+              <ScanFrame
+                className="left-[15%] top-[15%] w-[70%] h-[70%]"
+                style={{ boxShadow: '0 0 0 9999px rgba(0,0,0,0.45)' }}
+              >
+                <ScanSweepLine className="inset-x-3" />
+              </ScanFrame>
+            )}
+            {!qrIsScanning && !qrScanError && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                <p className="text-[10pt] text-white/80">Starting camera…</p>
+              </div>
+            )}
+            {qrIsScanning && !qrScanError && (
+              <ScanStatusPill>Align the QR code in the frame</ScanStatusPill>
+            )}
+          </div>
+          {qrScanError && <p className="text-[10pt] text-themeredred">{qrScanError}</p>}
+        </div>
+      ),
+    },
   }
 
   const deviceList = () => {
@@ -251,38 +297,6 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
           <ErrorDisplay type="error" message={error} />
         ) : (
           <div className="space-y-3">
-            {addPhase === 'scanning' && (
-              <SectionCard>
-                <div className="px-4 py-3 space-y-2">
-                  <p className="text-[10pt] text-tertiary">
-                    Scan the QR code shown on the new device's login screen.
-                  </p>
-                  <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-black/5 border border-tertiary/10">
-                    <video
-                      ref={qrVideoRef}
-                      className="absolute inset-0 w-full h-full object-cover"
-                      playsInline
-                      muted
-                    />
-                    {!qrIsScanning && !qrScanError && (
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <p className="text-[10pt] text-tertiary">Starting camera…</p>
-                      </div>
-                    )}
-                  </div>
-                  {qrScanError && (
-                    <p className="text-[10pt] text-themeredred">{qrScanError}</p>
-                  )}
-                  <button
-                    onClick={() => { qrStopScanning(); setAddPhase('idle'); qrClearResult() }}
-                    className="w-full py-2 text-[10pt] text-tertiary active:opacity-70 transition-opacity"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </SectionCard>
-            )}
-
             {status && <ErrorDisplay type={status.type} message={status.message} />}
 
             {addPhase === 'idle' && (
@@ -301,6 +315,15 @@ export function LinkedDevicesSection({ className = '' }: { className?: string })
           </div>
         )}
       </section>
+
+      <OverlayStack
+        isOpen={scanActive}
+        onClose={closeScan}
+        initial={{ key: 'scan' }}
+        screens={scanScreens}
+        maxWidth={440}
+        previewMaxHeight="90dvh"
+      />
 
       <AnchoredMenu
         isOpen={!!deviceMenu}

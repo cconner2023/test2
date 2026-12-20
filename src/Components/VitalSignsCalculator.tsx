@@ -1,9 +1,9 @@
 import { useState, useMemo, useCallback, forwardRef, useImperativeHandle, type ReactNode } from 'react'
-import { DatePickerCalendar } from '@/Components/primitives/FormInputs'
+import { DatePickerInput } from '@/Components/primitives/FormInputs'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
-import { FieldCell, FieldGrid } from '@/Components/primitives/FieldCell'
+import { FieldCell, FieldGrid, FieldLabel } from '@/Components/primitives/FieldCell'
+import { INSET } from '@/Components/primitives/rowDensity'
 import { BloodPressureInput } from '@/Components/DomainInputs'
-import { Calendar as CalendarIcon } from 'lucide-react'
 import { toDateKey } from '../Utilities/dates'
 
 export interface VitalSignsCalculatorHandle {
@@ -17,11 +17,10 @@ const EMPTY_VITALS: Record<string, string> = {
 export interface VitalSignsCalculatorProps {
     value?: Record<string, string>
     onChange?: (next: Record<string, string>) => void
-    onRequestLmpPicker?: () => void
     conversionOnly?: boolean
 }
 
-export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, VitalSignsCalculatorProps>(function VitalSignsCalculator({ value, onChange, onRequestLmpPicker, conversionOnly = false }, ref) {
+export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, VitalSignsCalculatorProps>(function VitalSignsCalculator({ value, onChange, conversionOnly = false }, ref) {
     const isControlled = value !== undefined
     const [internal, setInternal] = useState<Record<string, string>>(EMPTY_VITALS)
     const vitals = isControlled ? value! : internal
@@ -49,8 +48,6 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
 
     useImperativeHandle(ref, () => ({ reset: handleReset }), [handleReset])
 
-    const [lmpExpanded, setLmpExpanded] = useState(false)
-
     const toggleTempUnit = useCallback(() => {
         const n = parseFloat(vitals.temp)
         if (!isNaN(n)) setValue('temp', round1(tempUnit === 'F' ? (n - 32) * 5 / 9 : n * 9 / 5 + 32))
@@ -68,12 +65,6 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
     }, [vitals.wt, wtUnit, setValue])
 
     const todayIso = toDateKey(new Date())
-    const lmpDisplay = useMemo(() => {
-        if (!vitals.lmp) return null
-        const d = new Date(vitals.lmp + 'T00:00:00')
-        if (isNaN(d.getTime())) return vitals.lmp
-        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-    }, [vitals.lmp])
 
     const htRaw = parseFloat(vitals.ht)
     const wtRaw = parseFloat(vitals.wt)
@@ -159,8 +150,7 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
         label: string
         hint?: { text: string; color?: string } | null
         input: ReactNode
-        extra?: ReactNode
-        cellClass?: string
+        raw?: ReactNode
     }
 
     const cells: Cell[] = [
@@ -238,35 +228,10 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
             hint: lmpInfo
                 ? { text: lmpInfo.flag ? `${lmpInfo.text} · ${lmpInfo.flag.label}` : lmpInfo.text, color: lmpInfo.flag?.color }
                 : null,
-            cellClass: lmpExpanded && !onRequestLmpPicker ? 'col-span-2' : '',
-            input: (
-                <button
-                    type="button"
-                    onClick={() => onRequestLmpPicker ? onRequestLmpPicker() : setLmpExpanded(v => !v)}
-                    className={`flex items-center gap-1.5 w-full justify-start text-base md:text-[10pt] focus:outline-none ${lmpDisplay ? 'text-primary' : 'text-tertiary'}`}
-                >
-                    <CalendarIcon size={13} className="text-tertiary shrink-0" />
-                    <span className="truncate">{lmpDisplay || 'Select date'}</span>
-                </button>
+            raw: (
+                <DatePickerInput value={vitals.lmp} onChange={(v) => setValue('lmp', v)} placeholder="Select date" maxDate={todayIso} />
             ),
-            extra: onRequestLmpPicker ? null : (
-                <div
-                    className={`grid transition-all duration-200 ease-out ${
-                        lmpExpanded ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0'
-                    }`}
-                >
-                    <div className="overflow-hidden min-h-0">
-                        <div className="rounded-xl bg-themewhite2/60 border border-primary/6">
-                            <DatePickerCalendar
-                                value={vitals.lmp}
-                                onChange={(v) => setValue('lmp', v)}
-                                onClose={() => setLmpExpanded(false)}
-                                maxDate={todayIso}
-                            />
-                        </div>
-                    </div>
-                </div>
-            ),
+            input: null,
         },
     ]
 
@@ -284,17 +249,23 @@ export const VitalSignsCalculator = forwardRef<VitalSignsCalculatorHandle, Vital
 
     return (
         <FieldGrid>
-            {visibleCells.map(c => (
+            {visibleCells.map(c => c.raw ? (
+                <div key={c.key} className="flex flex-col min-w-0">
+                    <div className={`flex items-baseline justify-between gap-2 ${INSET} pt-2 min-w-0`}>
+                        <FieldLabel>{c.label}</FieldLabel>
+                        {c.hint && <span className={`text-[8.5pt] font-medium truncate ${c.hint.color ?? 'text-tertiary'}`}>{c.hint.text}</span>}
+                    </div>
+                    {c.raw}
+                </div>
+            ) : (
                 <FieldCell
                     key={c.key}
                     bare
                     label={c.label}
                     hint={c.hint?.text}
                     hintClass={c.hint?.color}
-                    className={c.cellClass}
                 >
                     {c.input}
-                    {c.extra}
                 </FieldCell>
             ))}
         </FieldGrid>

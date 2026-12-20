@@ -4,6 +4,7 @@ export interface LoadProgress { target: 'asr' | 'llm'; loaded: number; total: nu
 
 let worker: Worker | null = null
 let seq = 0
+const LOW_MEM = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
 const pending = new Map<number, Pending>()
 const listeners = new Set<(p: LoadProgress) => void>()
 
@@ -47,7 +48,7 @@ export function onLoadProgress(fn: (p: LoadProgress) => void): () => void {
 }
 
 export const dictationEngine = {
-  probe: () => call<{ device: 'webgpu' | 'wasm'; f16: boolean }>('probe'),
+  probe: () => call<{ device: 'webgpu' | 'wasm'; f16: boolean }>('probe', { lowMem: LOW_MEM }),
   loadAsr: () => call<null>('loadAsr'),
   loadLlm: () => call<null>('loadLlm'),
   transcribe: (audio: Float32Array) => call<string>('transcribe', { audio }, [audio.buffer]),

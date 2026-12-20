@@ -25,11 +25,13 @@ interface GpuAdapterLike { features: { has(f: string): boolean } }
 interface GpuLike { requestAdapter(): Promise<GpuAdapterLike | null> }
 
 let probe: Promise<{ device: Device; f16: boolean }> | null = null
+let lowMem = false
 let asr: Promise<AutomaticSpeechRecognitionPipeline> | null = null
 let llm: Promise<TextGenerationPipeline> | null = null
 
 function detect(): Promise<{ device: Device; f16: boolean }> {
   probe ??= (async () => {
+    if (lowMem) return { device: 'wasm' as Device, f16: false }
     const gpu = (self.navigator as unknown as { gpu?: GpuLike }).gpu
     if (!gpu) return { device: 'wasm' as Device, f16: false }
     try {
@@ -74,7 +76,7 @@ async function loadLlm(): Promise<TextGenerationPipeline> {
 }
 
 type Req =
-  | { id: number; op: 'probe' }
+  | { id: number; op: 'probe'; lowMem?: boolean }
   | { id: number; op: 'loadAsr' }
   | { id: number; op: 'loadLlm' }
   | { id: number; op: 'transcribe'; audio: Float32Array }
@@ -83,6 +85,10 @@ type Req =
 async function handle(req: Req): Promise<unknown> {
   switch (req.op) {
     case 'probe':
+      if (req.lowMem && !probe) {
+        lowMem = true
+        if (env.backends.onnx.wasm) env.backends.onnx.wasm.numThreads = 1
+      }
       return detect()
     case 'loadAsr':
       await loadAsr()
