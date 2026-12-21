@@ -7,10 +7,20 @@ import type { CalendarEvent } from '../../Types/CalendarTypes'
 import type { LocalMapOverlay } from '../../Types/MapOverlayTypes'
 import {
   TRACKING_MAX_ENTRIES, isTrackingExpired,
-  type TrackingData, type TrackingMove, type TrackingTransit, type TrackingComment, type TrackingPosition,
+  type TrackingData, type TrackingMove, type TrackingTransit, type TrackingComment, type TrackingPosition, type TrackingAcuity,
 } from '../../Types/TrackingTypes'
 
-export type { TrackingMove, TrackingTransit, TrackingComment, TrackingPosition } from '../../Types/TrackingTypes'
+export type { TrackingMove, TrackingTransit, TrackingComment, TrackingPosition, TrackingAcuity } from '../../Types/TrackingTypes'
+
+export const ACUITY_LEVELS = [1, 2, 3] as const
+
+export const ACUITY_META: Record<TrackingAcuity, { label: string; mark: string; shell: string; row: string; text: string; border: string }> = {
+  1: { label: 'Cat I', mark: 'I', shell: 'bg-themered/30', row: 'bg-themered/15', text: 'text-themered', border: 'border-themered' },
+  2: { label: 'Cat II', mark: 'II', shell: 'bg-themeyellow/30', row: 'bg-themeyellow/15', text: 'text-themeyellow', border: 'border-themeyellow' },
+  3: { label: 'Cat III', mark: 'III', shell: 'bg-themeblue2/30', row: 'bg-themeblue2/15', text: 'text-themeblue2', border: 'border-themeblue2' },
+}
+
+const acuityRank = (e: TrackingEntry) => e.acuity ?? ACUITY_LEVELS.length + 1
 
 
 export interface TrackingCluster {
@@ -37,6 +47,7 @@ export interface TrackingEntry {
   moves: TrackingMove[]
   comments: TrackingComment[]
   transit: TrackingTransit | null
+  acuity: TrackingAcuity | null
 }
 
 export interface TrackingNetwork {
@@ -85,11 +96,25 @@ export function toEntry(ev: CalendarEvent): TrackingEntry | null {
     moves,
     comments: (d.comments ?? []).filter(c => !c.deleted),
     transit: d.transit && d.transit.at >= lastAt ? d.transit : null,
+    acuity: d.acuity ?? null,
   }
 }
 
 
 export const clusterById = (clusters: TrackingCluster[], id: string) => clusters.find(c => c.id === id)
+
+export const CAC_BETA_ROOT = '7e0835fd-57af-4506-9646-aecbc8a38015'
+
+export function inClusterChain(clusters: TrackingCluster[], id: string, root: string): boolean {
+  const seen = new Set<string>()
+  let at: string | null = id
+  while (at && !seen.has(at)) {
+    if (at === root) return true
+    seen.add(at)
+    at = clusterById(clusters, at)?.parentId ?? null
+  }
+  return false
+}
 
 
 export const placeKey = (p: TrackingPosition) => (p ? `pl:${p.feature_id}` : 'pending')
@@ -169,7 +194,7 @@ export function boardEntries(events: CalendarEvent[], net: TrackingNetwork, view
     .map(e => resolvePlaces(e, net))
     .sort((a, b) => b.checkedInAt - a.checkedInAt)
     .slice(0, TRACKING_MAX_ENTRIES)
-  return [...board.filter(e => !isComplete(e)), ...board.filter(isComplete)]
+  return [...board.filter(e => !isComplete(e)).sort((a, b) => acuityRank(a) - acuityRank(b)), ...board.filter(isComplete)]
 }
 
 export interface BoardPlace {
@@ -216,6 +241,14 @@ export const movePush = (e: TrackingEntry, target: TrackingTarget): 'move' | und
 export const transitData = (d: TrackingData, to: LinkedFeatureRef | null, by: string, at: number): TrackingData =>
   ({ ...d, transit: to ? { to, by, at } : null, transit_at: at })
 
+export const acuityData = (d: TrackingData, acuity: TrackingAcuity | null, by: string, at: number): TrackingData =>
+  (d.acuity ?? null) === acuity ? d : {
+    ...d,
+    acuity,
+    acuity_at: at,
+    comments: [...d.comments, { id: newId(), text: `Acuity set to: ${acuity ? ACUITY_META[acuity].label : 'None'}`, by, at }],
+  }
+
 export interface TrackingEditDraft {
   brn: string
   comments: { id: string; text: string; removed?: boolean }[]
@@ -245,27 +278,11 @@ export function draftData(d: TrackingData, draft: TrackingEditDraft, by: string,
   }
 }
 
-const PENDING_TINT: CardTint = { shell: 'bg-themegray1/30', foot: 'text-primary' }
-const COMPLETE_TINT: CardTint = { shell: 'bg-themegreen/25', foot: 'text-primary' }
-const STATION_TINTS: CardTint[] = [
-  { shell: 'bg-themeblue1/30', foot: 'text-primary' },
-  { shell: 'bg-themeyellow/30', foot: 'text-primary' },
-  { shell: 'bg-themeblue2/25', foot: 'text-primary' },
-  { shell: 'bg-themepurple/25', foot: 'text-primary' },
-  { shell: 'bg-themered/30', foot: 'text-primary' },
-]
-export function tintForTarget(to: TrackingTarget): CardTint {
-  if (to === COMPLETE) return COMPLETE_TINT
-  if (!to) return PENDING_TINT
-  return STATION_TINTS[tintIndex(to.feature_id)]
-}
-export const tintFor = (e: TrackingEntry): CardTint => tintForTarget(isComplete(e) ? COMPLETE : positionOf(e))
-
-export function tintIndex(featureId: string) {
-  let h = 0
-  for (const ch of featureId) h = (h * 31 + ch.charCodeAt(0)) | 0
-  return Math.abs(h) % STATION_TINTS.length
-}
+const NEUTRAL_TINT: CardTint = { shell: 'bg-themegray1/30', foot: 'text-primary' }
+const COMPLETE_TINT: CardTint = { shell: 'bg-themegreen/30', foot: 'text-primary' }
+export const tintOf = (acuity: TrackingAcuity | null, complete: boolean): CardTint =>
+  complete ? COMPLETE_TINT : acuity ? { shell: ACUITY_META[acuity].shell, foot: 'text-primary' } : NEUTRAL_TINT
+export const tintFor = (e: TrackingEntry): CardTint => tintOf(e.acuity, isComplete(e))
 
 export function trackingMoveItems(e: TrackingEntry, onMove: (entry: TrackingEntry, to: TrackingTarget) => void, net: TrackingNetwork, viewerId: string): ContextMenuItem[] {
   const at = positionOf(e)

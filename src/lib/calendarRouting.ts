@@ -3,7 +3,7 @@ import type { MessageContent, CalendarEventContent } from './signal/messageConte
 import type { CalendarEvent } from '../Types/CalendarTypes'
 import { useCalendarStore, allCalendarStoreEvents } from '../stores/useCalendarStore'
 import { mergeTrackingData, isTrackingExpired } from '../Types/TrackingTypes'
-import { loadCalendarTombstones, addCalendarTombstone } from './calendarEventStore'
+import { loadCalendarTombstones, addCalendarTombstone, clearPendingVaultSend, deleteCalendarEvent } from './calendarEventStore'
 
 export function isCalendarEvent(content: MessageContent | undefined | null): content is CalendarEventContent {
   return content?.type === 'calendar_event'
@@ -77,6 +77,16 @@ export async function applyCalendarTombstones(ids: string[]): Promise<void> {
     store.removeEvent(id)
   }
   await Promise.all(ids.map(id => addCalendarTombstone(id).catch(() => {})))
+}
+
+export async function purgeExpiredTracking(now = Date.now()): Promise<number> {
+  const store = useCalendarStore.getState()
+  if (!store.hydrated) return 0
+  const gone = new Set(store.tracking.filter(e => e.tracking_data && isTrackingExpired(e.tracking_data, now)).map(e => e.id))
+  if (gone.size === 0) return 0
+  store.setEvents(allCalendarStoreEvents().filter(e => !gone.has(e.id)))
+  await Promise.all([...gone].flatMap(id => [deleteCalendarEvent(id).catch(() => {}), clearPendingVaultSend(id).catch(() => {})]))
+  return gone.size
 }
 
 export function loadSnapshotCalendarEvents(events: CalendarEvent[]): void {

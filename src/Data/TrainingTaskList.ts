@@ -22,7 +22,7 @@ export const stp68wTraining: stp68wTrainingTypes[] =
           tasks: [
             { id: "081-000-0061", title: "Perform Patient Suctioning" },
             { id: "081-68W-0230", title: "Place an Intermediate Airway Device" },
-            { id: "081-68W-2001", title: "Operate a Simplified Automated Ventilator" },
+            { id: "081-68W-2001(b)", title: "Operate a Simplified Automated Ventilator" },
             { id: "081-000-0122(b)", title: "Perform a Surgical Cricothyroidotomy" },
             { id: "081-68W-2036", title: "Perform End Tidal Carbon Dioxide Monitoring" }
           ]

@@ -7,10 +7,11 @@ import { useNavigationStore } from '../../stores/useNavigationStore'
 import { useAuthStore } from '../../stores/useAuthStore'
 import { useCalendarStore } from '../../stores/useCalendarStore'
 import {
-  boardEntries, sinceAt, isComplete, moveData, movePush, transitData, placeLabel, destinationLabel,
+  boardEntries, sinceAt, isComplete, moveData, movePush, transitData, acuityData, placeLabel, destinationLabel,
   tintFor, buildTrackingMenuItems,
   type TrackingEntry,
 } from '../TrackingBoard/trackingModel'
+import { AcuityBadge, buildAcuityReactions } from '../TrackingBoard/acuity'
 import { menuPressHandlers, type MenuPressState } from '../Calendar/menuPress'
 import { toDateKey } from '../../Utilities/dates'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
@@ -84,6 +85,9 @@ export function TrackingWidget() {
     viewerId,
   })
 
+  const reactions = (e: TrackingEntry) =>
+    buildAcuityReactions(e, (x, a) => { void updateEntry(x.id, d => acuityData(d, a, me, Date.now())) })
+
   if (total === 0) {
     if (!calendarHydrated) return <SkeletonRows count={2} variant="text" />
     return <EmptyState title="No current items" bordered={false} />
@@ -100,6 +104,7 @@ export function TrackingWidget() {
               className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2.5 text-left text-[10pt] text-primary active:bg-themeblue2/5"
             >
               <span className="truncate">{e.transit ? '→ ' : ''}{e.brnLabel}</span>
+              <AcuityBadge acuity={e.acuity} complete={isComplete(e)} />
               <span className="truncate">{e.transit ? destinationLabel(net, e.transit.to) : placeLabel(net, e)}</span>
               <span className="shrink-0 tabular-nums">{stamp(sinceAt(e), todayStart)}</span>
             </button>
@@ -135,6 +140,7 @@ export function TrackingWidget() {
           </div>
         )}
         items={menu ? menuItems(menu.entry) : []}
+        reactions={menu ? reactions(menu.entry) : undefined}
         onClose={() => setMenu(null)}
         layout="list"
       />
@@ -142,6 +148,7 @@ export function TrackingWidget() {
         isOpen={!!ellipsisMenu}
         anchorRect={ellipsisMenu?.rect ?? null}
         items={ellipsisMenu ? menuItems(ellipsisMenu.entry) : []}
+        reactions={ellipsisMenu ? reactions(ellipsisMenu.entry) : undefined}
         onClose={() => setEllipsisMenu(null)}
         align="right"
         layout="list"

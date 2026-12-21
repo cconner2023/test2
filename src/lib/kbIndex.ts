@@ -1,7 +1,7 @@
 import { kbCategories, kbGroupLabels, type KBCategory, type KBGroup } from '../Data/KnowledgeBaseCategories'
 import { getTaskData } from '../Data/TrainingData'
 import { getIctlTaskData } from '../Data/ICTLContent'
-import { ictl68wSL1 } from '../Data/ICTL'
+import { ictl68w } from '../Data/ICTL'
 import { tcccModules } from '../Data/TcccModules'
 import { medList, type medListTypes } from '../Data/MedData'
 import { tc3MedList } from '../Data/TC3MedData'
@@ -70,7 +70,7 @@ export function buildKbIndex(): KbIndexEntry[] {
         }
     }
 
-    for (const level of ictl68wSL1) {
+    for (const level of ictl68w) {
         for (const area of level.subjectArea) {
             for (const task of area.tasks) {
                 if (!getIctlTaskData(task.id)) continue

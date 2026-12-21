@@ -304,7 +304,7 @@ export function PESectionMenu({ selectedBlockKeys, onToggleSystem, onOpenFreeTex
   if (onOpenFreeText) items.push({ key: 'freetext', label: 'Additional findings', icon: Type, onAction: onOpenFreeText });
   return (
     <>
-      <SectionMenu ref={anchor} items={items} label="Exam sections" />
+      <SectionMenu ref={anchor} items={items} icon={Plus} label="Exam sections" />
       <AnchoredMenu
         isOpen={pickerOpen}
         anchorRect={null}
@@ -370,12 +370,7 @@ export function PEBody({ selectedBlockKeys, items, seeded, vitals = {}, onToggle
             </>
           }
         />
-      ) : onOpenFreeText ? (
-        <EmptyState
-          title="Add additional findings"
-          action={{ icon: Plus, label: 'Add additional findings', onClick: onOpenFreeText }}
-        />
-      ) : blocks.length === 0 ? (
+      ) : !onOpenFreeText && blocks.length === 0 ? (
         <EmptyState
           title="Add physical exam"
           action={{ icon: Plus, label: 'Add physical exam', onClick: (anchor) => setPickerRect(anchor.getBoundingClientRect()) }}
@@ -491,6 +486,7 @@ export function usePEPaneScreens({
     },
     [BLOCK_KEY]: {
       title: (p: { blockKey: string }) => getMasterBlockByKey(p?.blockKey)?.label ?? 'System',
+      flush: true,
       headerLeft: (p: { blockKey: string }, nav: StackNav) => (
         <PEBlockMenu
           onRefresh={() => applyItem(p.blockKey, defaultItemState())}

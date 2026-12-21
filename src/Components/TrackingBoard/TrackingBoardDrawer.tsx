@@ -35,14 +35,16 @@ import {
     draftFromEntry, draftIsValid, draftIsDirty, emptyDraft, type TrackingEditDraft, TrackingBoardScope,
 } from './TrackingBoardPanel'
 import {
-    boardEntries, moveData, movePush, transitData, draftData, newTrackingData, originUic, placeLabel,
+    boardEntries, inClusterChain, CAC_BETA_ROOT, moveData, movePush, transitData, acuityData, draftData, newTrackingData, originUic, placeLabel,
     buildTrackingMenuItems,
-    type TrackingTarget,
+    type TrackingTarget, type TrackingAcuity,
 } from './trackingModel'
 import { SearchResults } from '../SearchResults'
 import { SyncNotice, useSyncNotice } from '../SyncNotice'
 import type { SearchResultType } from '../../Types/CatTypes'
 import { TrackingCardSheet } from './TrackingCardSheet'
+import { buildAcuityReactions } from './acuity'
+import { draftAcuity } from './noteAcuity'
 import { BrnCacScanner } from './BrnCacScanner'
 import { emitErrorToast } from '../../lib/errorFeedback'
 import type { LinkedFeatureRef } from '../../Types/MissionTypes'
@@ -68,6 +70,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         if (relatedIds && viewerId) void reconcileTargets(viewerId, relatedIds)
     }, [relatedIds, viewerId, reconcileTargets])
     const scope = useMemo(() => ({ net, viewerId }), [net, viewerId])
+    const cacBeta = useMemo(() => inClusterChain(net.clusters, viewerId, CAC_BETA_ROOT), [net, viewerId])
     const board = useMemo(() => boardEntries(events, net, viewerId, now, originFilter), [events, net, viewerId, now, originFilter])
     const [query, setQuery] = useState('')
     const entries = board
@@ -107,6 +110,8 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         updateEntry(entry.id, d => moveData(d, to, at), movePush(entry, to))
     const transitEntry = (entry: TrackingEntry, to: LinkedFeatureRef | null, at = Date.now()) =>
         updateEntry(entry.id, d => transitData(d, to, me, at), to ? 'transit' : undefined)
+    const acuityEntry = (entry: TrackingEntry, acuity: TrackingAcuity | null, at = Date.now()) =>
+        updateEntry(entry.id, d => acuityData(d, acuity, me, at))
 
     const runAction = async (apply: () => Promise<void> | void, closeAfter = false) => {
         setBusy(true)
@@ -158,7 +163,12 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         if (!d || !selected || !draftIsValid(d)) return
         const id = selected.id
         void runAction(async () => {
-            await updateEntry(id, td => draftData(td, d, me, Date.now()))
+            const acuity = await draftAcuity(d)
+            const at = Date.now()
+            await updateEntry(id, td => {
+                const next = draftData(td, d, me, at)
+                return acuity ? acuityData(next, acuity, me, at + 1) : next
+            })
             setEditDraft(null)
         })
     }
@@ -193,11 +203,14 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
         if (!viewerId || !checkInCanSave) return
         const drafts = checkInDrafts
         const at = Date.now()
-        const payloads = drafts.map(d => draftData(newTrackingData(d.brn, at), { ...d, comments: [] }, me, at))
         setCheckInQueue([])
         setCheckInDraft(null)
         setShowCacScan(false)
-        void checkIn(viewerId, payloads, userId).then(failed => {
+        void Promise.all(drafts.map(async d => {
+            const base = draftData(newTrackingData(d.brn, at), { ...d, comments: [] }, me, at)
+            const acuity = await draftAcuity(d)
+            return acuity ? acuityData(base, acuity, me, at + 1) : base
+        })).then(payloads => checkIn(viewerId, payloads, userId)).then(failed => {
             if (failed.length === 0) return
             const which = failed.map(d => d.brn).filter(Boolean).join(', ')
             emitErrorToast(
@@ -253,6 +266,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
             layout="list"
             align={isMobile ? 'right' : 'left'}
             items={detailMenuItems}
+            reactions={buildAcuityReactions(selected, (e, a) => { void runAction(() => acuityEntry(e, a)) })}
         />
     )
 
@@ -337,7 +351,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                             <BrnCacScanner
                                 isOpen={showCacScan}
                                 onClose={() => setShowCacScan(false)}
-                                onBrn={brn => setCheckInDraft(d => (d ? { ...d, brn } : d))}
+                                onBrn={(brn, dodid) => setCheckInDraft(d => (d ? (cacBeta ? { ...d, brn, added: [{ text: dodid }, ...(d.added ?? []).filter(a => a.text !== dodid)] } : { ...d, brn }) : d))}
                             />
                         </div>
                     ),
@@ -429,7 +443,7 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                         <div className="px-3 pb-3">
                             <TrackingCategoryBar entries={entries} value={category} onChange={setCategory} />
                         </div>
-                        <TrackingCardList entries={cards} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
+                        <TrackingCardList entries={cards} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} onAcuity={acuityEntry} />
                     </div>
                 </div>
                         {emptyPane(cards.length)}
@@ -500,12 +514,13 @@ export function TrackingBoardDrawer({ isVisible, onClose }: TrackingBoardDrawerP
                                 onMove={moveEntry}
                                 onTransit={transitEntry}
                                 onDelete={deleteEntry}
+                                onAcuity={acuityEntry}
                             />
                         </div>
                     </DesktopRail>
 
                     <div className="relative flex-1 min-w-0 bg-themewhite">
-                        <TrackingGrid entries={entries} now={now} activeId={activeId} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} />
+                        <TrackingGrid entries={entries} now={now} activeId={activeId} onSelect={openEntry} onMove={moveEntry} onTransit={transitEntry} onDelete={deleteEntry} onAcuity={acuityEntry} />
                             {emptyPane(entries.length)}
                         {paneCard}
                         {checkInSurface}

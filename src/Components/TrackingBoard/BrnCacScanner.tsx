@@ -48,7 +48,7 @@ type ScanMode = 'live' | 'picking' | 'decoding'
 export function BrnCacScanner({ isOpen, onClose, onBrn }: {
   isOpen: boolean
   onClose: () => void
-  onBrn: (brn: string) => void
+  onBrn: (brn: string, dodid: string) => void
 }) {
   const [mode, setMode] = useState<ScanMode>('live')
   const [sub, setSub] = useState<string | null>(null)
@@ -72,14 +72,14 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
     }
   }, [mode])
 
-  const accept = useCallback((brn: string) => {
-    onBrn(brn)
+  const accept = useCallback((brn: string, dodid: string) => {
+    onBrn(brn, dodid)
     onClose()
   }, [onBrn, onClose])
 
   const onRead = useCallback((read: CacRead): boolean => {
     if (read.kind !== 'brn') return false
-    accept(read.brn)
+    accept(read.brn, read.dodid)
     return true
   }, [accept])
 
@@ -96,7 +96,7 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
     setPhotoHint('')
     try {
       const read = await readPhoto(file)
-      if (read.kind === 'brn') { accept(read.brn); return }
+      if (read.kind === 'brn') { accept(read.brn, read.dodid); return }
       setPhotoHint(read.kind === 'linear' ? COACH.linear : COACH.unknown)
     } catch {
       setPhotoHint(PHOTO_HINT)

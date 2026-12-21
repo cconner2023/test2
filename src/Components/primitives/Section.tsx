@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { INSET } from '@/Components/primitives/rowDensity'
 
 
@@ -31,6 +31,18 @@ export function SectionHeader({ children, trailing, action }: HeaderProps) {
 
 export function PageSectionHeader({ children, trailing, action }: HeaderProps) {
     return <HeaderRow labelCx={PAGE_LABEL} trailing={trailing} action={action}>{children}</HeaderRow>
+}
+
+export const BAND_H = 'h-9'
+
+const BAND_LABEL = 'text-[9pt] font-semibold text-tertiary uppercase tracking-wider truncate'
+
+export function BandHeader({ children, className = '', ...rest }: HTMLAttributes<HTMLDivElement>) {
+    return (
+        <div {...rest} className={`${BAND_H} flex items-center min-w-0 border-b border-primary/10 ${className}`}>
+            <span className={BAND_LABEL}>{children}</span>
+        </div>
+    )
 }
 
 export function CardLabel({ label, children }: { label: string; children: ReactNode }) {

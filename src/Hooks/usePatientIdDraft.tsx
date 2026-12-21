@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PenLine, X } from 'lucide-react'
-import { TextInput, TextArea, DatePickerInput, TimeInput, PickerInput } from '@/Components/primitives/FormInputs'
+import { TextInput, TextArea, DatePickerInput, TimePickerInput, PickerInput } from '@/Components/primitives/FormInputs'
 import { SignaturePad } from '@/Components/primitives/SignaturePad'
 import { ActionRow } from '@/Components/primitives/ActionRow'
 import { Chip, ChipBar } from '@/Components/primitives/Chip'
@@ -127,10 +127,10 @@ export function usePatientIdDraft(active: boolean, form: PatientIdForm = 'sf600'
               onChange={(v) => setStamp(prev => ({ ...prev, date: v || prev.date }))}
               placeholder="Note date"
             />
-            <TimeInput
+            <TimePickerInput
               value={stamp.time}
               onChange={(v) => setStamp(prev => ({ ...prev, time: v }))}
-              label="Time"
+              placeholder="Time"
             />
           </>
         )}

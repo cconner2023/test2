@@ -65,9 +65,101 @@ export const ictl68wSL1: stp68wTrainingTypes[] = [
   },
 ]
 
+export const ictl68wSL2: stp68wTrainingTypes[] = [
+  {
+    skillLevel: '68W SL2 ICTL (08 Apr 2026)',
+    subjectArea: [
+      {
+        name: 'General Medical Preparedness',
+        tasks: [
+          { id: '081-000-0010', title: 'Conduct Inventory on Controlled Substances' },
+        ],
+      },
+      {
+        name: 'Medical Operations',
+        tasks: [
+          { id: '081-68W-2001', title: 'Conduct Combat Lifesaver Training' },
+        ],
+      },
+      {
+        name: 'Trauma Treatment',
+        tasks: [
+          { id: '081-LDR-2014', title: 'Manage Mass Casualty Incident' },
+        ],
+      },
+    ],
+  },
+]
+
+export const ictl68wSL3: stp68wTrainingTypes[] = [
+  {
+    skillLevel: '68W SL3 ICTL (08 Apr 2026)',
+    subjectArea: [
+      {
+        name: 'Medical Operations',
+        tasks: [
+          { id: '081-68W-3001', title: 'Manage a Combat Lifesaver Program' },
+          { id: '081-68W-3003', title: 'Manage a Unit 68W Sustainment Program' },
+          { id: '081-LDR-3002', title: 'Implement a Medical Chemical Biological Radiation Nuclear Response Plan' },
+          { id: '081-LDR-3004', title: 'Implement an Army Health Service Support Plan' },
+        ],
+      },
+      {
+        name: 'Patient Evacuation',
+        tasks: [
+          { id: '081-68W-3005', title: 'Coordinate Evacuation of Casualties' },
+        ],
+      },
+      {
+        name: 'Prolonged Care',
+        tasks: [
+          { id: '081-68W-3008', title: 'Manage a Team During Prolonged Care' },
+        ],
+      },
+    ],
+  },
+]
+
+export const ictl68wSL4: stp68wTrainingTypes[] = [
+  {
+    skillLevel: '68W SL4 ICTL (08 Apr 2026)',
+    subjectArea: [
+      {
+        name: 'Medical Operations',
+        tasks: [
+          { id: '081-68W-4002', title: 'Manage Allocation of Medical Supplies' },
+        ],
+      },
+      {
+        name: 'Patient Evacuation',
+        tasks: [
+          { id: '081-68W-5001', title: 'Coordinate Area Support Evacuation Operations' },
+        ],
+      },
+    ],
+  },
+]
+
+export const ictl68w: stp68wTrainingTypes[] = [...ictl68wSL1, ...ictl68wSL2, ...ictl68wSL3, ...ictl68wSL4]
+
+export function ictlLevelTag(skillLevel: string): string {
+  return skillLevel.match(/SL\d/)?.[0] ?? skillLevel
+}
+
 export const ictlTaskIds: ReadonlySet<string> = new Set(
-  ictl68wSL1.flatMap(g => g.subjectArea.flatMap(a => a.tasks.map(t => t.id))),
+  ictl68w.flatMap(g => g.subjectArea.flatMap(a => a.tasks.map(t => t.id))),
 )
+
+const ictlSkillLevelById: ReadonlyMap<string, number> = new Map(
+  ictl68w.flatMap(g => {
+    const level = Number(ictlLevelTag(g.skillLevel).slice(2)) || 1
+    return g.subjectArea.flatMap(a => a.tasks.map(t => [t.id, level] as const))
+  }),
+)
+
+export function ictlTaskSkillLevel(taskId: string): number {
+  return ictlSkillLevelById.get(taskId) ?? 1
+}
 
 export function isIctlTask(taskId: string): boolean {
   return ictlTaskIds.has(taskId)

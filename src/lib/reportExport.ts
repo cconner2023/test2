@@ -1,8 +1,6 @@
 
-import type { LaceReport, Sitrep, Opord } from '../Types/ReportTypes'
 import type { MedevacRequest } from '../Types/MedevacTypes'
 import { copyText } from '../Utilities/clipboardUtils'
-import { downloadBlob } from '../Utilities/downloadUtils'
 import {
   MEDEVAC_PRECEDENCE_LABELS,
   MEDEVAC_EQUIPMENT_LABELS,
@@ -58,139 +56,6 @@ export function medevacToText(req: MedevacRequest): string {
 }
 
 
-export function laceToText(r: LaceReport): string {
-  const lines: string[] = ['LACE REPORT', '']
-  lines.push(`UNIT: ${r.unit || '—'}`)
-  lines.push(`DTG:  ${r.dtg || '—'}`)
-  lines.push('')
-  lines.push('L — LIQUIDS')
-  lines.push(`  On Hand:          ${r.waterLiters} L`)
-  lines.push(`  Hours Remaining:  ${r.waterHours} hrs`)
-  lines.push(`  Resupply Needed:  ${r.waterResupply ? 'YES' : 'NO'}`)
-  lines.push('')
-  lines.push('A — AMMUNITION')
-  const activeAmmo = r.ammo.filter(a => a.onHand > 0)
-  if (activeAmmo.length) {
-    activeAmmo.forEach(a => {
-      lines.push(`  ${a.type.padEnd(16)} ${String(a.onHand).padStart(6)} rds  (${a.pct}%)`)
-    })
-  } else {
-    lines.push('  (none entered)')
-  }
-  lines.push('')
-  lines.push('C — CASUALTIES')
-  lines.push(`  KIA:              ${r.kia}`)
-  lines.push(`  WIA Urgent:       ${r.wiaUrgent}`)
-  lines.push(`  WIA Priority:     ${r.wiaPriority}`)
-  lines.push(`  WIA Routine:      ${r.wiaRoutine}`)
-  lines.push(`  Medevac Req:      ${r.medevacRequested ? 'YES' : 'NO'}`)
-  lines.push('')
-  lines.push('E — EQUIPMENT')
-  if (r.equipment.length) {
-    r.equipment.forEach(e => {
-      lines.push(`  [${e.status}] ${e.item}${e.notes ? ` — ${e.notes}` : ''}`)
-    })
-  } else {
-    lines.push('  (none entered)')
-  }
-  if (r.notes) lines.push(`\nNOTES: ${r.notes}`)
-  return lines.join('\n')
-}
-
-
-export function sitrepToText(r: Sitrep): string {
-  const lines: string[] = ['SITUATION REPORT (SITREP)', '']
-  lines.push(`UNIT:     ${r.unit || '—'}`)
-  lines.push(`DTG:      ${r.dtg || '—'}`)
-  lines.push(`LOCATION: ${r.mgrs || '—'}`)
-  lines.push('')
-  lines.push(`SITUATION:\n  ${r.situation || '—'}`)
-  lines.push('')
-  lines.push('ENEMY ACTIVITY:')
-  if (!r.enemyContact) {
-    lines.push('  No enemy contact')
-  } else {
-    lines.push('  Contact: YES')
-    if (r.enemyType) lines.push(`  Type: ${r.enemyType.replace('-', ' ').toUpperCase()}`)
-    if (r.enemyDirection) lines.push(`  Direction: ${r.enemyDirection}`)
-    if (r.enemyDistanceM) lines.push(`  Distance: ${r.enemyDistanceM}m`)
-    if (r.actionsTaken) lines.push(`  Actions Taken: ${r.actionsTaken}`)
-  }
-  lines.push('')
-  lines.push('FRIENDLY FORCES:')
-  lines.push(`  Strength: ${r.strengthPct}%`)
-  lines.push(`  Morale: ${r.morale.toUpperCase()}`)
-  lines.push('')
-  lines.push(`ASSESSMENT:\n  ${r.assessment || '—'}`)
-  lines.push('')
-  lines.push(`NEXT ACTION:\n  ${r.nextAction || '—'}${r.eta ? `\n  ETA: ${r.eta}` : ''}`)
-  if (r.notes) lines.push(`\nNOTES: ${r.notes}`)
-  return lines.join('\n')
-}
-
-
-export function opordToText(r: Opord): string {
-  const lines: string[] = [
-    `OPERATION ORDER${r.operationName ? ` — ${r.operationName.toUpperCase()}` : ''}`,
-    '',
-    `UNIT: ${r.unit || '—'}`,
-    `DTG:  ${r.dtg || '—'}`,
-    '',
-    '1. SITUATION',
-    '  a. Enemy Forces',
-    `     Composition:     ${r.enemyComposition || '—'}`,
-    `     Recent Activity: ${r.enemyActivity || '—'}`,
-    '  b. Friendly Forces',
-    `     Higher:          ${r.friendlyHigher || '—'}`,
-    `     Adjacent:        ${r.friendlyAdjacent || '—'}`,
-    `  c. Attachments/Detachments: ${r.attachments || 'None'}`,
-    `  d. Civil Considerations: ${r.civilConsiderations || 'None'}`,
-    '',
-    '2. MISSION',
-    `  WHO:   ${r.missionWho || '—'}`,
-    `  WHAT:  ${r.missionWhat || '—'}`,
-    `  WHEN:  ${r.missionWhen || '—'}`,
-    `  WHERE: ${r.missionWhere || '—'}`,
-    `  WHY:   ${r.missionWhy || '—'}`,
-    '',
-    '3. EXECUTION',
-    `  a. Commander\'s Intent: ${r.commanderIntent || '—'}`,
-    `  b. Concept of Operations: ${r.conceptOfOps || '—'}`,
-    '  c. Tasks to Subordinate Units:',
-  ]
-  if (r.subordinateTasks.length) {
-    r.subordinateTasks.forEach(t => lines.push(`     ${t.unit}: ${t.task}`))
-  } else {
-    lines.push('     (none)')
-  }
-  lines.push(`  d. Coordinating Instructions: ${r.coordinatingInstructions || '—'}`)
-  lines.push('')
-  lines.push('4. ADMINISTRATION / LOGISTICS')
-  lines.push('  a. Supply')
-  lines.push(`     Class I  (Food/Water): ${r.supplyClass1 || '—'}`)
-  lines.push(`     Class III (Fuel):      ${r.supplyClass3 || '—'}`)
-  lines.push(`     Class V  (Ammo):       ${r.supplyClass5 || '—'}`)
-  lines.push(`     Class VIII (Medical):  ${r.supplyClass8 || '—'}`)
-  lines.push(`  b. Transportation: ${r.transportation || '—'}`)
-  lines.push('  c. Medical')
-  lines.push(`     CCP Location:    ${r.medicalCCP || '—'}`)
-  lines.push(`     Medevac Channel: ${r.medevacChannel || '—'}`)
-  lines.push('')
-  lines.push('5. COMMAND AND SIGNAL')
-  lines.push('  a. Command')
-  lines.push(`     CO Location:  ${r.commandLocation || '—'}`)
-  lines.push(`     Succession:   ${r.successionOfCommand || '—'}`)
-  lines.push('  b. Signal')
-  lines.push(`     Primary Freq:       ${r.freqPrimary || '—'}`)
-  lines.push(`     Alternate Freq:     ${r.freqAlternate || '—'}`)
-  lines.push(`     Call Signs:         ${r.callSigns || '—'}`)
-  lines.push(`     Challenge/Password: ${r.challengePassword || '—'}`)
-  lines.push(`     PACE Plan:          ${r.pacePlan || '—'}`)
-  if (r.notes) lines.push(`\nNOTES: ${r.notes}`)
-  return lines.join('\n')
-}
-
-
 const MEDEVAC_COMPACT_PREFIX = '9L:'
 
 function _utf8ToB64(str: string): string {
@@ -230,10 +95,6 @@ export function medevacFromCompact(str: string): MedevacRequest | null {
 
 export async function copyToClipboard(text: string, label?: string): Promise<void> {
   await copyText(text, label)
-}
-
-export function downloadAsText(text: string, filename: string): void {
-  downloadBlob(new Blob([text], { type: 'text/plain' }), filename)
 }
 
 export function printReport(title: string, text: string): void {

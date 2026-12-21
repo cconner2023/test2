@@ -17,8 +17,9 @@ import { useIsTouch } from '@/Hooks/useIsMobile'
 import {
   TRACKING_SWIPE_POOL, useTrackingSwipeActions, setTrackingSwipeActions, type TrackingSwipeBinding,
 } from '../../Utilities/trackingSwipeActions'
-import { SectionCard, PageSectionHeader } from '@/Components/primitives/Section'
+import { SectionCard, PageSectionHeader, BandHeader } from '@/Components/primitives/Section'
 import { MoreButton } from '@/Components/primitives/TintedCard'
+import { AcuityBadge, buildAcuityReactions } from './acuity'
 import { formatDtg } from '../../Utilities/propertyDates'
 import { ToggleSwitch } from '../Settings/ToggleSwitch'
 import { MessageBubble } from '../Settings/MessageBubble'
@@ -34,9 +35,9 @@ import { beginPointerDrag } from '@/Utilities/GestureUtils'
 import {
   positionOf, sinceAt, placeKey, samePlace, stationLabel, placeLabel, originUic,
   destinationLabel, boardLayout, isComplete, isPending, COMPLETE,
-  tintFor, tintForTarget, tintIndex, trackingMoveItems, buildTrackingMenuItems,
+  tintFor, tintOf, trackingMoveItems, buildTrackingMenuItems, ACUITY_META,
   type TrackingEntry, type TrackingComment, type TrackingTarget, type TrackingNetwork, type BoardGroupDef,
-  type TrackingEditDraft,
+  type TrackingEditDraft, type TrackingAcuity,
 } from './trackingModel'
 
 export type { TrackingEntry, TrackingComment, TrackingEditDraft } from './trackingModel'
@@ -80,8 +81,6 @@ const EDGE_SCROLL_ZONE = 56
 const EDGE_SCROLL_MAX = 18
 const UNDO_ROW_H = 40
 const UNDO_CARD_W = 132
-const RAIL_HIGHLIGHT: Accent = { bg: 'bg-themeblue3', border: 'border-themeblue3', text: 'text-themeblue3' }
-const undoAccent = (to: TrackingTarget): Accent => (to ? accentForTarget(to) : RAIL_HIGHLIGHT)
 
 interface GridColumn {
   key: string
@@ -316,7 +315,9 @@ function useGridMoveDrag(
     return null
   }
 
-  const ghostTint = drag ? (hover && hoverVerb === 'move' ? tintForTarget(hover.target) : tintFor(drag.entry)) : null
+  const ghostTint = drag
+    ? tintOf(drag.entry.acuity, hover && hoverVerb === 'move' ? hover.target === COMPLETE : isComplete(drag.entry))
+    : null
 
   const ghost = drag && ghostTint
     ? createPortal(
@@ -352,7 +353,7 @@ function useGridMoveDrag(
           <GridUndoRow
             key={pending.at}
             ms={GRID_UNDO_MS}
-            accent={undoAccent(pending.col.target)}
+            accent={accentOf(pending.entry.acuity, pending.verb === 'move' ? pending.col.target === COMPLETE : isComplete(pending.entry))}
             onUndo={undo}
           />
         ),
@@ -378,14 +379,15 @@ function useGridMoveDrag(
 
 interface GridProps extends ListProps {
   onMove: CardActions['onMove']
+  onAcuity: CardActions['onAcuity']
   onTransit: CardActions['onTransit']
   onDelete: CardActions['onDelete']
 }
 
-export function TrackingGrid({ entries, activeId, onSelect, onMove, onTransit, onDelete }: GridProps) {
+export function TrackingGrid({ entries, activeId, onSelect, onMove, onTransit, onDelete, onAcuity }: GridProps) {
   const { net, viewerId } = useBoardScope()
   const scrollRef = useRef<HTMLDivElement>(null)
-  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete }, () => null)
+  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete, onAcuity }, () => null)
   const columns: GridColumn[] = [
     { key: 'pending', label: 'Pending', here: isPending, target: null, station: null },
     ...boardLayout(net, viewerId).flatMap(g => groupPlaces(g)).map(pl => ({
@@ -403,22 +405,20 @@ export function TrackingGrid({ entries, activeId, onSelect, onMove, onTransit, o
     <div className="relative h-full">
       <div ref={scrollRef} className="h-full overflow-auto bg-themewhite">
         <div className="min-w-max pb-8">
-          <div className="sticky top-0 z-10 grid bg-themewhite border-b border-primary/10" style={{ gridTemplateColumns: cols }}>
-            <div className="sticky left-0 z-20 flex items-center px-2 py-1.5 border-r border-primary/10 bg-themewhite">
-              <span className="text-[9pt] font-semibold uppercase tracking-wider text-tertiary">BRN</span>
-            </div>
+          <div className="sticky top-0 z-10 grid bg-themewhite" style={{ gridTemplateColumns: cols }}>
+            <BandHeader className="sticky left-0 z-20 px-2 border-r border-r-primary/10 bg-themewhite">BRN</BandHeader>
             {columns.map(c => (
-              <div
+              <BandHeader
                 key={c.key}
                 data-drop-col={c.key}
                 data-drop-verb={c.station ? 'transit' : 'move'}
                 data-drop-zone="head"
-                className={`flex items-center px-2 py-1.5 border-l border-l-primary/5 ${
+                className={`px-2 border-l border-l-primary/5 ${
                   dnd.dropHot(c.key) ? 'ring-2 ring-themeblue3 ring-inset bg-themeblue3/5' : ''
                 }`}
               >
-                <span className="text-[8.5pt] font-semibold uppercase tracking-wider text-tertiary truncate">{c.label}</span>
-              </div>
+                {c.label}
+              </BandHeader>
             ))}
           </div>
 
@@ -429,8 +429,9 @@ export function TrackingGrid({ entries, activeId, onSelect, onMove, onTransit, o
             const slot = lifting && !!placed
             const transit = placed ? null : dnd.transitOf(e) ?? e.transit?.to ?? null
             const stamp = dnd.stampOf(e)
-            const tint = placed ? tintForTarget(placed.target) : tintFor(e)
-            const row = placed ? rowTintForTarget(placed.target) : rowTintFor(e)
+            const done = placed ? placed.target === COMPLETE : isComplete(e)
+            const tint = tintOf(e.acuity, done)
+            const row = rowTintOf(e.acuity, done)
             return (
               <button
                 key={e.id}
@@ -447,6 +448,7 @@ export function TrackingGrid({ entries, activeId, onSelect, onMove, onTransit, o
                 <div className="sticky left-0 z-[5] flex items-center gap-2 px-2 border-r border-primary/10 bg-themewhite">
                   {active && <span className={`absolute inset-0 ${row}`} />}
                   <span className="relative text-[10pt] font-mono font-medium text-primary truncate flex-1">{e.brnLabel}</span>
+                  <AcuityBadge acuity={e.acuity} complete={done} className="relative" />
                 </div>
                 {columns.map(c => {
                   const here = placed ? placed.key === c.key : c.here(e)
@@ -498,9 +500,9 @@ export function boardGroups(net: TrackingNetwork, viewerId: string): BoardGroup[
 }
 
 
-export function TrackingBoardList({ entries, activeId, onSelect, onMove, onTransit, onDelete }: ListProps & CardActions) {
+export function TrackingBoardList({ entries, activeId, onSelect, onMove, onTransit, onDelete, onAcuity }: ListProps & CardActions) {
   const { net, viewerId } = useBoardScope()
-  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete }, () => null)
+  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete, onAcuity }, () => null)
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const toggle = (key: string) => setCollapsed(prev => {
     const next = new Set(prev)
@@ -562,6 +564,7 @@ interface CardActions {
   onMove: (entry: TrackingEntry, to: TrackingTarget, at?: number) => void
   onTransit: (entry: TrackingEntry, to: LinkedFeatureRef | null, at?: number) => void
   onDelete: (entry: TrackingEntry) => void
+  onAcuity: (entry: TrackingEntry, acuity: TrackingAcuity | null) => void
 }
 
 interface CardListProps extends CardActions {
@@ -575,38 +578,22 @@ export const TRACKING_SWIPE_DISPLAY: Record<TrackingSwipeBinding, SwipeBindingDi
   off: { label: 'None', icon: Ban, panel: null },
 }
 
-const PENDING_ROW = 'bg-themegray1/15'
+const NEUTRAL_ROW = 'bg-themegray1/15'
 const COMPLETE_ROW = 'bg-themegreen/15'
-const STATION_ROWS = [
-  'bg-themeblue1/15',
-  'bg-themeyellow/15',
-  'bg-themeblue2/15',
-  'bg-themepurple/15',
-  'bg-themered/15',
-]
-export function rowTintForTarget(to: TrackingTarget): string {
-  if (to === COMPLETE) return COMPLETE_ROW
-  if (!to) return PENDING_ROW
-  return STATION_ROWS[tintIndex(to.feature_id)]
-}
-export const rowTintFor = (e: TrackingEntry): string => rowTintForTarget(isComplete(e) ? COMPLETE : positionOf(e))
+const rowTintOf = (acuity: TrackingAcuity | null, complete: boolean): string =>
+  complete ? COMPLETE_ROW : acuity ? ACUITY_META[acuity].row : NEUTRAL_ROW
+export const rowTintFor = (e: TrackingEntry): string => rowTintOf(e.acuity, isComplete(e))
 
 interface Accent { bg: string; border: string; text: string }
-const PENDING_ACCENT: Accent = { bg: 'bg-themegray1', border: 'border-themegray1', text: 'text-themegray1' }
-const COMPLETE_ACCENT: Accent = { bg: 'bg-themegreen', border: 'border-themegreen', text: 'text-themegreen' }
-const STATION_ACCENTS: Accent[] = [
-  { bg: 'bg-themeblue1', border: 'border-themeblue1', text: 'text-themeblue1' },
-  { bg: 'bg-themeyellow', border: 'border-themeyellow', text: 'text-themeyellow' },
-  { bg: 'bg-themeblue2', border: 'border-themeblue2', text: 'text-themeblue2' },
-  { bg: 'bg-themepurple', border: 'border-themepurple', text: 'text-themepurple' },
-  { bg: 'bg-themered', border: 'border-themered', text: 'text-themered' },
-]
-export function accentForTarget(to: TrackingTarget): Accent {
-  if (to === COMPLETE) return COMPLETE_ACCENT
-  if (!to) return PENDING_ACCENT
-  return STATION_ACCENTS[tintIndex(to.feature_id)]
+const NEUTRAL_ACCENT: Accent = { bg: 'bg-themegray1/30', border: 'border-themegray1', text: 'text-themegray1' }
+const COMPLETE_ACCENT: Accent = { bg: 'bg-themegreen/30', border: 'border-themegreen', text: 'text-themegreen' }
+const accentOf = (acuity: TrackingAcuity | null, complete: boolean): Accent => {
+  if (complete) return COMPLETE_ACCENT
+  if (!acuity) return NEUTRAL_ACCENT
+  const m = ACUITY_META[acuity]
+  return { bg: m.shell, border: m.border, text: m.text }
 }
-export const accentFor = (e: TrackingEntry): Accent => accentForTarget(isComplete(e) ? COMPLETE : positionOf(e))
+export const accentFor = (e: TrackingEntry): Accent => accentOf(e.acuity, isComplete(e))
 
 function useBrnFoot(entry: TrackingEntry) {
   const { net } = useBoardScope()
@@ -631,6 +618,7 @@ export function BrnSheetHead({ entry, only }: { entry: TrackingEntry; only?: 'ti
         <p className="min-w-0 truncate leading-tight">
           <span className="text-[15pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
           {uic && <span className="text-[15pt] font-mono font-bold tracking-wide text-primary"> · {uic}</span>}
+          <AcuityBadge acuity={entry.acuity} complete={isComplete(entry)} className="ml-2 align-middle" />
         </p>
       )}
       {only !== 'title' && <p className={`${only ? '' : 'mt-0.5 '}min-w-0 truncate text-[15pt] text-primary`}>{left}</p>}
@@ -646,7 +634,10 @@ function BrnCard({ entry, onMore }: { entry: TrackingEntry; onMore?: (rect: DOMR
   return (
     <div data-card-face className="relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 rounded-2xl bg-themewhite2 py-3 pl-[18px] pr-3.5 overflow-hidden">
       <span data-morph-fade className={`absolute inset-y-0 left-0 w-[5px] ${accentFor(entry).bg}`} />
-      <span className="min-w-0 truncate leading-tight text-[14pt] font-mono font-bold tracking-wide text-primary">{entry.brnLabel}</span>
+      <span className="min-w-0 flex items-center gap-2 leading-tight text-[14pt] font-mono font-bold tracking-wide text-primary">
+        <span className="truncate">{entry.brnLabel}</span>
+        <AcuityBadge acuity={entry.acuity} complete={isComplete(entry)} />
+      </span>
       <span className="leading-tight text-right whitespace-nowrap text-[14pt] font-mono font-medium tracking-wide text-primary">{uic}</span>
       {onMore
         ? <span data-morph-fade className="col-start-3 row-start-1 row-span-2 -my-1.5 -mr-[7px]"><MoreButton onMore={onMore} compact={false} /></span>
@@ -669,7 +660,7 @@ function BrnRailRow({ entry, active = false, onMore }: { entry: TrackingEntry; a
       className={`px-4 py-2.5 cursor-pointer ${active ? 'bg-themeblue3/10' : 'hover:bg-primary/3'}`}
       center={
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
-          <span className={`${top} truncate`}>{entry.brnLabel}</span>
+          <span className={`${top} min-w-0 flex items-center gap-2`}><span className="truncate">{entry.brnLabel}</span><AcuityBadge acuity={entry.acuity} complete={isComplete(entry)} /></span>
           <span className={`${top} text-right`}>{uic}</span>
           <span className={`${ROW_META} truncate`}>{left}</span>
           <span className={`${ROW_META} font-mono text-right`}>{fmtDateTime(at)}</span>
@@ -700,7 +691,7 @@ function BrnRailCard({ entry, active, onOpen, onMenu }: {
 }
 
 function useBrnCardMenu(
-  { onSelect, onMove, onTransit, onDelete }: CardActions,
+  { onSelect, onMove, onTransit, onDelete, onAcuity }: CardActions,
   row: (entry: TrackingEntry) => ReactNode,
 ) {
   const { net, viewerId } = useBoardScope()
@@ -718,6 +709,7 @@ function useBrnCardMenu(
         anchorRect={menu?.rect ?? null}
         row={menu && row(menu.entry)}
         items={menu ? (menu.mode === 'move' ? moveItems(menu.entry) : menuItems(menu.entry)) : []}
+        reactions={menu?.mode === 'all' ? buildAcuityReactions(menu.entry, onAcuity) : undefined}
         header={menu?.mode === 'move' ? 'Move to' : undefined}
         onClose={() => setMenu(null)}
         layout="list"
@@ -736,9 +728,9 @@ function useBrnCardMenu(
   return { open, setMenu, setPendingDelete, surfaces }
 }
 
-export function TrackingCardList({ entries, onSelect, onMove, onTransit, onDelete }: CardListProps) {
+export function TrackingCardList({ entries, onSelect, onMove, onTransit, onDelete, onAcuity }: CardListProps) {
   const swipe = useTrackingSwipeActions()
-  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete }, e => <BrnCard entry={e} />)
+  const cardMenu = useBrnCardMenu({ onSelect, onMove, onTransit, onDelete, onAcuity }, e => <BrnCard entry={e} />)
 
   const fire = (b: TrackingSwipeBinding, e: TrackingEntry, rect: DOMRect) => {
     if (b === 'open') cardMenu.open(e)

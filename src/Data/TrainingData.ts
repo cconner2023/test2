@@ -483,7 +483,7 @@ export const trainingTaskData: readonly TaskTrainingData[] = [
         ]
     },
     {
-        taskNumber: "081-68W-2001",
+        taskNumber: "081-68W-2001(b)",
         title: "Operate a Simplified Automated Ventilator",
         conditions: "You are in an operational environment and have a patient requiring lifesaving ventilator support to manage acute respiratory failure. You are provided with a Simplified Automated Ventilator (SAVe) device, Rosdahl's Textbook of Basic Nursing, pen, clipboard, notepad, DD 1380 (Tactical Combat Casualty Care (TCCC) Card (Instructions)), the patient's SF 600 (Chronological Record of Medical Care), or electronic medical record.",
         standards: "Operate the SAVe maintaining adequate ventilation, in accordance with Rosdahl's Textbook of Basic Nursing, while adhering to all warnings and cautions, without error, using the task GO/NO GO checklist.",

@@ -4,6 +4,8 @@ import type { ImageContent, FileContent } from '../lib/signal/messageContent'
 
 export type TrackingPosition = LinkedFeatureRef | null
 
+export type TrackingAcuity = 1 | 2 | 3
+
 export interface TrackingMove {
   id: string
   to: TrackingPosition
@@ -37,6 +39,8 @@ export interface TrackingData {
   comments: TrackingComment[]
   transit: TrackingTransit | null
   transit_at: number
+  acuity?: TrackingAcuity | null
+  acuity_at?: number
 }
 
 const commentStamp = (c: TrackingComment) => c.editedAt ?? c.at
@@ -54,6 +58,7 @@ function unionBy<T extends { id: string }>(a: T[], b: T[], pick: (x: T, y: T) =>
 export function mergeTrackingData(a: TrackingData, b: TrackingData): TrackingData {
   const brnSide = (b.brn_at ?? 0) > (a.brn_at ?? 0) ? b : a
   const transitSide = (b.transit_at ?? 0) > (a.transit_at ?? 0) ? b : a
+  const acuitySide = (b.acuity_at ?? 0) > (a.acuity_at ?? 0) ? b : a
   return {
     brn: brnSide.brn,
     brn_at: brnSide.brn_at,
@@ -66,6 +71,8 @@ export function mergeTrackingData(a: TrackingData, b: TrackingData): TrackingDat
     }).sort((x, y) => x.at - y.at || x.id.localeCompare(y.id)),
     transit: transitSide.transit ?? null,
     transit_at: transitSide.transit_at ?? 0,
+    acuity: acuitySide.acuity ?? null,
+    acuity_at: acuitySide.acuity_at ?? 0,
   }
 }
 

@@ -73,7 +73,7 @@ export function libraryHeader(
         case 'stp-task':
             return { title: screen.task.text || 'Task', ...back }
         case 'ictl':
-            return { title: '68W SL1 ICTL', ...back }
+            return { title: '68W ICTL', ...back }
         case 'ictl-task':
             return { title: getIctlTaskData(screen.taskId)?.title || 'Task', ...back }
         case 'tccc':

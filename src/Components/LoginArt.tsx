@@ -75,15 +75,22 @@ function distToSeg(p: Pt, a: Pt, b: Pt) {
 }
 
 const PEAKS = [
-  { x: -1.9, y: -1.6, rings: 7, step: 0.13 },
-  { x: 1.7, y: 1.2, rings: 6, step: 0.12 },
-  { x: 2.2, y: -3.2, rings: 5, step: 0.16 },
+  { x: -1.9, y: -1.6, rings: 7, step: 0.13, h: '412' },
+  { x: 1.7, y: 1.2, rings: 6, step: 0.12, h: '386' },
+  { x: 2.2, y: -3.2, rings: 5, step: 0.16, h: '455' },
 ]
 
-const CONTOURS: Pt[][] = (() => {
-  const rand = mulberry32(0x5eed)
-  const out: Pt[][] = []
-  for (const pk of PEAKS) {
+const DEPRESSIONS = [
+  { x: -0.35, y: -2.7, rings: 3, step: 0.07 },
+  { x: 2.75, y: -0.75, rings: 2, step: 0.075 },
+]
+
+type Ring = { pts: Pt[]; k: number; c: Pt }
+
+function rings(list: { x: number; y: number; rings: number; step: number }[], seed: number): Ring[] {
+  const rand = mulberry32(seed)
+  const out: Ring[] = []
+  for (const pk of list) {
     const p1 = rand() * Math.PI * 2, p2 = rand() * Math.PI * 2, p3 = rand() * Math.PI * 2
     for (let k = 1; k <= pk.rings; k++) {
       const r = pk.step * k, a = 0.06 + 0.025 * k
@@ -93,11 +100,18 @@ const CONTOURS: Pt[][] = (() => {
         const rr = r * (1 + a * Math.sin(2 * th + p1) + a * 0.6 * Math.sin(3 * th + p2) + a * 0.3 * Math.sin(5 * th + p3))
         pts.push([pk.x + rr * Math.cos(th), pk.y + rr * Math.sin(th) * 0.85])
       }
-      out.push(catmull(pts, true, 3))
+      out.push({ pts: catmull(pts, true, 3), k, c: [pk.x, pk.y] })
     }
   }
   return out
-})()
+}
+
+const CONTOURS = rings(PEAKS, 0x5eed)
+const SINKS = rings(DEPRESSIONS, 0xd1e5)
+const HACHURES: [Pt, Pt][] = SINKS.flatMap(({ pts, c }) => pts.filter((_, i) => i % 3 === 0).map(p => {
+  const dx = c[0] - p[0], dy = c[1] - p[1], l = Math.hypot(dx, dy) || 1, t = Math.min(0.035, l * 0.45)
+  return [p, [p[0] + (dx / l) * t, p[1] + (dy / l) * t]] as [Pt, Pt]
+}))
 
 const ROADS: Pt[][] = [
   [[-5, 0.9], [-2.4, 0.6], [-1.1, 1.3], [0.4, 1.05], [2.2, 0.2], [5, 0.5]],
@@ -297,7 +311,17 @@ function Hud({ w, h, focus, quiet }: { w: number; h: number; focus: { x: number;
         </g>
 
         <g strokeWidth={1} strokeOpacity={0.09}>
-          {CONTOURS.map((c, i) => <path key={i} d={cam.path(c, true)} />)}
+          {CONTOURS.filter(c => c.k % 5).map((c, i) => <path key={i} d={cam.path(c.pts, true)} />)}
+        </g>
+        <g strokeWidth={1.3} strokeOpacity={0.22}>
+          {CONTOURS.filter(c => !(c.k % 5)).map((c, i) => <path key={i} d={cam.path(c.pts, true)} />)}
+        </g>
+        <g strokeWidth={1} strokeOpacity={0.2}>
+          {SINKS.map((c, i) => <path key={i} d={cam.path(c.pts, true)} />)}
+          <path d={HACHURES.map(s => cam.path(s)).join('')} />
+        </g>
+        <g fill="currentColor" stroke="none" fillOpacity={0.4} style={{ fontFamily: MONO, letterSpacing: '0.1em' }}>
+          {PEAKS.map((pk, i) => label(pk.x - 0.05, pk.y + 0.03, `× ${pk.h}`, `h${i}`))}
         </g>
         <g strokeWidth={1.4} strokeOpacity={0.18}>
           {ROADS.map((r, i) => <path key={i} d={cam.path(r)} />)}

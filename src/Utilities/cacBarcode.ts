@@ -1,5 +1,5 @@
 export type CacRead =
-  | { kind: 'brn'; brn: string }
+  | { kind: 'brn'; brn: string; dodid: string }
   | { kind: 'linear' }
   | { kind: 'unknown' }
 
@@ -46,7 +46,7 @@ export function readCacBrn(text: string): CacRead {
   const last = initial(raw.slice(layout.last[0], layout.last[1]))
   if (!first || !last) return { kind: 'unknown' }
 
-  return { kind: 'brn', brn: `${first}${last}${String(edipi % 10000).padStart(4, '0')}` }
+  return { kind: 'brn', brn: `${first}${last}${String(edipi % 10000).padStart(4, '0')}`, dodid: String(edipi).padStart(10, '0') }
 }
 
 export const CAC_ASPECT = 85.6 / 54

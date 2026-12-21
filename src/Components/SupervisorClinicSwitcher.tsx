@@ -4,6 +4,7 @@ import { clusterLabel, useClusterDirectoryVersion } from '../Utilities/clusterLa
 import { Check } from 'lucide-react'
 import { useAuth } from '../Hooks/useAuth'
 import { useCalendarStore } from '../stores/useCalendarStore'
+import { BandHeader } from '@/Components/primitives/Section'
 
 export interface ClinicOption {
   id: string
@@ -30,10 +31,8 @@ export function SupervisorClinicFilterPanel({ divider = true }: { divider?: bool
   if (!options) return null
 
   return (
-    <div className="flex flex-col min-h-0">
-      <div className={`shrink-0 px-4 py-3 ${divider ? 'border-t border-primary/10' : ''}`}>
-        <p className="text-[9pt] font-semibold text-secondary uppercase tracking-wider">Operating As</p>
-      </div>
+    <div className={`flex flex-col min-h-0 ${divider ? 'border-t border-primary/10 first:border-t-0' : ''}`}>
+      <BandHeader className="shrink-0 px-4">Operating As</BandHeader>
       {options.map(c => {
         const active = supervisingClinicId === c.id
         return (
@@ -80,10 +79,8 @@ export function ClusterFilterPanel({ value, onChange, options: given }: {
   }
 
   return (
-    <div className="flex flex-col min-h-0">
-      <div className="shrink-0 px-4 py-3 border-t border-primary/10">
-        <p className="text-[9pt] font-semibold text-secondary uppercase tracking-wider">Filter Cluster</p>
-      </div>
+    <div className="flex flex-col min-h-0 border-t border-primary/10 first:border-t-0">
+      <BandHeader className="shrink-0 px-4">Filter Cluster</BandHeader>
 
       <button
         onClick={() => setClusterFilter(null)}

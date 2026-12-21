@@ -9,52 +9,6 @@ import { useIsMobile } from '@/Hooks/useIsMobile'
 import { useRowDensity, INSET, INSET_L } from '@/Components/primitives/rowDensity'
 import { StackNavContext } from '@/Components/stackNav'
 
-export const TimeInput = ({
-  value,
-  onChange,
-  label,
-}: {
-  value: string
-  onChange: (val: string) => void
-  label?: string
-}) => {
-  const isMobile = useIsMobile()
-  const [draft, setDraft] = useState('')
-
-  const commit = () => {
-    const digits = draft.replace(/\D/g, '').slice(0, 4)
-    if (digits.length === 0) return
-    const padded = digits.padStart(4, '0')
-    let hh = parseInt(padded.slice(0, 2), 10)
-    let mm = parseInt(padded.slice(2), 10)
-    if (hh > 23) hh = 23
-    if (mm > 59) mm = 59
-    const norm = `${String(hh).padStart(2, '0')}${String(mm).padStart(2, '0')}`
-    setDraft('')
-    onChange(norm)
-  }
-
-  return (
-    <div className={`flex items-center justify-between border-b border-primary/6 last:border-0 ${INSET} py-3`}>
-      {label && (
-        <span className="text-[9pt] font-semibold text-tertiary uppercase tracking-widest w-20 shrink-0">{label}</span>
-      )}
-      <input
-        type="text"
-        inputMode="numeric"
-        pattern="[0-9]*"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
-        onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit() } }}
-        placeholder={value || 'HHMM'}
-        maxLength={4}
-        className={`flex-1 text-right bg-transparent text-primary placeholder:text-tertiary focus:outline-none font-mono tracking-wider tabular-nums ${isMobile ? 'text-base' : 'text-xs'}`}
-      />
-    </div>
-  )
-}
-
 export const TextInput = ({
   label,
   value,
@@ -725,6 +679,57 @@ function TimeWheel({ value, onChange }: { value: string; onChange: (hhmm: string
   )
 }
 
+type TimeMode = 'wheel' | 'type'
+
+const TIME_MENU_W = 240
+
+function useTimeMenuHeight(mode: TimeMode): number {
+  const isMobile = useIsMobile()
+  const cell = useWheelCell()
+  const footer = isMobile ? 48 : 44
+  const header = 58
+  const body = mode === 'wheel' ? cell * WHEEL_ROWS + 16 : (isMobile ? 94 : 86)
+  return header + body + footer
+}
+
+const maskHHMM = (digits: string) => (digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits)
+
+function TimeManualEntry({ value, onCommit }: { value: string; onCommit: (hhmm: string) => void }) {
+  const [digits, setDigits] = useState('')
+  const [error, setError] = useState('')
+  const current = splitHHMM(value)
+
+  const tryCommit = (d: string) => {
+    if (d.length !== 4) { setError('Enter 4 digits, HHMM'); return }
+    if (!splitHHMM(d)) { setError('Not a valid time'); return }
+    onCommit(d)
+  }
+
+  return (
+    <div className="px-4 pt-4 pb-4 flex flex-col items-center">
+      <TextInput
+        bare
+        inputMode="numeric"
+        autoComplete="off"
+        ariaLabel="Time"
+        autoFocus
+        value={maskHHMM(digits)}
+        placeholder={current ? `${pad2(current.h)}:${pad2(current.m)}` : 'HH:MM'}
+        maxLength={5}
+        onChange={(raw) => {
+          const d = raw.replace(/\D/g, '').slice(0, 4)
+          setDigits(d)
+          setError('')
+          if (d.length === 4) tryCommit(d)
+        }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); tryCommit(digits) } }}
+        inputClassName="w-24 bg-transparent text-center text-base md:text-sm text-primary font-mono tracking-wider tabular-nums placeholder:text-tertiary/50 focus:outline-none border-b-2 border-primary/10 focus:border-themeblue3 py-1 transition-colors"
+      />
+      <p className="mt-2 min-h-[18px] text-[10pt] text-themeredred">{error}</p>
+    </div>
+  )
+}
+
 export function TimePickerInput({
   value,
   onChange,
@@ -736,10 +741,12 @@ export function TimePickerInput({
   placeholder?: string
   required?: boolean
 }) {
-  const cell = useWheelCell()
   const { trailingInset } = useRowDensity()
   const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<TimeMode>('wheel')
+  const menuHeight = useTimeMenuHeight(mode)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => setOpen(false), [])
   const display = splitHHMM(value) ? value : ''
   return (
     <div className="block border-b border-primary/6 last:border-b-0">
@@ -747,8 +754,8 @@ export function TimePickerInput({
         <button
           ref={triggerRef}
           type="button"
-          onClick={() => setOpen(true)}
-          aria-haspopup="listbox"
+          onClick={() => { setMode('wheel'); setOpen(true) }}
+          aria-haspopup="dialog"
           aria-expanded={open}
           className={`w-full bg-transparent ${INSET_L} ${trailingInset} py-3 text-left text-base md:text-sm flex items-center justify-between gap-3 focus:outline-none ${
             display ? 'text-primary' : 'text-tertiary'
@@ -767,8 +774,26 @@ export function TimePickerInput({
         anchorRef={triggerRef}
         layout="list"
         items={[]}
-        rootContent={{ node: <TimeWheel value={value} onChange={onChange} />, height: cell * WHEEL_ROWS + 16, width: 180 }}
-        onClose={() => setOpen(false)}
+        rootContent={{
+          node: (
+            <div className="flex flex-col" style={{ height: menuHeight }}>
+              <PopoverHeader title={placeholder ?? 'Time'} onClose={close} />
+              <div className="flex-1 min-h-0 flex flex-col justify-center">
+                {mode === 'wheel' && <TimeWheel value={value} onChange={onChange} />}
+                {mode === 'type' && <TimeManualEntry value={value} onCommit={(hhmm) => { onChange(hhmm); close() }} />}
+              </div>
+              <div className="shrink-0 border-t border-tertiary/10">
+                <FooterPill>
+                  {mode !== 'wheel' && <ActionButton icon={ArrowUpDown} label="Scroll time" onClick={() => setMode('wheel')} />}
+                  {mode !== 'type' && <ActionButton icon={Keyboard} label="Type time" onClick={() => setMode('type')} />}
+                </FooterPill>
+              </div>
+            </div>
+          ),
+          height: menuHeight,
+          width: TIME_MENU_W,
+        }}
+        onClose={close}
       />
     </div>
   )

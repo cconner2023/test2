@@ -80,9 +80,9 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
     : block.findings;
 
   return (
-    <div className="pt-2">
+    <div>
       {block.lateral && onLateralityChange && (
-        <div className="flex gap-1 mb-2">
+        <div className="flex gap-1 py-2 pl-(--inset-l) pr-(--inset-r) border-b border-tertiary/10">
           {LATERALITY_OPTIONS.map(opt => (
             <button
               key={opt.value}
@@ -100,20 +100,20 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
         </div>
       )}
       {filtered.length > 0 || customs.length > 0 ? (
-        <div className="mb-4 border border-tertiary/10 rounded-xl overflow-hidden">
+        <div className="border-b border-tertiary/10">
           {(onAllNormal || onAllAbnormal) && (
             <div className="grid grid-cols-[7rem_1fr] border-b border-tertiary/10">
               <button
                 type="button"
                 onClick={onAllNormal}
-                className="text-left px-3 py-2 active:bg-tertiary/5 transition-colors"
+                className="text-left pl-(--inset-l) pr-3 py-2 active:bg-tertiary/5 transition-colors"
               >
                 <span className="text-[9pt] font-medium text-secondary">All Normal</span>
               </button>
               <button
                 type="button"
                 onClick={onAllAbnormal}
-                className="text-left px-3 py-2 border-l border-tertiary/10 active:bg-tertiary/5 transition-colors"
+                className="text-left pl-3 pr-(--inset-r) py-2 border-l border-tertiary/10 active:bg-tertiary/5 transition-colors"
               >
                 <span className="text-[9pt] font-medium text-secondary">All Abnormal</span>
               </button>
@@ -132,7 +132,7 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                   <button
                     type="button"
                     onClick={() => onToggleNormal(finding.key)}
-                    className={`text-left px-3 py-1.5 transition-colors ${
+                    className={`text-left pl-(--inset-l) pr-3 py-1.5 transition-colors ${
                       state.selectedNormals.includes(finding.key)
                         ? 'bg-themegreen/10'
                         : 'active:bg-tertiary/5'
@@ -162,7 +162,7 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleAbnormal(ab.key)}
-                          className={`w-full text-left px-3 py-1.5 transition-colors ${
+                          className={`w-full text-left pl-3 pr-(--inset-r) py-1.5 transition-colors ${
                             selected ? '' : 'active:bg-tertiary/5'
                           }`}
                         >
@@ -178,7 +178,7 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
                               onChange={(v) => onSpecifyChange(ab.key, v)}
                               placeholder={specifyHint(ab.label)}
                               ariaLabel={ab.label}
-                              inputClassName="w-full bg-transparent px-3 py-1.5 text-[9pt] text-primary placeholder:text-tertiary focus:outline-none"
+                              inputClassName="w-full bg-transparent pl-3 pr-(--inset-r) py-1.5 text-[9pt] text-primary placeholder:text-tertiary placeholder:text-[9pt] focus:outline-none"
                             />
                           </div>
                         )}
@@ -211,16 +211,17 @@ export const ExamBlockPreview: React.FC<ExamBlockPreviewProps> = ({
           ))}
         </div>
       ) : (
-        <p className="px-4 pb-4 text-[9pt] text-secondary italic">No matches</p>
+        <p className="pl-(--inset-l) pr-(--inset-r) py-3 text-[9pt] text-secondary italic">No matches</p>
       )}
       {onAddCustom && (
-        <div className="flex items-center border-b border-primary/6">
+        <div className="flex items-center">
           <div className="flex-1 min-w-0">
             <TextInput
               bare
               value={draft}
               onChange={setDraft}
               placeholder="Add custom finding..."
+              inputClassName="w-full bg-transparent pl-(--inset-l) pr-(--inset-r) py-1.5 text-[9pt] text-primary placeholder:text-tertiary placeholder:text-[9pt] focus:outline-none"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitDraft(); } }}
             />
           </div>

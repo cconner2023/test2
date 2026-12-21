@@ -3,7 +3,7 @@ import { Check, ChevronRight, Lock, BookOpen } from 'lucide-react'
 import { SectionHeader, CardLabel } from '@/Components/primitives/Section'
 import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { StepCallout, PerformanceStepItem, TcccSheetHeader } from '../TrainingStepComponents'
-import { ictl68wSL1 } from '../../Data/ICTL'
+import { ictl68w, ictlLevelTag } from '../../Data/ICTL'
 import { getIctlTaskData, type IctlTaskData } from '../../Data/ICTLContent'
 import { resolveTcccModuleRef, type TcccModule, type TcccSection } from '../../Data/TcccModules'
 
@@ -17,11 +17,13 @@ export interface IctlTaskRow {
 
 export function buildIctlByArea(): Map<string, IctlTaskRow[]> {
     const grouped = new Map<string, IctlTaskRow[]>()
-    ictl68wSL1.forEach(level => {
+    ictl68w.forEach(level => {
+        const tag = ictlLevelTag(level.skillLevel)
         level.subjectArea.forEach(area => {
-            if (!grouped.has(area.name)) grouped.set(area.name, [])
+            const key = `${tag} · ${area.name}`
+            if (!grouped.has(key)) grouped.set(key, [])
             area.tasks.forEach(task => {
-                grouped.get(area.name)!.push({ taskId: task.id, title: task.title, areaName: area.name })
+                grouped.get(key)!.push({ taskId: task.id, title: task.title, areaName: area.name })
             })
         })
     })

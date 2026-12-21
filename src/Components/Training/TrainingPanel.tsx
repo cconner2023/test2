@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Activity, Ban, BookOpen, CalendarPlus, ClipboardCheck, Download, GraduationCap, History, Users, Shield } from 'lucide-react';
 import { BaseDrawer } from '@/Components/primitives/BaseDrawer'
 import { BottomIsland } from '@/Components/primitives/BottomIsland'
 import { ContentWrapper } from '@/Components/primitives/ContentWrapper'
 import { DesktopRail } from '@/Components/primitives/DesktopRail'
 import { FooterActions } from '@/Components/primitives/FooterActions'
-import { HeaderPill, PillButton } from '@/Components/primitives/HeaderPill'
+import { HeaderPill } from '@/Components/primitives/HeaderPill'
 import { HeaderMenuPill } from '@/Components/primitives/HeaderMenuPill'
 import type { ContextMenuItem, SearchLevelSpec } from '@/Components/primitives/ContextMenu'
 import { PaneSurface } from '@/Components/primitives/PaneCard'
 import { PanelFade } from '@/Components/primitives/PanelFade'
+import { LayeredStackBody } from '@/Components/primitives/LayeredStackBody'
 import { type SliderStop } from '@/Components/primitives/SliderRail'
 import { SkeletonRows, SkeletonSections } from '@/Components/primitives/Skeleton'
 import { useEscBackout } from '../../Hooks/useEscBackout'
@@ -234,22 +235,6 @@ export function TrainingPanel({
     goSupervisorStop(next, [])
   }, [scope.isSupervisor, scope.currentUserId, scope.medics, focusSubject, goSupervisorStop])
 
-  const openUnitCoverage = useCallback(() => {
-    focusSubject({ type: 'cluster' })
-    goSupervisorStop('trn', [])
-  }, [focusSubject, goSupervisorStop])
-
-  const openTaskCoverage = useCallback((taskId: string) => {
-    let task: FlatTask | null = null
-    for (const tasks of scope.testableTaskMap.values()) {
-      const hit = tasks.find(t => t.taskId === taskId)
-      if (hit) { task = hit; break }
-    }
-    goSupervisorStop('trn', task
-      ? [{ kind: 'area', areaName: task.areaName }, { kind: 'drill', selection: { kind: 'ictl', task } }]
-      : [])
-  }, [scope.testableTaskMap, goSupervisorStop])
-
   const openPersonnel = useCallback((soldierId: string) => {
     focusSubject({ type: 'soldier', soldierId })
     goSupervisorStop('trn', [])
@@ -465,21 +450,6 @@ export function TrainingPanel({
       />
     </div>
   ) : null
-
-  const coverageTaskId = useMemo(() => {
-    if (!scope.isSupervisor || kbScreen?.kind !== 'ictl-task') return null
-    for (const tasks of scope.testableTaskMap.values()) {
-      if (tasks.some(t => t.taskId === kbScreen.taskId)) return kbScreen.taskId
-    }
-    return null
-  }, [scope.isSupervisor, scope.testableTaskMap, kbScreen])
-
-  const coveragePill = !scope.isSupervisor ? undefined
-    : coverageTaskId ? (
-      <PillButton icon={ClipboardCheck} iconSize={18} label="Unit coverage" onClick={() => openTaskCoverage(coverageTaskId)} />
-    ) : kbScreen?.kind === 'ictl' ? (
-      <PillButton icon={ClipboardCheck} iconSize={18} label="Unit coverage" onClick={openUnitCoverage} />
-    ) : undefined
 
   const referenceTaskId = center?.kind === 'drill' && center.selection.kind === 'ictl'
     && getIctlTaskData(center.selection.task.taskId)
@@ -763,8 +733,8 @@ export function TrainingPanel({
     ? (pane.kind === 'week' || pane.kind === 'history' ? null : recordHeaderActions)
     : drill === 'kb' ? (libChrome?.actions ?? kbHeaderActions)
       : undefined
-  const drillRightContent = drill === 'kb' && (libChrome?.rightContent || coveragePill)
-    ? <HeaderPill>{libChrome?.rightContent}{coveragePill}</HeaderPill>
+  const drillRightContent = drill === 'kb' && libChrome?.rightContent
+    ? <HeaderPill>{libChrome.rightContent}</HeaderPill>
     : undefined
   const drillWidth = drill === 'kb' ? 440 : drill === 'center' ? 420 : 380
   const drillMaxHeight = pane?.kind === 'week' ? 60 : 92
@@ -838,6 +808,33 @@ export function TrainingPanel({
     />
   ) : null
 
+  const kbFrameKeys = kbStack.map((s, i) => `${kbScreenKey(s)}#${i}`)
+  const kbActiveKey = kbFrameKeys[kbFrameKeys.length - 1] ?? null
+  const kbScrollRef = useRef<HTMLDivElement>(null)
+  const kbScrollTops = useRef(new Map<string, number>())
+
+  useLayoutEffect(() => {
+    const el = kbScrollRef.current
+    if (!el || !kbActiveKey) return
+    let scroller: HTMLElement | null = el.parentElement
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+    if (!scroller) return
+    const target = scroller
+    const tops = kbScrollTops.current
+    for (const k of [...tops.keys()]) if (!kbFrameKeys.includes(k)) tops.delete(k)
+    const want = tops.get(kbActiveKey) ?? 0
+    let settled = want === 0
+    target.scrollTop = want
+    const timer = settled ? undefined : window.setTimeout(() => { target.scrollTop = want; settled = true }, 280)
+    const onScroll = () => { if (settled) tops.set(kbActiveKey, target.scrollTop) }
+    target.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.clearTimeout(timer)
+      target.removeEventListener('scroll', onScroll)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kbActiveKey])
+
   const drillBody = pane ? (
     <TrainingPaneBody
       pane={pane}
@@ -865,14 +862,22 @@ export function TrainingPanel({
       onSelectDrill={handleSelectDrill}
     />
   ) : drill === 'kb' && kbScreen ? (
-    <LibraryScreenBody
-      key={kbScreenKey(kbScreen)}
-      screen={kbScreen}
-      onOpenScreen={openKbScreen}
-      onBack={libraryBack}
-      tc3Mode={tc3Mode}
-      onHeaderActions={setKbHeaderActions}
-    />
+    <div ref={kbScrollRef}>
+      <LayeredStackBody
+        frames={kbStack.map((s, i) => ({
+          key: kbFrameKeys[i],
+          render: () => (
+            <LibraryScreenBody
+              screen={s}
+              onOpenScreen={openKbScreen}
+              onBack={libraryBack}
+              tc3Mode={tc3Mode}
+              onHeaderActions={i === kbStack.length - 1 ? setKbHeaderActions : undefined}
+            />
+          ),
+        }))}
+      />
+    </div>
   ) : null
 
   const scopeTree = (

@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme$="-dark"], [data-theme$="-dark"] *));
+[data-theme$="-dark"] { color-scheme: dark; }
+[data-theme$="-light"] { color-scheme: light; }
 @media (prefers-color-scheme:light){
     :root([data-theme]) {
       --color-themeredred: rgb(170, 65, 65,1);
@@ -48,20 +51,20 @@
   --color-themeyellow: rgba(255, 194, 34, 1);
   --color-themeyellowlow: rgba(255, 194, 34, 0.7);
   --color-themegreen: rgba(100, 151, 96, 1);
-  --color-themewhite: rgba(38, 43, 48, 1);
-  --color-themewhite2: rgba(46, 50, 55, 1);
-  --color-themewhite3: rgba(55, 57, 60, 1);
-  --color-themegray1: rgba(70, 75, 80, 1);
-  --color-themegray2: rgba(85, 92, 99, 1);
+  --color-themewhite: rgba(18, 20, 23, 1);
+  --color-themewhite2: rgba(24, 27, 31, 1);
+  --color-themewhite3: rgba(34, 36, 39, 1);
+  --color-themegray1: rgba(52, 57, 63, 1);
+  --color-themegray2: rgba(72, 79, 87, 1);
   --color-themeblue1: rgba(129, 161, 181, 1);
   --color-themeblue2: rgba(30, 147, 177, 1);
   --color-themeblue3: rgba(53, 109, 136, 1);
   --color-themepurple: rgba(157, 111, 199, 1);
-  --color-primary: rgba(219, 226, 233, 1);
+  --color-primary: rgba(236, 240, 244, 1);
   --color-secondary: rgba(174, 185, 196, 1);
   --color-tertiary: rgba(151, 165, 179, 1);
   --color-zone-accent: rgba(30, 147, 177, 1);
-  --color-glass-tint: rgba(46, 50, 55, 0.98);
+  --color-glass-tint: rgba(24, 27, 31, 0.98);
 }
 [data-theme="ironclad-dark"] {
   --color-themeredred: rgba(206, 97, 95, 1);
@@ -69,20 +72,20 @@
   --color-themeyellow: rgba(255, 194, 34, 1);
   --color-themeyellowlow: rgba(255, 194, 34, 0.7);
   --color-themegreen: rgba(96, 146, 92, 1);
-  --color-themewhite: rgba(42, 42, 42, 1);
-  --color-themewhite2: rgba(50, 48, 46, 1);
-  --color-themewhite3: rgba(59, 56, 54, 1);
-  --color-themegray1: rgba(79, 73, 70, 1);
-  --color-themegray2: rgba(98, 89, 84, 1);
+  --color-themewhite: rgba(20, 20, 20, 1);
+  --color-themewhite2: rgba(28, 27, 26, 1);
+  --color-themewhite3: rgba(38, 36, 35, 1);
+  --color-themegray1: rgba(61, 57, 54, 1);
+  --color-themegray2: rgba(86, 78, 74, 1);
   --color-themeblue1: rgba(250, 189, 47, 1);
   --color-themeblue2: rgba(254, 128, 25, 1);
   --color-themeblue3: rgba(214, 93, 14, 1);
   --color-themepurple: rgba(211, 134, 155, 1);
-  --color-primary: rgba(235, 219, 178, 1);
+  --color-primary: rgba(245, 236, 215, 1);
   --color-secondary: rgba(213, 196, 161, 1);
   --color-tertiary: rgba(174, 159, 138, 1);
   --color-zone-accent: rgba(254, 128, 25, 1);
-  --color-glass-tint: rgba(50, 48, 46, 0.98);
+  --color-glass-tint: rgba(28, 27, 26, 0.98);
 }
 [data-theme="ironclad-light"] {
   --color-themeredred: rgb(170, 65, 65, 1);
@@ -111,20 +114,20 @@
   --color-themeyellow: rgba(236, 196, 48, 1);
   --color-themeyellowlow: rgba(236, 196, 48, 0.7);
   --color-themegreen: rgba(52, 186, 116, 1);
-  --color-themewhite: rgba(64, 64, 64, 1);
-  --color-themewhite2: rgba(72, 72, 72, 1);
-  --color-themewhite3: rgba(82, 82, 82, 1);
-  --color-themegray1: rgba(102, 102, 102, 1);
-  --color-themegray2: rgba(119, 119, 119, 1);
+  --color-themewhite: rgba(20, 20, 20, 1);
+  --color-themewhite2: rgba(27, 27, 27, 1);
+  --color-themewhite3: rgba(36, 36, 36, 1);
+  --color-themegray1: rgba(57, 57, 57, 1);
+  --color-themegray2: rgba(79, 79, 79, 1);
   --color-themeblue1: rgba(0, 212, 232, 1);
   --color-themeblue2: rgba(0, 164, 190, 1);
   --color-themeblue3: rgba(36, 110, 140, 1);
   --color-themepurple: rgba(129, 107, 248, 1);
-  --color-primary: rgba(240, 243, 253, 1);
+  --color-primary: rgba(247, 249, 254, 1);
   --color-secondary: rgba(221, 226, 242, 1);
   --color-tertiary: rgba(200, 207, 225, 1);
   --color-zone-accent: rgba(0, 212, 232, 1);
-  --color-glass-tint: rgba(72, 72, 72, 0.98);
+  --color-glass-tint: rgba(27, 27, 27, 0.98);
 }
 [data-theme="void-light"] {
   --color-themeredred: rgb(182, 52, 52, 1);
@@ -153,20 +156,20 @@
   --color-themeyellow: rgba(218, 188, 72, 1);
   --color-themeyellowlow: rgba(218, 188, 72, 0.7);
   --color-themegreen: rgba(56, 168, 108, 1);
-  --color-themewhite: rgba(29, 50, 55, 1);
-  --color-themewhite2: rgba(42, 56, 60, 1);
-  --color-themewhite3: rgba(59, 65, 66, 1);
-  --color-themegray1: rgba(74, 85, 88, 1);
-  --color-themegray2: rgba(87, 102, 106, 1);
+  --color-themewhite: rgba(13, 23, 25, 1);
+  --color-themewhite2: rgba(22, 29, 31, 1);
+  --color-themewhite3: rgba(34, 37, 38, 1);
+  --color-themegray1: rgba(52, 59, 61, 1);
+  --color-themegray2: rgba(70, 82, 85, 1);
   --color-themeblue1: rgba(148, 196, 184, 1);
   --color-themeblue2: rgba(96, 156, 142, 1);
   --color-themeblue3: rgba(74, 117, 108, 1);
   --color-themepurple: rgba(120, 148, 164, 1);
-  --color-primary: rgba(217, 227, 231, 1);
+  --color-primary: rgba(235, 240, 243, 1);
   --color-secondary: rgba(170, 187, 192, 1);
   --color-tertiary: rgba(153, 175, 182, 1);
   --color-zone-accent: rgba(96, 148, 136, 1);
-  --color-glass-tint: rgba(42, 56, 60, 0.98);
+  --color-glass-tint: rgba(22, 29, 31, 0.98);
 }
 [data-theme="slipstream-light"] {
   --color-themeredred: rgb(178, 58, 54, 1);
@@ -195,20 +198,20 @@
   --color-themeyellow: rgba(220, 188, 76, 1);
   --color-themeyellowlow: rgba(220, 188, 76, 0.7);
   --color-themegreen: rgba(96, 168, 96, 1);
-  --color-themewhite: rgba(44, 46, 34, 1);
-  --color-themewhite2: rgba(55, 54, 40, 1);
-  --color-themewhite3: rgba(67, 62, 44, 1);
-  --color-themegray1: rgba(85, 80, 60, 1);
-  --color-themegray2: rgba(103, 97, 73, 1);
+  --color-themewhite: rgba(22, 23, 17, 1);
+  --color-themewhite2: rgba(30, 30, 22, 1);
+  --color-themewhite3: rgba(42, 39, 28, 1);
+  --color-themegray1: rgba(65, 61, 46, 1);
+  --color-themegray2: rgba(90, 85, 64, 1);
   --color-themeblue1: rgba(204, 188, 112, 1);
   --color-themeblue2: rgba(164, 148, 76, 1);
   --color-themeblue3: rgba(119, 107, 59, 1);
   --color-themepurple: rgba(190, 125, 85, 1);
-  --color-primary: rgba(222, 227, 219, 1);
+  --color-primary: rgba(238, 240, 236, 1);
   --color-secondary: rgba(178, 186, 173, 1);
   --color-tertiary: rgba(161, 172, 155, 1);
   --color-zone-accent: rgba(164, 148, 76, 1);
-  --color-glass-tint: rgba(55, 54, 40, 0.98);
+  --color-glass-tint: rgba(30, 30, 22, 0.98);
 }
 [data-theme="topo-light"] {
   --color-themeredred: rgb(176, 56, 48, 1);
@@ -237,20 +240,20 @@
   --color-themeyellow: rgba(236, 196, 60, 1);
   --color-themeyellowlow: rgba(236, 196, 60, 0.7);
   --color-themegreen: rgba(96, 160, 110, 1);
-  --color-themewhite: rgba(46, 38, 55, 1);
-  --color-themewhite2: rgba(49, 45, 53, 1);
-  --color-themewhite3: rgba(57, 55, 58, 1);
-  --color-themegray1: rgba(74, 71, 78, 1);
-  --color-themegray2: rgba(91, 87, 97, 1);
+  --color-themewhite: rgba(22, 19, 26, 1);
+  --color-themewhite2: rgba(27, 25, 30, 1);
+  --color-themewhite3: rgba(37, 35, 37, 1);
+  --color-themegray1: rgba(57, 55, 60, 1);
+  --color-themegray2: rgba(79, 75, 84, 1);
   --color-themeblue1: rgba(196, 172, 240, 1);
   --color-themeblue2: rgba(154, 112, 228, 1);
   --color-themeblue3: rgba(115, 84, 175, 1);
   --color-themepurple: rgba(204, 112, 160, 1);
-  --color-primary: rgba(226, 224, 232, 1);
+  --color-primary: rgba(240, 239, 243, 1);
   --color-secondary: rgba(185, 181, 195, 1);
   --color-tertiary: rgba(163, 158, 177, 1);
   --color-zone-accent: rgba(154, 112, 228, 1);
-  --color-glass-tint: rgba(49, 45, 53, 0.98);
+  --color-glass-tint: rgba(27, 25, 30, 0.98);
 }
 [data-theme="violet-light"] {
   --color-themeredred: rgb(176, 56, 64, 1);
@@ -280,29 +283,27 @@
   --color-themeyellow: rgba(255, 194, 34, 1);
   --color-themeyellowlow: rgba(255, 194, 34, 0.7);
   --color-themegreen: rgba(100, 151, 96, 1);
-  --color-themewhite: rgba(38, 43, 48, 1);
-  --color-themewhite2: rgba(46, 50, 55, 1);
-  --color-themewhite3: rgba(55, 57, 60, 1);
-  --color-themegray1: rgba(70, 75, 80, 1);
-  --color-themegray2: rgba(85, 92, 99, 1);
+  --color-themewhite: rgba(18, 20, 23, 1);
+  --color-themewhite2: rgba(24, 27, 31, 1);
+  --color-themewhite3: rgba(34, 36, 39, 1);
+  --color-themegray1: rgba(52, 57, 63, 1);
+  --color-themegray2: rgba(72, 79, 87, 1);
   --color-themeblue1: rgba(129, 161, 181, 1);
   --color-themeblue2: rgba(30, 147, 177, 1);
   --color-themeblue3: rgba(53, 109, 136, 1);
   --color-themepurple: rgba(157, 111, 199, 1);
-  --color-primary: rgba(219, 226, 233, 1);
+  --color-primary: rgba(236, 240, 244, 1);
   --color-secondary: rgba(174, 185, 196, 1);
   --color-tertiary: rgba(151, 165, 179, 1);
   --color-zone-accent: rgba(30, 147, 177, 1);
-  --color-glass-tint: rgba(46, 50, 55, 0.98);
+  --color-glass-tint: rgba(24, 27, 31, 0.98);
 }
 }
 
 .surface-shadow { box-shadow: 0 4px 30px rgba(0, 0, 0, 0.12); }
 
 .rail-shadow { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10); }
-@media (prefers-color-scheme: dark) {
-  .rail-shadow { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
-}
+[data-theme$="-dark"] .rail-shadow { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
 
 @theme {
   --color-themeredred: var(--color-themeredred);

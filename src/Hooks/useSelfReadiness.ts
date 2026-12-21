@@ -8,6 +8,7 @@ import {
   type AlgorithmCompetency,
   type SubjectAreaCompetency,
 } from '../Components/Settings/Supervisor/supervisorHelpers'
+import { skillLevelForRank } from '../Utilities/ictlEvaluation'
 import type { TrainingCompletionUI } from '../lib/trainingService'
 
 export interface SelfReadiness {
@@ -25,6 +26,8 @@ export interface SelfReadiness {
 export function useSelfReadiness(): SelfReadiness {
   const userId = useAuthStore(s => s.user?.id ?? null)
   const exempt = useAuthStore(s => s.isProviderRole)
+  const rank = useAuthStore(s => s.profile.rank)
+  const component = useAuthStore(s => s.profile.component)
   const { completions, algorithmRunCounts } = useTrainingCompletions()
 
   const tests = useMemo(
@@ -49,8 +52,8 @@ export function useSelfReadiness(): SelfReadiness {
   )
 
   const soldierComp = useMemo(
-    () => buildSoldierCompetency(userId ?? '', tests, testableTaskMap, trainedAlgorithmIds),
-    [userId, tests, testableTaskMap, trainedAlgorithmIds],
+    () => buildSoldierCompetency(userId ?? '', tests, testableTaskMap, trainedAlgorithmIds, skillLevelForRank(rank, component)),
+    [userId, tests, testableTaskMap, trainedAlgorithmIds, rank, component],
   )
   const readinessPercent = soldierComp.overallTotal > 0
     ? Math.round((soldierComp.overallPassed / soldierComp.overallTotal) * 100)

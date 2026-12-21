@@ -19,6 +19,7 @@ export const ICTL_STP_COLLISIONS: ReadonlySet<string> = new Set([
   '081-68W-0240',
   '081-68W-0245',
   '081-68W-0246',
+  '081-68W-2001',
 ])
 
 export const ICTL_EVALUABLE_FROM: string | null = '2026-07-31T00:00:00Z'

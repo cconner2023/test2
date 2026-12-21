@@ -3,7 +3,6 @@ import { PANEL_TARGET, type SettingsItem } from './SettingsTypes';
 import { DesktopRail } from '@/Components/primitives/DesktopRail';
 import { useAuth } from '../../Hooks/useAuth';
 import type { MainSettingsPanelProps } from './MainSettingsPanel';
-import { ListGroupLabel } from '@/Components/primitives/Section';
 
 type Option = Extract<SettingsItem, { type: 'option' }>;
 
@@ -43,7 +42,7 @@ export function SettingsRail({
                 active ? 'bg-themeblue3/8 border-l-2 border-l-themeblue3' : 'hover:bg-secondary/5'
             }`}
         >
-            <span className="flex-1 min-w-0 text-[10pt] font-medium truncate text-primary">{label}</span>
+            <span className="flex-1 min-w-0 text-[10pt] font-normal truncate text-primary">{label}</span>
             {trailing}
         </button>
     );
@@ -70,7 +69,7 @@ export function SettingsRail({
                 {topItems.map(renderOption)}
                 {sections.map((section) => (
                     <div key={section.label}>
-                        <ListGroupLabel>{section.label}</ListGroupLabel>
+                        <p className="px-4 pt-5 pb-1 text-[10pt] font-semibold text-primary">{section.label}</p>
                         {section.items.map(renderOption)}
                     </div>
                 ))}

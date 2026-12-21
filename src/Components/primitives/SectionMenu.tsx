@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useRef, useState } from 'react'
-import { MoreHorizontal } from 'lucide-react'
+import { MoreHorizontal, type LucideIcon } from 'lucide-react'
 import { AnchoredMenu } from '@/Components/primitives/AnchoredMenu'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
@@ -11,7 +11,8 @@ export const SectionMenu = forwardRef<HTMLSpanElement, {
   iconSize?: number
   compact?: boolean
   onColor?: boolean
-}>(function SectionMenu({ items, label = 'More actions', iconSize, compact = false, onColor = false }, ref) {
+  icon?: LucideIcon
+}>(function SectionMenu({ items, label = 'More actions', iconSize, compact = false, onColor = false, icon = MoreHorizontal }, ref) {
   const own = useRef<HTMLSpanElement | null>(null)
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
@@ -27,7 +28,7 @@ export const SectionMenu = forwardRef<HTMLSpanElement, {
 
   const only = live.length === 1 ? live[0] : null
   const single = only && !only.submenu && !only.search ? only : null
-  const Glyph = (single ? single.icon : MoreHorizontal) ?? MoreHorizontal
+  const Glyph = (single ? single.icon : icon) ?? icon
   const tone = onColor
     ? 'text-white/70 hover:text-white hover:bg-white/15'
     : single?.destructive

@@ -1,7 +1,8 @@
 ﻿import type { ClinicMedic } from '../../../Types/SupervisorTestTypes'
 import type { TaskRow } from '@/lib/stpTasks'
 import { getTaskData, isTaskTestable } from '../../../Data/TrainingData'
-import { ictlAreas, isIctlTaskTestable, ICTL_LEVEL_NAME } from '../../../Utilities/ictlEvaluation'
+import { ictlAreas, isIctlTaskTestable, skillLevelForRank, ICTL_LEVEL_NAME } from '../../../Utilities/ictlEvaluation'
+import { ictlTaskSkillLevel } from '../../../Data/ICTL'
 import { ictlAdtmcAlgorithms, ictlAdtmcCategories, hasAdtmcCriteria } from '../../../Utilities/ictlAdtmc'
 import type { TrainingCompletionUI } from '../../../lib/trainingService'
 import {
@@ -543,6 +544,7 @@ export function buildSoldierCompetency(
   soldierTests: TrainingCompletionUI[],
   testableTaskMap: Map<string, FlatTask[]>,
   trainedAlgorithmIds: Set<string> = new Set(),
+  skillLevel = 1,
 ): SoldierCompetency {
   const latestByTask = getLatestTestByTask(soldierTests)
   const areas: SubjectAreaCompetency[] = []
@@ -550,7 +552,8 @@ export function buildSoldierCompetency(
   let overallTested = 0
   let overallTotal = 0
 
-  for (const [areaName, tasks] of testableTaskMap) {
+  for (const [areaName, areaTasks] of testableTaskMap) {
+    const tasks = areaTasks.filter(t => ictlTaskSkillLevel(t.taskId) <= skillLevel)
     if (tasks.length === 0) continue
 
     let areaTested = 0
@@ -620,7 +623,7 @@ export function buildCompetencyMatrix(
             .map(a => a.id),
         )
       : new Set<string>()
-    const comp = buildSoldierCompetency(m.id, own, testableTaskMap, trained)
+    const comp = buildSoldierCompetency(m.id, own, testableTaskMap, trained, skillLevelForRank(m.rank))
     return isTrainingExempt(m) ? { ...comp, exempt: true } : comp
   })
 }
@@ -641,11 +644,14 @@ export function buildIctlCategoryRows(
   for (const [areaName, tasks] of testableTaskMap) {
     if (tasks.length === 0) continue
     let passed = 0
+    let total = 0
     for (const sc of rated) {
       const area = sc.areas.find(a => a.areaName === areaName)
-      if (area) passed += area.passed
+      if (!area) continue
+      passed += area.passed
+      total += area.total
     }
-    const total = rated.length * tasks.length
+    if (total === 0) continue
     rows.push({
       areaName,
       passed,
@@ -694,19 +700,16 @@ export function computeTeamMetrics(
 
     const deficientSoldierIds: string[] = []
     let totalPassed = 0
-    const totalPossible = rated.length * tasks.length
+    let totalPossible = 0
 
     for (const sc of ratedMatrix) {
       const area = sc.areas.find(a => a.areaName === areaName)
-      if (area) {
-        totalPassed += area.passed
-        if (area.passed < area.total) {
-          deficientSoldierIds.push(sc.soldierId)
-        }
-      } else {
-        deficientSoldierIds.push(sc.soldierId)
-      }
+      if (!area) continue
+      totalPassed += area.passed
+      totalPossible += area.total
+      if (area.passed < area.total) deficientSoldierIds.push(sc.soldierId)
     }
+    if (totalPossible === 0) continue
 
     subjectAreaGaps.push({
       areaName,

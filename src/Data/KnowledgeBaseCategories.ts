@@ -30,7 +30,7 @@ export const kbCategories: KBCategory[] = [
     },
     {
         id: 'ictl',
-        label: '68W SL1 ICTL',
+        label: '68W ICTL',
         description: 'Individual Critical Task List',
         icon: BookOpen,
         group: 'training',
