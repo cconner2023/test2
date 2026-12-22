@@ -5,7 +5,6 @@ export const PANEL = {
     BACK_TO_MAIN: -2,
     TOGGLE_THEME: 0,
     RELEASE_NOTES: 4,
-    AVATAR_PICKER: 5,
     USER_PROFILE: 6,
     ADMIN: 8,
     SUPERVISOR: 9,
@@ -31,7 +30,6 @@ export type PanelId = (typeof PANEL)[keyof typeof PANEL];
 
 export const PANEL_TARGET: Partial<Record<PanelId, string>> = {
     [PANEL.RELEASE_NOTES]: 'release-notes',
-    [PANEL.AVATAR_PICKER]: 'avatar-picker',
     [PANEL.USER_PROFILE]: 'user-profile',
     [PANEL.ADMIN]: 'admin',
     [PANEL.PIN_SETUP]: 'pin-setup',

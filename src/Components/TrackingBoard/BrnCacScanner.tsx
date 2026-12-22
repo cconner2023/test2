@@ -1,47 +1,27 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Image as ImageIcon, SwitchCamera, ScanLine, Flashlight } from 'lucide-react'
+import { BarcodeFormat } from '@zxing/library'
+import { Image as ImageIcon, ScanLine } from 'lucide-react'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { ListItemRow } from '@/Components/primitives/ListItemRow'
 import { ScanFrame, ScanSweepLine, ScanStatusPill } from '@/Components/primitives/ScanFrame'
-import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
-import type { StackNav, StackScreen } from '@/Components/stackNav'
-import { useCacScan, CAC_FORMATS, type CacCoach } from '@/Hooks/useCacScan'
+import type { StackScreen } from '@/Components/stackNav'
+import { useBarcodeScanner } from '@/Hooks/useBarcodeScanner'
 import { decodeImageBarcodeAs } from '@/Utilities/barcodeImageDecode'
-import { nativeDetector, detectTexts } from '@/Utilities/nativeBarcode'
 import { cacGuide, readCacBrn, type CacRead } from '@/Utilities/cacBarcode'
 
-async function readPhoto(file: File): Promise<CacRead> {
-  const native = await nativeDetector(['pdf417', 'code_39'])
-  if (native) {
-    let other: CacRead | null = null
-    try {
-      for (const text of await detectTexts(native, file)) {
-        const read = readCacBrn(text)
-        if (read.kind === 'brn') return read
-        other ??= read
-      }
-    } catch {}
-    if (other) return other
-  }
-  return readCacBrn((await decodeImageBarcodeAs(file, CAC_FORMATS)).text)
-}
+const CAC_FORMATS = [BarcodeFormat.PDF_417, BarcodeFormat.CODE_39]
+const ASPECT = 16 / 9
+const GUIDE = cacGuide(ASPECT)
 
+const AIM_HINT = 'Align front CAC barcode to key area'
+const LINEAR_HINT = 'That is the strip barcode — turn the card over'
+const UNKNOWN_HINT = 'Read a barcode, but it is not a CAC'
 const PHOTO_HINT = 'No barcode found in that photo. Fill the frame with the card and hold steady.'
 
-const COACH: Record<CacCoach, string> = {
-  starting: 'Starting camera…',
-  aim: 'Align front CAC barcode to key area',
-  blurry: 'Too blurry — change the distance or add light',
-  looking: 'Hold steady…',
-  linear: 'That is the strip barcode — turn the card over',
-  unknown: 'Read a barcode, but it is not a CAC',
-  lowres: 'This camera is too low-resolution for a CAC',
-  stalled: 'No luck — try another camera or a photo',
-}
-
 const pct = (n: number) => `${n * 100}%`
+
+const hintFor = (read: CacRead) => (read.kind === 'linear' ? LINEAR_HINT : UNKNOWN_HINT)
 
 type ScanMode = 'live' | 'picking' | 'decoding'
 
@@ -51,12 +31,12 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
   onBrn: (brn: string, dodid: string) => void
 }) {
   const [mode, setMode] = useState<ScanMode>('live')
-  const [sub, setSub] = useState<string | null>(null)
-  const [photoHint, setPhotoHint] = useState('')
+  const [hint, setHint] = useState('')
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (!isOpen) { setMode('live'); setSub(null); setPhotoHint('') }
+    if (!isOpen) { setMode('live'); setHint('') }
   }, [isOpen])
 
   useEffect(() => {
@@ -77,76 +57,74 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
     onClose()
   }, [onBrn, onClose])
 
-  const onRead = useCallback((read: CacRead): boolean => {
-    if (read.kind !== 'brn') return false
-    accept(read.brn, read.dodid)
-    return true
-  }, [accept])
+  const { isScanning, error, startScanning, stopScanning } = useBarcodeScanner({
+    formats: CAC_FORMATS,
+    tryHarder: true,
+    resolution: { width: 1920, height: 1080 },
+    onFrame: (text) => {
+      const read = readCacBrn(text)
+      if (read.kind === 'brn') { accept(read.brn, read.dodid); return false }
+      setHint(hintFor(read))
+      return true
+    },
+  })
 
-  const {
-    videoRef, aspect, frameWidth, coach, error, cameras, deviceId, selectCamera,
-    torchable, torchOn, toggleTorch,
-  } = useCacScan({ active: isOpen && mode !== 'decoding' && !sub, onRead })
+  const live = isOpen && mode === 'live'
+  const liveRef = useRef(live)
+  liveRef.current = live
+
+  const attachVideo = useCallback((node: HTMLVideoElement | null) => {
+    videoRef.current = node
+    if (node && liveRef.current) startScanning(node)
+  }, [startScanning])
+
+  useEffect(() => {
+    if (!live) return
+    if (videoRef.current) startScanning(videoRef.current)
+    return () => stopScanning()
+  }, [live, startScanning, stopScanning])
 
   const onPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) { setMode('live'); return }
     setMode('decoding')
-    setPhotoHint('')
+    setHint('')
     try {
-      const read = await readPhoto(file)
+      const read = readCacBrn((await decodeImageBarcodeAs(file, CAC_FORMATS)).text)
       if (read.kind === 'brn') { accept(read.brn, read.dodid); return }
-      setPhotoHint(read.kind === 'linear' ? COACH.linear : COACH.unknown)
+      setHint(hintFor(read))
     } catch {
-      setPhotoHint(PHOTO_HINT)
+      setHint(PHOTO_HINT)
     }
     setMode('live')
   }
 
-  const drill = (nav: StackNav, key: string) => { setSub(key); nav.push(key) }
-  const surface = (nav: StackNav) => { setSub(null); nav.pop() }
-
-  const { card, code } = cacGuide(aspect)
-  const status = coach === 'lowres' && frameWidth
-    ? `This camera is ${frameWidth}px wide — too low to read a CAC`
-    : COACH[coach]
-
-  const scanFooter = (_: unknown, nav: StackNav) => (
-    <FooterPill>
-      <ActionButton
-        icon={ImageIcon}
-        label="Take a photo"
-        onClick={() => { setMode('picking'); fileRef.current?.click() }}
-      />
-      {torchable && (
-        <ActionButton
-          icon={Flashlight}
-          label="Light"
-          variant={torchOn ? 'success' : 'default'}
-          onClick={() => { void toggleTorch() }}
-        />
-      )}
-      {cameras.length > 1 && (
-        <ActionButton icon={SwitchCamera} label="Camera" onClick={() => drill(nav, 'camera')} />
-      )}
-    </FooterPill>
-  )
+  const { card, code } = GUIDE
+  const starting = mode !== 'live' || (!isScanning && !error)
 
   const screens: Record<string, StackScreen> = {
     scan: {
       title: 'Scan a CAC',
-      footer: scanFooter,
+      footer: (
+        <FooterPill>
+          <ActionButton
+            icon={ImageIcon}
+            label="Take a photo"
+            onClick={() => { setMode('picking'); fileRef.current?.click() }}
+          />
+        </FooterPill>
+      ),
       render: () => (
         <div className="py-3 space-y-2">
-          {(error || photoHint) && <p className="text-[10pt] text-secondary">{error || photoHint}</p>}
+          {error && <p className="text-[10pt] text-secondary">{error}</p>}
           <div
             className="relative w-full rounded-lg overflow-hidden bg-black"
-            style={{ aspectRatio: `${aspect}` }}
+            style={{ aspectRatio: `${ASPECT}` }}
           >
-            <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover" playsInline muted />
+            <video ref={attachVideo} className="absolute inset-0 w-full h-full object-cover" playsInline muted />
 
-            {mode !== 'decoding' && !error && (
+            {!error && (
               <>
                 <ScanFrame
                   tone="neutral"
@@ -167,7 +145,7 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
               </>
             )}
 
-            {(mode === 'decoding' || coach === 'starting') && !error && (
+            {starting && !error && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                 <p className="text-[10pt] text-white/80">
                   {mode === 'decoding' ? 'Reading photo…' : 'Starting camera…'}
@@ -175,32 +153,11 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
               </div>
             )}
 
-            {mode !== 'decoding' && !error && coach !== 'starting' && (
-              <ScanStatusPill at="top">{status}</ScanStatusPill>
+            {!starting && !error && (
+              <ScanStatusPill at="top">{hint || AIM_HINT}</ScanStatusPill>
             )}
           </div>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
-        </div>
-      ),
-    },
-
-    camera: {
-      title: 'Choose a camera',
-      onBack: surface,
-      render: () => (
-        <div className="py-1">
-          {cameras.map(cam => (
-            <ListItemRow
-              key={cam.deviceId}
-              className="px-2 py-3 rounded-lg active:bg-tertiary/5"
-              center={<span className="text-sm text-primary truncate">{cam.label}</span>}
-              right={cam.deviceId === deviceId ? <SelectedCheck /> : undefined}
-              onClick={() => selectCamera(cam.deviceId)}
-            />
-          ))}
-          <p className="px-2 py-3 text-[10pt] text-tertiary">
-            A CAC barcode needs at least 1280px of width. An external webcam usually beats a built-in one.
-          </p>
         </div>
       ),
     },

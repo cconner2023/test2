@@ -1,6 +1,7 @@
 import { useTheme, type ThemeName, type ThemeMode } from '../../Utilities/ThemeContext';
 import { useUserProfile } from '../../Hooks/useUserProfile';
-import { ActionPill } from '@/Components/primitives/ActionPill'
+import { SectionCard } from '@/Components/primitives/Section'
+import { SettingsToggleRow } from './SettingsToggleRow'
 import { SelectedCheck } from '@/Components/primitives/SelectedCheck'
 import { SettingsPage } from './SettingsPage'
 
@@ -58,100 +59,57 @@ const THEME_DEFS: {
 export function ThemePickerPanel() {
     const { theme: themeMode, themeName, setTheme, setThemeName } = useTheme();
     const { syncProfileField } = useUserProfile();
+    const isDark = themeMode === 'dark';
+
+    const apply = (name: ThemeName, mode: ThemeMode) => {
+        setThemeName(name);
+        setTheme(mode);
+        syncProfileField({ theme: `${name}-${mode}` });
+    };
 
     return (
         <SettingsPage className="h-full" split={false}>
-        <div className="grid gap-3 @2xl/page:grid-cols-2 @5xl/page:grid-cols-3">
-            {THEME_DEFS.map((def) => {
-                const isSelected = themeName === def.name;
-                const pal = themeMode === 'dark' ? def.dark : def.light;
-
-                const selectTheme = () => { setThemeName(def.name); syncProfileField({ theme: `${def.name}-${themeMode}` }); };
-                return (
-                    <div
-                        key={def.name}
-                        role="button"
-                        tabIndex={0}
-                        onClick={selectTheme}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTheme(); } }}
-                        className={`w-full rounded-2xl border transition-all active:scale-[0.98] overflow-hidden text-left cursor-pointer ${
-                            isSelected
-                                ? 'border-themeblue2/60 shadow-sm'
-                                : 'border-themeblue3/10 hover:border-themeblue3/20'
-                        }`}
-                    >
-                        <div
-                            className="w-full h-16 relative overflow-hidden"
-                            style={{ backgroundColor: pal.bg }}
+            <SectionCard>
+                <SettingsToggleRow
+                    label="Dark Mode"
+                    subtitle="Applies to every theme"
+                    checked={isDark}
+                    onChange={() => apply(themeName, isDark ? 'light' : 'dark')}
+                />
+            </SectionCard>
+            <div className="grid gap-3 @2xl/page:grid-cols-2 @5xl/page:grid-cols-3">
+                {THEME_DEFS.map((def) => {
+                    const isSelected = themeName === def.name;
+                    const pal = isDark ? def.dark : def.light;
+                    return (
+                        <button
+                            key={def.name}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => apply(def.name, themeMode)}
+                            className={`w-full rounded-2xl border overflow-hidden text-left transition-all active:scale-[0.98] ${
+                                isSelected ? 'border-themeblue2/60 shadow-sm' : 'border-themeblue3/10 hover:border-themeblue3/20'
+                            }`}
                         >
-                            <div
-                                className="absolute top-3 left-3 right-3 h-8 rounded-lg"
-                                style={{ backgroundColor: pal.surface }}
-                            />
-                            <div
-                                className="absolute top-5 left-5 h-3 w-12 rounded-full"
-                                style={{ backgroundColor: pal.accent, opacity: 0.9 }}
-                            />
-                            <div className="absolute top-5 left-20 space-y-1.5">
-                                <div className="h-2 w-16 rounded-full" style={{ backgroundColor: pal.text, opacity: 0.8 }} />
-                                <div className="h-1.5 w-10 rounded-full" style={{ backgroundColor: pal.text, opacity: 0.4 }} />
+                            <div className="w-full h-16 relative overflow-hidden" style={{ backgroundColor: pal.bg }}>
+                                <div className="absolute top-3 left-3 right-3 h-8 rounded-lg" style={{ backgroundColor: pal.surface }} />
+                                <div className="absolute top-5 left-5 h-3 w-12 rounded-full" style={{ backgroundColor: pal.accent, opacity: 0.9 }} />
+                                <div className="absolute top-5 left-20 space-y-1.5">
+                                    <div className="h-2 w-16 rounded-full" style={{ backgroundColor: pal.text, opacity: 0.8 }} />
+                                    <div className="h-1.5 w-10 rounded-full" style={{ backgroundColor: pal.text, opacity: 0.4 }} />
+                                </div>
                             </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 px-4 py-3 bg-themewhite2">
-                            <div className="flex-1 min-w-0">
-                                <p className="text-sm font-semibold text-primary">{def.label}</p>
-                                <p className="text-[9pt] text-tertiary mt-0.5">{def.tagline}</p>
+                            <div className="flex items-center gap-3 px-4 py-3 bg-themewhite2">
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-semibold text-primary">{def.label}</p>
+                                    <p className="text-[9pt] text-tertiary mt-0.5">{def.tagline}</p>
+                                </div>
+                                {isSelected && <SelectedCheck />}
                             </div>
-                            <ActionPill>
-                                {(['light', 'dark'] as ThemeMode[]).map((mode) => {
-                                    const isActiveMode = isSelected && themeMode === mode;
-                                    return (
-                                        <button
-                                            key={mode}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setThemeName(def.name);
-                                                setTheme(mode);
-                                                syncProfileField({ theme: `${def.name}-${mode}` });
-                                            }}
-                                            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                                                isActiveMode
-                                                    ? 'bg-themeblue2 text-white'
-                                                : 'bg-themeblue2/8 text-primary'
-                                            }`}
-                                        >
-                                            {mode === 'light' ? (
-                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <circle cx="12" cy="12" r="4" />
-                                                    <line x1="12" y1="2" x2="12" y2="4" />
-                                                    <line x1="12" y1="20" x2="12" y2="22" />
-                                                    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                                                    <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                                                    <line x1="2" y1="12" x2="4" y2="12" />
-                                                    <line x1="20" y1="12" x2="22" y2="12" />
-                                                    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                                                    <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-                                                </svg>
-                                            ) : (
-                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                                                </svg>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </ActionPill>
-                            {isSelected ? (
-                                <SelectedCheck />
-                            ) : (
-                                <div className="w-3.5 h-3.5 shrink-0" />
-                            )}
-                        </div>
-                    </div>
-                );
-            })}
-        </div>
+                        </button>
+                    );
+                })}
+            </div>
         </SettingsPage>
     );
 }

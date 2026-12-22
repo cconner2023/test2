@@ -52,8 +52,6 @@ export function readCacBrn(text: string): CacRead {
 export const CAC_ASPECT = 85.6 / 54
 
 const CODE_WINDOW = { x0: 0.50, x1: 0.97, y0: 0.72, y1: 0.94 }
-const ROI_PAD_X = 0.12
-const ROI_PAD_Y = 0.10
 const CARD_FILL_H = 0.96
 const CARD_FILL_W = 0.94
 
@@ -62,7 +60,6 @@ export interface FracRect { x: number; y: number; w: number; h: number }
 export interface CacGuide {
   card: FracRect
   code: FracRect
-  roi: FracRect
 }
 
 export function cacGuide(frameAspect: number): CacGuide {
@@ -85,28 +82,5 @@ export function cacGuide(frameAspect: number): CacGuide {
     w: card.w * (CODE_WINDOW.x1 - CODE_WINDOW.x0),
     h: card.h * (CODE_WINDOW.y1 - CODE_WINDOW.y0),
   }
-  const padX = card.w * ROI_PAD_X
-  const padY = card.h * ROI_PAD_Y
-  const x0 = Math.max(0, code.x - padX)
-  const y0 = Math.max(0, code.y - padY)
-  const roi: FracRect = {
-    x: x0,
-    y: y0,
-    w: Math.min(1, code.x + code.w + padX) - x0,
-    h: Math.min(1, code.y + code.h + padY) - y0,
-  }
-  return { card, code, roi }
+  return { card, code }
 }
-
-export function rectToPixels(r: FracRect, w: number, h: number) {
-  const x = Math.min(Math.max(0, Math.round(r.x * w)), Math.max(0, w - 1))
-  const y = Math.min(Math.max(0, Math.round(r.y * h)), Math.max(0, h - 1))
-  return {
-    x,
-    y,
-    w: Math.max(1, Math.min(w - x, Math.round(r.w * w))),
-    h: Math.max(1, Math.min(h - y, Math.round(r.h * h))),
-  }
-}
-
-export const CAC_MIN_FRAME_WIDTH = 1280

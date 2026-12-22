@@ -33,7 +33,7 @@ import { MainSettingsPanel } from './MainSettingsPanel';
 import { SettingsRail } from './SettingsRail';
 import { AvatarPickerPanel } from './AvatarPickerPanel';
 import { PanelFade } from '@/Components/primitives/PanelFade';
-import { PaneCard, PaneSlot } from '@/Components/primitives/PaneCard';
+import { PaneCard, PaneSlot, PaneSurface } from '@/Components/primitives/PaneCard';
 import type { CardMorphHost } from '@/Components/primitives/OverlayStack';
 import { useHeldWhileOpen } from '../../Hooks/useHeldWhileOpen';
 import { useScopedSupervisingClinic } from '../../Hooks/useScopedSupervisingClinic';
@@ -50,7 +50,7 @@ import { clusterLabel, useClusterDirectoryVersion } from '../../Utilities/cluste
 
 const WIDE_PANELS = new Set<string>([
     'clinic', 'pin-setup', 'storage',
-    'overview-widgets', 'theme-picker', 'avatar-picker', 'release-notes', 'note-content',
+    'overview-widgets', 'theme-picker', 'release-notes', 'note-content',
 ]);
 
 interface SettingsDrawerProps {
@@ -85,7 +85,7 @@ export const Settings = ({
     const { setAvatar, setCustomImage } = useAvatar();
     const { themeName } = useTheme();
     const isMobile = useIsMobile();
-    const [activePanel, setActivePanel] = useState<'main' | 'release-notes' | 'avatar-picker' | 'user-profile' | 'pin-setup' | 'notification-settings' | 'feedback' | 'note-content' | 'privacy-policy' | 'clinic' | 'lora' | 'plan-settings' | 'text-templates' | 'provider-templates' | 'overview-widgets' | 'theme-picker' | 'storage' | 'feature-votes'>('main');
+    const [activePanel, setActivePanel] = useState<'main' | 'release-notes' | 'user-profile' | 'pin-setup' | 'notification-settings' | 'feedback' | 'note-content' | 'privacy-policy' | 'clinic' | 'lora' | 'plan-settings' | 'text-templates' | 'provider-templates' | 'overview-widgets' | 'theme-picker' | 'storage' | 'feature-votes'>('main');
     const [detailView, setDetailView] = useState<DetailView>({ kind: 'none' });
     const detailOpen = detailView.kind !== 'none';
     const shownDetail = useHeldWhileOpen(detailOpen, detailView);
@@ -120,6 +120,7 @@ export const Settings = ({
     const hasUnvotedCycle = useFeatureVotesStore(selectHasUnvotedActiveCycle);
     const [clinicAddingMember, setClinicAddingMember] = useState(false);
     const [railQuery, setRailQuery] = useState('');
+    const [avatarOpen, setAvatarOpen] = useState(false);
 
     const isSupabaseConnected = isVisible && channelSubscribed;
 
@@ -315,7 +316,6 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                 };
             case 'release-notes':       return { title: 'Release Notes', ...backTo() };
             case 'feature-votes':       return { title: 'Feature Votes', ...backTo() };
-            case 'avatar-picker':       return { title: 'Choose Avatar', ...backTo() };
             case 'user-profile':        return { title: 'Profile', ...backTo() };
             case 'lora':                return { title: 'WhisperNet', ...backTo() };
             case 'pin-setup':           return { title: 'Security', ...backTo() };
@@ -419,7 +419,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             useAuthStore.setState({ isGuest: false });
                             handleClose();
                         } else {
-                            handleItemClick(PANEL.AVATAR_PICKER, handleClose);
+                            setAvatarOpen(true);
                         }
                     },
                     onProfileClick: () => {
@@ -439,7 +439,7 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                             ),
                             'user-profile': (
                                 <ProfilePage
-                                    onAvatarClick={() => handleItemClick(PANEL.AVATAR_PICKER, handleClose)}
+                                    onAvatarClick={() => setAvatarOpen(true)}
                                     onSignOut={async () => { await clearServiceWorkerCaches(); await signOut(); handleClose(); }}
                                     onDeleteAccount={async () => {
                                         const result = await deleteOwnAccount();
@@ -448,28 +448,6 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                                         await signOut();
                                         handleClose();
                                         return { success: true };
-                                    }}
-                                />
-                            ),
-                            'avatar-picker': (
-                                <AvatarPickerPanel
-                                    onSelect={(id) => {
-                                        if (id === 'custom') {
-                                            setAvatar('custom');
-                                        } else {
-                                            setAvatar(id);
-                                        }
-                                        setNavDirection('back');
-                                        setActivePanel('main');
-                                    }}
-                                    onUpload={async (file) => {
-                                        try {
-                                            const dataUrl = await resizeImage(file);
-                                            setCustomImage(dataUrl);
-                                            setNavDirection('back');
-                                            setActivePanel('main');
-                                        } catch {
-                                        }
                                     }}
                                 />
                             ),
@@ -589,6 +567,26 @@ const handleItemClick = useCallback((id: PanelId, closeDrawer: () => void) => {
                         )}
                     </div>
                     {isMobile && <HeaderSlotFab store={contentHeaderSlot} />}
+                    <PaneSurface
+                        isOpen={avatarOpen}
+                        onClose={() => setAvatarOpen(false)}
+                        title="Choose Avatar"
+                        width={360}
+                    >
+                        <AvatarPickerPanel
+                            onSelect={(id) => {
+                                setAvatar(id);
+                                setAvatarOpen(false);
+                            }}
+                            onUpload={async (file) => {
+                                try {
+                                    setCustomImage(await resizeImage(file));
+                                    setAvatarOpen(false);
+                                } catch {
+                                }
+                            }}
+                        />
+                    </PaneSurface>
                 </>);
             }}
         </BaseDrawer>
