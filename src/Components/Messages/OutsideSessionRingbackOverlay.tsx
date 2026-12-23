@@ -72,6 +72,7 @@ export function OutsideSessionRingbackOverlay({ req, onClose }: Props) {
             if (st === 'connected') onConnected()
             else if (st === 'failed' || st === 'disconnected' || st === 'closed') {
               if (stateRef.current === 'live') end('Call ended', false)
+              else if (st === 'failed') end('Connection failed', true)
             }
           },
         })
@@ -95,7 +96,8 @@ export function OutsideSessionRingbackOverlay({ req, onClose }: Props) {
       if (sig.callId !== callIdRef.current) return
       if (sig.kind === 'answer') {
         const peer = peerRef.current
-        if (peer) peer.acceptAnswer(sig.sdp).then(() => setState('connecting')).catch(() => end('Failed to connect', false))
+        if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null }
+        if (peer) peer.acceptAnswer(sig.sdp).then(() => setState((cur) => (cur === 'ringing' ? 'connecting' : cur))).catch(() => end('Failed to connect', false))
       } else if (sig.kind === 'decline') {
         end('Declined', false)
       } else if (sig.kind === 'hangup') {

@@ -8,7 +8,9 @@ describe('attachment padding', () => {
       const src = len > 65_536 ? new Uint8Array(len).map((_, i) => bytes[i % bytes.length]) : bytes
       const padded = padAttachment(src)
       expect(padded.byteLength).toBe(paddedLength(src.byteLength + 4))
-      expect(unpadAttachment(padded)).toEqual(src)
+      const out = unpadAttachment(padded)
+      expect(out.byteLength).toBe(src.byteLength)
+      expect(out.findIndex((b, i) => b !== src[i])).toBe(-1)
     }
   })
 

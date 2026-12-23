@@ -135,7 +135,7 @@ export const UserGuide: GuideChapter[] = [
             {
                 id: 'accounts-roles',
                 title: 'Your account',
-                summary: 'cluster, roles, guest, profile, password, email, sign out, leave cluster, delete account',
+                summary: 'cluster, roles, guest, profile, password, email, sign out, leave cluster, delete account, inactive account, account expiration',
                 blocks: [
                     { kind: 'p', text: 'Your account belongs to a cluster: the team that shares your schedule, tracking board, and property book. Nearby clusters are associated automatically based on your location, so you can reach out for help if you\'re alone and afraid.' },
                     { kind: 'list', items: [
@@ -170,6 +170,20 @@ export const UserGuide: GuideChapter[] = [
                                 'Leave Cluster: you lose access to that cluster until a supervisor adds you to another.',
                                 'Delete Account: purges all your data. It is permanent and cannot be recovered.',
                             ] },
+                        ],
+                    },
+                    {
+                        id: 'account-expiration',
+                        title: 'Account expiration',
+                        blocks: [
+                            { kind: 'p', text: 'An account with no activity for 5 months is deleted automatically. It is permanent and cannot be recovered.' },
+                            { kind: 'list', items: [
+                                'To keep your account, sign in and open the app online at least once every 5 months.',
+                                'Offline use does not count until you reconnect.',
+                                ['Keep Activity Tracking on in Settings ', { btn: 'chevron-right' }, ' Security. If it is off, only sign-ins and session renewals count.'],
+                                'Account deleted? Tap Request Account on the login screen, or ask a supervisor to add you.',
+                            ] },
+                            { kind: 'note', text: 'You do not get a warning before the deletion.' },
                         ],
                     },
                 ],

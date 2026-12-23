@@ -30,12 +30,34 @@ export interface WebRTCService {
 export function createWebRTCService(): WebRTCService {
   let pc: RTCPeerConnection | null = null
   let localStream: MediaStream | null = null
+  let closed = false
+  let pendingCandidates: RTCIceCandidateInit[] = []
+
+  const applyCandidate = async (target: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
+    try {
+      await target.addIceCandidate(new RTCIceCandidate(candidate))
+    } catch (err) {
+      logger.warn('Failed to add ICE candidate:', err)
+    }
+  }
+
+  const applyRemoteDescription = async (target: RTCPeerConnection, sdp: RTCSessionDescriptionInit) => {
+    await target.setRemoteDescription(new RTCSessionDescription(sdp))
+    const queued = pendingCandidates
+    pendingCandidates = []
+    await Promise.all(queued.map((candidate) => applyCandidate(target, candidate)))
+  }
 
   const init: WebRTCService['init'] = async (callbacks, options) => {
-    localStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: true,
       video: options?.video ?? false,
     })
+    if (closed) {
+      for (const track of stream.getTracks()) track.stop()
+      throw new Error('Call ended before media was ready')
+    }
+    localStream = stream
     pc = new RTCPeerConnection(RTC_CONFIG)
 
     for (const track of localStream.getTracks()) {
@@ -72,7 +94,7 @@ export function createWebRTCService(): WebRTCService {
 
   const handleOffer: WebRTCService['handleOffer'] = async (sdp) => {
     if (!pc) throw new Error('PeerConnection not initialized')
-    await pc.setRemoteDescription(new RTCSessionDescription(sdp))
+    await applyRemoteDescription(pc, sdp)
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
     return answer
@@ -80,16 +102,16 @@ export function createWebRTCService(): WebRTCService {
 
   const handleAnswer: WebRTCService['handleAnswer'] = async (sdp) => {
     if (!pc) throw new Error('PeerConnection not initialized')
-    await pc.setRemoteDescription(new RTCSessionDescription(sdp))
+    await applyRemoteDescription(pc, sdp)
   }
 
   const addIceCandidate: WebRTCService['addIceCandidate'] = async (candidate) => {
-    if (!pc) return
-    try {
-      await pc.addIceCandidate(new RTCIceCandidate(candidate))
-    } catch (err) {
-      logger.warn('Failed to add ICE candidate:', err)
+    if (closed) return
+    if (!pc || !pc.remoteDescription) {
+      pendingCandidates.push(candidate)
+      return
     }
+    await applyCandidate(pc, candidate)
   }
 
   const setMuted: WebRTCService['setMuted'] = (muted) => {
@@ -119,6 +141,8 @@ export function createWebRTCService(): WebRTCService {
   }
 
   const cleanup: WebRTCService['cleanup'] = () => {
+    closed = true
+    pendingCandidates = []
     if (localStream) {
       for (const track of localStream.getTracks()) {
         track.stop()

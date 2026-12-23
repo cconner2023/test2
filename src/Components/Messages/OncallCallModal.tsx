@@ -101,14 +101,16 @@ export function OncallCallModal() {
           if (st === 'connected') onConnected(callId, name)
           else if (st === 'failed' || st === 'disconnected' || st === 'closed') {
             if (stateRef.current.kind === 'connected') { void markOncallEnded(callId); reset() }
+            else if (st === 'failed') reset()
           }
         },
       })
       const answerSdp = await peer.createAnswer(offer)
+      if (peerRef.current !== peer) return
       const { won } = await acceptOncall(callId, answerSdp)
-      if (!won) { reset(); return }
+      if (!won && peerRef.current === peer) reset()
     } catch {
-      reset()
+      if (peerRef.current === peer) reset()
     }
   }, [stopRing, onConnected, reset])
 
@@ -118,7 +120,7 @@ export function OncallCallModal() {
 
   const hangUp = useCallback(() => {
     const cur = stateRef.current
-    if (cur.kind === 'connected' || cur.kind === 'connecting') void markOncallEnded(cur.callId)
+    if (cur.kind === 'connected') void markOncallEnded(cur.callId)
     reset()
   }, [reset])
 

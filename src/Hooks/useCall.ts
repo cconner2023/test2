@@ -13,6 +13,9 @@ import { createLogger } from '../Utilities/Logger'
 
 const logger = createLogger('UseCall')
 
+const DISCONNECT_GRACE_MS = 10_000
+const MAX_EARLY_ICE_CALLS = 4
+
 export interface CallActions {
   startCall: (peer: CallPeer) => void
   startVideoCall: (peer: CallPeer) => void
@@ -40,6 +43,8 @@ export function useCall(): CallActions {
   const pendingOfferRef = useRef<IncomingCallSignal | null>(null)
   const activeCallIdRef = useRef<string | null>(null)
   const peerIdRef = useRef<string | null>(null)
+  const disconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const earlyIceRef = useRef(new Map<string, RTCIceCandidateInit[]>())
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
@@ -78,6 +83,11 @@ export function useCall(): CallActions {
       clearTimeout(ringTimeoutRef.current)
       ringTimeoutRef.current = null
     }
+    if (disconnectTimerRef.current) {
+      clearTimeout(disconnectTimerRef.current)
+      disconnectTimerRef.current = null
+    }
+    if (activeCallIdRef.current) earlyIceRef.current.delete(activeCallIdRef.current)
     webrtcRef.current?.cleanup()
     webrtcRef.current = null
     pendingOfferRef.current = null
@@ -95,6 +105,13 @@ export function useCall(): CallActions {
     const svc = createWebRTCService()
     webrtcRef.current = svc
 
+    const callId = activeCallIdRef.current
+    if (callId) {
+      const early = earlyIceRef.current.get(callId) ?? []
+      earlyIceRef.current.delete(callId)
+      for (const candidate of early) void svc.addIceCandidate(candidate)
+    }
+
     const stream = await svc.init({
       onIceCandidate: (candidate) => {
         const pid = peerIdRef.current
@@ -109,9 +126,19 @@ export function useCall(): CallActions {
       },
       onConnectionStateChange: (state) => {
         if (state === 'connected') {
-          useCallStore.getState().setConnected()
-        } else if (state === 'disconnected' || state === 'failed') {
-          useCallStore.getState().endCall(state === 'failed' ? 'Connection failed' : 'Disconnected')
+          if (disconnectTimerRef.current) {
+            clearTimeout(disconnectTimerRef.current)
+            disconnectTimerRef.current = null
+          }
+          if (useCallStore.getState().status !== 'connected') useCallStore.getState().setConnected()
+        } else if (state === 'disconnected') {
+          if (disconnectTimerRef.current) return
+          disconnectTimerRef.current = setTimeout(() => {
+            useCallStore.getState().endCall('Disconnected')
+            cleanupCall()
+          }, DISCONNECT_GRACE_MS)
+        } else if (state === 'failed') {
+          useCallStore.getState().endCall('Connection failed')
           cleanupCall()
         }
       },
@@ -167,10 +194,26 @@ export function useCall(): CallActions {
             logger.info('Incoming call from', sig.callerName, '(on-call override)')
             ring()
           } else if (!onCall) {
+            earlyIceRef.current.delete(sig.callId)
             logger.info('Incoming call silenced — auto-declining', sig.callerName)
             emit(sig.senderId, { callId: sig.callId, k: 'decline' })
           }
         })
+        return
+      }
+
+      if (sig.k === 'ice' && sig.cand && !webrtcRef.current) {
+        const early = earlyIceRef.current
+        const held = early.get(sig.callId)
+        if (held) {
+          held.push(sig.cand)
+        } else {
+          if (early.size >= MAX_EARLY_ICE_CALLS) {
+            const oldest = [...early.keys()].find((id) => id !== activeCallIdRef.current)
+            if (oldest) early.delete(oldest)
+          }
+          early.set(sig.callId, [sig.cand])
+        }
         return
       }
 
@@ -245,6 +288,7 @@ export function useCall(): CallActions {
 
     initWebRTC(video).then(async (svc) => {
       const offer = await svc.createOffer()
+      if (activeCallIdRef.current !== callId) return
       emit(peer.userId, { callId, k: 'offer', sdp: offer, mode, callerName: callerNameRef.current })
       logger.info('Outgoing call started to', peer.displayName)
 
@@ -256,6 +300,7 @@ export function useCall(): CallActions {
         }
       }, RING_TIMEOUT_MS)
     }).catch((err) => {
+      if (activeCallIdRef.current !== callId) return
       logger.error('Failed to start call:', err)
       store.endCall(video ? 'Camera/microphone access denied' : 'Microphone access denied')
       cleanupCall()
@@ -289,10 +334,12 @@ export function useCall(): CallActions {
 
     initWebRTC(video).then(async (svc) => {
       const answer = await svc.handleOffer(offerSdp)
+      if (activeCallIdRef.current !== offer.callId) return
       emit(offer.senderId, { callId: offer.callId, k: 'answer', sdp: answer })
       pendingOfferRef.current = null
       logger.info('Call accepted')
     }).catch((err) => {
+      if (activeCallIdRef.current !== offer.callId) return
       logger.error('Failed to accept call:', err)
       useCallStore.getState().endCall(video ? 'Camera/microphone access denied' : 'Microphone access denied')
       cleanupCall()

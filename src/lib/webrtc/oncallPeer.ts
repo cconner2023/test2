@@ -36,10 +36,16 @@ export interface OncallPeer {
 export function createOncallPeer(): OncallPeer {
   let pc: RTCPeerConnection | null = null
   let localStream: MediaStream | null = null
+  let closed = false
 
   return {
     init: async (callbacks) => {
-      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      if (closed) {
+        for (const track of stream.getTracks()) track.stop()
+        throw new Error('Call ended before media was ready')
+      }
+      localStream = stream
       pc = new RTCPeerConnection(RTC_CONFIG)
       for (const track of localStream.getTracks()) pc.addTrack(track, localStream)
       pc.ontrack = (e) => callbacks.onTrack(e.streams[0])
@@ -77,6 +83,7 @@ export function createOncallPeer(): OncallPeer {
     },
 
     cleanup: () => {
+      closed = true
       if (localStream) {
         for (const track of localStream.getTracks()) track.stop()
         localStream = null

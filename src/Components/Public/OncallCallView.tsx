@@ -28,6 +28,9 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
   const [elapsed, setElapsed] = useState(0)
   const [muted, setMuted] = useState(false)
 
+  const stateRef = useRef<State>(state)
+  stateRef.current = state
+
   const peerRef = useRef<OncallPeer | null>(null)
   const callIdRef = useRef<string | null>(null)
   const greetingRef = useRef<OncallGreetingWire | null>(null)
@@ -107,7 +110,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
         stopPolling()
         try {
           await peerRef.current.acceptAnswer(res.answer_sdp)
-          setState('connecting')
+          setState((cur) => (cur === 'ringing' ? 'connecting' : cur))
         } catch {
           goVoicemail()
         }
@@ -129,15 +132,15 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
         onConnectionStateChange: (st) => {
           if (st === 'connected') onConnected()
           else if (st === 'failed' || st === 'disconnected' || st === 'closed') {
-            setState((cur) => {
-              if (cur === 'connected') { teardown(); onClose(); return cur }
-              return cur
-            })
+            if (stateRef.current === 'connected') { teardown(); onClose() }
+            else if (st === 'failed' && callIdRef.current) goVoicemail()
           }
         },
       })
       const offer = await peer.createOffer()
+      if (peerRef.current !== peer) return
       const res = await requestOncall(supabase, passcode, passphrase, name.trim(), offer)
+      if (peerRef.current !== peer) return
       if (!res.ok) {
         teardown()
         onReject()
@@ -154,6 +157,7 @@ export function OncallCallView({ supabase, passcode, passphrase, clinicName, onR
       startRingback()
       beginPolling()
     } catch {
+      if (peerRef.current !== peer) return
       if (callIdRef.current) goVoicemail()
       else { teardown(); onClose() }
     }

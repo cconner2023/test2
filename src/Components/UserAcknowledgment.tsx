@@ -3,7 +3,7 @@ import { ShieldCheck, Activity, EyeOff, FileText, Scale, Lock, ChevronDown } fro
 import { SectionCard } from '@/Components/primitives/Section'
 import { PrivacyPolicyContent } from '@/Components/Settings/PrivacyPolicyPanel'
 
-export const ACK_VERSION = 2
+export const ACK_VERSION = 3
 
 interface UserAcknowledgmentProps {
   onAccept: () => void
@@ -47,21 +47,21 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
             <AckRow icon={<Activity size={16} className="text-tertiary" />}>
               <p>
                 <strong className="text-primary font-medium">Clinical decision-support tool.</strong>{' '}
-                This application is a reference aid — not an electronic health record. It does not replace clinical judgment, established protocols, or supervising provider guidance, and does not establish a provider-patient relationship. Use within your scope of practice and credentials.
+                This application is a reference aid, not an electronic health record. It does not replace clinical judgment, established protocols, or supervising provider guidance, and does not establish a provider-patient relationship. Use within your scope of practice and credentials.
               </p>
             </AckRow>
 
             <AckRow icon={<EyeOff size={16} className="text-tertiary" />}>
               <p>
-                <strong className="text-primary font-medium">No patient data stored on servers.</strong>{' '}
-                Clinical notes are generated on-device only. PHI or PII is not transmitted to or retained on any external server.
+                <strong className="text-primary font-medium">Our servers are not designed to store patient data.</strong>{' '}
+                Clinical notes are generated on-device only. It is your responsibility to safeguard HIPAA information.
               </p>
             </AckRow>
 
             <AckRow icon={<FileText size={16} className="text-tertiary" />}>
               <p>
                 <strong className="text-primary font-medium">You are responsible for shared content.</strong>{' '}
-                When you export or copy a note — barcode, DD Form 689, or plain text — you assume responsibility for handling that information in accordance with HIPAA, DoD 6025.18-R, and your organization's privacy policies.
+                When you export or copy a note barcode, DD Form 689, or plain text, you assume responsibility for handling that information in accordance with HIPAA, DoD 6025.18-R, and your organization's privacy policies.
               </p>
             </AckRow>
 
@@ -74,7 +74,7 @@ export const UserAcknowledgment = ({ onAccept }: UserAcknowledgmentProps) => {
             <AckRow icon={<Lock size={16} className="text-tertiary" />}>
               <p>
                 <strong className="text-primary font-medium">Privacy Policy.</strong>{' '}
-                Explains what account data is collected, the services the app connects to, browser storage use, and your rights.
+                Explains what account data is collected, the services the app connects to, browser storage use, and your rights. Accounts with no activity for 5 months are permanently deleted.
               </p>
               <button
                 type="button"

@@ -333,7 +333,7 @@ export const PinSetupPanel = () => {
                   <SettingsToggleRow
                     icon={Activity}
                     label="Activity Tracking"
-                    subtitle="Background heartbeat keeps your account active and powers session tracking. Disabling may lead to account hibernation after 90 days."
+                    subtitle="Background heartbeat keeps your account active and powers session tracking. If off, only sign-ins and session renewals count as activity. Accounts inactive for 5 months are deleted."
                     checked={activityTracking}
                     onChange={() => {
                       const next = !activityTracking

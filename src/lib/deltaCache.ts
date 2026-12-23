@@ -18,6 +18,7 @@ export interface DeltaCacheConfig<TRow extends { id: string }, TDelta extends De
   fetchDelta: (since: string | null) => Promise<TDelta[]>
   toRow: (delta: TDelta) => TRow
   memTtlMs?: number
+  fullRefresh?: boolean
   onRevalidated?: () => void
 }
 
@@ -69,8 +70,9 @@ function reconcile<TRow extends { id: string }, TDelta extends DeltaRow>(
         }
       }
       const cold = !base
-      const delta = await cfg.fetchDelta(cold ? null : hwm)
-      const merged = applyDelta(base ?? [], delta, hwm, cfg.toRow)
+      const full = cold || cfg.fullRefresh === true
+      const delta = await cfg.fetchDelta(full ? null : hwm)
+      const merged = applyDelta(full ? [] : base ?? [], delta, full ? null : hwm, cfg.toRow)
       mem.set(cfg.key, { rows: merged.rows, hwm: merged.hwm, warm: true, ts: Date.now(), inflight: null })
       await cfg.saveBase(cfg.key, merged.rows, merged.hwm)
       if (!cold && delta.length > 0) cfg.onRevalidated?.()

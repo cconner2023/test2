@@ -253,6 +253,7 @@ const userCacheCfg: DeltaCacheConfig<AdminUser, AdminUserDelta> = {
   },
   toRow: ({ updated_at, ...row }) => row,
   memTtlMs: ADMIN_CACHE_TTL_MS,
+  fullRefresh: true,
   onRevalidated: () => useInvalidationStore.getState().invalidate('users'),
 }
 

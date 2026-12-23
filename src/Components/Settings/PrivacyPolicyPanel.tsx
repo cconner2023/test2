@@ -20,7 +20,7 @@ const Row = ({ icon, iconColor, title, children, border = true }: {
   </div>
 )
 
-export const PRIVACY_POLICY_VERSION = 2
+export const PRIVACY_POLICY_VERSION = 3
 
 export const PrivacyPolicyContent = () => (
   <>
@@ -28,14 +28,14 @@ export const PrivacyPolicyContent = () => (
         <p className="text-[10pt] text-tertiary leading-relaxed">
           We are committed to protecting your privacy. This policy explains what information we collect, how we use it, and your rights regarding your data.
         </p>
-        <p className="text-[9pt] text-tertiary mt-1">Last updated: November 2026</p>
+        <p className="text-[9pt] text-tertiary mt-1">Last updated: December 2026</p>
       </div>
 
       <div>
         <SectionHeader>Data Collection</SectionHeader>
         <SectionCard>
           <Row icon={<EyeOff size={18} className="text-themeblue2" />} title="No Patient Data Collected" border={false}>
-            <p>This application does <strong className="text-primary">not</strong> collect, store, or transmit Protected Health Information (PHI). Medical documentation is not recorded on or sent to our servers.</p>
+            <p>Our servers do <strong className="text-primary">not</strong> collect or store Protected Health Information (PHI). Any documentation generated is on-device.</p>
           </Row>
           <Row icon={<Database size={18} className="text-themeblue2" />} title="Information We Collect">
             <p>If you create an account, we collect and store:</p>
@@ -47,8 +47,8 @@ export const PrivacyPolicyContent = () => (
               <li><strong className="text-primary">Account:</strong> Email address and authentication credentials</li>
               <li><strong className="text-primary">Activity:</strong> Timestamp of your last activity (optional), updated periodically via background heartbeat</li>
               <li><strong className="text-primary">Messaging:</strong> All message contents are end-to-end encrypted (E2EE).  The server sees encryption not messaging content</li>
-              <li><strong className="text-primary">Property:</strong> Property locations and quantities</li>
-              <li><strong className="text-primary">Location:</strong> During active missions, your field position is optionally stored as part of the mission calendar event, E2EE and scoped only to mission participants who opt-in. Location is never collected outside of this opt-in active mission context</li>
+              <li><strong className="text-primary">Property:</strong> Same as messaging: E2EE. Property locations and quantity content is not read by the server</li>
+              <li><strong className="text-primary">Location:</strong>Same as messaging (optional. off by default). E2EE and only shared with your cluster.</li>
             </ul>
             <p className="mt-1">Guest users can use most base app features without creating an account. Data is not collected from guest users.</p>
           </Row>
@@ -66,7 +66,7 @@ export const PrivacyPolicyContent = () => (
               <li>Authenticating your identity</li>
               <li>Associating you with your unit for training administration</li>
             </ul>
-            <p className="mt-1">We do <strong className="text-primary">not</strong> sell, share, or distribute your information to outside third parties. Training completion data is used for analytics within the unit structure. Your data is not used for advertising, or any purpose beyond the features listed above.</p>
+            <p className="mt-1">We do <strong className="text-primary">not</strong> sell, share, or distribute your information to outside third parties. Your cluster training information can be exported by group supervisors through the application, but users can only pull from their group(s). Your data is not used for advertising, or any purpose beyond the features listed above.</p>
           </Row>
           <Row icon={<Server size={18} className="text-themeblue2" />} title="Data Storage & Security">
             <p>Server-side data is encrypted with row-level security policies. Authentication credentials are encrypted. App lock PINs are hashed and salted before storage.</p>
@@ -92,16 +92,21 @@ export const PrivacyPolicyContent = () => (
             </ul>
           </Row>
           <Row icon={<Activity size={18} className="text-themeblue2" />} title="Activity Monitoring">
-            <p>To maintain platform security and manage resources, an optional background heartbeat periodically records the date and time of your last activity while the app is open. This updates your profile and each registered device so you can review your own active sessions in <strong className="text-primary">Settings &gt; Sessions &amp; Devices</strong>.</p>
-            <p className="mt-1">Activity tracking is enabled by default. No location, usage, or behavioral data is collected; only a timestamp.</p>
-            <p className="mt-1">Accounts with no recorded activity for more than 90 consecutive days may be placed in hibernation. Disabling activity tracking means no heartbeat is sent, which may cause your account to be flagged as inactive.</p>
+            <p>To maintain platform security, manage resources, and identify inactive accounts, an optional background heartbeat periodically records the date and time of your last activity while the app is open. This updates your profile and each registered device so you can review your own active sessions in <strong className="text-primary">Settings &gt; Sessions &amp; Devices</strong>.</p>
+            <p className="mt-1">Activity tracking is enabled by default. No location, usage, telemetry, or behavioral data is collected; only a timestamp.</p>
+            <p className="mt-1">If you turn off activity tracking, no heartbeat is sent. Only your sign-ins and session renewals then count as activity, so your account may reach the inactivity limit sooner.</p>
             <p className="mt-1">You can opt out at any time in <strong className="text-primary">Settings &gt; Security &gt; Activity Tracking</strong>.</p>
+          </Row>
+          <Row icon={<Trash2 size={18} className="text-themeblue2" />} title="Inactive Accounts">
+            <p>We permanently delete accounts that have no recorded activity for <strong className="text-primary">5 months</strong>.</p>
+            <p className="mt-1">Activity is the most recent of your account creation, sign-in, session renewal, or activity heartbeat. Offline use does not count until the app reconnects.</p>
+            <p className="mt-1">Deletion removes your account and profile, and the message backups and encryption keys stored on our servers. To keep your account, sign in and open the app while online at least once every 5 months. You can request a new account at any time.</p>
           </Row>
           <Row icon={<Camera size={18} className="text-themeblue2" />} title="Device Permissions">
             <p>This app requests access to your camera and location only for specific features. You can review and grant these permissions at any time in <strong className="text-primary">Settings &gt; Security &gt; Permissions</strong>.</p>
             <ul className="list-disc list-outside ml-4 space-y-0.5 mt-1">
               <li><strong className="text-primary">Camera:</strong> Used for QR code scanning (device linking, contact lookup) and property item identification. The camera is activated only when you explicitly trigger a scan. Any images or recordings are only shared with the server if you choose to do so.</li>
-              <li><strong className="text-primary">Location:</strong> Used to share your field position with mission participants during active operations. Location sharing is tied to calendar missions and does not run in the background outside of this opt-in active mission context.</li>
+              <li><strong className="text-primary">Location:</strong> Used to share your field position with mission participants. Location sharing is tied to calendar missions and does not run in the background outside of this opt-in active mission context.</li>
             </ul>
             <p className="mt-1">If a permission is denied, the associated feature will be unavailable. Permissions can be granted or revoked through your browser or OS settings at any time.</p>
           </Row>
@@ -121,7 +126,7 @@ export const PrivacyPolicyContent = () => (
         <SectionHeader>Age, Cookies & Third Parties</SectionHeader>
         <SectionCard>
           <Row icon={<Baby size={18} className="text-themeblue2" />} title="Children's Privacy" border={false}>
-            <p>We do not ask for your birthdate when creating an account. You confirm by accepting this privacy policy that you are at least 18 years old</p>
+            <p>You confirm by accepting this privacy policy that you are at least 18 years old</p>
             <p className="mt-1">We do not knowingly collect personal information from anyone under 18, including children under 13 as defined by the Children's Online Privacy Protection Act (COPPA). If we learn that an account belongs to someone under 18, we will delete the account and all associated data. If you believe a minor has provided us information, report it through the Feedback panel.</p>
           </Row>
           <Row icon={<Cookie size={18} className="text-themeblue2" />} title="Cookies & Local Storage">
