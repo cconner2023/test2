@@ -4,6 +4,26 @@ import { listSavedNotes, putSavedNote, deleteSavedNote, type SavedNote } from '.
 import { decodeSavedNote, savedNoteErrorMessage } from '../Utilities/savedNoteCodec'
 import { emitErrorToast } from '../lib/errorFeedback'
 import { logError } from '../Utilities/ErrorHandler'
+import { getBarcodeKey } from '../lib/cryptoService'
+
+let onlineRetryArmed = false
+
+function reloadWhenUnlocked(userId: string | null): void {
+  const reload = () => {
+    const s = useSavedNotesStore.getState()
+    if (s.ownerId === userId) void s.load(userId)
+  }
+  void getBarcodeKey().then(key => {
+    if (key) { reload(); return }
+    if (onlineRetryArmed) return
+    onlineRetryArmed = true
+    window.addEventListener('online', () => {
+      onlineRetryArmed = false
+      const s = useSavedNotesStore.getState()
+      void s.load(s.ownerId)
+    }, { once: true })
+  }).catch(e => logError('useSavedNotesStore.unlock', e))
+}
 
 interface SavedNotesState {
   notes: SavedNote[]
@@ -23,7 +43,10 @@ export const useSavedNotesStore = create<SavedNotesState>((set, get) => ({
     set({ ownerId: userId })
     try {
       const notes = await listSavedNotes(userId)
-      if (get().ownerId === userId) set({ notes })
+      if (get().ownerId === userId) {
+        set({ notes })
+        if (notes.some(n => n.sealedLabels)) reloadWhenUnlocked(userId)
+      }
     } catch (e) {
       logError('useSavedNotesStore.load', e)
     } finally {

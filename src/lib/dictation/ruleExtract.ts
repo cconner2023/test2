@@ -2,8 +2,8 @@ import type { DictExtraction, DictVitals } from './types'
 import { emptyExtraction } from './types'
 import {
   ACCESS_ALIASES, EVAC_ALIASES, FLUID_ALIASES, INJURY_ALIASES, MECHANISM_ALIASES, MED_ALIASES,
-  TREATMENT_ALIASES, TRIAGE_ALIASES, hasPhrase, normalizeDose, normalizeRoute, normalizeTime,
-  normalizeTranscript, normalizeVolume, resolveRegion,
+  TREATMENT_ALIASES, TRIAGE_ALIASES, casualtyBloodType, hasPhrase, normalizeDose, normalizeRoute, normalizeTime,
+  normalizeTranscript, normalizeVolume, resolveRegion, unitBloodType,
 } from './vocab'
 
 function firstHit(norm: string, table: Record<string, string[]>): { key: string; at: number }[] {
@@ -42,12 +42,12 @@ function extractVitals(norm: string): DictVitals | null {
   const grab = (re: RegExp) => norm.match(re)?.[1] ?? ''
   const v: DictVitals = {
     time: '',
-    pulse: grab(/\b(?:pulse|heart rate|hr)\s*(?:is|of|at|rate)?\s*(\d{2,3})\b/),
+    pulse: grab(/\b(?:pulse|heart rate|hr)\s*(?:carotid|radial|femoral|brachial|pedal)?\s*(?:is|of|at|rate)?\s*(\d{2,3})\b/),
     bp: (() => {
       const m = norm.match(/\b(\d{2,3})\/(\d{2,3}|p|palp)\b/)
       return m ? `${m[1]}/${m[2].startsWith('p') ? 'p' : m[2]}` : ''
     })(),
-    rr: grab(/\b(?:respirations?|resp(?:iratory)? rate|rr|breathing)\s*(?:is|of|at|rate)?\s*(\d{1,2})\b/),
+    rr: grab(/\b(?:respirations?|resp(?:iratory)? rate|resps?|rr|breathing)\s*(?:is|of|at|rate)?\s*(\d{1,2})\b/),
     spo2: grab(/\b(?:spo2|sat|sats|saturation|pulse ox)\s*(?:is|of|at)?\s*(\d{2,3})\b/),
     avpu: /\bunresponsive\b/.test(norm) ? 'U'
       : /\b(?:responds? to pain|response to pain|painful stimul)/.test(norm) ? 'P'
@@ -65,6 +65,7 @@ function extractVitals(norm: string): DictVitals | null {
 export function ruleExtract(raw: string): DictExtraction {
   const out = emptyExtraction()
   const whole = normalizeTranscript(raw)
+  out.bloodType = casualtyBloodType(raw)
 
   for (const [mech, aliases] of Object.entries(MECHANISM_ALIASES)) {
     if (aliases.some((a) => hasPhrase(whole, a))) out.mechanism.push(mech)
@@ -88,7 +89,9 @@ export function ruleExtract(raw: string): DictExtraction {
     for (const hit of firstHit(n, ACCESS_ALIASES)) {
       const route = hit.key === 'acc:IO' ? 'IO' : 'IV'
       const medInClause = firstHit(n, MED_ALIASES).length > 0 || firstHit(n, FLUID_ALIASES).length > 0
-      if (!medInClause || /\b(access|line|established|placed|started|gauge)\b/.test(n)) {
+      const siteOfAccess = !!here && out.injuries.length === injBefore && out.treatments.length === txBefore
+      const known = medInClause && out.treatments.some((t) => t.code === route && resolveRegion(t.region).region === resolveRegion(here).region)
+      if (!known && (!medInClause || siteOfAccess || /\b(access|line|established|placed|started|gauge)\b/.test(n))) {
         out.treatments.push({ code: route, region: here, time })
       }
     }
@@ -100,11 +103,20 @@ export function ruleExtract(raw: string): DictExtraction {
         dose: dose ? normalizeDose(dose[0]) : '',
         route: route ? normalizeRoute(route[1]) : '',
         time,
+        region: here,
       })
     }
     for (const hit of firstHit(n, FLUID_ALIASES)) {
       const vol = n.match(/(\d+(?:\.\d+)?)\s*(ml|cc|milliliters?|units?)\b/)
-      out.fluids.push({ name: hit.key, volume: vol ? normalizeVolume(vol[0]) : '', time })
+      const route = n.match(/\b(iv|io|intravenous|intraosseous)\b/)
+      out.fluids.push({
+        name: hit.key,
+        volume: vol ? normalizeVolume(vol[0]) : '',
+        time,
+        route: route ? normalizeRoute(route[1]) : '',
+        region: here,
+        bloodType: unitBloodType(clause),
+      })
     }
     const added = [...out.injuries.slice(injBefore), ...out.treatments.slice(txBefore)]
     if (here && added.length === 0) {

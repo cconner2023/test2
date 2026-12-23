@@ -6,7 +6,7 @@ import { useTC3Store } from '../stores/useTC3Store'
 import { decodeSavedNote, savedNoteErrorMessage } from '../Utilities/savedNoteCodec'
 import { emitErrorToast } from '../lib/errorFeedback'
 import { logError } from '../Utilities/ErrorHandler'
-import type { SavedNote } from '../lib/savedNotesDb'
+import { unlockSavedNote, type SavedNote } from '../lib/savedNotesDb'
 import type { ContextMenuItem } from '@/Components/primitives/ContextMenu'
 
 export function useOpenSavedNote() {
@@ -14,8 +14,9 @@ export function useOpenSavedNote() {
   const openProviderNote = useNavigationStore(s => s.openProviderNote)
   const openExportForCard = useTC3Store(s => s.openExportForCard)
 
-  return useCallback(async (saved: SavedNote, mode: 'view' | 'edit' = 'view'): Promise<boolean> => {
+  return useCallback(async (listed: SavedNote, mode: 'view' | 'edit' = 'view'): Promise<boolean> => {
     try {
+      const saved = await unlockSavedNote(listed)
       const decoded = await decodeSavedNote(saved)
       if (decoded.kind === 'provider') {
         openProviderNote({ savedNoteId: saved.id, payload: decoded.ascii })

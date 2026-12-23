@@ -48,39 +48,3 @@ export function readCacBrn(text: string): CacRead {
 
   return { kind: 'brn', brn: `${first}${last}${String(edipi % 10000).padStart(4, '0')}`, dodid: String(edipi).padStart(10, '0') }
 }
-
-export const CAC_ASPECT = 85.6 / 54
-
-const CODE_WINDOW = { x0: 0.50, x1: 0.97, y0: 0.72, y1: 0.94 }
-const CARD_FILL_H = 0.96
-const CARD_FILL_W = 0.94
-
-export interface FracRect { x: number; y: number; w: number; h: number }
-
-export interface CacGuide {
-  card: FracRect
-  code: FracRect
-}
-
-export function cacGuide(frameAspect: number): CacGuide {
-  const H = 1 / frameAspect
-  let cardW = CARD_FILL_H * H * CAC_ASPECT
-  let cardH = CARD_FILL_H * H
-  if (cardW > CARD_FILL_W) {
-    cardW = CARD_FILL_W
-    cardH = CARD_FILL_W / CAC_ASPECT
-  }
-  const card: FracRect = {
-    x: (1 - cardW) / 2,
-    y: (H - cardH) / 2 / H,
-    w: cardW,
-    h: cardH / H,
-  }
-  const code: FracRect = {
-    x: card.x + card.w * CODE_WINDOW.x0,
-    y: card.y + card.h * CODE_WINDOW.y0,
-    w: card.w * (CODE_WINDOW.x1 - CODE_WINDOW.x0),
-    h: card.h * (CODE_WINDOW.y1 - CODE_WINDOW.y0),
-  }
-  return { card, code }
-}

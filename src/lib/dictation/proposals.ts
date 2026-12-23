@@ -1,11 +1,12 @@
 import type { BodyRegion, EvacPriority, MechanismType, TC3VitalSet, TriageCategory } from '../../Types/TC3Types'
 import { MARKER_TYPES, type MarkerCatalogItem } from '../../Utilities/tc3MarkerCatalog'
 import { getRegionLabel } from '../../Utilities/bodyRegionMap'
-import type { DictExtraction, Proposal } from './types'
+import type { DictExtraction, Proposal, StatedAccess } from './types'
 import {
   ACCESS_ALIASES, EVAC_ALIASES, FLUID_ALIASES, INJURY_ALIASES, MECHANISM_ALIASES, MED_ALIASES,
-  TREATMENT_ALIASES, TRIAGE_ALIASES, anyPhrase, canonical, digitTokens, normalizeDose,
-  normalizeRoute, normalizeTime, normalizeTranscript, normalizeVolume, resolveRegion,
+  TREATMENT_ALIASES, TRIAGE_ALIASES, anyPhrase, canonical, casualtyBloodType, digitTokens, normalizeDose,
+  normalizeRoute, normalizeTime, normalizeTranscript, normalizeVolume, parseBloodType,
+  resolveRegion, unitBloodType,
 } from './vocab'
 
 const ITEMS = MARKER_TYPES.flatMap((g) => g.items)
@@ -69,6 +70,11 @@ function regionCheck(phrase: string, norm: string, c: Check, fallback?: { region
   return r.region
 }
 
+function statedAccess(route: string, region: string | undefined): StatedAccess | undefined {
+  if (route !== 'IV' && route !== 'IO') return undefined
+  return { code: route, region: region ? resolveRegion(region).region : '' }
+}
+
 function hhmm(t: string): string {
   return t ? `${t.slice(0, 2)}:${t.slice(2)}` : ''
 }
@@ -79,6 +85,13 @@ export function buildProposals(ext: DictExtraction, transcript: string): Proposa
   const out: Proposal[] = []
   let n = 0
   const id = () => `p${n++}`
+
+  const bloodType = parseBloodType(ext.bloodType)
+  if (bloodType) {
+    const c: Check = { grounded: casualtyBloodType(transcript) === bloodType, issues: [] }
+    if (!c.grounded) c.issues.push(`Blood type "${bloodType}" not heard in transcript`)
+    out.push({ id: id(), group: 'Casualty', label: 'Blood type', detail: bloodType, ...c, placeable: true, payload: { kind: 'bloodType', value: bloodType } })
+  }
 
   for (const m of ext.mechanism) {
     const key = canonical(MECHANISM_ALIASES, m) as MechanismType | null
@@ -178,7 +191,7 @@ export function buildProposals(ext: DictExtraction, transcript: string): Proposa
     }
     out.push({
       id: id(), group: 'Medication', label: medName, detail: [dose, route, hhmm(time)].filter(Boolean).join(' · '),
-      ...c, placeable: !!name && !!dose, payload: { kind: 'marker', item, region: '', time },
+      ...c, placeable: !!name && !!dose, payload: { kind: 'marker', item, region: '', time, access: statedAccess(normalizeRoute(m.route), m.region) },
     })
   }
 
@@ -199,11 +212,21 @@ export function buildProposals(ext: DictExtraction, transcript: string): Proposa
     } else {
       numbersGrounded(volume, digits, 'Volume', c)
     }
+    const route = normalizeRoute(f.route ?? '')
+    if (route && !anyPhrase(norm, ROUTE_WORDS[route] ?? [])) {
+      c.grounded = false
+      c.issues.push(`Route ${route} not heard in transcript`)
+    }
+    const unitType = base.kind === 'blood' ? parseBloodType(f.bloodType ?? '') : ''
+    if (unitType && !transcript.split(/[.;,!?\n]+/).some((s) => unitBloodType(s) === unitType)) {
+      c.grounded = false
+      c.issues.push(`Unit type "${unitType}" not heard in transcript`)
+    }
     const time = normalizeTime(f.time)
     if (time) numbersGrounded(time, digits, 'Time', c)
     out.push({
-      id: id(), group: 'Fluid', label: name, detail: [volume, hhmm(time)].filter(Boolean).join(' · '),
-      ...c, placeable: true, payload: { kind: 'marker', item: { ...base, volume }, region: '', time },
+      id: id(), group: 'Fluid', label: name, detail: [volume, unitType, route, hhmm(time)].filter(Boolean).join(' · '),
+      ...c, placeable: true, payload: { kind: 'marker', item: { ...base, volume }, region: '', time, access: statedAccess(route, f.region), detail: unitType },
     })
   }
 

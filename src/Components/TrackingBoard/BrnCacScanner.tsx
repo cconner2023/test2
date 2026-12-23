@@ -1,25 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { BarcodeFormat } from '@zxing/library'
-import { Image as ImageIcon, ScanLine } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type SyntheticEvent } from 'react'
+import { Image as ImageIcon } from 'lucide-react'
 import { OverlayStack } from '@/Components/primitives/OverlayStack'
 import { FooterPill } from '@/Components/primitives/FooterPill'
 import { ActionButton } from '@/Components/primitives/ActionButton'
-import { ScanFrame, ScanSweepLine, ScanStatusPill } from '@/Components/primitives/ScanFrame'
+import { ScanFrame, ScanStatusPill } from '@/Components/primitives/ScanFrame'
 import type { StackScreen } from '@/Components/stackNav'
 import { useBarcodeScanner } from '@/Hooks/useBarcodeScanner'
-import { decodeImageBarcodeAs } from '@/Utilities/barcodeImageDecode'
-import { cacGuide, readCacBrn, type CacRead } from '@/Utilities/cacBarcode'
+import { createCacDecoder, decodeCacPhoto } from '@/Utilities/cacDecode'
+import { readCacBrn, type CacRead } from '@/Utilities/cacBarcode'
 
-const CAC_FORMATS = [BarcodeFormat.PDF_417, BarcodeFormat.CODE_39]
-const ASPECT = 16 / 9
-const GUIDE = cacGuide(ASPECT)
-
-const AIM_HINT = 'Align front CAC barcode to key area'
+const AIM_HINT = 'Show the CAC front at any angle'
 const LINEAR_HINT = 'That is the strip barcode — turn the card over'
 const UNKNOWN_HINT = 'Read a barcode, but it is not a CAC'
 const PHOTO_HINT = 'No barcode found in that photo. Fill the frame with the card and hold steady.'
-
-const pct = (n: number) => `${n * 100}%`
 
 const hintFor = (read: CacRead) => (read.kind === 'linear' ? LINEAR_HINT : UNKNOWN_HINT)
 
@@ -32,6 +25,8 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
 }) {
   const [mode, setMode] = useState<ScanMode>('live')
   const [hint, setHint] = useState('')
+  const [aspect, setAspect] = useState(1)
+  const [decode] = useState(createCacDecoder)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -58,9 +53,8 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
   }, [onBrn, onClose])
 
   const { isScanning, error, startScanning, stopScanning } = useBarcodeScanner({
-    formats: CAC_FORMATS,
-    tryHarder: true,
-    resolution: { width: 1920, height: 1080 },
+    resolution: { width: 3840, height: 2160 },
+    decodeFrame: (video) => decode(video, video.videoWidth, video.videoHeight),
     onFrame: (text) => {
       const read = readCacBrn(text)
       if (read.kind === 'brn') { accept(read.brn, read.dodid); return false }
@@ -84,6 +78,11 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
     return () => stopScanning()
   }, [live, startScanning, stopScanning])
 
+  const fitFrame = (e: SyntheticEvent<HTMLVideoElement>) => {
+    const { videoWidth, videoHeight } = e.currentTarget
+    if (videoWidth && videoHeight) setAspect(Math.max(1, videoWidth / videoHeight))
+  }
+
   const onPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -91,16 +90,16 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
     setMode('decoding')
     setHint('')
     try {
-      const read = readCacBrn((await decodeImageBarcodeAs(file, CAC_FORMATS)).text)
-      if (read.kind === 'brn') { accept(read.brn, read.dodid); return }
-      setHint(hintFor(read))
+      const text = await decodeCacPhoto(file)
+      const read = text === null ? null : readCacBrn(text)
+      if (read?.kind === 'brn') { accept(read.brn, read.dodid); return }
+      setHint(read ? hintFor(read) : PHOTO_HINT)
     } catch {
       setHint(PHOTO_HINT)
     }
     setMode('live')
   }
 
-  const { card, code } = GUIDE
   const starting = mode !== 'live' || (!isScanning && !error)
 
   const screens: Record<string, StackScreen> = {
@@ -120,30 +119,18 @@ export function BrnCacScanner({ isOpen, onClose, onBrn }: {
           {error && <p className="text-[10pt] text-secondary">{error}</p>}
           <div
             className="relative w-full rounded-lg overflow-hidden bg-black"
-            style={{ aspectRatio: `${ASPECT}` }}
+            style={{ aspectRatio: `${aspect}` }}
           >
-            <video ref={attachVideo} className="absolute inset-0 w-full h-full object-cover" playsInline muted />
+            <video
+              ref={attachVideo}
+              onLoadedMetadata={fitFrame}
+              onResize={fitFrame}
+              className="absolute inset-0 w-full h-full object-cover"
+              playsInline
+              muted
+            />
 
-            {!error && (
-              <>
-                <ScanFrame
-                  tone="neutral"
-                  style={{
-                    left: pct(card.x), top: pct(card.y), width: pct(card.w), height: pct(card.h),
-                    boxShadow: '0 0 0 9999px rgba(0,0,0,0.45)',
-                  }}
-                />
-                <ScanFrame
-                  style={{ left: pct(code.x), top: pct(code.y), width: pct(code.w), height: pct(code.h) }}
-                >
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <ScanLine size={28} className="text-themeblue2/50" />
-                  </div>
-                  <ScanSweepLine className="left-0 right-[calc(50%+20px)]" />
-                  <ScanSweepLine className="left-[calc(50%+20px)] right-0" />
-                </ScanFrame>
-              </>
-            )}
+            {!error && <ScanFrame className="inset-3" />}
 
             {starting && !error && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/40">

@@ -3,11 +3,11 @@ import { useTC3Store } from '../../stores/useTC3Store'
 import { MARKER_TYPES, markerFromItem, stackOnAccess } from '../../Utilities/tc3MarkerCatalog'
 import { getRegionCenter } from '../../Utilities/bodyRegionMap'
 import { toDateKey, toLocalISOString } from '../../Utilities/dates'
-import type { Proposal, ProposalGroup } from './types'
+import type { Proposal, ProposalGroup, StatedAccess } from './types'
 
-const ORDER: ProposalGroup[] = ['Mechanism', 'Injury', 'Treatment', 'Access', 'Medication', 'Fluid', 'Vitals', 'Triage', 'Evac']
+const ORDER: ProposalGroup[] = ['Casualty', 'Mechanism', 'Injury', 'Treatment', 'Access', 'Medication', 'Fluid', 'Vitals', 'Triage', 'Evac']
 const MED_FALLBACK: BodyRegion = 'upper-arm-left-front'
-const IV_FALLBACK: BodyRegion = 'forearm-left-front'
+const ACCESS_FALLBACK: Record<StatedAccess['code'], BodyRegion> = { IV: 'forearm-left-front', IO: 'upper-arm-left-front' }
 
 function dateTimeFor(time: string): string {
   const now = new Date()
@@ -30,14 +30,18 @@ export function applyProposals(selected: Proposal[]): number {
   let lastAccessId = ''
   let applied = 0
 
-  const accessFor = (create: boolean, dt: string): TC3Marker | null => {
+  const accessFor = (create: boolean, dt: string, stated?: StatedAccess): TC3Marker | null => {
     const markers = store().card.markers
     const byId = lastAccessId ? markers.find((m) => m.id === lastAccessId) : undefined
-    const any = byId ?? [...markers].reverse().find((m) => m.kind === 'intervention')
+    const lines = [...markers].reverse().filter((m) => m.kind === 'intervention' && (!stated || m.code === stated.code))
+    const any = stated
+      ? lines.find((m) => stated.region && m.bodyRegion === stated.region) ?? lines[0]
+      : byId ?? lines[0]
     if (any || !create) return any ?? null
-    const ivItem = MARKER_TYPES.find((g) => g.key === 'intervention')?.items[0]
+    const code = stated?.code ?? 'IV'
+    const ivItem = MARKER_TYPES.find((g) => g.key === 'intervention')?.items.find((i) => i.code === code)
     if (!ivItem) return null
-    const pos = placeAt(IV_FALLBACK, markers)
+    const pos = placeAt(stated?.region || ACCESS_FALLBACK[code], markers)
     const iv = markerFromItem(ivItem, pos.x, pos.y, dt)
     lastAccessId = store().addMarker(iv)
     return store().card.markers.find((m) => m.id === lastAccessId) ?? null
@@ -45,7 +49,9 @@ export function applyProposals(selected: Proposal[]): number {
 
   for (const p of sorted) {
     const pl = p.payload
-    if (pl.kind === 'mechanism') {
+    if (pl.kind === 'bloodType') {
+      store().updateCasualty({ bloodType: pl.value })
+    } else if (pl.kind === 'mechanism') {
       if (!store().card.mechanism.types.includes(pl.value)) store().toggleMechanism(pl.value)
     } else if (pl.kind === 'triage') {
       store().setTriage(pl.value)
@@ -70,13 +76,14 @@ export function applyProposals(selected: Proposal[]): number {
       const dt = dateTimeFor(pl.time)
       const kind = pl.item.kind
       if (kind === 'fluid' || kind === 'blood' || (kind === 'med' && (pl.item.route === 'IV' || pl.item.route === 'IO'))) {
-        const access = accessFor(kind !== 'med', dt)
+        const access = accessFor(kind !== 'med', dt, pl.access)
         if (access) {
           const marker: TC3Marker = {
             ...markerFromItem(pl.item, access.x, access.y, dt),
             ...stackOnAccess(access, store().card.markers),
             accessId: access.id,
             route: access.code as MedRoute,
+            detail: pl.detail ?? '',
           }
           store().addMarker(marker)
           applied++

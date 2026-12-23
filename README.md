@@ -1,4 +1,4 @@
-# Medical Knowledge Repository and Operational Network (name in progress)
+# Medical Knowledge Repository and Operational Network
 I started making this with 2017 SPC me in mind - what could he have used, what would've made us more effective as medics. Triage algorithms, expedited documentation, property management, E2EE comms and map navigation so we could evac faster, and training IAW updated CPGs, STP, MEDCOM PAM 40-7-21. Built mobile-first, offline-first, E2EE and hashed to outpace a post-quantum world. Maybe its a playground, maybe it actually goes somewhere, maybe its the next system of record.
 
 ```
@@ -18,6 +18,14 @@ https://cconner2023.github.io/test2
   - Inline clinical guidelines, medication references, and linked training tasks
 - **Battle Injuries with MASCAL mode:** Step-by-step TC3 documentation.
   - Integrated Vitals graph. Track your casualties in real time.
+  
+## TC3 dictation
+[![TC3 dictation clip. Select the image to play it.](public/howTo/tc3.jpg)](public/howTo/tc3.mp4)
+
+Say the report. Check each item. The TC3 card fills in and the 9-line starts itself. Your voice never leaves the device. The speech and language models download one time from Hugging Face.
+
+Not affiliated with or endorsed by the Department of Defense.
+
 - **Additional Knowledge Base:** Per-item training completion with sync to server for authenticated users based off of critical task list and 68W STP.
   - Train anywhere with the doctrine.
   - Leaders can evaluate training. encrypt at rest with sync to server on connect.
@@ -61,6 +69,5 @@ https://cconner2023.github.io/test2
     - Sample: 24 medics across three Battalion-level units FY25
     - Measure: CVIII usage and accountability reporting reduced man-hours by ~200, 80% increased reporting fidelity of shortages and requisitions. Reduced budget requirements by ~$3,200.00 USD.
 
-
 ## Feedback
-- We're always looking for feedback on how to make this product better. You can send feedback in the application settings or in gh.
+- We're always looking for feedback on how to make this product better. You can send feedback in the application or in gh.

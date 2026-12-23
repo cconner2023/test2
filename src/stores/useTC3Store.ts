@@ -377,7 +377,7 @@ function syncMarkerToCard(card: TC3Card, marker: TC3Marker): TC3Card {
 
   const existingBlood = circulation.bloodProducts.some(b => b.markerId === id)
   if (marker.kind === 'blood') {
-    const row = { type: marker.code, volume: marker.volume, route: fluidRoute, time, markerId: id }
+    const row = { type: [marker.code, marker.detail].filter(Boolean).join(' '), volume: marker.volume, route: fluidRoute, time, markerId: id }
     circulation = existingBlood
       ? { ...circulation, bloodProducts: circulation.bloodProducts.map(b => b.markerId === id ? { ...b, ...row } : b) }
       : { ...circulation, bloodProducts: [...circulation.bloodProducts, row] }

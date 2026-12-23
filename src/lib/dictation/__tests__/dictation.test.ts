@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ruleExtract } from '../ruleExtract'
 import { buildProposals } from '../proposals'
 import { parseLlmOutput } from '../llmPrompt'
 import { resolveRegion } from '../vocab'
+import { applyProposals } from '../applyProposals'
+import { useTC3Store } from '../../../stores/useTC3Store'
+
+vi.mock('../../tc3Db')
 
 const REPORT = 'GSW left thigh, CAT tourniquet left thigh at 1420. IV right forearm, TXA 2 grams IV at 1425. Ketamine 50 mg IV. Whole blood one unit. Pulse 110, BP 90 over 60, respirations 22, sat 94, alert. Urgent.'
 
@@ -29,6 +33,49 @@ describe('dictation rules', () => {
     }
     const t = 'TQ to the RUE at 1400'
     expect(buildProposals(ruleExtract(t), t)[0].detail).toBe('R Upper Arm (Front) · 14:00')
+  })
+
+  it('reads a pulse with a site and a short resp', () => {
+    const t = 'TQ left leg, GSW right arm, pulse carotid 84, resp 18'
+    const v = buildProposals(ruleExtract(t), t).find((p) => p.group === 'Vitals')
+    expect(v).toMatchObject({ detail: 'HR 84 · RR 18', grounded: true })
+    const u = 'radial pulse 90, resps 22'
+    expect(buildProposals(ruleExtract(u), u)[0].detail).toBe('HR 90 · RR 22')
+  })
+
+  it('reads the casualty blood type apart from the unit type', () => {
+    const t = 'Blood type O+, TQ left leg, left lower leg amputation, GSW right arm, 1 unit whole blood O- right arm IV, 2g TXA right tibia IO, pulse carotid 84'
+    const props = buildProposals(ruleExtract(t), t)
+    expect(props.map((p) => [p.group, p.label, p.detail].join('|'))).toEqual([
+      'Casualty|Blood type|O+',
+      'Mechanism|GSW|',
+      'Injury|Amputation|L Lower Leg (Front)',
+      'Injury|Gunshot wound|R Upper Arm (Front)',
+      'Treatment|Tourniquet|L Thigh (Front)',
+      'Access|IV access|R Upper Arm (Front)',
+      'Access|IO access|R Lower Leg (Front)',
+      'Medication|TXA|2g · IO',
+      'Fluid|Whole Blood|1 unit · O- · IV',
+      'Vitals|Vital signs|HR 84',
+    ])
+    expect(props.every((p) => p.grounded)).toBe(true)
+    useTC3Store.getState().resetCard()
+    applyProposals(props)
+    const { casualty, markers, march } = useTC3Store.getState().card
+    const line = (code: string) => markers.find((m) => m.id === markers.find((x) => x.code === code)?.accessId)?.code
+    expect(casualty.bloodType).toBe('O+')
+    expect([line('Whole Blood'), line('TXA')]).toEqual(['IV', 'IO'])
+    expect(march.circulation.bloodProducts[0].type).toBe('Whole Blood O-')
+    expect(markers.filter((m) => m.kind === 'intervention')).toHaveLength(2)
+    expect(markers.some((m) => m.code === 'tourniquet')).toBe(true)
+  })
+
+  it('reads spoken blood types and ignores a unit type for the casualty', () => {
+    for (const [t, v] of [['blood type O positive', 'O+'], ['Blood type is AB neg.', 'AB-'], ['blood group, A plus', 'A+'], ['1 unit whole blood O negative', ''], ['whole blood type O neg', ''], ['blood type O', '']]) {
+      expect(ruleExtract(t).bloodType).toBe(v)
+    }
+    expect(ruleExtract('whole blood type O neg').fluids[0].bloodType).toBe('O-')
+    expect(ruleExtract('blood type A positive 1 unit whole blood O negative')).toMatchObject({ bloodType: 'A+', fluids: [{ bloodType: 'O-' }] })
   })
 
   it('inherits the wound region for a following treatment', () => {

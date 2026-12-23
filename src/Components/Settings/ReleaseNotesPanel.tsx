@@ -33,28 +33,46 @@ const byVersionDesc = (a: string, b: string) => {
     return 0;
 };
 
+const ReleaseNoteVideo = ({ name }: { name: string }) => {
+    const base = `${import.meta.env.BASE_URL}howTo/${name}`;
+    return (
+        <div className="px-4 pb-3">
+            <video
+                className="w-full aspect-video rounded-xl bg-black"
+                src={`${base}.mp4`}
+                poster={`${base}.jpg`}
+                preload="none"
+                controls
+                playsInline
+                aria-label="Feature clip"
+            />
+        </div>
+    );
+};
+
 const ReleaseNoteItem = ({ note, onOpenGuide }: { note: ReleaseNoteTypes; onOpenGuide: (sectionId: string) => void }) => {
     const hasSection = !!note.sectionId && !!UserGuideAnchorsById[note.sectionId];
 
-    if (!hasSection) {
-        return (
-            <div className="px-4 py-3 border-t border-primary/6 first:border-t-0">
-                <p className="text-sm text-primary">{note.text}</p>
-            </div>
-        );
-    }
-
     return (
-        <button
-            onClick={() => onOpenGuide(note.sectionId!)}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left border-t border-primary/6 first:border-t-0 active:bg-primary/5 transition-colors"
-        >
-            <div className="flex-1 min-w-0">
-                <p className="text-sm text-primary">{note.text}</p>
-                <span className="mt-1 block text-[9pt] font-semibold text-themeblue2">Read more</span>
-            </div>
-            <ChevronRight size={16} className="text-tertiary shrink-0" />
-        </button>
+        <div className="border-t border-primary/6 first:border-t-0">
+            {hasSection ? (
+                <button
+                    onClick={() => onOpenGuide(note.sectionId!)}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-primary/5 transition-colors"
+                >
+                    <div className="flex-1 min-w-0">
+                        <p className="text-sm text-primary">{note.text}</p>
+                        <span className="mt-1 block text-[9pt] font-semibold text-themeblue2">Read more</span>
+                    </div>
+                    <ChevronRight size={16} className="text-tertiary shrink-0" />
+                </button>
+            ) : (
+                <div className="px-4 py-3">
+                    <p className="text-sm text-primary">{note.text}</p>
+                </div>
+            )}
+            {note.video && <ReleaseNoteVideo name={note.video} />}
+        </div>
     );
 };
 

@@ -1,4 +1,4 @@
-import type { BodyRegion, MechanismType } from '../../Types/TC3Types'
+import type { BloodType, BodyRegion, MechanismType } from '../../Types/TC3Types'
 
 const NUMBER_WORDS: Record<string, string> = {
   zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9',
@@ -128,7 +128,7 @@ export function canonical(table: Record<string, string[]>, value: string): strin
 }
 
 const PARTS: { part: string; words: string[]; sided: boolean; faced: boolean; fixed?: BodyRegion }[] = [
-  { part: 'lower-leg', words: ['lower leg', 'calf', 'shin', 'knee'], sided: true, faced: true },
+  { part: 'lower-leg', words: ['lower leg', 'calf', 'shin', 'knee', 'tibia', 'tibial'], sided: true, faced: true },
   { part: 'upper-leg', words: ['thigh', 'upper leg', 'femur', 'lower extremity', 'lower limb', 'leg'], sided: true, faced: true },
   { part: 'foot', words: ['foot', 'ankle', 'toe', 'toes'], sided: true, faced: true },
   { part: 'forearm', words: ['forearm', 'wrist', 'elbow'], sided: true, faced: true },
@@ -179,6 +179,29 @@ export function normalizeVolume(raw: string): string {
   if (!m) return raw.trim()
   if (m[2].startsWith('u')) return `${m[1]} unit${m[1] === '1' ? '' : 's'}`
   return `${m[1]}mL`
+}
+
+export type KnownBloodType = Exclude<BloodType, '' | 'Unk'>
+
+const TYPED = '(ab|a|b|oh|o|zero|0)\\s*(?:(pos(?:itive)?|plus|neg(?:ative)?|minus)\\b|([+\\-−–])(?![a-z0-9]))'
+const BLOOD_TYPE_RE = new RegExp(`\\b${TYPED}`, 'i')
+const CASUALTY_TYPE_RE = new RegExp(`(whole\\s+)?\\bblood\\s+(?:type|group)[\\s,:]*(?:(?:is|of)\\s+)?${TYPED}`, 'gi')
+
+export function parseBloodType(raw: string): KnownBloodType | '' {
+  const m = BLOOD_TYPE_RE.exec(raw)
+  if (!m) return ''
+  const abo = /^(?:o|oh|zero|0)$/i.test(m[1]) ? 'O' : m[1].toUpperCase()
+  const rh = /^(?:pos|plus|\+)/i.test(m[2] ?? m[3]) ? '+' : '-'
+  return `${abo}${rh}` as KnownBloodType
+}
+
+export function casualtyBloodType(raw: string): KnownBloodType | '' {
+  const hit = [...raw.matchAll(CASUALTY_TYPE_RE)].find((m) => !m[1])
+  return hit ? parseBloodType(hit[0].replace(/^.*?(?:type|group)[\s,:]*(?:(?:is|of)\s+)?/i, '')) : ''
+}
+
+export function unitBloodType(raw: string): KnownBloodType | '' {
+  return parseBloodType(raw.replace(CASUALTY_TYPE_RE, (all, whole?: string) => (whole ? all : ' ')))
 }
 
 export function normalizeTime(raw: string): string {

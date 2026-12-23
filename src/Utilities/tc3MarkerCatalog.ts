@@ -271,7 +271,7 @@ export function markerDetail(m: TC3Marker): string {
       return [m.dose, m.route, m.rate].filter(Boolean).join(' · ')
     case 'fluid':
     case 'blood':
-      return [m.volume, m.route, m.rate].filter(Boolean).join(' · ')
+      return [m.volume, m.kind === 'blood' && m.detail, m.route, m.rate].filter(Boolean).join(' · ')
     case 'intervention':
       return m.gauge
     case 'treatment':
